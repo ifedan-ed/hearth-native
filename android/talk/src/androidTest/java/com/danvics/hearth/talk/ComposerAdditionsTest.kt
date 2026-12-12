@@ -32,8 +32,8 @@ class ComposerAdditionsTest {
     @get:Rule val compose = createEmptyComposeRule()
 
     private fun openAda() {
-        compose.until("pinned:Ada Okafor")
-        compose.onNodeWithTag("pinned:Ada Okafor").performClick()
+        compose.until("row:Ada Okafor")
+        compose.onNodeWithTag("row:Ada Okafor").performClick()
         compose.until("field")
     }
 

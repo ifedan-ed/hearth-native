@@ -62,6 +62,9 @@ enum TalkTheme {
         let p = names[Int(id.magnitude % UInt64(names.count))]
         return themed(p.0, p.1)
     }
+    /// A pinned chat's row, faintly shaded; the online dot.
+    static let pinnedRow = themed(0xf2f3f6, 0x121213)
+    static let online = themed(0x2fb34a, 0x3cc35a)
     /// The list's page.
     static let page = themed(0xffffff, 0x000000)
     /// The initials' four tones: background and letters (Initials.tone).

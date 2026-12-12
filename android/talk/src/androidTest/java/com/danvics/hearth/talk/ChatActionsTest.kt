@@ -42,10 +42,12 @@ class ChatActionsTest {
             compose.until("room-actions")
             Shots.shot("list-held")
             compose.onNodeWithTag("room-pin").performClick()
-            compose.until("pinned:Grace Bello")
+            compose.waitUntilAtLeastOneExists(
+                androidx.compose.ui.test.hasTestTag("row:Grace Bello") and androidx.compose.ui.test.hasStateDescription("pinned"), 10_000,
+            )
 
             // A message held: every action.
-            compose.onNodeWithTag("pinned:Ada Okafor").performClick()
+            compose.onNodeWithTag("row:Ada Okafor").performClick()
             compose.until("messages")
             compose.onNodeWithTag("field").performTextInput("Pin me")
             Shots.send(compose)
@@ -118,8 +120,8 @@ class ChatActionsTest {
     @Test
     fun detailsAndFind() {
         Shots.samples().use { Shots.guard("detailsAndFind") {
-            compose.until("pinned:Ada Okafor")
-            compose.onNodeWithTag("pinned:Ada Okafor").performClick()
+            compose.until("row:Ada Okafor")
+            compose.onNodeWithTag("row:Ada Okafor").performClick()
             compose.until("messages")
             // Find in chat: the field, the matches, a tap goes to one.
             compose.onNodeWithTag("find").performClick()
@@ -146,8 +148,8 @@ class ChatActionsTest {
     @Test
     fun sendLater() {
         Shots.samples().use { Shots.guard("sendLater") {
-            compose.until("pinned:Ada Okafor")
-            compose.onNodeWithTag("pinned:Ada Okafor").performClick()
+            compose.until("row:Ada Okafor")
+            compose.onNodeWithTag("row:Ada Okafor").performClick()
             compose.until("messages")
             compose.onNodeWithTag("field").performTextInput("Happy birthday!")
             compose.onNodeWithTag("send").performTouchInput { longClick() }

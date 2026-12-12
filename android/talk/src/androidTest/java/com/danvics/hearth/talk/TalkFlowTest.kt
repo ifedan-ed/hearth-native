@@ -42,8 +42,8 @@ class TalkFlowTest {
     @Test
     fun breakoutAndBoard() {
         Shots.samples(breakout = 2).use { Shots.guard("breakoutAndBoard") {
-            compose.until("pinned:Family")
-            compose.onNodeWithTag("pinned:Family").performClick()
+            compose.until("row:Family")
+            compose.onNodeWithTag("row:Family").performClick()
             compose.until("voice-call")
             compose.onNodeWithTag("voice-call").performClick()
             compose.until("call")
@@ -77,7 +77,7 @@ class TalkFlowTest {
             compose.onNodeWithTag("swipe-mute:Grace Bello").performClick()
 
             // The chat with Ada (pinned).
-            compose.onNodeWithTag("pinned:Ada Okafor").performClick()
+            compose.onNodeWithTag("row:Ada Okafor").performClick()
             compose.until("chat")
             compose.until("presence")
             // The chat's own column settled (on a phone the list has gone).
@@ -168,8 +168,8 @@ class TalkFlowTest {
     @Test
     fun groupCallGrid() {
         Shots.samples().use { Shots.guard("groupCallGrid") {
-            compose.until("pinned:Family")
-            compose.onNodeWithTag("pinned:Family").performClick()
+            compose.until("row:Family")
+            compose.onNodeWithTag("row:Family").performClick()
             compose.until("chat")
             compose.onNodeWithTag("video-call").performClick()
             compose.until("call-grid")

@@ -26,7 +26,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -49,6 +48,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -113,8 +114,14 @@ fun ChatListScreen(
                     }
                 }
             }
-            if (!ui.searching && ui.pinned.isNotEmpty()) {
-                item(key = "pinned") { PinnedRow(ui.pinned, pictures, onOpen) { holding = it } }
+            // The pinned chats first, as rows on a shaded ground with a pin
+            // (the Telegram-style list), then the others.
+            if (!ui.searching) {
+                items(ui.pinned, key = { "pin-${it.room.id}" }) { row ->
+                    SwipeRow(row.room, model) {
+                        RoomRowView(row, pictures, selected == row.room.id, onHold = { holding = row.room }) { onOpen(row.room) }
+                    }
+                }
             }
             if (ui.rows.isEmpty() && ui.pinned.isEmpty()) {
                 item(key = "empty") {
@@ -216,69 +223,41 @@ private fun SearchField(query: String, onQuery: (String) -> Unit, accountName: S
     }
 }
 
-/** The pinned chats: large photos with the first name under each and the
- *  unread count on the photo's shoulder. */
-@Composable
-@OptIn(ExperimentalFoundationApi::class)
-private fun PinnedRow(rows: List<RoomRow>, pictures: Pictures, onOpen: (Room) -> Unit, onHold: (Room) -> Unit) {
-    val c = talkColours
-    val spread = rows.size <= 3
-    LazyRow(
-        Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 20.dp),
-        contentPadding = PaddingValues(horizontal = 12.dp),
-        horizontalArrangement = if (spread) Arrangement.SpaceAround else Arrangement.spacedBy(4.dp),
-    ) {
-        items(rows, key = { "pin-${it.room.id}" }) { row ->
-            val r = row.room
-            // The photo is what is tapped, and its ripple stays inside its
-            // circle; nothing is drawn behind the tile at rest.
-            Column(
-                Modifier.width(if (spread) 120.dp else 100.dp).testTag("pinned:${r.name}"),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Box(Modifier.size(100.dp, 84.dp)) {
-                    Avatar(
-                        r.name, 84.dp, pictureKey(r), { pictures.of(r) },
-                        Modifier.align(Alignment.Center).clip(CircleShape).combinedClickable(onClick = { onOpen(r) }, onLongClick = { onHold(r) }),
-                    )
-                    if (r.unread > 0) {
-                        Badge(
-                            r.unread, r.muted,
-                            Modifier.align(Alignment.TopEnd).offset(x = (-6).dp, y = (-2).dp)
-                                .background(c.page, RoundedCornerShape(14.dp)).padding(3.dp),
-                        )
-                    }
-                }
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    row.shortName, fontSize = 13.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.2.sp, color = c.text,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
-    }
-}
-
 /** A row's tag for tests and tools: "row:<name>"; of two direct chats with
  *  one person, the Encrypted one's is "row:<name>:encrypted" (the Standard
  *  one keeps the plain name). */
 internal fun rowTag(r: Room): String = if (r.twin && !r.standard) "row:${r.name}:encrypted" else "row:${r.name}"
 
-/** One chat's row: photo, name, time, the last message, unread or muted. */
+/** One chat's row (the Telegram-style list): the photo with a green dot
+ *  while the person is online, the name with a muted mark, the time with
+ *  one's own ticks before it, two lines of the last message ("typing…" in
+ *  the accent), the unread badge (grey when muted) or a pinned chat's pin;
+ *  a pinned chat's row is faintly shaded, and a hairline runs under the
+ *  words. */
 @Composable
 @OptIn(ExperimentalFoundationApi::class)
 private fun RoomRowView(row: RoomRow, pictures: Pictures, selected: Boolean, onHold: () -> Unit, onClick: () -> Unit) {
     val c = talkColours
     val r = row.room
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 88.dp)
-            .background(if (selected) c.indicator else c.page)
-            .combinedClickable(onClick = onClick, onLongClick = onHold).padding(horizontal = 20.dp, vertical = 10.dp).testTag(rowTag(r)),
+        Modifier.fillMaxWidth().heightIn(min = 80.dp)
+            .background(if (selected) c.indicator else if (r.pinned) c.low else c.page)
+            .combinedClickable(onClick = onClick, onLongClick = onHold).padding(start = 12.dp).testTag(rowTag(r))
+            .semantics { if (r.pinned) stateDescription = "pinned" },
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Avatar(r.name, 56.dp, pictureKey(r), { pictures.of(r) })
-        Spacer(Modifier.width(16.dp))
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+        Box {
+            Avatar(r.name, 58.dp, pictureKey(r), { pictures.of(r) })
+            if (r.kind == RoomKind.Direct && r.online) {
+                Box(
+                    Modifier.align(Alignment.BottomEnd).size(14.dp).clip(CircleShape).background(c.page).padding(2.dp)
+                        .clip(CircleShape).background(com.danvics.hearth.talk.ui.hex("#2fb34a")).testTag("online:${r.name}"),
+                )
+            }
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+        Column(Modifier.padding(top = 9.dp, bottom = 9.dp, end = 16.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 // The name, and the kind's mark after it: a Standard
                 // room's always; an Encrypted one's when the person also
@@ -295,23 +274,33 @@ private fun RoomRowView(row: RoomRow, pictures: Pictures, selected: Boolean, onH
                         Spacer(Modifier.width(6.dp))
                         com.danvics.hearth.talk.ui.EncryptedMark(modifier = Modifier.testTag("encrypted:${r.name}"))
                     }
+                    if (r.muted) {
+                        Spacer(Modifier.width(6.dp))
+                        Icon(painterResource(R.drawable.ic_mute), stringResource(R.string.muted), Modifier.size(16.dp), tint = c.outline)
+                    }
                 }
                 row.time?.let {
                     Spacer(Modifier.width(8.dp))
-                    Text(whenText(it), fontSize = 12.5.sp, letterSpacing = 0.2.sp, color = if (r.unread > 0) c.accent else c.muted)
+                    val p = r.last
+                    if (p != null && p.own && (p.status == Status.Read || p.status == Status.Sent)) {
+                        Ticks(p.status, c.accent, height = 12.dp)
+                        Spacer(Modifier.width(4.dp))
+                    }
+                    Text(whenText(it), fontSize = 13.sp, letterSpacing = 0.2.sp, color = c.muted)
                 }
             }
-            Row(verticalAlignment = Alignment.Top) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
                 PreviewLine(r, Modifier.weight(1f))
-                if (r.muted) {
-                    Spacer(Modifier.width(6.dp))
-                    Icon(painterResource(R.drawable.ic_mute), stringResource(R.string.muted), Modifier.size(18.dp), tint = c.outline)
-                }
                 if (r.unread > 0) {
                     Spacer(Modifier.width(6.dp))
                     Badge(r.unread, r.muted)
+                } else if (r.pinned) {
+                    Spacer(Modifier.width(6.dp))
+                    Icon(painterResource(R.drawable.ic_pin), stringResource(R.string.pin), Modifier.size(18.dp), tint = c.outline)
                 }
             }
+        }
+        androidx.compose.material3.HorizontalDivider(color = c.divider, thickness = 0.5.dp)
         }
     }
 }
@@ -331,10 +320,10 @@ private fun PreviewLine(r: Room, modifier: Modifier) {
             when (p.status) {
                 Status.Sending -> Icon(painterResource(R.drawable.ic_clock), null, Modifier.size(16.dp), tint = c.muted)
                 is Status.Failed -> Icon(painterResource(R.drawable.ic_error), null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.error)
-                Status.Read -> Ticks(p.status, c.accent, height = 12.dp)
-                Status.Sent -> Ticks(p.status, c.muted, height = 12.dp)
+                // Sent and read: their ticks stand by the time.
+                Status.Read, Status.Sent -> Unit
             }
-            Spacer(Modifier.width(4.dp))
+            if (p.status is Status.Sending || p.status is Status.Failed) Spacer(Modifier.width(4.dp))
         }
         val icon = when (p.kind) {
             Kind.Voice -> R.drawable.ic_mic

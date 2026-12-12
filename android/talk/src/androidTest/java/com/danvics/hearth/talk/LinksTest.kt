@@ -46,8 +46,8 @@ class LinksTest {
     @Test
     fun linksInMessages() {
         Shots.samples().use { Shots.guard("linksInMessages") {
-            compose.until("pinned:Design team")
-            compose.onNodeWithTag("pinned:Design team").performClick()
+            compose.until("row:Design team")
+            compose.onNodeWithTag("row:Design team").performClick()
             compose.until("messages")
             compose.until("bubble:link-7")
             compose.untilStill("bubble:link-7")

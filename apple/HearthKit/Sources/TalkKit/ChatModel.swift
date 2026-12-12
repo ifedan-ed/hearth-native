@@ -236,7 +236,7 @@ public final class ChatModel {
             return
         }
         let reply = replyingTo?.key
-        let card = linkPreview.filter { text.contains($0.url) }
+        let card = linkPreview.flatMap { text.contains($0.url) ? $0 : nil }
         attempt {
             if let card {
                 _ = try talk.sendText(roomId: roomId, text: text, replyTo: reply, preview: card)
