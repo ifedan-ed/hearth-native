@@ -89,3 +89,91 @@ fn a_wildcard_keeps_its_slashes() {
     assert_eq!(segments("android/hearth 1.3.0-9.apk"), "android/hearth%201.3.0-9.apk");
     assert_eq!(segment("android/x"), "android%2Fx");
 }
+
+/// The front's page while Hearth restarts: no JSON, Retry-After as Nginx's.
+fn restarting(status: u16) -> ResponseTemplate {
+    ResponseTemplate::new(status)
+        .insert_header("Content-Type", "text/html; charset=utf-8")
+        .insert_header("Retry-After", "30")
+        .set_body_string("<html>Back in a minute.</html>")
+}
+
+/// A call made while Hearth restarts waits for it: two front pages, then
+/// Hearth's answer, which the call returns.
+#[tokio::test]
+async fn a_restart_is_waited_through() {
+    let server = MockServer::start().await;
+    Mock::given(path("/api/v1/auth/me")).respond_with(restarting(503)).up_to_n_times(1).mount(&server).await;
+    Mock::given(path("/api/v1/auth/me")).respond_with(restarting(502)).up_to_n_times(1).mount(&server).await;
+    Mock::given(path("/api/v1/auth/me"))
+        .respond_with(ResponseTemplate::new(401).set_body_json(serde_json::json!({"status": 401, "code": "unauthorized", "message": "m"})))
+        .mount(&server)
+        .await;
+    let c = Client::new(&server.uri(), &app()).unwrap();
+    assert_eq!(c.me().await.unwrap_err(), Error::SignedOut);
+    assert_eq!(server.received_requests().await.unwrap().len(), 3);
+}
+
+/// A front that keeps answering for Hearth is given up after every wait:
+/// the call's error is that answer's status, as before.
+#[tokio::test]
+async fn a_server_that_stays_down_is_said() {
+    let server = MockServer::start().await;
+    Mock::given(path("/api/v1/auth/me")).respond_with(restarting(503)).mount(&server).await;
+    let c = Client::new(&server.uri(), &app()).unwrap();
+    assert!(matches!(c.me().await.unwrap_err(), Error::Api { status: 503, .. }));
+    assert_eq!(server.received_requests().await.unwrap().len(), 1 + RESTART_WAITS.len());
+}
+
+/// Hearth's own 5xx (its JSON words) is its answer: sent once.
+#[tokio::test]
+async fn hearths_own_failure_is_not_repeated() {
+    let server = MockServer::start().await;
+    Mock::given(path("/api/v1/auth/me"))
+        .respond_with(ResponseTemplate::new(503).set_body_json(serde_json::json!({"status": 503, "code": "unavailable", "message": "busy"})))
+        .mount(&server)
+        .await;
+    let c = Client::new(&server.uri(), &app()).unwrap();
+    let e = c.me().await.unwrap_err();
+    assert!(matches!(e, Error::Api { status: 503, ref code, .. } if code == "unavailable"), "{e:?}");
+    assert_eq!(server.received_requests().await.unwrap().len(), 1);
+}
+
+/// Which answers are the front's: 502 and 503 for any call, 504 only for
+/// one that may be repeated; never one with Hearth's JSON, never a 500.
+#[test]
+fn the_fronts_answers() {
+    use reqwest::Method;
+    let page = Some("text/html");
+    assert!(front_answered(&Method::POST, 502, page));
+    assert!(front_answered(&Method::POST, 503, None));
+    assert!(front_answered(&Method::GET, 504, page));
+    assert!(!front_answered(&Method::POST, 504, page));
+    assert!(!front_answered(&Method::GET, 500, page));
+    assert!(!front_answered(&Method::GET, 503, Some("application/json")));
+    assert!(!front_answered(&Method::GET, 502, Some("application/problem+json")));
+    assert!(!front_answered(&Method::GET, 404, page));
+}
+
+/// A Copilot question sent while Hearth restarts: the stream opens once
+/// Hearth is back.
+#[tokio::test]
+async fn a_stream_opens_after_a_restart() {
+    let server = MockServer::start().await;
+    Mock::given(path("/api/v1/copilot/send")).respond_with(restarting(503)).up_to_n_times(2).mount(&server).await;
+    Mock::given(path("/api/v1/copilot/send"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .insert_header("Content-Type", "text/event-stream")
+                .set_body_string("event: done\ndata: {}\n\n"),
+        )
+        .mount(&server)
+        .await;
+    let c = Client::new(&server.uri(), &app()).unwrap();
+    let mut s = c
+        .open_stream(reqwest::Method::POST, "copilot/send", &[], &[], Some(serde_json::json!({"text": "q"})))
+        .await
+        .unwrap();
+    assert_eq!(s.next().await.unwrap().kind, "done");
+    assert_eq!(server.received_requests().await.unwrap().len(), 3);
+}

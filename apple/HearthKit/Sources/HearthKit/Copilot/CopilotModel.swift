@@ -124,6 +124,7 @@ public final class CopilotModel {
             prefs = try await core.refreshPrefs()
             folders = try await core.refreshFolders()
             offline = false
+            settled()
         } catch CoreError.Offline {
             offline = true
         } catch {
@@ -147,6 +148,7 @@ public final class CopilotModel {
         do {
             let fresh = try await core.refreshThread(id: id)
             if chat == id, !writing { show(fresh) }
+            settled()
         } catch CoreError.Offline {
             offline = true
         } catch {
@@ -410,6 +412,13 @@ public final class CopilotModel {
 
     /// The banner was acted on or dismissed.
     public func bannerSeen() { banner = nil }
+
+    /// Hearth answered a read again: a failure still told (a read while
+    /// Hearth restarted) is over, so its notice goes rather than outlive
+    /// the retry that succeeded.
+    private func settled() {
+        notice = nil
+    }
 
     func say(_ error: any Error) {
         if case .Offline? = error as? CoreError {

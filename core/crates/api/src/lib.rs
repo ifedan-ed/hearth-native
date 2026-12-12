@@ -273,7 +273,8 @@ impl Client {
     }
 
     /// Sends one request with the app's headers and token; records the
-    /// server's API version.
+    /// server's API version. Tried again while Hearth's front answers for
+    /// it ([`Client::send_through_restarts`]).
     async fn send(
         &self,
         method: reqwest::Method,
@@ -282,9 +283,34 @@ impl Client {
         headers: &[(&str, String)],
         body: Option<serde_json::Value>,
     ) -> Result<reqwest::Response, Error> {
-        let res = self.builder(method, path, query, headers, body)?.send().await.map_err(|_| Error::Offline)?;
-        self.note_api(res.headers());
-        Ok(res)
+        self.send_through_restarts(&method, || self.builder(method.clone(), path, query, headers, body.clone())).await
+    }
+
+    /// Sends the request `make` builds, and builds and sends it again,
+    /// after each of [`RESTART_WAITS`], while the answer is the front's
+    /// rather than Hearth's ([`front_answered`]): Hearth being replaced by
+    /// a deploy or restarting answers that way for a few seconds, and a
+    /// call that waits through it succeeds where it would have shown
+    /// "Hearth could not do this". The last such answer is returned as it
+    /// is (and becomes the call's error). Records the server's API version.
+    async fn send_through_restarts(
+        &self,
+        method: &reqwest::Method,
+        make: impl Fn() -> Result<reqwest::RequestBuilder, Error>,
+    ) -> Result<reqwest::Response, Error> {
+        let mut waits = RESTART_WAITS.iter();
+        loop {
+            let res = make()?.send().await.map_err(|_| Error::Offline)?;
+            self.note_api(res.headers());
+            let kind = res.headers().get(reqwest::header::CONTENT_TYPE).and_then(|v| v.to_str().ok());
+            if front_answered(method, res.status().as_u16(), kind)
+                && let Some(wait) = waits.next()
+            {
+                tokio::time::sleep(*wait).await;
+                continue;
+            }
+            return Ok(res);
+        }
     }
 
     /// One request with the app's headers, the token and a JSON body,
@@ -672,6 +698,43 @@ fn answer_headers(h: &reqwest::header::HeaderMap) -> Vec<(String, String)> {
         .iter()
         .filter_map(|n| h.get(*n).and_then(|v| v.to_str().ok()).map(|v| (n.to_string(), v.to_string())))
         .collect()
+}
+
+/// The waits between tries of a call the front answered for Hearth
+/// ([`Client::send_through_restarts`]): about 15 s in all, longer than
+/// Hearth's own restart takes behind the deploy's bridge, short enough
+/// that a server that is really down is said within the time a person
+/// waits for a tap's answer.
+#[cfg(not(test))]
+const RESTART_WAITS: [Duration; 5] = [
+    Duration::from_millis(500),
+    Duration::from_secs(1),
+    Duration::from_secs(2),
+    Duration::from_secs(4),
+    Duration::from_secs(8),
+];
+/// The tests' waits: the same number of tries, without the seconds.
+#[cfg(test)]
+const RESTART_WAITS: [Duration; 5] = [Duration::from_millis(5); 5];
+
+/// Whether an answer is the front's (the proxy before Hearth) and not
+/// Hearth's own: 502, 503 or 504 without Hearth's JSON words. Nginx and
+/// Kubernetes' ingress answer so (a page of their own, or nothing) while
+/// Hearth is replaced or restarting; the request never reached Hearth,
+/// so sending it again is safe. A 504 may mean Hearth got the request and
+/// was slow, so only a call that may be repeated (GET, PUT, DELETE) is
+/// sent again after one. Hearth's own 5xx (a model or a signer that did
+/// not answer, a scanner away) always carries JSON and is its answer,
+/// never repeated: a question may cost a model's turn.
+fn front_answered(method: &reqwest::Method, status: u16, content_type: Option<&str>) -> bool {
+    if content_type.is_some_and(|t| t.contains("json")) {
+        return false;
+    }
+    match status {
+        502 | 503 => true,
+        504 => method.is_idempotent(),
+        _ => false,
+    }
 }
 
 /// One answer read: a 2xx as T, anything else as Hearth's refusal.

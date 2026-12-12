@@ -62,17 +62,19 @@ impl Client {
         headers: &[(&str, String)],
         body: Option<serde_json::Value>,
     ) -> Result<EventStream, Error> {
+        // Sent again while Hearth restarts, as every call: the front's
+        // answer comes before the stream, so nothing was asked of Hearth.
         let res = self
-            .builder(method, path, query, headers, body)?
-            .header("Accept", "text/event-stream")
-            // An answer may take minutes (a long turn's tools): no total
-            // timeout, only the idle one while reading (Hearth's keepalive
-            // comes every 15 s).
-            .timeout(Duration::from_secs(24 * 3600))
-            .send()
-            .await
-            .map_err(|_| Error::Offline)?;
-        self.note_api(res.headers());
+            .send_through_restarts(&method, || {
+                Ok(self
+                    .builder(method.clone(), path, query, headers, body.clone())?
+                    .header("Accept", "text/event-stream")
+                    // An answer may take minutes (a long turn's tools): no
+                    // total timeout, only the idle one while reading
+                    // (Hearth's keepalive comes every 15 s).
+                    .timeout(Duration::from_secs(24 * 3600)))
+            })
+            .await?;
         let status = res.status().as_u16();
         if !(200..300).contains(&status) {
             let body = res.bytes().await.map_err(|_| Error::Offline)?;

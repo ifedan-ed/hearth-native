@@ -9,6 +9,7 @@ import com.danvics.hearth.core.CopilotSummaryRow
 import com.danvics.hearth.testCore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
@@ -178,9 +179,10 @@ class CopilotModelTest {
         }
     }
 
-    /** A chat whose read failed (Hearth restarting) shows nothing; a tap
-     *  on it again reads it again (it was a dead end: the chat counted as
-     *  open). */
+    /** A chat whose read failed (Hearth restarting) shows nothing and
+     *  says why; a tap on it again reads it again (it was a dead end: the
+     *  chat counted as open), and the failure's snackbar is told to go
+     *  once that read succeeds (it outlived the retry). */
     @Test
     fun aChatWhoseReadFailedIsReadAgainOnATap() = runBlocking {
         StandIn().use { s ->
@@ -188,14 +190,26 @@ class CopilotModelTest {
             core.signIn("demo", "demo")
             val m = onMain { CopilotModel(core.copilot()) }
             until { onMain { m.chats.size } == 3 }
+            val told = mutableListOf<String>()
+            var settled = 0
+            val watching = launch(Dispatchers.Main) {
+                launch { m.problem.collect { told += it } }
+                m.settled.collect { settled++ }
+            }
             s.post("/standin/copilot", """{"unavailable":1}""")
             onMain { m.open(994) }
-            // The failed read: still the chat open, and nothing shown.
-            delay(1_000)
+            // The failed read: still the chat open, nothing shown, and why.
+            until { onMain { told.isNotEmpty() } }
             assertEquals(994L, onMain { m.chat })
             assertTrue(onMain { m.turns.isEmpty() })
+            assertEquals(0, onMain { settled })
             onMain { m.open(994) }
-            until { onMain { m.turns.isNotEmpty() } }
+            until { onMain { m.turns.isNotEmpty() && settled == 1 } }
+            // Settled once: a later read with nothing told says nothing.
+            onMain { m.refresh() }
+            delay(500)
+            assertEquals(1, onMain { settled })
+            watching.cancel()
         }
     }
 }

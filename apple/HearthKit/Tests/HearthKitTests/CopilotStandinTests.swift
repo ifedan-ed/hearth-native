@@ -165,7 +165,8 @@ struct CopilotStandinTests {
 
     /// A chat whose read failed (Hearth restarting) shows nothing and
     /// says why; a tap on it again reads it again (it was a dead end: the
-    /// chat counted as open).
+    /// chat counted as open), and the notice goes once that read succeeds
+    /// (it outlived the retry).
     @Test func aChatWhoseReadFailedIsReadAgainOnATap() async throws {
         let (_, copilot, run) = try await signedIn()
         defer { run.cancel() }
@@ -180,7 +181,6 @@ struct CopilotStandinTests {
         #expect(copilot.chat == id)
         #expect(copilot.turns.isEmpty)
         #expect(copilot.notice != nil)
-        copilot.noticeSeen()
         await copilot.open(id)
         #expect(!copilot.turns.isEmpty)
         #expect(copilot.notice == nil)
