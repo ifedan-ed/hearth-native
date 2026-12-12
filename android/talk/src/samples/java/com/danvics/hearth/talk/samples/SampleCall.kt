@@ -15,6 +15,7 @@ import com.danvics.hearth.talk.call.CallVideo
 import com.danvics.hearth.talk.model.CallJoin
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 
@@ -33,6 +34,9 @@ class SampleCall(
     private val context: Context,
     private val breakout: Int = 0,
     private val group: (roomId: Long) -> Boolean = { false },
+    /** A direct call's other side joins after this long (ms): 0 at once;
+     *  longer lets the caller's Calling and ringback be seen (TalkFlowTest). */
+    private val answerAfterMs: Long = 0,
 ) : CallEngine, CallVideo {
     private val remote = MutableStateFlow(false)
     override val remoteVideo: StateFlow<Boolean> = remote
@@ -44,6 +48,7 @@ class SampleCall(
     private var video = false
     private var bytes = 0L
     override var onLost: () -> Unit = {}
+    private var answering: kotlinx.coroutines.Job? = null
 
     override suspend fun connect(join: CallJoin, video: Boolean) {
         this.video = video
@@ -58,6 +63,14 @@ class SampleCall(
             )
         } else {
             emptyList()
+        }
+        // A direct call's other side answers (at once, or after a while:
+        // the caller is Calling and hears the ringback meanwhile).
+        if (!group(join.roomId)) {
+            answering = kotlinx.coroutines.MainScope().launch {
+                kotlinx.coroutines.delay(answerAfterMs)
+                others.value = listOf(CallPerson("ada", "Ada Okafor", video = video))
+            }
         }
         if (breakout > 0) packets.emit(CallPacket(CallTopic.BREAKOUTS, """{"v":1}""".toByteArray(), false))
     }
@@ -78,6 +91,7 @@ class SampleCall(
     override fun setSpeaker(on: Boolean) = Unit
     override fun rekey(key: ByteArray, index: Int) = Unit
     override suspend fun leave() {
+        answering?.cancel()
         remote.value = false
         others.value = emptyList()
     }

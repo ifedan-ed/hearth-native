@@ -186,7 +186,7 @@ fun CaptureSheet(
         draft = draft.copy(voice = wav, transcript = "")
         transcribing = true
         scope.launch {
-            val words = Transcriber.transcribe(context, wav)
+            val words = com.danvics.hearth.platform.OnDeviceSpeech.words(context, wav)
             if (draft.voice == wav) draft = draft.copy(transcript = words)
             transcribing = false
         }

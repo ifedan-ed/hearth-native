@@ -1,54 +1,67 @@
-// Hearth Talk's colours (docs/design.md, Hearth Talk): the chat's plain
-// ground and its bubbles, the badges, the initials' tones, the glass of
-// the floating buttons. The accent is the account's (HearthColours), and
-// one's own bubble is a tint of it, so an organisation's colour repaints
-// the chat; everything else is written here once and read by every Talk
-// view.
+// Hearth Talk's colours (docs/design.md, Hearth Talk; the Telegram-style
+// look Maintainer approved on 2026-12-12): the chat's wallpaper, solid bubbles
+// (one's own in the accent, white text on it), solid bars above and below,
+// the badges, the initials' tones. The accent is the account's
+// (HearthColours), so an organisation's colour repaints one's bubbles;
+// everything else is written here once and read by every Talk view.
 
 import HearthKit
 import SwiftUI
 
 enum TalkTheme {
-    /// The chat's ground: plain, one quiet step off the bubbles' surface
-    /// (the fill token in light, the page in dark).
-    static let ground = themed(0xf5f5f5, 0x141414)
+    /// The wallpaper's ground (under its washes and doodles, ChatWallpaper).
+    static let ground = themed(0xd6e6e9, 0x0d171f)
+    /// The wallpaper's soft washes, light and dark.
+    static let washes: [Color] = [themed(0xd8ecf3, 0x13283a), themed(0xcfe7de, 0x11292a), themed(0xe6ead3, 0x1a2133),
+                                  themed(0xcddff0, 0x0d171f)]
+    /// The wallpaper's doodles.
+    static let doodle = Color(themedRGB(0x184656, 0xa0d2eb)).opacity(0.13)
 
-    /// One's own bubble: the accent, mostly white in light and nearly
-    /// half black in dark, so the text on it is the page's own text.
+    /// One's own bubble: the accent, solid (a little deeper in dark), with
+    /// white words on it.
     static func own(_ accent: Color, _ scheme: ColorScheme) -> Color {
-        scheme == .dark ? accent.mix(with: .black, by: 0.45) : accent.mix(with: .white, by: 0.82)
+        scheme == .dark ? accent.mix(with: .black, by: 0.3) : accent
     }
-    static let ownText = themed(0x242424, 0xffffff)
-    static let ownMeta = Color(themedRGB(0x242424, 0xffffff)).opacity(0.58)
+    static let ownText = Color.white
+    static let ownMeta = Color.white.opacity(0.78)
     /// What marks something inside one's own bubble (a quote's bar and
-    /// name, read ticks, a played bar): the accent on the light tint,
-    /// white on the dark one, where the accent would not read.
-    static func ownMark(_ accent: Color, _ scheme: ColorScheme) -> Color {
-        scheme == .dark ? .white : accent
-    }
+    /// name, read ticks, a played bar): white on the accent.
+    static func ownMark(_ accent: Color, _ scheme: ColorScheme) -> Color { .white }
     /// The others' bubbles: the surface.
-    static let other = themed(0xffffff, 0x292929)
-    static let otherText = themed(0x242424, 0xffffff)
-    static let otherMeta = Color(themedRGB(0x242424, 0xffffff)).opacity(0.5)
+    static let other = themed(0xffffff, 0x262628)
+    static let otherText = themed(0x1a1a1a, 0xffffff)
+    static let otherMeta = Color(themedRGB(0x000000, 0xffffff)).opacity(0.45)
     /// A quote, a card or code inside a bubble: a wash of the text's colour.
-    static let quoteOwn = Color(themedRGB(0x000000, 0xffffff)).opacity(0.07)
+    static let quoteOwn = Color.white.opacity(0.16)
     static let quoteOther = Color(themedRGB(0x000000, 0xffffff)).opacity(0.06)
     /// A hairline inside a bubble (a rule, a table's lines).
     static let line = Color(themedRGB(0x000000, 0xffffff)).opacity(0.16)
-    /// A day's pill on the ground, and its words.
-    static let dayFill = Color(themedRGB(0x000000, 0xffffff)).opacity(0.07)
+    /// A day's pill on the wallpaper (also a sticker's time), and its words.
+    static let dayFill = Color(themedRGB(0x1c4054, 0x000000)).opacity(0.36)
     /// A voice note's bars, not yet played.
     static let waveOther = themed(0xb4bcc6, 0x5d6470)
-    static let waveOwn = Color(themedRGB(0x242424, 0xffffff)).opacity(0.3)
+    static let waveOwn = Color.white.opacity(0.45)
     /// The reaction chip and the ring of ground around it.
     static let reaction = themed(0xffffff, 0x2a2b2f)
     static let reactionRing = themed(0xf5f5f5, 0x141414)
     /// The day's name in its pill.
-    static let day = Color(themedRGB(0x3c3c43, 0xebebf5)).opacity(0.75)
+    static let day = Color.white
     /// A muted chat's badge.
     static let mutedBadge = themed(0xaeaeb2, 0x636366)
-    /// The wash under the chat's floating top: the ground at 92%.
-    static let edge = Color(themedRGB(0xf5f5f5, 0x141414)).opacity(0.92)
+    /// The solid bars above and below a chat (no glass) and their hairline.
+    static let bar = themed(0xf7f7f7, 0x1c1c1d)
+    static let hair = Color(themedRGB(0x3c3c43, 0x545458)).opacity(0.35)
+    /// The composer's field and its edge.
+    static let field = themed(0xffffff, 0x060606)
+    static let fieldEdge = themed(0xd6d6db, 0x38383a)
+    /// Discard and the recording's dot.
+    static let danger = themed(0xe0383e, 0xff453a)
+    /// Senders' names in a group: one colour per person (by id).
+    static func name(_ id: Int64) -> Color {
+        let names: [(UInt32, UInt32)] = [(0xd0620f, 0xf2994a), (0x2f8a3d, 0x6fcf7a), (0x8a4fc8, 0xc39bf2), (0x1f7ab8, 0x5cb3e3)]
+        let p = names[Int(id.magnitude % UInt64(names.count))]
+        return themed(p.0, p.1)
+    }
     /// The list's page.
     static let page = themed(0xffffff, 0x000000)
     /// The initials' four tones: background and letters (Initials.tone).
@@ -71,9 +84,10 @@ enum TalkTheme {
 }
 
 extension View {
-    /// A Liquid Glass circle or capsule behind a floating control (the
-    /// iPhone's buttons over the content in direction B).
-    func glass<S: Shape>(_ shape: S) -> some View {
-        glassEffect(.regular.interactive(), in: shape)
+    /// A solid surface behind a control or a strip over the chat (the
+    /// Telegram-style look: no glass), with a hairline of its own.
+    func chrome<S: Shape>(_ shape: S) -> some View {
+        background(TalkTheme.bar, in: shape)
+            .overlay(shape.stroke(TalkTheme.hair, lineWidth: 0.5))
     }
 }

@@ -61,6 +61,10 @@ final class VoiceRecorder {
     private(set) var recording = false
     /// Since the press, for the clock over the bar.
     private(set) var started: Date?
+    /// Paused (the locked bar's pause): the clock and the levels stand.
+    private(set) var paused = false
+    /// The latest levels (0 to 1), for the live waveform of the locked bar.
+    private(set) var recent: [Double] = []
     @ObservationIgnored private var recorder: AVAudioRecorder?
     @ObservationIgnored private var levels: [Float] = []
     @ObservationIgnored private var sampler: Task<Void, Never>?
@@ -97,6 +101,16 @@ final class VoiceRecorder {
         }
     }
 
+    /// The length recorded so far (pauses left out).
+    var elapsed: TimeInterval { recorder?.currentTime ?? 0 }
+
+    /// Pauses or goes on (a locked recording).
+    func togglePause() {
+        guard let r = recorder else { return }
+        if paused { r.record() } else { r.pause() }
+        paused.toggle()
+    }
+
     /// Stops; nil when it was too short to send (under half a second) or
     /// `discard` (the press slid away).
     func stop(discard: Bool = false) -> Note? {
@@ -106,6 +120,8 @@ final class VoiceRecorder {
         r.stop()
         recorder = nil
         recording = false
+        paused = false
+        recent = []
         started = nil
         guard !discard, duration >= 0.5 else {
             try? FileManager.default.removeItem(at: r.url)
@@ -118,7 +134,13 @@ final class VoiceRecorder {
         sampler = Task { [weak self] in
             while let self, let r = self.recorder, !Task.isCancelled {
                 r.updateMeters()
-                self.levels.append(r.averagePower(forChannel: 0))
+                guard !self.paused else {
+                    try? await Task.sleep(for: .milliseconds(50))
+                    continue
+                }
+                let level = r.averagePower(forChannel: 0)
+                self.levels.append(level)
+                self.recent = Array((self.recent + [Double(max(0, min(1, (level + 50) / 50)))]).suffix(40))
                 try? await Task.sleep(for: .milliseconds(50))
             }
         }

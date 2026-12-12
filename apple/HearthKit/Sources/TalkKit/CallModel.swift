@@ -99,6 +99,21 @@ public final class CallModel {
     /// The whiteboard of the room this device is in (nil while nobody has
     /// opened or drawn on it).
     public private(set) var board: BoardScene?
+    /// Started here (not answered): the caller hears the ringback.
+    public private(set) var outgoing = false
+    /// The ring is over: answered, or unanswered for ``ringFor``.
+    public private(set) var ringOver = false
+    /// How long a call started here rings before it counts as unanswered
+    /// (the web's RING_FOR, as an incoming call's ring here).
+    @ObservationIgnored public var ringFor: Duration = .seconds(45)
+    /// A direct chat's call ends by itself when nobody answers within
+    /// ``ringFor``, as the web's; a group's stays open for whoever comes.
+    @ObservationIgnored public var endsUnanswered = false
+    @ObservationIgnored private var ringTimer: Task<Void, Never>?
+
+    /// The caller's ringback tone plays: a call started here, connected,
+    /// that nobody has joined yet and that has not rung out.
+    public var ringing: Bool { outgoing && phase == .calling && !ringOver }
 
     @ObservationIgnored private let talk: any TalkService
     @ObservationIgnored private let media: any CallMedia
@@ -127,8 +142,9 @@ public final class CallModel {
         media.received = { [weak self] topic, data, fromSomeone in self?.received(topic, data, fromSomeone: fromSomeone) }
     }
 
-    /// Starts a new call in the chat.
+    /// Starts a new call in the chat: it rings until someone joins.
     public func start() async {
+        outgoing = true
         await join { [talk, roomId, camera] in try await talk.startCall(roomId: roomId, video: camera) }
     }
 
@@ -198,6 +214,7 @@ public final class CallModel {
             try await media.connect(join, microphone: !muted, camera: camera)
             media.setSpeaker(speaker)
             if phase == .connecting { phase = .calling }
+            if outgoing && !ringOver { ringOut() }
             watching = Task { [weak self] in
                 while !Task.isCancelled {
                     do {
@@ -281,7 +298,14 @@ public final class CallModel {
         case .remote(let present, let video):
             remoteVideo = present && video
             if present, case .active = phase { return }
-            if present { phase = .active(since: now()) } else if case .active = phase { phase = .calling }
+            if present {
+                phase = .active(since: now())
+                // Answered: the ring is over, even if they leave again.
+                ringOver = true
+                ringTimer?.cancel()
+            } else if case .active = phase {
+                phase = .calling
+            }
         case .disconnected:
             // Lost, not hung up: the call may go on for the others or on
             // the person's other device, so Hearth is told nothing.
@@ -309,12 +333,28 @@ public final class CallModel {
         if reconnecting != on { reconnecting = on }
     }
 
+    /// The ring's own end: after ``ringFor`` with nobody in, the tone
+    /// stops, and a direct chat's call ends ("No answer").
+    private func ringOut() {
+        ringTimer?.cancel()
+        ringTimer = Task { [weak self, ringFor] in
+            try? await Task.sleep(for: ringFor)
+            guard !Task.isCancelled, let self, self.phase == .calling, !self.ringOver else { return }
+            self.ringOver = true
+            if self.endsUnanswered {
+                self.error = "No answer"
+                await self.hangUp()
+            }
+        }
+    }
+
     /// The call is over here: no more sampling, nothing said, no breakout
     /// timer.
     private func stopWatching() {
         watching?.cancel()
         watching = nil
         timer?.cancel()
+        ringTimer?.cancel()
         phase = .ended
         reconnecting = false
     }

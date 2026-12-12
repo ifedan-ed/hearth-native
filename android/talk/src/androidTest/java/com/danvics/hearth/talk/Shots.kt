@@ -27,10 +27,11 @@ object Shots {
     private val prefix: String get() = args.getString("shots") ?: "shot"
 
     /** Hearth Talk over the sample chats (no Hearth). */
-    fun samples(breakout: Int = 0): ActivityScenario<TalkActivity> {
+    fun samples(breakout: Int = 0, answerAfterMs: Long = 0): ActivityScenario<TalkActivity> {
         val ctx = instrumentation.targetContext
         return ActivityScenario.launch(
-            Intent(ctx, TalkActivity::class.java).putExtra("hearth.talk.samples", true).putExtra("hearth.talk.samples.breakout", breakout),
+            Intent(ctx, TalkActivity::class.java).putExtra("hearth.talk.samples", true).putExtra("hearth.talk.samples.breakout", breakout)
+                .putExtra("hearth.talk.samples.answerAfter", answerAfterMs),
         )
     }
 

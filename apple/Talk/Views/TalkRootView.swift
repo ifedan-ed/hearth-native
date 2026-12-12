@@ -40,7 +40,7 @@ struct TalkRootView: View {
             if let notice = app.notice {
                 Text(notice)
                     .padding(12)
-                    .glass(Capsule())
+                    .chrome(Capsule())
                     .padding(.bottom, 90)
                     .accessibilityIdentifier("notice")
                     .task {

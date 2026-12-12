@@ -14,11 +14,12 @@ import com.danvics.hearth.core.paletteOf
 import com.danvics.hearth.ui.HearthTheme
 
 /**
- * Hearth Talk's look (docs/design.md, Hearth Talk): Hearth's theme (type,
- * corners, the account's accent through the core's paletteOf) with
- * Material 3's tonal neutrals and the chat's own colours: the plain
- * ground, one's own bubbles in a tint of the accent, the others' on the
- * surface. Every colour that follows the accent is derived from the
+ * Hearth Talk's look (docs/design.md, Hearth Talk; the Telegram-style look
+ * Maintainer approved on 2026-12-12): Hearth's theme (type, corners, the
+ * account's accent through the core's paletteOf) with Material 3's tonal
+ * neutrals and the chat's own colours: a wallpaper behind the chat, a
+ * solid header in the accent (light) or the bar's dark, one's own bubbles
+ * solid in the accent with white words, the others' on the surface. Every colour that follows the accent is derived from the
  * account's palette, so an organisation's colour repaints Talk as it
  * repaints Hearth.
  */
@@ -71,11 +72,22 @@ data class TalkColours(
     val indicator: Color,
     val onIndicator: Color,
     val mutedBadge: Color,
-    /** The chat's ground: plain, one quiet step off the bubbles' surface. */
+    /** The wallpaper's ground, its soft washes and its doodles. */
     val ground: Color,
-    /** The chat's header: the ground, solid. */
+    val washes: List<Color>,
+    val doodle: Color,
+    /** The chat's header: solid (the accent in light, the bar in dark), and its words. */
     val header: Color,
-    /** One's own bubble: a tint of the accent, the page's text on it. */
+    val onHeader: Color,
+    val onHeaderMuted: Color,
+    /** The composer's solid bar and its field. */
+    val bar: Color,
+    val field: Color,
+    /** Discard and the recording's dot. */
+    val danger: Color,
+    /** Senders' names in a group: one colour per person. */
+    val names: List<Color>,
+    /** One's own bubble: the accent, solid, white words on it. */
     val own: Color,
     val ownText: Color,
     val ownMeta: Color,
@@ -129,15 +141,19 @@ fun talkColours(dark: Boolean, brand: Color, accent: Color, darkAccent: Color): 
             soft = lerp(fill, Color.White, 0.82f), onSoft = lerp(fill, Color.Black, 0.72f),
             indicator = lerp(fill, Color.White, 0.84f), onIndicator = lerp(fill, Color.Black, 0.8f),
             mutedBadge = hex("#8b9198"),
-            ground = hex("#f2f4f6"), header = hex("#f2f4f6"),
-            own = lerp(fill, Color.White, 0.82f),
-            ownText = hex("#191c1e"), ownMeta = hex("#191c1e").copy(alpha = 0.58f), ownMark = accent,
-            other = hex("#ffffff"), otherText = hex("#191c1e"), otherMeta = hex("#191c1e").copy(alpha = 0.5f),
-            quoteOwn = Color.Black.copy(alpha = 0.07f), quoteOther = Color.Black.copy(alpha = 0.06f),
+            ground = hex("#d6e6e9"), washes = listOf(hex("#d8ecf3"), hex("#cfe7de"), hex("#e6ead3"), hex("#cddff0")),
+            doodle = hex("#184656").copy(alpha = 0.14f),
+            header = fill, onHeader = Color.White, onHeaderMuted = Color.White.copy(alpha = 0.78f),
+            bar = hex("#ffffff"), field = hex("#ffffff"), danger = hex("#e0383e"),
+            names = listOf(hex("#d0620f"), hex("#2f8a3d"), hex("#8a4fc8"), hex("#1f7ab8")),
+            own = fill,
+            ownText = Color.White, ownMeta = Color.White.copy(alpha = 0.78f), ownMark = Color.White,
+            other = hex("#ffffff"), otherText = hex("#1a1a1a"), otherMeta = Color.Black.copy(alpha = 0.45f),
+            quoteOwn = Color.White.copy(alpha = 0.16f), quoteOther = Color.Black.copy(alpha = 0.06f),
             line = Color.Black.copy(alpha = 0.16f),
-            waveOwn = hex("#191c1e").copy(alpha = 0.3f), wave = hex("#b4bcc6"), wavePlayed = fill,
-            reaction = hex("#ffffff"), reactionRing = hex("#f2f4f6"),
-            dayFill = Color.Black.copy(alpha = 0.07f), dayText = hex("#3c3c43").copy(alpha = 0.75f),
+            waveOwn = Color.White.copy(alpha = 0.45f), wave = hex("#b4bcc6"), wavePlayed = fill,
+            reaction = hex("#ffffff"), reactionRing = hex("#d6e6e9"),
+            dayFill = hex("#1c4054").copy(alpha = 0.36f), dayText = Color.White,
             tones = listOf(
                 hex("#dbe8f5") to hex("#1d4f7a"), hex("#e3e0f2") to hex("#4a3d7a"),
                 hex("#d8ece6") to hex("#255a4a"), hex("#f2e4d6") to hex("#7a4a1d"),
@@ -153,15 +169,19 @@ fun talkColours(dark: Boolean, brand: Color, accent: Color, darkAccent: Color): 
             soft = lerp(brand, Color.Black, 0.38f), onSoft = lerp(darkAccent, Color.White, 0.78f),
             indicator = hex("#34404d"), onIndicator = hex("#d7e3f7"),
             mutedBadge = hex("#5b6168"),
-            ground = hex("#111416"), header = hex("#111416"),
-            own = lerp(darkAccent, Color.Black, 0.45f),
-            ownText = Color.White, ownMeta = Color.White.copy(alpha = 0.58f), ownMark = Color.White,
-            other = hex("#272a2d"), otherText = Color.White, otherMeta = Color.White.copy(alpha = 0.5f),
-            quoteOwn = Color.White.copy(alpha = 0.07f), quoteOther = Color.White.copy(alpha = 0.06f),
+            ground = hex("#0d171f"), washes = listOf(hex("#13283a"), hex("#11292a"), hex("#1a2133"), hex("#0d171f")),
+            doodle = hex("#a0d2eb").copy(alpha = 0.075f),
+            header = hex("#1c2732"), onHeader = Color.White, onHeaderMuted = hex("#8b9aa8"),
+            bar = hex("#1c2732"), field = hex("#1c2732"), danger = hex("#ff453a"),
+            names = listOf(hex("#f2994a"), hex("#6fcf7a"), hex("#c39bf2"), hex("#5cb3e3")),
+            own = lerp(darkAccent, Color.Black, 0.35f),
+            ownText = Color.White, ownMeta = Color.White.copy(alpha = 0.66f), ownMark = Color.White,
+            other = hex("#1f2c38"), otherText = Color.White, otherMeta = Color.White.copy(alpha = 0.45f),
+            quoteOwn = Color.White.copy(alpha = 0.12f), quoteOther = Color.White.copy(alpha = 0.06f),
             line = Color.White.copy(alpha = 0.16f),
-            waveOwn = Color.White.copy(alpha = 0.3f), wave = hex("#5d6470"), wavePlayed = darkAccent,
-            reaction = hex("#2a2b2f"), reactionRing = hex("#111416"),
-            dayFill = Color.White.copy(alpha = 0.07f), dayText = hex("#ebebf5").copy(alpha = 0.75f),
+            waveOwn = Color.White.copy(alpha = 0.45f), wave = hex("#5d6470"), wavePlayed = darkAccent,
+            reaction = hex("#1f2c38"), reactionRing = hex("#0d171f"),
+            dayFill = Color.Black.copy(alpha = 0.42f), dayText = Color.White,
             tones = listOf(
                 hex("#1d3a55") to hex("#cfe3f6"), hex("#33304f") to hex("#ddd8f6"),
                 hex("#1f3f36") to hex("#cfeee3"), hex("#4a3626") to hex("#f6e1cc"),

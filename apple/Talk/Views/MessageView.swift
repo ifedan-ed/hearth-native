@@ -37,6 +37,12 @@ struct MessageView: View {
     let openMedia: (ChatMessage) -> Void
     /// An emoji given (or taken back) on this message: a poll's vote.
     let react: (String) -> Void
+    /// A voice note's words as this device recognised them, and whether
+    /// it is recognising them now.
+    var words: String? = nil
+    var transcribing = false
+    /// Transcribe, where this device recognises speech on the device.
+    var transcribe: (() -> Void)? = nil
     @Environment(TalkAppModel.self) private var app
     @Environment(\.colours) private var colours
     @Environment(\.colorScheme) private var scheme
@@ -111,11 +117,22 @@ struct MessageView: View {
         case .photo(_, let caption), .video(_, let caption):
             photo
             if !caption.isEmpty { bubble { words(item.blocks) } }
-        case .sticker, .gif, .xkcd:
+        case .sticker, .xkcd:
             sticker
+        case .gif(_, let w, let h, _):
+            gif(width: w, height: h)
         case .voice(_, let duration, let waveform):
             bubble(padding: EdgeInsets(top: 7, leading: 7, bottom: 7, trailing: 12)) {
-                VoiceNote(roomId: roomId, key: message.key, duration: duration, waveform: waveform, own: own) { meta }
+                VoiceNote(roomId: roomId, key: message.key, duration: duration, waveform: waveform, own: own,
+                          transcribe: transcribe, transcribing: transcribing) { meta }
+                if let words {
+                    Rectangle().fill(own ? TalkTheme.ownMeta.opacity(0.4) : TalkTheme.line).frame(height: 0.5).fillsColumn()
+                    Text(words.isEmpty ? "No words heard" : words)
+                        .font(.body)
+                        .italic(words.isEmpty)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("transcript.\(message.key)")
+                }
             }
         case .notice(let text):
             Text(text)
@@ -136,7 +153,12 @@ struct MessageView: View {
                 CallLine(video: video, own: own) { meta }
             }
         case .text:
-            bubble { words(item.blocks, italic: message.refused) }
+            bubble {
+                words(item.blocks, italic: message.refused)
+                if let card = message.preview {
+                    LinkCardView(card: card, roomId: roomId, key: message.key, own: own).fillsColumn()
+                }
+            }
         default:
             bubble { words(Self.plain(message.summary)) }
         }
@@ -155,9 +177,16 @@ struct MessageView: View {
             if item.showsName {
                 Text(message.senderName)
                     .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(TalkTheme.tone(Initials.tone(id: message.senderId)).1)
+                    .foregroundStyle(TalkTheme.name(message.senderId))
                     .lineLimit(1)
                     .accessibilityIdentifier("sender.\(message.key)")
+            }
+            if let from = message.forwardedFrom {
+                (Text("Forwarded from ") + Text(from).fontWeight(.semibold))
+                    .font(.subheadline)
+                    .foregroundStyle(own ? TalkTheme.ownText : Color(colours.accent))
+                    .lineLimit(1)
+                    .accessibilityIdentifier("forwarded.\(message.key)")
             }
             if let quote = message.replyTo {
                 QuoteView(quote: quote, quoted: quoted, roomId: roomId, own: own).fillsColumn()
@@ -224,16 +253,48 @@ struct MessageView: View {
         .accessibilityLabel("Photo")
     }
 
+    /// A sticker or comic drawn large, no bubble, its time on a pill.
     private var sticker: some View {
         Button { openMedia(message) } label: {
             AttachmentImage(roomId: roomId, key: message.key, fill: false)
                 .frame(width: stickerSide, height: stickerSide)
+                .overlay(alignment: .bottomTrailing) { pill(meta) }
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .ignore)
         .accessibilityAddTraits(.isButton)
         .accessibilityLabel("Sticker")
         .accessibilityIdentifier("sticker.\(message.key)")
+    }
+
+    /// A GIF: its own proportions within a photo's width, rounded, the
+    /// GIF mark at its top and the time at its foot.
+    private func gif(width w: UInt32, height h: UInt32) -> some View {
+        let ratio = w > 0 && h > 0 ? CGFloat(h) / CGFloat(w) : 0.75
+        let width = photoSide * 1.1
+        return Button { openMedia(message) } label: {
+            AttachmentImage(roomId: roomId, key: message.key, fill: true)
+                .frame(width: width, height: width * min(max(ratio, 0.4), 1.6))
+                .clipShape(RoundedRectangle(cornerRadius: BubbleShape.radius, style: .continuous))
+                .overlay(alignment: .topLeading) { pill(Text("GIF").font(.caption.weight(.bold))).padding(2) }
+                .overlay(alignment: .bottomTrailing) { pill(meta) }
+        }
+        .buttonStyle(.plain)
+        .padding(own ? .trailing : .leading, BubbleShape.tailWidth)
+        .accessibilityElement(children: .ignore)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityLabel("GIF")
+        .accessibilityIdentifier("sticker.\(message.key)")
+    }
+
+    /// Words on a dark pill over a picture (a time, the GIF mark).
+    private func pill(_ content: some View) -> some View {
+        content
+            .foregroundStyle(.white)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3)
+            .background(TalkTheme.dayFill, in: Capsule())
+            .padding(6)
     }
 }
 
@@ -462,6 +523,9 @@ struct VoiceNote<Meta: View>: View {
     let duration: Int64
     let waveform: [UInt8]
     let own: Bool
+    /// Transcribe (on this device), where it is offered.
+    let transcribe: (() -> Void)?
+    let transcribing: Bool
     @ViewBuilder let meta: () -> Meta
     @Environment(TalkAppModel.self) private var app
     @Environment(\.colours) private var colours
@@ -489,6 +553,19 @@ struct VoiceNote<Meta: View>: View {
                 .lineLimit(1)
                 .fixedSize()
                 .foregroundStyle(own ? TalkTheme.ownMeta : TalkTheme.otherMeta)
+            if transcribing {
+                ProgressView().controlSize(.small).accessibilityIdentifier("voice.transcribing")
+            } else if let transcribe {
+                Button(action: transcribe) {
+                    HearthIcon(name: "ic_text_words", size: 18)
+                        .frame(width: 30, height: 30)
+                        .background((own ? Color.white : Color(colours.accent)).opacity(0.16), in: RoundedRectangle(cornerRadius: 8))
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(own ? .white : Color(colours.accent))
+                .accessibilityLabel("Transcribe")
+                .accessibilityIdentifier("voice.transcribe")
+            }
             meta().padding(.leading, 4)
         }
     }
@@ -497,5 +574,56 @@ struct VoiceNote<Meta: View>: View {
         if player.playing { player.pause(); return }
         guard let url = try? await app.talk?.attachment(roomId: roomId, key: key) else { return }
         player.play(url)
+    }
+}
+
+/// A link's card inside its bubble (the Telegram-style look): a bar in
+/// the accent, the site's name, the title, the description and the
+/// page's picture, as the sender's device read them. A tap opens the
+/// link the chat's way.
+struct LinkCardView: View {
+    let card: LinkCard
+    let roomId: Int64
+    let key: String
+    let own: Bool
+    @Environment(TalkAppModel.self) private var app
+    @Environment(\.colours) private var colours
+    @Environment(\.openURL) private var openURL
+    @State private var picture: URL?
+
+    var body: some View {
+        Button { if let u = URL(string: card.url) { openURL(u) } } label: {
+            HStack(spacing: 0) {
+                Rectangle().fill(own ? Color.white : Color(colours.accent)).frame(width: 3)
+                VStack(alignment: .leading, spacing: 2) {
+                    if !card.site.isEmpty {
+                        Text(card.site).font(.subheadline.weight(.semibold)).foregroundStyle(own ? .white : Color(colours.accent))
+                    }
+                    if !card.title.isEmpty { Text(card.title).font(.subheadline.weight(.semibold)).lineLimit(2) }
+                    if !card.text.isEmpty { Text(card.text).font(.subheadline).lineLimit(3) }
+                    if card.hasPicture {
+                        Group {
+                            if let picture { FileImage(url: picture, fill: true) } else { Color.secondary.opacity(0.12) }
+                        }
+                        .frame(height: 130)
+                        .frame(maxWidth: .infinity)
+                        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        .padding(.top, 4)
+                    }
+                }
+                .multilineTextAlignment(.leading)
+                .padding(8)
+                Spacer(minLength: 0)
+            }
+            .background(own ? TalkTheme.quoteOwn : Color(colours.accent).opacity(0.08))
+            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("linkcard.\(key)")
+        .task(id: key) {
+            guard card.hasPicture else { return }
+            picture = try? await app.talk?.previewPicture(roomId: roomId, key: key)
+        }
     }
 }

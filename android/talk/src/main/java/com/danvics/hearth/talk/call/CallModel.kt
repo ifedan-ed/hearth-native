@@ -73,6 +73,9 @@ object CallTopic {
 sealed interface CallPhase {
     /** Asking Hearth and connecting. */
     data object Connecting : CallPhase
+    /** In the call, waiting for someone else to join (as the iPhone's
+     *  "Calling"); a call started here rings meanwhile ([CallUi.ringing]). */
+    data object Calling : CallPhase
     /** Connected since [sinceMs] (the clock's value then). */
     data class Live(val sinceMs: Long) : CallPhase
     /** Over; [problem] when it failed. */
@@ -103,6 +106,8 @@ data class CallUi(
     val said: String? = null,
     /** The room's whiteboard, once someone opened or drew on it. */
     val board: BoardScene? = null,
+    /** The caller's ringback plays: started here, nobody in yet, not rung out. */
+    val ringing: Boolean = false,
 )
 
 /**
@@ -118,6 +123,11 @@ class CallModel(
     video: Boolean,
     private val callId: Long?,
     private val clock: () -> Long = System::currentTimeMillis,
+    /** A direct chat's call ends by itself when nobody answers within
+     *  [ringForMs], as the web's; a group's stays open for whoever comes. */
+    private val endsUnanswered: Boolean = false,
+    /** How long a call started here rings (the web's RING_FOR). */
+    private val ringForMs: Long = RING_FOR_MS,
 ) : ViewModel() {
     private val state = MutableStateFlow(CallUi(roomId, name, video))
     val ui: StateFlow<CallUi> = state.asStateFlow()
@@ -142,6 +152,9 @@ class CallModel(
         viewModelScope.launch {
             engine.people.collect { people ->
                 state.update { it.copy(people = CallGrid.arrange(it.people.map(CallPerson::id), people)) }
+                // Someone else came in: the call is live from now, and its
+                // ring is over (also if they leave again).
+                if (people.isNotEmpty() && state.value.phase is CallPhase.Calling) goLive()
             }
         }
         viewModelScope.launch { engine.reconnecting.collect { say() } }
@@ -214,18 +227,17 @@ class CallModel(
             join = j
             engine.connect(j, s.video)
             engine.setSpeaker(s.speaker)
-            state.update { it.copy(phase = CallPhase.Live(clock())) }
+            if (engine.people.value.isNotEmpty()) {
+                goLive()
+            } else {
+                val outgoing = callId == null
+                state.update { it.copy(phase = CallPhase.Calling, ringing = outgoing) }
+                if (outgoing) ringOut()
+            }
             engine.send(boardAsk(), CallTopic.BOARD)
             refollow()
-            ticking = viewModelScope.launch {
-                while (true) {
-                    val live = state.value.phase as? CallPhase.Live ?: break
-                    state.update { it.copy(elapsedS = (clock() - live.sinceMs) / 1000) }
-                    delay(1000)
-                }
-            }
             watching = viewModelScope.launch {
-                while (state.value.phase is CallPhase.Live) {
+                while (state.value.phase !is CallPhase.Ended) {
                     checkMedia()
                     delay(StallWatch.POLL_MS)
                 }
@@ -233,6 +245,33 @@ class CallModel(
         } catch (e: Exception) {
             if (e is kotlinx.coroutines.CancellationException) throw e
             end(e.message ?: "")
+        }
+    }
+
+    /** Live from now: the clock counts, the ring is over. */
+    private fun goLive() {
+        ringTimer?.cancel()
+        state.update { it.copy(phase = CallPhase.Live(clock()), ringing = false) }
+        ticking?.cancel()
+        ticking = viewModelScope.launch {
+            while (true) {
+                val live = state.value.phase as? CallPhase.Live ?: break
+                state.update { it.copy(elapsedS = (clock() - live.sinceMs) / 1000) }
+                delay(1000)
+            }
+        }
+    }
+
+    private var ringTimer: Job? = null
+
+    /** The ring's own end: after [ringForMs] with nobody in, the tone
+     *  stops, and a direct chat's call ends ("No answer"). */
+    private fun ringOut() {
+        ringTimer = viewModelScope.launch {
+            delay(ringForMs)
+            if (state.value.phase !is CallPhase.Calling) return@launch
+            state.update { it.copy(ringing = false) }
+            if (endsUnanswered) end(NO_ANSWER, hungUp = true)
         }
     }
 
@@ -284,7 +323,8 @@ class CallModel(
         ticking?.cancel()
         watching?.cancel()
         timer?.cancel()
-        state.update { it.copy(phase = CallPhase.Ended(problem), reconnecting = false) }
+        ringTimer?.cancel()
+        state.update { it.copy(phase = CallPhase.Ended(problem), reconnecting = false, ringing = false) }
         runCatching { engine.leave() }
         join?.let { if (hungUp) talk.hangUpCall(it.callId) else talk.leftCall(it.callId) }
     }
@@ -297,6 +337,11 @@ class CallModel(
     }
 
     companion object {
+        /** How long a call started here rings before it is unanswered. */
+        const val RING_FOR_MS = 45_000L
+        /** Why a direct call nobody answered ended. */
+        const val NO_ANSWER = "No answer"
+
         /** "12:48", "1:02:05": a call's length as the screen shows it. */
         fun duration(s: Long): String =
             if (s >= 3600) "%d:%02d:%02d".format(s / 3600, s / 60 % 60, s % 60) else "%d:%02d".format(s / 60, s % 60)

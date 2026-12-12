@@ -11,6 +11,9 @@ publish.workspace = true
 hearth-core-api.workspace = true
 hearth-core-store.workspace = true
 hearth-core-session.workspace = true
+# Notes' paste: HTML read by the web editor's rules, which the
+# composer writes as Markdown (src/compose.rs).
+hearth-core-notes.workspace = true
 # Hearth's own crypto crate, copied unchanged (crates/crypt, HEARTH_REV):
 # the same code the web runs as WebAssembly, so the bytes agree.
 hearth-crypt.workspace = true
@@ -25,6 +28,9 @@ serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 url.workspace = true
+# Link previews (src/preview.rs): the page fetched by this device, its
+# connection pinned to the address checked public.
+reqwest.workspace = true
 tokio.workspace = true
 # The Markdown reader for messages (src/markdown.rs), the one the
 # Copilot's answers are read by: events only, no HTML output.

@@ -515,7 +515,8 @@ talk_tests() {
   for m in light dark large; do
     mode $m
     instrument "handoff-$name-$m" -e class com.danvics.hearth.HandoffSide#signIn
-    use_runner=$talk_runner instrument "talk-$name-$m"
+    # LiveTalkPresence runs against live Hearth only (live, HN_ONLY=talk-presence).
+    use_runner=$talk_runner instrument "talk-$name-$m" -e notClass com.danvics.hearth.talk.LiveTalkPresence
   done
   mode light
   talk_scroll "$name"
@@ -1663,6 +1664,7 @@ live() {
   [ "${HN_ONLY:-}" = dav ] && { live_dav; return; }
   [ "${HN_ONLY:-}" = walk ] && { live_walk; return; }
   [ "${HN_ONLY:-}" = handoff ] && { live_handoff; return; }
+  [ "${HN_ONLY:-}" = talk-presence ] && { live_talk_presence; return; }
   [ "${HN_ONLY:-}" = typst ] && { live_typst; return; }
   [ "${HN_ONLY:-}" = speed ] && { live_speed; return; }
   build
@@ -1763,6 +1765,31 @@ live_handoff() {
   mode light
   origin=$HN_LIVE_ORIGIN instrument live-handoff-hearth -e class com.danvics.hearth.HandoffSide#signInLive
   origin=$HN_LIVE_ORIGIN use_runner=$talk_runner instrument live-handoff -e class com.danvics.hearth.talk.HandoffFlowTest
+  adb shell rm -f /data/local/tmp/hearth-live
+  pull_shots
+  halt
+  if [ ${#failed[@]} -gt 0 ]; then echo "failed: ${failed[*]}" >&2; return 1; fi
+}
+
+# live, HN_ONLY=talk-presence: Hearth Talk's typing and online marks
+# both ways against live Hearth (LiveTalkPresence): the app signed in as
+# one temporary account (HN_LIVE_USER), the test speaking for a second
+# (HN_LIVE_USER_B) over Hearth's API and event stream. The accounts are
+# made and deleted by whoever runs it.
+live_talk_presence() {
+  : "${HN_LIVE_USER_B:?two temporary accounts}" "${HN_LIVE_PASSWORD_B:?}"
+  build
+  rm -rf "$shots"
+  adb start-server >/dev/null
+  local secret=$root/.work/hearth-live
+  boot phone pixel_7
+  adb install -r -t "$talk_apks/debug/talk-debug.apk" >/dev/null
+  adb install -r -t "$talk_apks/androidTest/debug/talk-debug-androidTest.apk" >/dev/null
+  ( umask 077; printf '%s\n%s\n%s\n%s\n' "$HN_LIVE_USER" "$HN_LIVE_PASSWORD" "$HN_LIVE_USER_B" "$HN_LIVE_PASSWORD_B" > "$secret" )
+  adb push "$secret" /data/local/tmp/hearth-live >/dev/null
+  rm -f "$secret"
+  mode light
+  origin=$HN_LIVE_ORIGIN use_runner=$talk_runner instrument live-talk-presence -e class com.danvics.hearth.talk.LiveTalkPresence
   adb shell rm -f /data/local/tmp/hearth-live
   pull_shots
   halt

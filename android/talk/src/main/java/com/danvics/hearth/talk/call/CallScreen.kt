@@ -80,7 +80,14 @@ fun CallScreen(model: CallModel, video: CallVideo, pictureKey: String?, picture:
     // The room's board, while shown, takes the grid's place (as on Apple):
     // drawn over it, the tiles showed around its edges.
     val boardShown = ui.board?.shown == true && !boardHidden
-    Box(Modifier.fillMaxSize().background(Color(0xFF101214)).testTag("call")) {
+    // The caller's ringback while it rings (Ringback: the voice call's
+    // stream, the system's own supervisory tone).
+    val ringback = remember { Ringback() }
+    LaunchedEffect(ui.ringing) { ringback.set(ui.ringing) }
+    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { ringback.set(false) } }
+    // The Telegram-style call: a deep blue ground under the picture.
+    val ground = Brush.verticalGradient(listOf(Color(0xFF1C78B3), Color(0xFF0D3D66)))
+    Box(Modifier.fillMaxSize().background(ground).testTag("call").semantics { stateDescription = if (ui.ringing) "ringing" else "" }) {
         if (ui.people.size >= 2) {
             if (!boardShown) {
                 // Under the self view when the camera is on, so it covers no one,
@@ -91,7 +98,10 @@ fun CallScreen(model: CallModel, video: CallVideo, pictureKey: String?, picture:
         } else if (remote && ui.video) {
             video.Remote(Modifier.fillMaxSize())
         } else {
-            Avatar(ui.name, 160.dp, pictureKey, picture, Modifier.align(Alignment.Center))
+            Box(Modifier.align(Alignment.Center), contentAlignment = Alignment.Center) {
+                if (ui.ringing) RingWaves()
+                Avatar(ui.name, 160.dp, pictureKey, picture)
+            }
         }
         // The shades that keep the white words and controls readable.
         Box(Modifier.fillMaxWidth().height(200.dp).background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.45f), Color.Transparent))))
@@ -104,6 +114,7 @@ fun CallScreen(model: CallModel, video: CallVideo, pictureKey: String?, picture:
             Text(
                 when (ui.phase) {
                     CallPhase.Connecting -> stringResource(R.string.connecting)
+                    CallPhase.Calling -> stringResource(R.string.calling)
                     is CallPhase.Live -> if (ui.reconnecting) stringResource(R.string.reconnecting) else CallModel.duration(ui.elapsedS)
                     is CallPhase.Ended -> stringResource(R.string.call_ended)
                 },
@@ -260,5 +271,21 @@ private fun Control(icon: Int, label: Int, on: Boolean, tag: String, onClick: ()
         contentAlignment = Alignment.Center,
     ) {
         Icon(painterResource(icon), words, Modifier.size(28.dp), tint = if (on) Color(0xFF111111) else Color.White)
+    }
+}
+
+/** Rings going out from the picture while the call rings. */
+@Composable
+private fun RingWaves() {
+    val t = androidx.compose.animation.core.rememberInfiniteTransition(label = "rings")
+    val f by t.animateFloat(
+        0f, 1f, androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(2400)), label = "ring",
+    )
+    androidx.compose.foundation.Canvas(Modifier.size(340.dp)) {
+        for (i in 0 until 3) {
+            val p = (f + i / 3f) % 1f
+            drawCircle(Color.White.copy(alpha = 0.35f * (1 - p)), radius = (80.dp.toPx()) * (1 + p * 1.1f),
+                style = androidx.compose.ui.graphics.drawscope.Stroke(1.5.dp.toPx()))
+        }
     }
 }

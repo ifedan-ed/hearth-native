@@ -63,7 +63,7 @@ struct ThreadView: View {
                 .lineLimit(1...5)
                 .padding(.vertical, 11)
                 .padding(.horizontal, 16)
-                .glass(Capsule())
+                .chrome(Capsule())
                 .accessibilityIdentifier("thread.field")
             Button { model.send() } label: {
                 HearthIcon(name: "ic_send", size: 20)

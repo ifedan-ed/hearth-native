@@ -506,6 +506,120 @@ final class TalkUITests: XCTestCase {
         XCTAssertTrue(element("call.end").waitForNonExistence(timeout: 5), "the call screen closes")
     }
 
+    /// The composer's picker: the sticker button opens the sheet (packs,
+    /// a moving sticker, the search by a word), a sticker sent; GIFs, one
+    /// sent and drawn large with its GIF mark; xkcd by number, one sent;
+    /// `/xkcd` typed opens the comics.
+    func testPicker() throws {
+        openAda()
+        press("composer.stickers")
+        wait("picker.sheet")
+        wait("picker.sticker.t302")
+        Thread.sleep(forTimeInterval: 0.8)
+        shot("picker", "01-stickers")
+        type("picker.search", "heart")
+        wait("picker.found")
+        shot("picker", "02-search")
+        tap("picker.sticker.t303")
+        XCTAssertTrue(element("picker.sheet").waitForNonExistence(timeout: 10), "a sticker sent closes the sheet")
+        Thread.sleep(forTimeInterval: 1)
+        shot("picker", "03-sticker-sent")
+        press("composer.stickers")
+        wait("picker.sheet")
+        app.buttons["GIFs"].firstMatch.tap()
+        wait("picker.gif.sample-ball")
+        Thread.sleep(forTimeInterval: 0.8)
+        shot("picker", "04-gifs")
+        tap("picker.gif.sample-ball")
+        XCTAssertTrue(element("picker.sheet").waitForNonExistence(timeout: 10), "a GIF sent closes the sheet")
+        Thread.sleep(forTimeInterval: 1.2)
+        shot("picker", "05-gif-sent")
+        compose("/xkcd 2")
+        press("composer.send")
+        wait("picker.comic.2")
+        shot("picker", "06-xkcd")
+        tap("picker.comic.2")
+        XCTAssertTrue(element("picker.sheet").waitForNonExistence(timeout: 10), "a comic sent closes the sheet")
+    }
+
+    /// Format in the edit menu over selected words puts Markdown round
+    /// them; a link typed gets its preview over the field, sent as a card.
+    func testFormatAndPreview() throws {
+        openAda()
+        compose("hello")
+        let field = element("composer.field")
+        field.doubleTap()
+        let format = app.menuItems["Format"].firstMatch
+        if !format.waitForExistence(timeout: 5) {
+            // The menu's first page: Format is further along.
+            let more = app.buttons["Forward"].firstMatch
+            if more.exists { more.tap() }
+        }
+        XCTAssertTrue(format.waitForExistence(timeout: 5), "Format in the edit menu")
+        shot("format", "01-menu")
+        format.tap()
+        let bold = app.menuItems["Bold"].firstMatch
+        XCTAssertTrue(bold.waitForExistence(timeout: 5), "Bold under Format")
+        bold.tap()
+        XCTAssertEqual(field.value as? String, "**hello**")
+        shot("format", "02-bold")
+        field.typeText(" https://en.wikipedia.org/wiki/Kinder_Scout")
+        wait("composer.preview.close")
+        shot("format", "03-preview")
+        press("composer.send")
+        let card = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'linkcard.local'")).firstMatch
+        XCTAssertTrue(card.waitForExistence(timeout: 10), "the card sent with the words")
+        lowerKeyboard()
+        Thread.sleep(forTimeInterval: 1)
+        shot("format", "04-card")
+    }
+
+    /// A voice note held and slid up locks: the locked panel with its
+    /// clock and Discard, pause and Send; Discard throws it away. A voice
+    /// note's Transcribe shows its words under the bubble (the samples'
+    /// recogniser), and the setting is in Settings.
+    func testVoiceLockAndTranscribe() throws {
+        openAda()
+        let mic = element("composer.mic")
+        XCTAssertTrue(mic.waitForExistence(timeout: 10))
+        let start = mic.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        start.press(forDuration: 0.8, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -160)), withVelocity: .slow, thenHoldForDuration: 0.6)
+        wait("composer.locked")
+        Thread.sleep(forTimeInterval: 1)
+        shot("voice", "01-locked")
+        tap("composer.pause")
+        tap("composer.discard")
+        XCTAssertTrue(element("composer.locked").waitForNonExistence(timeout: 5), "Discard closes the panel")
+        let transcribe = element("voice.transcribe")
+        reveal(transcribe, down: true)
+        XCTAssertTrue(transcribe.waitForExistence(timeout: 10), "Transcribe on the voice note")
+        inView(transcribe).tap()
+        let words = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'transcript.'")).firstMatch
+        XCTAssertTrue(words.waitForExistence(timeout: 10), "the words under the bubble")
+        shot("voice", "02-transcript")
+    }
+
+    /// A call started here rings until the other side answers: Calling,
+    /// the ringback playing; once answered, the clock and no tone.
+    func testRingback() throws {
+        launch(reset: true, answerAfter: 5)
+        wait("signin.login")
+        type("signin.login", "demo")
+        type("signin.password", "demo")
+        tap("signin.submit")
+        tap("pinned.Ada")
+        wait("composer.field")
+        tap("chat.call")
+        wait("call.end")
+        let ring = element("test.ringback")
+        XCTAssertTrue(ring.waitForExistence(timeout: 10))
+        XCTAssertTrue(eventually(timeout: 4) { ring.label == "playing" }, "the ringback while it rings: \(ring.label)")
+        shot("call", "05-calling")
+        XCTAssertTrue(eventually(timeout: 15) { ring.label == "stopped" }, "answered: the ringback stops")
+        tap("call.end")
+        XCTAssertTrue(element("call.end").waitForNonExistence(timeout: 5), "the call screen closes")
+    }
+
     /// A group's call: the others in a grid of pages of four, whoever
     /// speaks on the first page (the sample's fifth person, who speaks,
     /// takes the place of one who has not), the rest a swipe away.
@@ -901,11 +1015,12 @@ final class TalkUITests: XCTestCase {
 
     /// Starts the app on the stand-in; `samples`: the mockups' chats
     /// instead of the core's Talk.
-    private func launch(reset: Bool, samples: Bool = true, breakout: Int = 0) {
+    private func launch(reset: Bool, samples: Bool = true, breakout: Int = 0, answerAfter: Int = 0) {
         app = XCUIApplication()
         app.launchEnvironment["HEARTH_TEST_ORIGIN"] = env["HN_STANDIN_ORIGIN"]
         if samples { app.launchEnvironment["HEARTH_TEST_TALK"] = "samples" }
         if breakout > 0 { app.launchEnvironment["HEARTH_TEST_BREAKOUT"] = String(breakout) }
+        if answerAfter > 0 { app.launchEnvironment["HEARTH_TEST_ANSWER_AFTER"] = String(answerAfter) }
         if reset { app.launchEnvironment["HEARTH_TEST_RESET"] = "1" }
         if env["HN_TEXT"] == "xxxl" {
             app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]

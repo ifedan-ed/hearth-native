@@ -71,6 +71,41 @@ public protocol TalkService: AnyObject, Sendable {
     /// Leaves a group (a direct chat or Note to self cannot be left).
     func leave(roomId: Int64) async throws
 
+    // MARK: The composer's picker (sealed like any message in an Encrypted chat)
+
+    /// The packs and recent stickers, and whether GIFs are on.
+    func stickerPicker() async throws -> StickerPicker
+    /// A sticker's picture as a file: the picker's still, or the one a
+    /// chat shows (animated when the sticker moves).
+    func stickerPicture(_ sticker: PickerSticker, still: Bool) async throws -> URL
+    func sendSticker(roomId: Int64, _ sticker: PickerSticker) async throws -> ChatMessage
+    /// The stickers whose emoji, its name in words or its pack's title
+    /// hold the words.
+    func searchStickers(_ packs: [StickerPack], query: String) -> [PickerSticker]
+    /// GIPHY's GIFs or stickers for the words (trending for none).
+    func gifSearch(kind: GifItem.Kind, query: String) async throws -> [GifItem]
+    /// A GIF of GIPHY's (a preview, or a message's) as a file.
+    func gifPicture(url: String) async throws -> URL
+    func sendGif(roomId: Int64, _ gif: GifItem) throws -> ChatMessage
+    /// Comics of Hearth's xkcd index, by number or words.
+    func xkcd(query: String) async throws -> [Comic]
+    func sendXkcd(roomId: Int64, _ comic: Comic) async throws -> ChatMessage
+
+    // MARK: Link previews (made by this device, sent inside the message)
+
+    /// The preview of the first https link of `text`, fetched by this
+    /// device; nil when there is none or the page shows nothing.
+    func linkPreview(text: String) async throws -> LinkPreviewDraft?
+    /// Words sent with their link's preview.
+    func sendText(roomId: Int64, text: String, replyTo: String?, preview: LinkPreviewDraft) throws -> ChatMessage
+    /// A message's preview picture (from the chat's sealed copy).
+    func previewPicture(roomId: Int64, key: String) async throws -> URL
+
+    // MARK: Voice notes' words (recognised on this device, never sent)
+
+    func transcript(roomId: Int64, key: String) -> String?
+    func keepTranscript(roomId: Int64, key: String, text: String)
+
     // MARK: A chat's details and tools
 
     /// The signed-in person's user id.

@@ -14,7 +14,7 @@
 //! (the generation moved on meanwhile) takes the list again and tries
 //! once more.
 
-use crate::payload::{Body, Payload, Reply};
+use crate::payload::{Body, FileRef, Forwarded, Gif, PackSticker, Payload, Reply, StickerMark, Voice, Xkcd};
 use crate::view::Message;
 use crate::{Error, Result, Talk, b64, hex, unb64};
 use hearth_core_api::{Error as ApiError, types};
@@ -415,36 +415,113 @@ impl Talk {
         Ok(())
     }
 
-    /// Sends a message on to other rooms: its words or its file again,
-    /// sealed afresh for each room (an attachment belongs to its room, so
-    /// a file is opened here and sealed into each).
+    /// Sends a message on to other rooms, marked as forwarded from its
+    /// writer (or from whoever the original was forwarded from): its words
+    /// as written, a GIF or a pack's sticker by reference again, or its
+    /// file sealed afresh for each room (an attachment belongs to its
+    /// room, so the file is opened here and sealed into each).
     pub async fn forward(self: &Arc<Self>, room: i64, key: &str, to: &[i64]) -> Result<()> {
         let m = self.message(room, key)?.ok_or(Error::Missing("the message"))?;
+        let from = m.forwarded_from.clone().unwrap_or_else(|| m.sender_name.clone());
+        let by_reference = matches!(&m.body, Body::Gif { .. })
+            || matches!(&m.body, Body::Sticker { media } if media.pack_sticker.is_some());
         let file = match m.body.media() {
-            Some(_) => Some(self.attachment(room, key).await?),
-            None => None,
+            Some(_) if !by_reference => Some(self.attachment(room, key).await?),
+            _ => None,
         };
         for &dest in to {
-            match (&m.body, &file) {
-                (Body::Voice { media, duration_ms, waveform }, Some(path)) => {
-                    self.send_voice(dest, path, &media.mime, *duration_ms, waveform)?;
-                }
-                (body, Some(path)) => {
-                    let media = body.media().expect("a body with a file");
-                    let caption = match body {
-                        Body::Photo { caption, .. } | Body::Video { caption, .. } | Body::File { caption, .. } => {
-                            caption.as_str()
-                        }
-                        _ => "",
-                    };
-                    self.send_file(dest, path, &media.mime, &media.name, media.width, media.height, caption, None)?;
-                }
-                (body, None) => {
-                    self.send_text(dest, &body.line(), None)?;
-                }
-            }
+            let (mut payload, staged) = self.forwarded(&m.body, file.as_deref())?;
+            payload.v = Some(1);
+            payload.fwd = Some(Forwarded { from: from.clone() });
+            self.enqueue(dest, kind::MESSAGE, 0, &payload, staged)?;
         }
         Ok(())
+    }
+
+    /// A message's content as a new payload, its file (if any) staged
+    /// under a fresh key.
+    fn forwarded(&self, body: &Body, file: Option<&str>) -> Result<(Payload, Option<String>)> {
+        let staged = |path: &str| self.stage(std::path::Path::new(path));
+        Ok(match (body, file) {
+            (Body::Gif { url, width, height, title }, _) => {
+                let gif = Gif {
+                    kind: "gif".into(),
+                    title: title.clone(),
+                    webp: url.clone(),
+                    w: *width,
+                    h: *height,
+                    ..Default::default()
+                };
+                (Payload { gif: Some(gif), ..Default::default() }, None)
+            }
+            (Body::Sticker { media }, _) if media.pack_sticker.is_some() => {
+                let pic = FileRef {
+                    mime: media.mime.clone(),
+                    name: media.name.clone(),
+                    w: Some(media.width),
+                    h: Some(media.height),
+                    ..Default::default()
+                };
+                let mark =
+                    StickerMark::Pack(PackSticker { id: media.pack_sticker.unwrap_or(0), set: 0, animated: None });
+                (Payload { pic: Some(pic), sticker: Some(mark), ..Default::default() }, None)
+            }
+            (Body::Voice { media, duration_ms, waveform }, Some(path)) => {
+                let (s, k, _) = staged(path)?;
+                let voice = Voice {
+                    id: 0,
+                    key: b64(&k),
+                    mime: media.mime.clone(),
+                    dur: *duration_ms as f64 / 1000.0,
+                    wave: b64(waveform),
+                };
+                (Payload { voice: Some(voice), ..Default::default() }, Some(s))
+            }
+            (Body::Sticker { media } | Body::Xkcd { media, .. }, Some(path)) => {
+                let (s, k, size) = staged(path)?;
+                let pic = FileRef {
+                    id: 0,
+                    key: b64(&k),
+                    mime: media.mime.clone(),
+                    name: media.name.clone(),
+                    size: size as i64,
+                    w: Some(media.width).filter(|w| *w > 0),
+                    h: Some(media.height).filter(|h| *h > 0),
+                };
+                let xkcd = match body {
+                    Body::Xkcd { num, title, alt, .. } => {
+                        Some(Xkcd { num: *num, title: title.clone(), alt: alt.clone() })
+                    }
+                    _ => None,
+                };
+                let sticker = xkcd.is_none().then_some(StickerMark::Sealed(true));
+                (Payload { pic: Some(pic), xkcd, sticker, ..Default::default() }, Some(s))
+            }
+            (body, Some(path)) => {
+                let media = body.media().ok_or(Error::Missing("a file"))?;
+                let (s, k, size) = staged(path)?;
+                let caption = match body {
+                    Body::Photo { caption, .. } | Body::Video { caption, .. } | Body::File { caption, .. } => {
+                        caption.clone()
+                    }
+                    _ => String::new(),
+                };
+                let f = FileRef {
+                    id: 0,
+                    key: b64(&k),
+                    mime: media.mime.clone(),
+                    name: media.name.clone(),
+                    size: size as i64,
+                    w: Some(media.width).filter(|w| *w > 0),
+                    h: Some(media.height).filter(|h| *h > 0),
+                };
+                (
+                    Payload { text: (!caption.is_empty()).then_some(caption), file: Some(f), ..Default::default() },
+                    Some(s),
+                )
+            }
+            (body, None) => (Payload { text: Some(body.line()), ..Default::default() }, None),
+        })
     }
 
     /// Opens a direct chat with someone (Hearth finds the one that exists,

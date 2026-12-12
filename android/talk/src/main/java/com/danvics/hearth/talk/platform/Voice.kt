@@ -33,6 +33,36 @@ class VoiceRecorder(private val context: Context) {
 
     /** The microphone's level now (0 to 255), for the recording's mark. */
     val current: StateFlow<Int> = level.asStateFlow()
+    private val recentLevels = MutableStateFlow<List<Int>>(emptyList())
+    /** The latest levels (0 to 255), for the locked panel's live waveform. */
+    val recent: StateFlow<List<Int>> = recentLevels.asStateFlow()
+    private val pausedFlow = MutableStateFlow(false)
+    /** Paused (the locked panel's pause): the clock and the levels stand. */
+    val paused: StateFlow<Boolean> = pausedFlow.asStateFlow()
+    /** Time spent paused, and when the pause began (0: not paused). */
+    private var pausedMs = 0L
+    private var pausedAt = 0L
+
+    /** The length recorded so far, pauses left out. */
+    fun elapsedMs(): Long {
+        if (recorder == null) return 0
+        val now = SystemClock.elapsedRealtime()
+        return now - started - pausedMs - (if (pausedAt > 0) now - pausedAt else 0)
+    }
+
+    /** Pauses or goes on (a locked recording). */
+    fun togglePause() {
+        val r = recorder ?: return
+        if (pausedFlow.value) {
+            r.resume()
+            pausedMs += SystemClock.elapsedRealtime() - pausedAt
+            pausedAt = 0
+        } else {
+            r.pause()
+            pausedAt = SystemClock.elapsedRealtime()
+        }
+        pausedFlow.value = !pausedFlow.value
+    }
 
     /** Starts recording (the microphone permission is granted). */
     fun start(scope: CoroutineScope) {
@@ -53,13 +83,20 @@ class VoiceRecorder(private val context: Context) {
         recorder = r
         file = out
         started = SystemClock.elapsedRealtime()
+        pausedMs = 0
+        pausedAt = 0
+        pausedFlow.value = false
+        recentLevels.value = emptyList()
         levels.clear()
         sampling = scope.launch {
             while (isActive) {
                 // maxAmplitude is 0..32767 since the last read.
-                val v = (r.maxAmplitude / 128).coerceIn(0, 255)
-                levels += v
-                level.value = v
+                if (!pausedFlow.value) {
+                    val v = (r.maxAmplitude / 128).coerceIn(0, 255)
+                    levels += v
+                    level.value = v
+                    recentLevels.value = (recentLevels.value + v).takeLast(40)
+                }
                 delay(100)
             }
         }
@@ -70,8 +107,9 @@ class VoiceRecorder(private val context: Context) {
         sampling?.cancel()
         val r = recorder ?: return null
         val f = file ?: return null
+        val length = elapsedMs()
         recorder = null
-        val length = SystemClock.elapsedRealtime() - started
+        pausedFlow.value = false
         val ok = runCatching { r.stop() }.isSuccess
         r.release()
         if (!ok || length < 500) {

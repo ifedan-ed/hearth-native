@@ -82,7 +82,13 @@ class CallModelTest {
         val engine = Recorder()
         var clock = 1_000L
         val m = CallModel(Samples.talk(), engine, 2, "Ada Okafor", video = true, callId = null) { clock }
-        assertTrue(m.ui.value.phase is CallPhase.Live)
+        assertEquals("nobody in yet: Calling, and it rings", CallPhase.Calling, m.ui.value.phase)
+        assertTrue(m.ui.value.ringing)
+        engine.people.value = listOf(CallPerson("ada", "Ada Okafor", video = true))
+        assertEquals(CallPhase.Live(1_000), m.ui.value.phase)
+        assertFalse("answered: the ring stops", m.ui.value.ringing)
+        engine.people.value = emptyList()
+        assertFalse("they left: it does not ring again", m.ui.value.ringing)
         assertEquals(32, engine.joined?.key?.size)
         m.toggleMicrophone()
         assertFalse(m.ui.value.microphone)
@@ -117,7 +123,7 @@ class CallModelTest {
         val lostTold = Told(Samples.talk())
         val engine = Recorder()
         val lost = CallModel(lostTold, engine, 2, "Ada Okafor", video = false, callId = null)
-        assertTrue(lost.ui.value.phase is CallPhase.Live)
+        assertTrue(lost.ui.value.phase is CallPhase.Calling)
         engine.onLost()
         assertEquals(CallPhase.Ended(null), lost.ui.value.phase)
         assertEquals(listOf("left"), lostTold.said)
@@ -179,6 +185,34 @@ class CallModelTest {
         // rest keep their places, the newcomer at the end.
         engine.people.value = engine.people.value.map { it.copy(speaking = false) }.filter { it.id != "p3" } + CallPerson("p6", "P6", video = true)
         assertEquals(listOf("p5", "p2", "p4", "p1", "p6"), m.ui.value.people.map { it.id })
+    }
+
+    @Test fun an_answered_call_never_rings_here() {
+        val m = CallModel(Samples.talk(), Recorder(), 2, "Ada Okafor", video = false, callId = 77)
+        assertEquals(CallPhase.Calling, m.ui.value.phase)
+        assertFalse(m.ui.value.ringing)
+    }
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    @Test fun a_direct_call_rings_out_and_ends_a_groups_stays_open() {
+        val direct = CallModel(Samples.talk(), Recorder(), 2, "Ada Okafor", video = false, callId = null, endsUnanswered = true, ringForMs = 1_000)
+        val group = CallModel(Samples.talk(), Recorder(), 1, "Family", video = false, callId = null, ringForMs = 1_000)
+        assertTrue(direct.ui.value.ringing && group.ui.value.ringing)
+        main.dispatcher.scheduler.advanceTimeBy(1_001)
+        main.dispatcher.scheduler.runCurrent()
+        assertEquals(CallPhase.Ended(CallModel.NO_ANSWER), direct.ui.value.phase)
+        assertFalse(direct.ui.value.ringing)
+        assertEquals("the tone stops; the call stays for whoever comes", CallPhase.Calling, group.ui.value.phase)
+        assertFalse(group.ui.value.ringing)
+        group.hangUp()
+    }
+
+    @Test fun declining_or_ending_stops_the_ring() {
+        val talk = Samples.talk()
+        val m = CallModel(talk, Recorder(), 2, "Ada Okafor", video = false, callId = null)
+        assertTrue(m.ui.value.ringing)
+        m.hangUp()
+        assertFalse(m.ui.value.ringing)
     }
 
     @Test fun durations() {

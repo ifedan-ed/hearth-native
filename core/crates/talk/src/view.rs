@@ -190,6 +190,10 @@ pub struct Message {
     pub thread_unread: u32,
     /// Pinned in the chat (for everyone in it).
     pub pinned: bool,
+    /// The preview of its link, as the sender's device made it.
+    pub preview: Option<crate::payload::LinkCard>,
+    /// Forwarded from whoever wrote it first.
+    pub forwarded_from: Option<String>,
 }
 
 impl Talk {
@@ -462,6 +466,8 @@ impl Talk {
         }
         let status = if own && m.seq <= ctx.read_to { Status::Read } else { Status::Sent };
         let writer = Writer::of(m.sender, p);
+        // A deleted message's card goes with its words.
+        let preview = p.and_then(crate::payload::LinkCard::of).filter(|_| matches!(body, Body::Text { .. }));
         Message {
             key: m.client.clone(),
             seq: m.seq,
@@ -484,6 +490,8 @@ impl Talk {
             body,
             status,
             edited,
+            preview,
+            forwarded_from: p.and_then(|p| p.fwd.as_ref()).map(|f| f.from.clone()),
             replies: ctx.threads.get(&m.seq).map(|t| t.0).unwrap_or(0),
             thread_unread: ctx.threads.get(&m.seq).map(|t| t.1).unwrap_or(0),
             pinned: ctx.pinned.contains(&m.seq),
@@ -520,6 +528,8 @@ impl Talk {
             replies: 0,
             thread_unread: 0,
             pinned: false,
+            preview: p.as_ref().and_then(crate::payload::LinkCard::of),
+            forwarded_from: p.as_ref().and_then(|p| p.fwd.as_ref()).map(|f| f.from.clone()),
         }
     }
 }

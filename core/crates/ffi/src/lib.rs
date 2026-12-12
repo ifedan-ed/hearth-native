@@ -29,6 +29,7 @@ mod pdf;
 mod reader;
 mod signing;
 mod talk;
+mod talk_composer;
 mod tasks;
 mod updates;
 pub use bell::*;
@@ -43,6 +44,7 @@ pub use pdf::*;
 pub use reader::*;
 pub use signing::*;
 pub use talk::*;
+pub use talk_composer::*;
 pub use tasks::*;
 pub use updates::*;
 

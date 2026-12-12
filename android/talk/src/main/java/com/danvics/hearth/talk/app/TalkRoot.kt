@@ -151,6 +151,7 @@ private fun SignedIn(talk: CoreTalk, name: String, origin: String, passkeys: Pas
         TalkParts(
             talk, name, null,
             newCall = { LiveKitEngine(context).let { it to it } },
+            recognizer = com.danvics.hearth.talk.platform.DeviceRecognizer(context.applicationContext),
         )
     }
     TalkShell(parts, origin.removePrefix("https://"), locked, onSignOut)

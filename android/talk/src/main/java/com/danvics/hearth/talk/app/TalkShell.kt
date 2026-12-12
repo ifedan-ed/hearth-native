@@ -120,6 +120,8 @@ fun TalkShell(parts: TalkParts, server: String, locked: Boolean, onSignOut: () -
 @Composable
 private fun Shell(parts: TalkParts, server: String, locked: Boolean, onSignOut: () -> Unit) {
     val talk = parts.talk
+    val settingsContext = androidx.compose.ui.platform.LocalContext.current
+    val settings = remember { com.danvics.hearth.talk.platform.TalkSettings(settingsContext.applicationContext) }
     val context = LocalContext.current
     val times = remember { Times(ZoneId.systemDefault(), System::currentTimeMillis) }
     val list: ChatListModel = viewModel(key = "list") { ChatListModel(talk, times) }
@@ -189,7 +191,13 @@ private fun Shell(parts: TalkParts, server: String, locked: Boolean, onSignOut: 
     BoxWithConstraints(Modifier.fillMaxSize().background(talkColours.page)) {
         val wide = maxWidth >= WIDE
         val chat: @Composable (Long, Boolean) -> Unit = { id, showBack ->
-            val model: ChatModel = viewModel(key = "chat-$id") { ChatModel(talk, times, id) }
+            val model: ChatModel = viewModel(key = "chat-$id") {
+                ChatModel(talk, times, id).also {
+                    it.recognizer = parts.recognizer
+                    it.transcribesByItself = settings.transcribe
+                    it.makesPreviews = settings.linkPreviews
+                }
+            }
             BackHandler(enabled = showBack) { open = null }
             ChatHost(model, times, pictures, list, showBack, onBack = { open = null }) { video ->
                 model.ui.value.room?.let { startCall(it.id, it.name, video) }
@@ -216,7 +224,8 @@ private fun Shell(parts: TalkParts, server: String, locked: Boolean, onSignOut: 
                     Place.Calls -> CallsScreen(list, pictures, bar, { r, video -> startCall(r.id, r.name, video) }) { r ->
                         r.call?.let { c -> OnCall.args.value = CallArgs(r.id, r.name, c.video, c.id) }
                     }
-                    Place.Settings -> SettingsScreen(parts.accountName, parts.accountPicture, server, bar, onSignOut)
+                    Place.Settings -> SettingsScreen(parts.accountName, parts.accountPicture, server, bar, onSignOut, settings,
+                        canTranscribe = parts.recognizer?.available == true)
                 }
                 if (place == Place.Chats) {
                     FloatingActionButton(
@@ -319,7 +328,10 @@ private fun CallHost(parts: TalkParts, args: CallArgs, pictures: Pictures, onDon
     val (engine, video) = remember(args) { parts.newCall() }
     if (engine is LiveKitEngine) engine.route = Calls::speaker
     val model: CallModel = viewModel(key = "call-${args.roomId}-${args.callId}") {
-        CallModel(parts.talk, engine, args.roomId, args.name, args.video, args.callId)
+        CallModel(
+            parts.talk, engine, args.roomId, args.name, args.video, args.callId,
+            endsUnanswered = parts.talk.room(args.roomId)?.kind == com.danvics.hearth.talk.model.RoomKind.Direct,
+        )
     }
     val ui by model.ui.collectAsState()
     LaunchedEffect(ui.phase) {

@@ -44,10 +44,14 @@ enum TalkStartup {
                     talk.breakoutRoom = Samples.breakoutRoom
                     return (talk, talk.events)
                 }
-                let talk = try CoreTalk(core: core)
+                let talk = try CoreTalk(core: core, emojiNames: EmojiNames.words)
                 return (talk, talk.events)
             }
             app.onUnread = { count in Badge.set(count) }
+            // Voice notes' words on this device; the samples' fixed words
+            // where simulators recognise nothing.
+            app.recognizer = samples ? SampleRecognizer() : DeviceRecognizer()
+            if samples { Ringback.shared.noCallKit() }
             // The session ended: what Talk holds outside the core goes
             // (TalkWipe; a wiped device loses everything).
             app.onSignedOut = { wiped in TalkWipe.sessionEnded(wiped: wiped) }
@@ -126,8 +130,22 @@ enum Samples {
         #endif
     }
 
+    /// A sample's file by its name; a PNG unless the name gives its type
+    /// ("sticker_wave.webp", "voice_sample.wav").
+    /// A sample call's other side answers after this many seconds (test
+    /// builds' HEARTH_TEST_ANSWER_AFTER, TalkUITests.testRingback); 0: at once.
+    static var answerAfter: Double {
+        #if HEARTH_TEST_SEAMS
+        Double(ProcessInfo.processInfo.environment["HEARTH_TEST_ANSWER_AFTER"] ?? "") ?? 0
+        #else
+        0
+        #endif
+    }
+
     @Sendable static func url(_ name: String) -> URL? {
-        Bundle.main.url(forResource: name, withExtension: "png", subdirectory: "TalkSamples")
+        let ext = (name as NSString).pathExtension
+        return Bundle.main.url(forResource: ext.isEmpty ? name : (name as NSString).deletingPathExtension,
+                               withExtension: ext.isEmpty ? "png" : ext, subdirectory: "TalkSamples")
     }
 }
 

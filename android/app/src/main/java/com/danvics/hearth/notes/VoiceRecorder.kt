@@ -1,32 +1,18 @@
 package com.danvics.hearth.notes
 
 import android.annotation.SuppressLint
-import android.content.Context
-import android.content.Intent
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
-import android.os.Build
-import android.os.Bundle
-import android.os.ParcelFileDescriptor
-import android.speech.RecognitionListener
-import android.speech.RecognizerIntent
-import android.speech.SpeechRecognizer
-import androidx.annotation.ChecksSdkIntAtLeast
-import androidx.annotation.RequiresApi
 import java.io.File
 import java.io.RandomAccessFile
-import kotlin.coroutines.resume
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.suspendCancellableCoroutine
-import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * A voice note for Quick capture: the microphone recorded as 16 kHz mono
  * 16-bit PCM into a WAV file, the shape the system's on-device speech
  * recognition reads (so the recording is transcribed after it is made,
- * from the same samples, without a second pass of the microphone).
+ * from the same samples, without a second pass of the microphone: the
+ * shared OnDeviceSpeech, which Hearth Talk's voice notes use too).
  */
 class VoiceRecorder(private val dir: File) {
     private var record: AudioRecord? = null
@@ -98,84 +84,4 @@ class VoiceRecorder(private val dir: File) {
             f.write(b.array())
         }
     }
-}
-
-/**
- * The system's on-device speech recognition over a recording (Android 13
- * and later, where the phone has an on-device recogniser: its audio-source
- * extras read a file's samples). Answers the words, or "" where the phone
- * cannot transcribe on the device: the recording is kept either way.
- */
-object Transcriber {
-    /** Whether this phone transcribes on the device. */
-    @ChecksSdkIntAtLeast(api = Build.VERSION_CODES.TIRAMISU)
-    fun available(context: Context): Boolean =
-        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && SpeechRecognizer.isOnDeviceRecognitionAvailable(context)
-
-    /** [wav]'s words (a WAV from [VoiceRecorder]). */
-    suspend fun transcribe(context: Context, wav: File): String {
-        if (!available(context)) return ""
-        // The samples after the header, as the recogniser reads them.
-        val pcm = withContext(Dispatchers.IO) {
-            File(wav.parentFile, wav.nameWithoutExtension + ".pcm").also { out ->
-                wav.inputStream().use { input -> input.skip(44); out.outputStream().use { input.copyTo(it) } }
-            }
-        }
-        try {
-            return withTimeoutOrNull(LIMIT_MS) { recognise(context, pcm) }.orEmpty()
-        } finally {
-            pcm.delete()
-        }
-    }
-
-    // Reached only through [available]: the audio-source extras are Android 13.
-    @RequiresApi(Build.VERSION_CODES.TIRAMISU)
-    private suspend fun recognise(context: Context, pcm: File): String = withContext(Dispatchers.Main) {
-        suspendCancellableCoroutine { done ->
-            val words = StringBuilder()
-            val source = ParcelFileDescriptor.open(pcm, ParcelFileDescriptor.MODE_READ_ONLY)
-            val recogniser = SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
-            var ended = false
-            fun finish() {
-                if (ended) return
-                ended = true
-                recogniser.destroy()
-                source.close()
-                if (done.isActive) done.resume(words.toString().trim())
-            }
-            recogniser.setRecognitionListener(object : RecognitionListener {
-                override fun onSegmentResults(segment: Bundle) {
-                    segment.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.let { words.append(it).append(' ') }
-                }
-                override fun onResults(results: Bundle) {
-                    results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.let { words.append(it) }
-                    finish()
-                }
-                override fun onEndOfSegmentedSession() = finish()
-                override fun onError(error: Int) = finish()
-                override fun onReadyForSpeech(params: Bundle?) {}
-                override fun onBeginningOfSpeech() {}
-                override fun onRmsChanged(rmsdB: Float) {}
-                override fun onBufferReceived(buffer: ByteArray?) {}
-                override fun onEndOfSpeech() {}
-                override fun onPartialResults(partialResults: Bundle?) {}
-                override fun onEvent(eventType: Int, params: Bundle?) {}
-            })
-            val ask = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
-                .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                .putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE, source)
-                .putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_CHANNEL_COUNT, 1)
-                .putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_ENCODING, AudioFormat.ENCODING_PCM_16BIT)
-                .putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_SAMPLING_RATE, VoiceRecorder.RATE)
-                // The whole recording, pause after pause, not only its
-                // first sentence.
-                .putExtra(RecognizerIntent.EXTRA_SEGMENTED_SESSION, RecognizerIntent.EXTRA_AUDIO_SOURCE)
-            recogniser.startListening(ask)
-            done.invokeOnCancellation { finish() }
-        }
-    }
-
-    /** The longest a transcription may take before the recording is kept
-     *  without words. */
-    private const val LIMIT_MS = 60_000L
 }

@@ -507,6 +507,10 @@ pub struct TalkMessage {
     pub thread_unread: u32,
     /// Pinned in the chat, for everyone in it.
     pub pinned: bool,
+    /// The card of its link, as the sender's device made it.
+    pub preview: Option<crate::TalkLinkCard>,
+    /// Forwarded from whoever wrote it first.
+    pub forwarded_from: Option<String>,
 }
 
 impl From<core_talk::Message> for TalkMessage {
@@ -535,6 +539,14 @@ impl From<core_talk::Message> for TalkMessage {
             replies: m.replies,
             thread_unread: m.thread_unread,
             pinned: m.pinned,
+            preview: m.preview.map(|c| crate::TalkLinkCard {
+                url: c.url,
+                title: c.title,
+                text: c.text,
+                site: c.site,
+                has_picture: c.picture.is_some(),
+            }),
+            forwarded_from: m.forwarded_from,
         }
     }
 }
@@ -944,7 +956,7 @@ impl core_talk::Observer for Observer {
 /// Hearth Talk for the signed-in account.
 #[derive(uniffi::Object)]
 pub struct Talk {
-    inner: Arc<core_talk::Talk>,
+    pub(crate) inner: Arc<core_talk::Talk>,
     /// Hearth's name of the push platform: `ios` on every Apple platform
     /// (PushKit's tokens are APNs'), else `android`.
     platform: String,
@@ -956,7 +968,7 @@ pub struct Talk {
 impl Talk {
     /// A Talk call's result in the apps' terms; a 401 (signed out or the
     /// device wiped) also ends the session as every Hearth call does.
-    fn check<T>(&self, r: core_talk::Result<T>) -> Result<T, CoreError> {
+    pub(crate) fn check<T>(&self, r: core_talk::Result<T>) -> Result<T, CoreError> {
         let r = r.map_err(CoreError::from);
         if let (Err(e @ (CoreError::SignedOut | CoreError::Wiped)), Some(h)) = (&r, self.hearth.upgrade()) {
             h.session_gone(matches!(e, CoreError::Wiped));

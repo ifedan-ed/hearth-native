@@ -60,6 +60,34 @@ interface TalkService {
     /** The attachment's bytes as a plain file on the device. */
     suspend fun attachment(roomId: Long, key: String): String
 
+    // The composer's picker (sealed like any message in an Encrypted chat).
+    /** The packs and recent stickers, and whether GIFs are on. */
+    suspend fun stickerPicker(): StickerPicker
+    /** A sticker's picture as a file: the picker's still, or a chat's. */
+    suspend fun stickerPicture(sticker: PickerSticker, still: Boolean): String
+    suspend fun sendSticker(roomId: Long, sticker: PickerSticker): Message
+    /** The stickers whose emoji, its name in words or its pack's title hold the words. */
+    fun searchStickers(packs: List<StickerPack>, query: String): List<PickerSticker>
+    /** GIPHY's GIFs ([stickers] false) or stickers for the words (trending for none). */
+    suspend fun gifSearch(stickers: Boolean, query: String): List<GifItem>
+    /** A GIF of GIPHY's (a preview, or a message's) as a file. */
+    suspend fun gifPicture(url: String): String
+    fun sendGif(roomId: Long, gif: GifItem): Message
+    /** Comics of Hearth's xkcd index, by number or words. */
+    suspend fun xkcd(query: String): List<Comic>
+    suspend fun sendXkcd(roomId: Long, comic: Comic): Message
+
+    // Link previews: made by this device, sent inside the message.
+    /** The preview of the first https link of [text]; null for none. */
+    suspend fun linkPreview(text: String): LinkPreviewDraft?
+    fun sendText(roomId: Long, text: String, replyTo: String?, preview: LinkPreviewDraft): Message
+    /** A message's preview picture (from the chat's sealed copy). */
+    suspend fun previewPicture(roomId: Long, key: String): String
+
+    // Voice notes' words: recognised on this device, kept in its cache, never sent.
+    fun transcript(roomId: Long, key: String): String?
+    fun keepTranscript(roomId: Long, key: String, text: String)
+
     // Pins: messages pinned for everyone in the chat.
     /** The chat's pins from the device, the newest pin first. */
     fun pins(roomId: Long): List<Pinned>

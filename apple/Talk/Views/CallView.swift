@@ -55,6 +55,19 @@ struct CallView: View {
         }
         .foregroundStyle(.white)
         .environment(\.colorScheme, .dark)
+        // The caller's ringback, while it rings (Ringback: in CallKit's
+        // audio session once it is active).
+        .onChange(of: call.ringing, initial: true) { _, on in Ringback.shared.set(ringing: on) }
+        .onDisappear { Ringback.shared.set(ringing: false) }
+        #if HEARTH_TEST_SEAMS
+        // Whether the ringback plays, for the UI tests (not drawn).
+        .overlay(alignment: .topTrailing) {
+            Color.clear.frame(width: 1, height: 1)
+                .accessibilityElement()
+                .accessibilityLabel(Ringback.shared.playing ? "playing" : "stopped")
+                .accessibilityIdentifier("test.ringback")
+        }
+        #endif
         .onChange(of: call.phase) { _, phase in
             if case .active = phase { calls?.answered() }
             if phase == .ended {
@@ -138,10 +151,17 @@ struct CallView: View {
         } else if call.remoteVideo, let video = calls?.stage?.remoteVideo {
             video
         } else if let chat = try? app.talk?.room(id: call.roomId) {
-            ChatAvatar(chat: chat, size: 600)
-                .blur(radius: 40)
-                .overlay(Color.black.opacity(0.35))
-                .overlay { ChatAvatar(chat: chat, size: 120) }
+            // The Telegram-style call: a deep blue ground, the picture in
+            // the middle with rings going out while it rings.
+            LinearGradient(colors: [Color(red: 0.11, green: 0.47, blue: 0.70), Color(red: 0.05, green: 0.24, blue: 0.40)],
+                           startPoint: .top, endPoint: .bottom)
+                .overlay {
+                    ZStack {
+                        if call.ringing { RingWaves() }
+                        ChatAvatar(chat: chat, size: 150).clipShape(Circle())
+                    }
+                    .offset(y: -60)
+                }
         } else {
             Color.black
         }
@@ -169,7 +189,7 @@ struct CallView: View {
                         HearthIcon(name: "ic_whiteboard", size: 24).frame(width: 44, height: 44)
                     }
                     .buttonStyle(.plain)
-                    .glass(Circle())
+                    .background(.white.opacity(0.18), in: Circle())
                     .accessibilityLabel(boardHidden ? "Show the whiteboard" : "Hide the whiteboard")
                     .accessibilityIdentifier("call.boardToggle")
                 }
@@ -178,7 +198,7 @@ struct CallView: View {
                         HearthIcon(name: "ic_camera_switch", size: 24).frame(width: 44, height: 44)
                     }
                     .buttonStyle(.plain)
-                    .glass(Circle())
+                    .background(.white.opacity(0.18), in: Circle())
                     .accessibilityLabel("Switch camera")
                     .accessibilityIdentifier("call.switch")
                     if let own = calls?.stage?.localVideo {
@@ -223,7 +243,7 @@ struct CallView: View {
             .accessibilityLabel("Dismiss")
         }
         .padding(.leading, 16)
-        .glass(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .background(.black.opacity(0.35), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("call.said")
     }
@@ -259,7 +279,7 @@ struct CallView: View {
         .padding(.horizontal, 14)
         .frame(height: button + 26)
         // The system's glass: the video shows through, as B's bar.
-        .glassEffect(.regular, in: Capsule())
+        .background(.black.opacity(0.25), in: Capsule())
     }
 
     /// A round control: a soft white fill, or solid white with a dark icon
@@ -275,5 +295,25 @@ struct CallView: View {
         .accessibilityLabel(label)
         .accessibilityAddTraits(on ? .isSelected : [])
         .accessibilityIdentifier(id)
+    }
+}
+
+/// Rings going out from the caller's picture while the call rings.
+struct RingWaves: View {
+    @State private var out = false
+
+    var body: some View {
+        ZStack {
+            ForEach(0..<3) { i in
+                Circle()
+                    .stroke(.white.opacity(0.35), lineWidth: 1.5)
+                    .frame(width: 150, height: 150)
+                    .scaleEffect(out ? 2.1 : 1)
+                    .opacity(out ? 0 : 0.8)
+                    .animation(.easeOut(duration: 2.4).repeatForever(autoreverses: false).delay(Double(i) * 0.8), value: out)
+            }
+        }
+        .onAppear { out = true }
+        .accessibilityHidden(true)
     }
 }

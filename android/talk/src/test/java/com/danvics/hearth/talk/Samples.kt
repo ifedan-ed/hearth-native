@@ -15,5 +15,5 @@ object Samples {
     val times = Times(zone) { now }
     private val dir = File(System.getProperty("talk.samples") ?: "../../design/talk-samples")
 
-    fun talk() = SampleTalk({ name -> File(dir, "$name.png").takeIf { it.exists() }?.path }, zone)
+    fun talk() = SampleTalk({ name -> File(dir, if ('.' in name) name else "$name.png").takeIf { it.exists() }?.path }, zone)
 }

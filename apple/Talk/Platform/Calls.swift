@@ -217,6 +217,15 @@ extension CallCenter: CXProviderDelegate {
         }
     }
 
+    // The call's audio session: the ringback plays in it once active.
+    nonisolated func provider(_ provider: CXProvider, didActivate audioSession: AVAudioSession) {
+        Task { @MainActor in Ringback.shared.audio(active: true) }
+    }
+
+    nonisolated func provider(_ provider: CXProvider, didDeactivate audioSession: AVAudioSession) {
+        Task { @MainActor in Ringback.shared.audio(active: false) }
+    }
+
     nonisolated func provider(_ provider: CXProvider, perform action: CXSetMutedCallAction) {
         nonisolated(unsafe) let action = action
         Task { @MainActor in
@@ -312,7 +321,17 @@ final class SampleMedia: CallMedia, CallStage {
 
     func connect(_ join: CallTicket, microphone: Bool, camera: Bool) async throws {
         self.camera = camera
-        changed?(.remote(present: true, video: true))
+        // The other side answers at once, or after the test's wait
+        // (HEARTH_TEST_ANSWER_AFTER: the caller's Calling and ringback).
+        let wait = Samples.answerAfter
+        if wait > 0 {
+            Task { @MainActor [weak self] in
+                try? await Task.sleep(for: .seconds(wait))
+                self?.changed?(.remote(present: true, video: true))
+            }
+        } else {
+            changed?(.remote(present: true, video: true))
+        }
         if group(join.roomId) {
             changed?(.people([
                 CallPerson(id: "s1", name: "Mum", video: camera, lastSpokeAt: Date(timeIntervalSince1970: 1)),

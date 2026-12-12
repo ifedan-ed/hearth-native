@@ -119,7 +119,7 @@ fun ThreadScreen(
     BackHandler(onBack = onClose)
     LaunchedEffect(ui.items.size) { if (ui.items.isNotEmpty()) list.scrollToItem(ui.items.size - 1) }
     Column(Modifier.fillMaxSize().background(c.ground).statusBarsPadding().navigationBarsPadding().imePadding().testTag("thread")) {
-        Row(Modifier.fillMaxWidth().height(64.dp).background(c.header).padding(start = 4.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().height(64.dp).background(c.bar).padding(start = 4.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onClose, modifier = Modifier.testTag("thread-back")) {
                 Icon(painterResource(R.drawable.ic_arrow_back), stringResource(com.danvics.hearth.shared.R.string.back), tint = c.text)
             }

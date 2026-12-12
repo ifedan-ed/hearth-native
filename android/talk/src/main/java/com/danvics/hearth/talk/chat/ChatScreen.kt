@@ -144,6 +144,8 @@ fun ChatScreen(
     var laterCustom by remember { mutableStateOf(false) }
     var laterList by remember { mutableStateOf(false) }
     var forwarding by remember { mutableStateOf<Message?>(null) }
+    // The picker sheet over the composer, at a tab and with words.
+    var picking by remember { mutableStateOf<PickerModel?>(null) }
     // A note playing stops when the chat goes.
     androidx.compose.runtime.DisposableEffect(Unit) { onDispose { player.stop() } }
 
@@ -161,6 +163,8 @@ fun ChatScreen(
             onThread = model::openThread,
             onToggle = model::toggleSelect,
             onLink = { link -> Links.open(context, link, origin) },
+            onTranscribe = model::transcribeLater,
+            previewPicture = { m -> runCatching { model.previewPicture(m) }.getOrNull() },
         )
     }
     val list = rememberLazyListState()
@@ -202,9 +206,11 @@ fun ChatScreen(
     // comfortable line on a tablet).
     var columnPx by remember { mutableIntStateOf(0) }
     val bubbleMax = with(density) { if (columnPx == 0) 300.dp else minOf(columnPx * 0.8f, 560.dp.toPx()).toDp() }
-    Box(Modifier.fillMaxSize().background(c.ground).onSizeChanged { columnPx = it.width }.testTag("chat")) {
+    Box(Modifier.fillMaxSize().onSizeChanged { columnPx = it.width }.testTag("chat")) {
+        ChatWallpaper(Modifier.fillMaxSize())
         val reversed = remember(ui.items) { ui.items.asReversed() }
-        androidx.compose.runtime.CompositionLocalProvider(LocalBubbleMax provides bubbleMax) {
+        val voiceWords = remember(ui.words, ui.transcribing) { VoiceWords(ui.words, ui.transcribing, model::canTranscribe) }
+        androidx.compose.runtime.CompositionLocalProvider(LocalBubbleMax provides bubbleMax, LocalVoiceWords provides voiceWords) {
         LazyColumn(
             Modifier.fillMaxSize().imePadding().testTag("messages"),
             state = list,
@@ -239,21 +245,25 @@ fun ChatScreen(
                     model.nextPin()
                 }
             }
-            if (selected == null && ui.finding == null) TopFade()
         }
         // Measured inside the bars' and the keyboard's padding: the bar alone.
         // The column fades into the ground behind the floating composer and
         // is hidden under the system's bar below it.
         Column(
             Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-                .background(androidx.compose.ui.graphics.Brush.verticalGradient(0f to c.ground.copy(alpha = 0f), 0.5f to c.ground))
+                .background(c.bar)
                 .navigationBarsPadding().imePadding().onSizeChanged { barPx = it.height },
         ) {
             ui.editing?.let { EditBar(it, model::cancelEdit) }
             ui.replyTo?.let { ReplyBar(it) { model.replyTo(null) } }
-            Composer(ui.draft, model::setDraft, model::send, onAttach, onCamera, recorder, onVoice = { n ->
-                model.sendVoice(n.file.path, n.durationMs, n.waveform)
-            }, onSendLater = if (ui.editing == null) ({ laterMenu = true }) else null)
+            ComposerBar(
+                ui.draft, model::setDraft, model::format, model::send, onAttach, onCamera,
+                onPick = { tab, q -> picking = PickerModel(model.talkService, model.roomId, scope, tab, q) },
+                recorder = recorder,
+                onVoice = { n -> model.sendVoice(n.file.path, n.durationMs, n.waveform) },
+                preview = ui.linkPreview, onDismissPreview = model::dismissPreview,
+                onSendLater = if (ui.editing == null) ({ laterMenu = true }) else null,
+            )
         }
         ui.viewing?.let { Viewer(it, actions) { model.view(null) } }
         if (ui.finding != null && ui.found.isNotEmpty()) {
@@ -287,6 +297,11 @@ fun ChatScreen(
             LaterModel(model.talkService, model.roomId)
         }
         ModalBottomSheet(onDismissRequest = { laterList = false }, containerColor = c.low) { ScheduledList(laterModel, ui.zone) }
+    }
+    picking?.let { p ->
+        ModalBottomSheet(onDismissRequest = { picking = null }, containerColor = c.low) {
+            PickerSheet(p) { picking = null }
+        }
     }
     // What Send later came to, said once.
     val laterContext = LocalContext.current
@@ -324,6 +339,7 @@ fun ChatScreen(
                     { model.draft(m); acting = null }
                 } else null,
                 onDelete = { everyone -> model.delete(m, everyone); acting = null },
+                onTranscribe = if (model.canTranscribe(m)) ({ model.transcribeLater(m); acting = null }) else null,
             )
         }
     }
@@ -344,7 +360,7 @@ fun ChatScreen(
 private fun FindBar(query: String, onQuery: (String?) -> Unit) {
     val c = talkColours
     BackHandler { onQuery(null) }
-    Column(Modifier.fillMaxWidth().background(c.header).testTag("find-bar")) {
+    Column(Modifier.fillMaxWidth().background(c.bar).testTag("find-bar")) {
         Spacer(Modifier.windowInsetsTopHeight(WindowInsets.statusBars))
         Row(Modifier.fillMaxWidth().height(72.dp).padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(painterResource(R.drawable.ic_search), null, tint = c.muted)
@@ -381,7 +397,7 @@ private fun FoundList(found: List<Message>, onPick: (Message) -> Unit) {
 @Composable
 private fun SelectionBar(count: Int, onClose: () -> Unit, onCopy: () -> Unit, onForward: () -> Unit, onDelete: () -> Unit) {
     val c = talkColours
-    Column(Modifier.fillMaxWidth().background(c.header).testTag("selection")) {
+    Column(Modifier.fillMaxWidth().background(c.bar).testTag("selection")) {
         Spacer(Modifier.windowInsetsTopHeight(WindowInsets.statusBars))
         Row(Modifier.fillMaxWidth().height(72.dp).padding(start = 4.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onClose, modifier = Modifier.testTag("selection-close")) {
@@ -425,7 +441,7 @@ private fun PinnedBar(pins: List<com.danvics.hearth.talk.model.Pinned>, shown: I
     val p = pins.getOrNull(shown) ?: return
     Row(
         // Grows with the text size (two lines at font scale 2 need more than 44 dp).
-        Modifier.fillMaxWidth().heightIn(min = 44.dp).background(c.header).clickable(onClick = onTap)
+        Modifier.fillMaxWidth().heightIn(min = 44.dp).background(c.bar).clickable(onClick = onTap)
             .padding(horizontal = 16.dp, vertical = 4.dp).testTag("pinned-bar"),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -483,19 +499,19 @@ private fun statusBarHeight() = with(androidx.compose.ui.platform.LocalDensity.c
 @Composable
 private fun navBarHeight() = with(androidx.compose.ui.platform.LocalDensity.current) { WindowInsets.navigationBars.getBottom(this).toDp() }
 
-/** The chat's header over the column: back, photo, name and presence, video, call. */
+/** The chat's header over the column (solid: the accent in light, the bar
+ *  in dark): back, photo, name and presence, find, video, call. */
 @Composable
 private fun Header(ui: ChatUi, pictures: Pictures, showBack: Boolean, onBack: () -> Unit, onCall: (Boolean) -> Unit, onDetails: () -> Unit, onFind: () -> Unit) {
     val c = talkColours
     val room = ui.room ?: return
-    // Solid; TopFade follows the last of the top bars.
     Column(Modifier.fillMaxWidth()) {
         Column(Modifier.fillMaxWidth().background(c.header)) {
             Spacer(Modifier.windowInsetsTopHeight(WindowInsets.statusBars))
             Row(Modifier.fillMaxWidth().height(72.dp).padding(start = 4.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (showBack) {
                     IconButton(onClick = onBack, modifier = Modifier.testTag("back")) {
-                        Icon(painterResource(R.drawable.ic_arrow_back), stringResource(com.danvics.hearth.shared.R.string.back), tint = c.text)
+                        Icon(painterResource(R.drawable.ic_arrow_back), stringResource(com.danvics.hearth.shared.R.string.back), tint = c.onHeader)
                     }
                 } else Spacer(Modifier.width(12.dp))
                 // The photo and name open the chat's details: a tap, and the
@@ -513,7 +529,7 @@ private fun Header(ui: ChatUi, pictures: Pictures, showBack: Boolean, onBack: ()
                 Column(Modifier.weight(1f).padding(start = 14.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            room.name, fontSize = 18.sp, fontWeight = FontWeight.Medium, color = c.text, maxLines = 1,
+                            room.name, fontSize = 18.sp, fontWeight = FontWeight.Medium, color = c.onHeader, maxLines = 1,
                             overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
                         )
                         if (room.standard) {
@@ -522,31 +538,24 @@ private fun Header(ui: ChatUi, pictures: Pictures, showBack: Boolean, onBack: ()
                         }
                     }
                     presenceText(ui.presence)?.let {
-                        Text(it, fontSize = 13.5.sp, fontWeight = FontWeight.Medium, color = c.accent, maxLines = 1, modifier = Modifier.testTag("presence"))
+                        // Who is typing stands out; online and a group's size are quieter.
+                        val typing = ui.presence is Presence.Typing
+                        Text(it, fontSize = 13.5.sp, fontWeight = FontWeight.Medium, color = if (typing) c.onHeader else c.onHeaderMuted, maxLines = 1, modifier = Modifier.testTag("presence"))
                     }
                 }
                 }
                 IconButton(onClick = onFind, modifier = Modifier.testTag("find")) {
-                    Icon(painterResource(R.drawable.ic_search), stringResource(R.string.find_in_chat), tint = c.text)
+                    Icon(painterResource(R.drawable.ic_search), stringResource(R.string.find_in_chat), tint = c.onHeader)
                 }
                 IconButton(onClick = { onCall(true) }, modifier = Modifier.testTag("video-call")) {
-                    Icon(painterResource(R.drawable.ic_video), stringResource(R.string.video_call), tint = c.text)
+                    Icon(painterResource(R.drawable.ic_video), stringResource(R.string.video_call), tint = c.onHeader)
                 }
                 IconButton(onClick = { onCall(false) }, modifier = Modifier.testTag("voice-call")) {
-                    Icon(painterResource(R.drawable.ic_call), stringResource(R.string.voice_call), tint = c.text)
+                    Icon(painterResource(R.drawable.ic_call), stringResource(R.string.voice_call), tint = c.onHeader)
                 }
             }
         }
     }
-}
-
-/** Under the bars at the top (the header, and the pinned bar when there is
- *  one): a short fade, so the column slips under them softly (the mockups'
- *  mask) rather than showing through, with no gap between the two bars. */
-@Composable
-private fun TopFade() {
-    val c = talkColours
-    Box(Modifier.fillMaxWidth().height(24.dp).background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(c.header, c.header.copy(alpha = 0f)))))
 }
 
 @Composable
@@ -580,94 +589,6 @@ private fun ReplyBar(m: Message, onCancel: () -> Unit) {
     }
 }
 
-/**
- * The one bar: attach, the field (with the camera inside its end), and the
- * microphone, held to record a voice note (let go sends it), which turns
- * into Send while the field has text.
- */
-@Composable
-private fun Composer(
-    draft: String, onDraft: (String) -> Unit, onSend: () -> Unit, onAttach: () -> Unit, onCamera: () -> Unit,
-    recorder: VoiceRecorder, onVoice: (com.danvics.hearth.talk.platform.VoiceNote) -> Unit,
-    onSendLater: (() -> Unit)? = null,
-) {
-    val c = talkColours
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    var recording by remember { mutableStateOf(false) }
-    val askMic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
-    Row(
-        Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp).fillMaxWidth().heightIn(min = 60.dp)
-            .shadow(4.dp, RoundedCornerShape(30.dp), ambientColor = Color.Black.copy(alpha = 0.08f), spotColor = Color.Black.copy(alpha = 0.08f))
-            .background(c.high, RoundedCornerShape(30.dp)).padding(start = 6.dp, end = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        IconButton(onClick = onAttach, modifier = Modifier.size(44.dp, 48.dp).testTag("attach")) {
-            Icon(painterResource(R.drawable.ic_add), stringResource(R.string.attach), Modifier.size(26.dp), tint = c.muted)
-        }
-        Box(Modifier.weight(1f).padding(start = 4.dp, top = 8.dp, bottom = 8.dp), contentAlignment = Alignment.CenterStart) {
-            if (recording) {
-                Text(stringResource(R.string.recording), fontSize = 17.sp, color = MaterialTheme.colorScheme.error)
-            } else {
-                if (draft.isEmpty()) Text(stringResource(R.string.message), fontSize = 17.sp, color = c.muted)
-                // The field keeps its own cursor. Words put there from
-                // outside (a message being edited, a kept draft) leave the
-                // cursor at their end: with the text alone as the field's
-                // value it stayed at the start, and what was typed next went
-                // in front of the old words.
-                var field by remember { mutableStateOf(androidx.compose.ui.text.input.TextFieldValue(draft, androidx.compose.ui.text.TextRange(draft.length))) }
-                if (field.text != draft) field = androidx.compose.ui.text.input.TextFieldValue(draft, androidx.compose.ui.text.TextRange(draft.length))
-                BasicTextField(
-                    field, { field = it; if (it.text != draft) onDraft(it.text) }, maxLines = 6,
-                    textStyle = MaterialTheme.typography.bodyLarge.copy(color = c.text, fontSize = 17.sp),
-                    cursorBrush = SolidColor(c.accent),
-                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-                    modifier = Modifier.fillMaxWidth().testTag("field"),
-                )
-            }
-        }
-        if (draft.isEmpty() && !recording) {
-            IconButton(onClick = onCamera, modifier = Modifier.size(44.dp, 48.dp).testTag("camera")) {
-                Icon(painterResource(R.drawable.ic_camera), stringResource(R.string.camera), tint = c.muted)
-            }
-        }
-        val sending = draft.isNotBlank()
-        Box(
-            Modifier.padding(start = 4.dp).size(44.dp).clip(CircleShape).background(if (recording) MaterialTheme.colorScheme.error else c.accentFill)
-                .testTag(if (sending) "send" else "mic")
-                .then(
-                    // A long press on Send offers Send later.
-                    if (sending) Modifier.combinedClickable(onClick = onSend, onLongClick = onSendLater,
-                        onLongClickLabel = onSendLater?.let { stringResource(R.string.send_later) })
-                    else Modifier.pointerInput(Unit) {
-                        awaitEachGesture {
-                            awaitFirstDown()
-                            val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
-                            if (!granted) {
-                                askMic.launch(Manifest.permission.RECORD_AUDIO)
-                                waitForUpOrCancellation()
-                                return@awaitEachGesture
-                            }
-                            val started = runCatching { recorder.start(scope) }.isSuccess
-                            recording = started
-                            val up = waitForUpOrCancellation()
-                            recording = false
-                            if (!started) return@awaitEachGesture
-                            if (up != null) recorder.stop()?.let(onVoice) else recorder.cancel()
-                        }
-                    },
-                ),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                painterResource(if (sending) R.drawable.ic_send else R.drawable.ic_mic_on),
-                stringResource(if (sending) R.string.send else R.string.record),
-                Modifier.size(22.dp), tint = c.onAccentFill,
-            )
-        }
-    }
-}
-
 /** A held message's sheet offers this many of its links. */
 private const val SHEET_LINKS = 3
 
@@ -684,6 +605,7 @@ private fun ActionsSheet(
     inThread: Boolean, onReact: (String) -> Unit, onReply: () -> Unit, onThread: () -> Unit, onCopy: () -> Unit,
     onEdit: () -> Unit, onPin: () -> Unit, onForward: () -> Unit, onSelect: () -> Unit, onDelete: (Boolean) -> Unit,
     onDraft: (() -> Unit)? = null,
+    onTranscribe: (() -> Unit)? = null,
 ) {
     val c = talkColours
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 16.dp).testTag("actions")) {
@@ -712,6 +634,7 @@ private fun ActionsSheet(
             SheetRow(R.drawable.ic_thread, R.string.reply_in_thread, "action-thread", onClick = onThread)
         }
         if (!inThread && onDraft != null) SheetRow(R.drawable.ic_compose, R.string.draft_reply, "action-draft", onClick = onDraft)
+        if (onTranscribe != null) SheetRow(R.drawable.ic_text_words, R.string.transcribe, "action-transcribe", onClick = onTranscribe)
         if (m.body is Body.Text) SheetRow(R.drawable.ic_copy, R.string.copy, "action-copy", onClick = onCopy)
         if (!inThread && numbered && m.own && m.body is Body.Text) SheetRow(R.drawable.ic_edit, R.string.edit, "action-edit", onClick = onEdit)
         if (!inThread && numbered) {
