@@ -56,7 +56,7 @@ step tests
 cargo test --workspace --locked -j "$jobs"
 # HN_MEASURE_BIN=1: the transfers crate's tests built for release and
 # handed back as $HN_OUT/transfer-measure, to run the rig measurement
-# (measure_against_a_real_hearth, README "Transfer speed, measured")
+# (measure_against_a_real_hearth, docs/development.md, "Transfer speed, measured")
 # where the rig is, with no Rust there.
 if [ "${HN_MEASURE_BIN:-}" = 1 ]; then
   step measurement binary

@@ -1,0 +1,57 @@
+# Release builds
+
+How release builds are made, signed and published. Moved here from the
+README on 2026-12-13.
+
+Release builds run on GitHub's runners with fastlane
+(`.github/workflows/release.yml`, started by hand from `main` only):
+
+- `fastlane/Fastfile` says what Hearth's apps are: the targets, their
+  bundle identifiers and the version. The signing, building, verifying
+  and uploading lanes are shared and come from
+  [app-release](https://github.com/ifedan-ed/app-release) at a pinned tag.
+- Android: the release APK for arm64-v8a, signed through the Android
+  Gradle plugin's injected signing. Its signer is checked against the
+  release certificate, and then a Maestro flow
+  (`flows/maestro/release-smoke.yaml`) installs the signed APK on GitHub's
+  emulator and checks that it starts on its sign-in screen. On request,
+  the app's Google Play build (`hearth.distribution=play`: no in-app
+  updater, no REQUEST_INSTALL_PACKAGES, checked in the AAB) is also
+  uploaded as an AAB to a Google Play track as a draft.
+- iOS: the iPhone and iPad app, signed ad hoc for the registered devices
+  or for the App Store (TestFlight through pilot), with one profile per
+  target made through the App Store Connect API. codesign verifies it deep
+  and strict.
+- One version for both platforms: `hearthVersion` and `hearthBuild` in
+  `android/app/build.gradle.kts`.
+- The iOS lane sets the in-app updater per type: `HEARTH_UPDATER=YES` for
+  ad hoc builds, `NO` for the App Store.
+- The workflow runs only in the `release` environment, which holds the
+  signing material. A release build writes Hearth's real address over
+  `hearth.example`, in exactly the two places that hold it. The address
+  and the signer's name are masked in the log, and Xcode's own output is
+  kept out of it. The results leave the runner only encrypted with
+  [age](https://age-encryption.org) to the publishing server's key.
+
+The App Store listing:
+
+- `fastlane/metadata` holds the listing's text (en-US), its categories
+  and copyright; `fastlane/rating_config.json` the age rating answers;
+  `fastlane/review_notes.txt` the notes for App Review;
+  `fastlane/screenshots` the screenshots.
+- `.github/workflows/store-shots.yml` (`ci/apple/store-shots.sh`) makes
+  the screenshots at the three sizes App Store Connect asks for (6.9" and
+  6.5" iPhone, 13" iPad), in light mode, against the stand-in server's
+  example data, and checks their pixel sizes.
+- `fastlane ios listing [screenshots:true]` uploads the text, the age
+  rating, App Review's details and, on request, the screenshots to the
+  version `hearthVersion` names. It never uploads a build and never
+  submits for review. App Review's demo account and contact come from
+  the environment (`REVIEW_*`), never from this repository.
+- Export compliance is answered in the app's Info.plist
+  (`ITSAppUsesNonExemptEncryption`, set in `apple/project.yml`): the
+  core's TLS uses standard, published algorithms; the app is not offered
+  in France, the one place that asks for documents for that.
+
+Every push to this copy also runs `public-check`: gitleaks and a private
+denylist over the whole history. A hit fails the run.
