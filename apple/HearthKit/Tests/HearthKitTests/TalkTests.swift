@@ -78,8 +78,9 @@ struct ChatModelTests {
         }
         // Yesterday 21:14 Ada; 21:15 me; 21:20 Ada (a new run: me between).
         // Today 09:05 me; 09:07 Ada voice and sticker (one run); 09:36 and
-        // 09:38 me (one run).
-        #expect(shape == ["[Yesterday]", "a1<>", "a2<>", "a3<>", "[Today]", "a4<>", "a5<", "a6>", "a7<", "a8>"])
+        // 09:38 me (one run); between them 09:20 to 09:22 Ada's GIF, a
+        // forwarded message and a link with its preview (one run).
+        #expect(shape == ["[Yesterday]", "a1<>", "a2<>", "a3<>", "[Today]", "a4<>", "a5<", "a6>", "a9<", "a10", "a11>", "a7<", "a8>"])
         #expect(chat.status == "online")
         #expect(chat.chat?.name == "Ada Okafor")
     }
@@ -95,7 +96,7 @@ struct ChatModelTests {
         talk.settle(roomId: 5)
         chat.reload()
         guard case .message(let settled) = chat.items.last else { return }
-        #expect(settled.message.status == .sent && settled.message.seq == 9)
+        #expect(settled.message.status == .sent && settled.message.seq == 12)
     }
 
     @Test func aReplyQuotesTheMessage() {
@@ -275,7 +276,7 @@ struct ChatModelTests {
         let direct = ChatModel(talk: samples(), roomId: 5, time: talkTime, now: { talkNow })
         let theirs = direct.items.compactMap { if case .message(let m) = $0 { m } else { nil } }
         #expect(theirs.allSatisfy { !$0.showsName && !$0.showsAvatar })
-        #expect(theirs.map(\.hasTail) == [true, true, true, true, false, true, false, true])
+        #expect(theirs.map(\.hasTail) == [true, true, true, true, false, true, false, false, true, false, true])
     }
 
     /// Messages further apart than five minutes are two runs, each with
