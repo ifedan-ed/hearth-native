@@ -338,7 +338,13 @@ final class FakeMedia: CallMedia {
     func connect(_ join: CallTicket, microphone: Bool, camera: Bool) async throws {
         log.append("connect \(join.callId) mic=\(microphone) cam=\(camera) key=\(join.key.count)")
     }
-    func leave() async { log.append("leave") }
+    /// LiveKit's own report as the room is left (its delegate hears the
+    /// disconnect): on for the tests of the order of a hang-up.
+    var reportsLeaving = false
+    func leave() async {
+        log.append("leave")
+        if reportsLeaving { changed?(.disconnected) }
+    }
     func setMicrophone(_ on: Bool) async { log.append("mic \(on)") }
     func setCamera(_ on: Bool) async { log.append("cam \(on)") }
     func setSpeaker(_ on: Bool) { log.append("speaker \(on)") }
@@ -464,10 +470,29 @@ struct CallModelTests {
 
     @Test func theCallEndingForEveryoneEndsIt() async {
         let media = FakeMedia()
-        let call = CallModel(talk: samples(), media: media, roomId: 5, title: "Ada", video: false)
+        media.reportsLeaving = true
+        let talk = samples()
+        let call = CallModel(talk: talk, media: media, roomId: 5, title: "Ada", video: false)
         await call.answer(callId: 77)
         await call.callChanged(callId: 77, active: false)
         #expect(call.phase == .ended && media.log.last == "leave")
+        // Over already: Hearth is not told of a hang-up, only forgotten here.
+        #expect(talk.hungUp.isEmpty && talk.left == [77])
+    }
+
+    /// Hanging up reaches Hearth though leaving LiveKit reports the room
+    /// gone: Maintainer's call of 2026-12-13 never told Hearth (the report,
+    /// taken for a lost connection, forgot the call first), and the other
+    /// side was left waiting for him to come back.
+    @Test func hangingUpTellsHearthFirst() async {
+        let media = FakeMedia()
+        media.reportsLeaving = true
+        let talk = samples()
+        let call = CallModel(talk: talk, media: media, roomId: 5, title: "Ada", video: false)
+        await call.answer(callId: 77)
+        await call.hangUp()
+        #expect(call.phase == .ended && media.log.last == "leave")
+        #expect(talk.hungUp == [77] && talk.left.isEmpty)
     }
 }
 

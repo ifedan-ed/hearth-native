@@ -12,6 +12,7 @@ import io.livekit.android.LiveKit
 import io.livekit.android.LiveKitOverrides
 import io.livekit.android.AudioOptions
 import io.livekit.android.RoomOptions
+import io.livekit.android.room.participant.AudioTrackPublishDefaults
 import io.livekit.android.audio.NoAudioHandler
 import io.livekit.android.e2ee.BaseKeyProvider
 import io.livekit.android.e2ee.E2EEOptions
@@ -66,9 +67,17 @@ class LiveKitEngine(context: Context) : CallEngine, CallVideo {
         LiveKit.init(app)
         BaseKeyProvider(ratchetSalt = "LKFrameEncryptionKey", enableSharedKey = true)
     }
+    // Speech without RED: LiveKit cannot strip RED from encrypted
+    // audio, so a browser that takes plain audio alone heard nothing from a phone
+    // (an iPhone, Maintainer's call of 2026-12-13; this client sent RED the
+    // same way). The web's client leaves RED out under frame encryption,
+    // and Hearth's LiveKit now refuses it.
     private val room: Room = LiveKit.create(
         app,
-        RoomOptions(adaptiveStream = true, dynacast = true, e2eeOptions = E2EEOptions(keyProvider = keys)),
+        RoomOptions(
+            adaptiveStream = true, dynacast = true, e2eeOptions = E2EEOptions(keyProvider = keys),
+            audioTrackPublishDefaults = AudioTrackPublishDefaults(red = false),
+        ),
         LiveKitOverrides(audioOptions = AudioOptions(audioHandler = NoAudioHandler())),
     )
     private val remote = MutableStateFlow<VideoTrack?>(null)
