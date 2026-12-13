@@ -10,6 +10,13 @@ at its test in apple/HearthUITests/HearthUITests.swift). From runs
 48932309839 (Mac), 48978095801 and 48985829082 (iPad), 48992778004
 (iPhone).
 
+- Talk on iPad (run 49051639321, Talk 13's branch): testReplyAndCancel
+  "the keyboard is lowered" in three of four modes while the screenshot
+  shows no keyboard (keyboardShown() suspected of counting the keyboard
+  bar the composer's UITextView leaves); testLinks once (light default,
+  the browser not seen opening) and testChat once (dark default, a UI
+  query timed out). Marked "Known problem" at the tests in
+  apple/TalkUITests/TalkUITests.swift.
 - iPad, testPdf's contents (pdf.outline.1), all four modes: the
   simulator's software keyboard covers the lower half and the More menu
   is still open; the test's blind tap to close the menu (dx 0.5, dy 0.9)

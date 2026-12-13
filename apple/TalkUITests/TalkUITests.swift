@@ -66,6 +66,9 @@ final class TalkUITests: XCTestCase {
 
     /// A chat: the column, sending, a reply by swipe, the long press's menu,
     /// a sticker full screen (a tap closes it), the attach sheet.
+    // Known problem (iPad, run 49051639321, dark default only): a UI query
+    // timed out (line of the failure: the simulator's tree too slow to
+    // read); the other modes passed. docs/todo.md.
     func testChat() throws {
         openAda()
         shot("chat", "01-chat")
@@ -232,6 +235,9 @@ final class TalkUITests: XCTestCase {
     /// the screen; scrolled to its top, the first message is below the
     /// title; a link held offers Open, Copy and Share; tapped, it opens
     /// in the browser inside Talk.
+    // Known problem (iPad, run 49051639321, light default only): "a tapped
+    // link opens the in-app browser" failed once; the other modes passed.
+    // docs/todo.md.
     func testLinks() throws {
         launch(reset: true)
         wait("signin.login")
@@ -478,6 +484,10 @@ final class TalkUITests: XCTestCase {
     /// the largest text size the chat froze here, its main thread busy for
     /// good placing the messages again and again (Expo d15e1d79, 8e6fc7d3;
     /// testChat in e65cd1fc and 99f0ae8e).
+    // Known problem (iPad, Talk 13's run 49051639321, light default, light
+    // and dark xxxl): "the keyboard is lowered" fails while the failure's
+    // screenshot shows no keyboard; keyboardShown() seems to count the
+    // iPad's keyboard bar left by the composer's text view. docs/todo.md.
     func testReplyAndCancel() throws {
         openAda()
         for round in 1...3 {
@@ -548,17 +558,21 @@ final class TalkUITests: XCTestCase {
         openAda()
         compose("hello")
         let field = element("composer.field")
-        field.doubleTap()
-        let format = app.menuItems["Format"].firstMatch
-        if !format.waitForExistence(timeout: 5) {
-            // The menu's first page: Format is further along.
-            let more = app.buttons["Forward"].firstMatch
-            if more.exists { more.tap() }
+        // On the word itself (the field's middle is empty space past it,
+        // where a double tap selects nothing and Format is not offered).
+        field.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5)).withOffset(CGVector(dx: 24, dy: 0)).doubleTap()
+        let format = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Format'")).firstMatch
+        // The menu's later pages: Format comes after the system's items.
+        for _ in 0..<4 where !format.waitForExistence(timeout: 2) {
+            let more = app.descendants(matching: .any).matching(NSPredicate(format: "label IN {'Forward', 'Show more items', 'More'}")).firstMatch
+            guard more.exists else { break }
+            more.tap()
         }
+        if !format.exists { shot("failed", "format") }
         XCTAssertTrue(format.waitForExistence(timeout: 5), "Format in the edit menu")
         shot("format", "01-menu")
         format.tap()
-        let bold = app.menuItems["Bold"].firstMatch
+        let bold = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Bold'")).firstMatch
         XCTAssertTrue(bold.waitForExistence(timeout: 5), "Bold under Format")
         bold.tap()
         XCTAssertEqual(field.value as? String, "**hello**")

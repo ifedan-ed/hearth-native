@@ -53,6 +53,9 @@ struct PickerSheet: View {
         .padding(.top, 14)
         .disabled(model.busy)
         .task { await model.load() }
+        // A container: its own identifier, its children keep theirs (on the
+        // stack itself it replaced the search field's and the tabs').
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("picker.sheet")
     }
 
