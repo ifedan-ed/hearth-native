@@ -34,14 +34,14 @@ at its test in apple/HearthUITests/HearthUITests.swift). From runs
   moves the chat. Suspected: settle timing; wait for the chat to stop
   laying out (hittable, frame unchanged) and drag at least a swipe's
   length.
-- Mac, testCopilot, testCopilotParity, testCopilotDrawingOpens: an app
-  bug, not the test's. The first Home after sign-in has no Copilot button
-  (the screenshots: Home later and Files have it), so a Mac user cannot
-  open the Copilot from the first screen. CopilotPresence.available was
-  a copy set after the shell's first frame, and the Mac's window toolbar
-  does not draw again for it. Fixed on branch mac-copilot-button
-  (ffc73525: the value read from the app); testCopilot catches it. Not
-  run on a Mac yet: merge after one Mac run of testCopilot passes.
+- Mac, testCopilot, testCopilotParity, testCopilotDrawingOpens: the
+  first Home after sign-in had no Copilot button, an app bug, fixed
+  (branch mac-copilot-button: availability read from the app; run
+  49053782035 found copilot.open and the Copilot opened and answered).
+  The three now fail at later steps: copilot.summary not appearing after
+  the live line's tap, "Unable to find hit point" for copilot.turns and
+  for the app. Suspected: the Copilot sheet (at least 860 x 600) is
+  taller than the runner's window, as the PDF sheet is.
 - Mac, testBell: the notification stays after Delete. Suspected: the
   test's menuItems["Delete"].firstMatch is the menu bar's Edit > Delete,
   not the row's context menu.
@@ -55,9 +55,13 @@ at its test in apple/HearthUITests/HearthUITests.swift). From runs
   outside it. Suspected: the runner's small screen. Check on a real Mac
   whether a small window loses the bar too (then an app bug).
 - Mac, testSystemActions: hearth:///search opens Files with an empty
-  search field (since build 15, the next-turn change did not help).
-  This one looks like an app problem (Search Hearth's phrase lost on the
-  Mac), not the test's; it needs a Mac to find why.
+  search field. An app problem. Runs 49053782035 and 49066720535: one
+  window, My files selected, the field empty and the stack's query empty
+  from the first sample (the list, not results, is shown). Not opening
+  the field on the Mac did not help (reverted). Next: log each write of
+  FilesStack's query in a test build (from the route, from the field)
+  to see whether the toolbar's field writes its empty words back after
+  the phrase is set; then hold the phrase until the field has it.
 - Also failing on iPad before Hearth 29 and not looked at here:
   testContactsSetup, testCopilotParity, testCopilotLinkAndScroll,
   testCopilotDrawingOpens, testSharing, testLibrary, testBudgetsPrepare.

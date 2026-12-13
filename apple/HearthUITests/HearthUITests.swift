@@ -1014,6 +1014,10 @@ final class HearthUITests: XCTestCase {
         XCTAssertFalse(element("copilot.working").label.isEmpty, "the live line has no words")
         shot("copilot", "03-working")
         tap("copilot.working")
+        // Known problem (Mac, light default, run 49053782035): the Copilot
+        // opens and answers, but copilot.summary does not appear after this tap.
+        // Suspected cause: the Copilot sheet (at least 860 x 600) is taller than
+        // the runner's window; docs/todo.md, "Test stability (later)".
         wait("copilot.summary")
         shot("copilot", "04-summary-live")
         tap("copilot.summary.close")
@@ -1050,6 +1054,9 @@ final class HearthUITests: XCTestCase {
     /// never its code, a tap shows it larger; confirmed, Open opens the
     /// file over its folder in Files, never the file as a folder ("That
     /// is not a folder", build 24).
+    // Known problem (Mac, run 49053782035): "Unable to find hit point" for
+    // copilot.turns, and testCopilotParity the same for the app: the Copilot
+    // sheet is taller than the runner's window (suspected); docs/todo.md.
     func testCopilotDrawingOpens() throws {
         try requireStandin()
         continueAfterFailure = true
@@ -1688,6 +1695,12 @@ final class HearthUITests: XCTestCase {
         files()
         app.terminate()
 
+        // Known problem (Mac, light and dark, since build 15): an app problem,
+        // not the test's. Files opens (one window, My files selected) but the
+        // search field and the stack's query stay empty (runs 49053782035,
+        // 49066720535); the phrase is lost inside FilesStack on the Mac, perhaps
+        // the toolbar's search field writing its empty words back. docs/todo.md,
+        // "Test stability (later)".
         launch(reset: false, link: "hearth:///search?q=contr")
         // The search field's words and the results, sampled while they
         // come, so a failure says whether the phrase reached the field and
