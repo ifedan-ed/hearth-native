@@ -9,13 +9,13 @@ struct ChatFollowTests {
     private func atEnd(_ top: CGFloat) -> (ChatFollow.Mark, ChatFollow.Place) {
         var mark = ChatFollow.Mark()
         let end = ChatFollow.Place(top: top, below: 0)
-        _ = mark.follows(true, was: end, now: end)
+        _ = mark.follows(true, was: end, now: end, scrolled: true)
         return (mark, end)
     }
 
     @Test func aMoveUpStopsFollowingEvenWithinTheThreshold() {
         var (mark, end) = atEnd(1000)
-        let on1 = mark.follows(true, was: end, now: .init(top: 988, below: 12))
+        let on1 = mark.follows(true, was: end, now: .init(top: 988, below: 12), scrolled: true)
         #expect(!on1)
     }
 
@@ -24,7 +24,7 @@ struct ChatFollowTests {
         var on = true
         for i in 1...4 {
             let now = ChatFollow.Place(top: 1000 - 0.4 * CGFloat(i), below: 0.4 * CGFloat(i))
-            on = mark.follows(on, was: was, now: now)
+            on = mark.follows(on, was: was, now: now, scrolled: true)
             was = now
         }
         #expect(!on)
@@ -33,46 +33,41 @@ struct ChatFollowTests {
     @Test func aChatGettingShorterAtItsEndKeepsFollowing() {
         var (mark, end) = atEnd(1000)
         // The keyboard put away: the scroll held at its end, further up.
-        let on2 = mark.follows(true, was: end, now: .init(top: 700, below: 0))
+        let on2 = mark.follows(true, was: end, now: .init(top: 700, below: 0), scrolled: true)
         #expect(on2)
     }
 
     @Test func wordsBelowLeaveItAsItWas() {
         var (mark, end) = atEnd(1000)
         let grown = ChatFollow.Place(top: 1000, below: 300)
-        let on3 = mark.follows(true, was: end, now: grown)
+        let on3 = mark.follows(true, was: end, now: grown, scrolled: false)
         #expect(on3)
-        let on4 = mark.follows(false, was: end, now: grown)
+        let on4 = mark.follows(false, was: end, now: grown, scrolled: false)
         #expect(!on4)
     }
 
     @Test func comingBackNearTheEndFollowsAgainButNotFarFromIt() {
         var (mark, _) = atEnd(1000)
         let up = ChatFollow.Place(top: 400, below: 600)
-        let on5 = mark.follows(true, was: .init(top: 1000, below: 0), now: up)
+        let on5 = mark.follows(true, was: .init(top: 1000, below: 0), now: up, scrolled: true)
         #expect(!on5)
         let nearer = ChatFollow.Place(top: 800, below: 200)
-        let on6 = mark.follows(false, was: up, now: nearer)
+        let on6 = mark.follows(false, was: up, now: nearer, scrolled: true)
         #expect(!on6)
-        let on7 = mark.follows(false, was: nearer, now: .init(top: 970, below: 30))
+        let on7 = mark.follows(false, was: nearer, now: .init(top: 970, below: 30), scrolled: true)
         #expect(on7)
     }
 
-    @Test func rowsMeasuredAboveAtTheEndAreNoMoveUp() {
-        var (mark, _) = atEnd(1000)
-        // Landing at the end, the lazy stack measured rows it had guessed:
-        // shorter, the offset moved up with them, the end not yet shown.
-        let was = ChatFollow.Place(top: 1000, below: 0, height: 1800)
-        let measured = ChatFollow.Place(top: 900, below: 40, height: 1740)
-        let on8 = mark.follows(true, was: was, now: measured)
+    @Test func aMoveUpNotScrolledByThePersonLeavesItFollowing() {
+        var (mark, end) = atEnd(1000)
+        // The keyboard put away or rows measured above: the offset moves
+        // up with no hand on the chat, the end not in view.
+        let moved = ChatFollow.Place(top: 700, below: 300)
+        let on8 = mark.follows(true, was: end, now: moved, scrolled: false)
         #expect(on8)
-        // The person's flick at the same time still counts.
-        var (byHand, _) = atEnd(1000)
-        let on9 = byHand.follows(true, was: was, now: measured, byHand: true)
+        // The person's move up from there still stops it.
+        let up = ChatFollow.Place(top: 690, below: 310)
+        let on9 = mark.follows(true, was: moved, now: up, scrolled: true)
         #expect(!on9)
-        // And a move up from the new mark with the height held does.
-        let up = ChatFollow.Place(top: 880, below: 60, height: 1740)
-        let on10 = mark.follows(true, was: measured, now: up)
-        #expect(!on10)
     }
 }

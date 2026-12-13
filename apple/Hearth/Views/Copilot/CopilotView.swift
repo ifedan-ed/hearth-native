@@ -167,6 +167,17 @@ private struct ChatView: View {
     /// is scrolled for them meanwhile (a word's scroll to the end fought the
     /// finger and stopped the fling).
     @State private var moving = false
+    /// The person scrolls the chat: their finger, its fling, or a scroll
+    /// the system animates for them (VoiceOver's, the status bar's). Only
+    /// such a move up stops the following (ChatFollow.Mark).
+    @State private var scrolled = false
+    /// Where the chat's end lies, as last laid out (a box, read when
+    /// scrolling to it, so its every change draws nothing).
+    @State private var end = EndPlace()
+    /// Each change of the following with the geometry that made it, kept
+    /// only when a UI test asks (HEARTH_TEST_FOLLOW): its failures say why.
+    @State private var trace: [String] = []
+    private static let tracing = ProcessInfo.processInfo.environment["HEARTH_TEST_FOLLOW"] == "1"
     /// The keyboard shortcuts' list is shown.
     @State private var shortcuts = false
     /// The field has the focus (Shift+Esc gives it).
@@ -189,6 +200,11 @@ private struct ChatView: View {
             .frame(maxWidth: .infinity)
         }
         .accessibilityIdentifier("copilot.turns")
+        .background {
+            if Self.tracing {
+                Text(" ").accessibilityLabel(trace.joined(separator: "; ")).accessibilityIdentifier("copilot.followTrace")
+            }
+        }
         .scrollPosition($position)
         // Every change of the scroll's geometry, after its layout, as the
         // web's scroll and resize handlers: a move up stops the following,
@@ -198,14 +214,27 @@ private struct ChatView: View {
         // here and not when the turn changes: a scroll asked for at the
         // change ran before the new layout and left what it added out of
         // view (a finished turn's actions row lay under the field).
-        .onScrollGeometryChange(for: ChatFollow.Place.self) { ChatFollow.Place($0) } action: { was, now in
-            follows = mark.follows(follows, was: was, now: now, byHand: moving)
-            if follows, !moving, !now.atEnd { position.scrollTo(edge: .bottom) }
+        //
+        // While it follows, the offset is held at the end from this
+        // layout's numbers, both ways: not by the bottom edge (asked while
+        // the keyboard came up, the edge's scroll overshot by about the
+        // keyboard's height and left the chat blank above the field), and
+        // also back from past the end (the keyboard put away leaves the
+        // offset where it was, blank below the end).
+        .onScrollGeometryChange(for: ChatGeometry.self) { ChatGeometry($0) } action: { was, now in
+            end.y = now.endY
+            let next = mark.follows(follows, was: was.place, now: now.place, scrolled: scrolled)
+            if Self.tracing, next != follows {
+                trace = Array((trace + ["\(next ? "on" : "off") top \(Int(now.place.top)) below \(Int(now.place.below)) scrolled \(scrolled)"]).suffix(12))
+            }
+            follows = next
+            if follows, !moving, abs(now.place.top - now.endY) > 1 { position.scrollTo(y: now.endY) }
         }
         .onScrollPhaseChange { _, phase in
             moving = phase == .tracking || phase == .interacting || phase == .decelerating
+            scrolled = moving || phase == .animating
             // Let go at the end: whatever came meanwhile, to its end.
-            if follows, !moving { position.scrollTo(edge: .bottom) }
+            if follows, !moving { position.scrollTo(y: end.y) }
         }
         // A new answer (a question sent, Answer again, Continue, a proposal
         // decided) and another chat opened: to the end once, following.
@@ -274,17 +303,27 @@ private struct ChatView: View {
     private func toEnd() {
         follows = true
         mark = ChatFollow.Mark()
-        position.scrollTo(edge: .bottom)
+        if Self.tracing { trace = Array((trace + ["to end"]).suffix(12)) }
+        position.scrollTo(y: end.y)
     }
 }
 
-extension ChatFollow.Place {
-    /// What the rule reads of a scroll's geometry.
+/// Where a chat's end lies, in its scroll's offset.
+private final class EndPlace {
+    var y: CGFloat = 0
+}
+
+/// What the chat reads of its scroll's geometry: the rule's place, and
+/// the offset of its end (its top while it is shorter than the view).
+private struct ChatGeometry: Equatable {
+    var place: ChatFollow.Place
+    var endY: CGFloat
+
     init(_ g: ScrollGeometry) {
-        self.init(
+        place = ChatFollow.Place(
             top: g.contentOffset.y,
-            below: g.contentSize.height - (g.contentOffset.y + g.containerSize.height - g.contentInsets.bottom),
-            height: g.contentSize.height)
+            below: g.contentSize.height - (g.contentOffset.y + g.containerSize.height - g.contentInsets.bottom))
+        endY = max(-g.contentInsets.top, g.contentSize.height - g.containerSize.height + g.contentInsets.bottom)
     }
 }
 

@@ -1232,7 +1232,7 @@ final class HearthUITests: XCTestCase {
         throw XCTSkip("the Mac's chat follows the same rule; the flick is the phone's")
         #else
         executionTimeAllowance = 400
-        launch(reset: true)
+        launchFollowing()
         signIn("demo", "demo")
         wait("home")
         // A first long answer in full, so the chat is taller than the
@@ -1264,14 +1264,14 @@ final class HearthUITests: XCTestCase {
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5), "the keyboard did not show")
         Thread.sleep(forTimeInterval: 1)
         assertSameTop(top, "the keyboard moved the chat")
-        XCTAssertTrue(element("copilot.jump").exists, "Jump to latest went with the keyboard")
+        XCTAssertTrue(element("copilot.jump").exists, "Jump to latest went with the keyboard; \(followTrace())")
         // The answer ends (Hearth's copy replaces the one written, the
         // actions row comes under it): nothing moves, Jump goes.
         _ = standinCall("POST", "/standin/copilot", #"{"delay_ms":5}"#)
         XCTAssertTrue(poll(seconds: 90) { !self.element("copilot.stop").exists }, "the answer did not finish")
         Thread.sleep(forTimeInterval: 1)
         assertSameTop(top, "the answer's end moved the chat")
-        XCTAssertFalse(element("copilot.jump").exists, "Jump to latest stayed after the answer ended")
+        XCTAssertFalse(element("copilot.jump").exists, "Jump to latest stayed after the answer ended; \(followTrace())")
         shot("copilot", "09a-ended-scrolled-up")
 
         // A new question goes to the end; scrolled up again, Jump to
@@ -1286,16 +1286,16 @@ final class HearthUITests: XCTestCase {
         flick(by: 150)
         wait("copilot.jump", timeout: 10)
         tap("copilot.jump")
-        XCTAssertTrue(element("copilot.jump").waitForNonExistence(timeout: 10), "Jump to latest stayed")
+        XCTAssertTrue(element("copilot.jump").waitForNonExistence(timeout: 10), "Jump to latest stayed; \(followTrace())")
         Thread.sleep(forTimeInterval: 3)
         if element("copilot.stop").exists {
-            XCTAssertFalse(element("copilot.jump").exists, "the chat did not follow after Jump to latest")
+            XCTAssertFalse(element("copilot.jump").exists, "the chat did not follow after Jump to latest; \(followTrace())")
         }
         shot("copilot", "10-following")
         _ = standinCall("POST", "/standin/copilot", #"{"delay_ms":5}"#)
         XCTAssertTrue(poll(seconds: 90) { !self.element("copilot.stop").exists }, "the answer did not finish")
         // Followed to its end: the finished turn's actions are in view.
-        XCTAssertTrue(poll(seconds: 10) { self.lastTurnEndInView() }, "the chat did not follow to the answer's end")
+        XCTAssertTrue(poll(seconds: 10) { self.lastTurnEndInView() }, "the chat did not follow to the answer's end; \(followTrace())")
 
         // A source tapped: its sheet (number, kind, title, place) and
         // Open, rather than opening at once.
@@ -1321,7 +1321,7 @@ final class HearthUITests: XCTestCase {
         throw XCTSkip("the Mac's chat follows the same rule; the flick is the phone's")
         #else
         executionTimeAllowance = 300
-        launch(reset: true)
+        launchFollowing()
         signIn("demo", "demo")
         wait("home")
         _ = standinCall("POST", "/standin/copilot", #"{"delay_ms":5}"#)
@@ -1331,6 +1331,12 @@ final class HearthUITests: XCTestCase {
         let field = element("copilot.field")
         field.tap()
         field.typeText("Write a longer note")
+        // The keyboard up at the chat's end: the end stays over the field
+        // (the scroll to it overshot by the keyboard's height and left the
+        // chat blank above the field).
+        Thread.sleep(forTimeInterval: 1)
+        XCTAssertTrue(lastTurnFootOverField(), "the keyboard left the chat's end out of view; \(followTrace())")
+        shot("copilot", "12a-keyboard-at-end")
         tap("copilot.send")
         wait("copilot.stop")
         Thread.sleep(forTimeInterval: 2)
@@ -1341,7 +1347,7 @@ final class HearthUITests: XCTestCase {
         tap("copilot.goOn")
         wait("copilot.stop")
         Thread.sleep(forTimeInterval: 2)
-        XCTAssertFalse(element("copilot.jump").exists, "the answer after Continue was not followed")
+        XCTAssertFalse(element("copilot.jump").exists, "the answer after Continue was not followed; \(followTrace())")
         drag(by: 150)
         wait("copilot.jump", timeout: 10)
         Thread.sleep(forTimeInterval: 1.5)
@@ -1640,6 +1646,21 @@ final class HearthUITests: XCTestCase {
         Thread.sleep(forTimeInterval: 0.3)
     }
 
+    /// Signed out from an empty device, as launch(reset: true), with the
+    /// chat's following traced (HEARTH_TEST_FOLLOW) for followTrace.
+    private func launchFollowing() {
+        app = XCUIApplication()
+        app.launchEnvironment["HEARTH_TEST_FOLLOW"] = "1"
+        launchPrepared(reset: true)
+    }
+
+    /// The chat's last changes of its following, with the geometry that
+    /// made each (the app keeps them only under HEARTH_TEST_FOLLOW).
+    private func followTrace() -> String {
+        let t = element("copilot.followTrace")
+        return t.exists ? "following: \(t.label)" : "no following trace"
+    }
+
     /// A finger's short flick down by `dy` points from a third of the way
     /// down, let go while moving, so the chat's fling carries on: as a
     /// person scrolls up to read.
@@ -1666,6 +1687,15 @@ final class HearthUITests: XCTestCase {
     private func assertSameTop(_ top: CGFloat, _ what: String, file: StaticString = #filePath, line: UInt = #line) {
         let tops = turnFrames().map(\.minY)
         XCTAssertTrue(tops.contains { abs($0 - top) < 2 }, "\(what): \(top) -> \(tops)", file: file, line: line)
+    }
+
+    /// The last turn's foot lies just over the field (within 200 points),
+    /// not out of view above it.
+    private func lastTurnFootOverField() -> Bool {
+        guard let turn = app.descendants(matching: .any).matching(identifier: "copilot.turn").allElementsBoundByIndex.last
+        else { return false }
+        let field = element("copilot.field").frame
+        return turn.frame.maxY <= field.minY + 1 && turn.frame.maxY >= field.minY - 200
     }
 
     /// The last turn's foot is on the screen, above the field.
