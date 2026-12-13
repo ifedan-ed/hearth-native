@@ -372,7 +372,12 @@ boot() {
     printf 'hw.lcd.width=%s\nhw.lcd.height=%s\nhw.lcd.density=%s\nskin.name=%s\nskin.path=_no_skin\nhw.initialOrientation=%s\n' \
       "$w" "$h" "${display#*@}" "$size" "$([ "$w" -gt "$h" ] && echo landscape || echo portrait)" >> "$ANDROID_AVD_HOME/$name.avd/config.ini"
   fi
-  emulator -avd "$name" -no-window -no-audio -no-boot-anim -no-snapshot -gpu "${HN_GPU:-swiftshader_indirect}" \
+  # HN_EMU_AUDIO=1 (the live call check): the device keeps its sound
+  # devices, fed by no host device (the microphone hears silence), so a
+  # call's audio is captured and sent; otherwise none at all.
+  local audio=(-no-audio)
+  [ -n "${HN_EMU_AUDIO:-}" ] && { audio=(); export QEMU_AUDIO_DRV=none; }
+  emulator -avd "$name" -no-window "${audio[@]}" -no-boot-anim -no-snapshot -gpu "${HN_GPU:-swiftshader_indirect}" \
     -accel on -cores 4 > "$out/emulator-$name.log" 2>&1 &
   emu_pid=$!
   timeout 120 adb wait-for-device
@@ -1808,7 +1813,7 @@ live_talk_call() {
   rm -rf "$shots"
   adb start-server >/dev/null
   local secret=$root/.work/hearth-live
-  boot phone pixel_7
+  HN_EMU_AUDIO=1 boot phone pixel_7
   adb install -r -t "$talk_apks/debug/talk-debug.apk" >/dev/null
   adb install -r -t "$talk_apks/androidTest/debug/talk-debug-androidTest.apk" >/dev/null
   ( umask 077; printf '%s\n%s\n' "$HN_LIVE_USER" "$HN_LIVE_PASSWORD" > "$secret" )

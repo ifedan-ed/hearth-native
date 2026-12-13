@@ -10,6 +10,7 @@ import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -28,8 +29,8 @@ import org.junit.runner.RunWith
  * accounts read from /data/local/tmp/hearth-live (A's user and password:
  * the app; the lane removes the file after). The other side is a browser:
  * Hearth's web/golive/app-call.spec.ts, signed in as B ("Callq Ben") and
- * run beside this test, makes the Encrypted direct chat with A once A's
- * Talk is set up here, and answers.
+ * run beside this test, opens Talk (so B's Talk is set up) and answers;
+ * the app makes the Encrypted direct chat with B.
  *
  * Twice the app calls B:
  *  1. B answers; the call goes on for `callSeconds` (runner argument,
@@ -84,10 +85,22 @@ class LiveTalkCall {
                 compose.onNodeWithTag("login").performTextInput(userA)
                 compose.onNodeWithTag("password").performTextInput(passA)
                 compose.onNodeWithTag("password").performImeAction()
-                // The browser makes the chat once A's Talk is set up.
-                compose.waitUntilAtLeastOneExists(hasTestTag("row:Callq Ben"), 360_000)
-                compose.onNodeWithTag("row:Callq Ben").performClick()
-                compose.until("voice-call")
+                // The Encrypted direct chat with B, made here once B's Talk is
+                // set up (the browser opens Talk): New chat tried again until
+                // the chat opens.
+                compose.waitUntilAtLeastOneExists(hasTestTag("new-chat-button"), 60_000)
+                compose.onNodeWithTag("new-chat-button").performClick()
+                compose.until("people-search")
+                val until = System.currentTimeMillis() + 900_000
+                while (true) {
+                    compose.onNodeWithTag("people-search").performTextClearance()
+                    compose.onNodeWithTag("people-search").performTextInput("Callq Ben")
+                    val found = runCatching { compose.waitUntilAtLeastOneExists(hasTestTag("person:Callq Ben"), 20_000) }.isSuccess
+                    if (found) compose.onNodeWithTag("person:Callq Ben").performClick()
+                    if (found && runCatching { compose.waitUntilAtLeastOneExists(hasTestTag("voice-call"), 20_000) }.isSuccess) break
+                    check(System.currentTimeMillis() < until) { "no chat with Callq Ben in 15 minutes" }
+                    Thread.sleep(15_000)
+                }
 
                 // 1. The long call.
                 shell("logcat -c")
