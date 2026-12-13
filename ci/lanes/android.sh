@@ -2196,7 +2196,7 @@ walk_flow() {
 # person uses them, against a real Hearth (HN_LIVE_ORIGIN) with two
 # temporary accounts (HN_LIVE_USER, HN_LIVE_PASSWORD: the one the apps
 # sign in as; HN_LIVE_USER_B, HN_LIVE_PASSWORD_B: the other person), by
-# Maestro's flows in flows/maestro/live (the README's "The live walk" says what they
+# Maestro's flows in flows/maestro/live (docs/development.md, "The live walk" says what they
 # cover). Every step is checked on the screen and on Hearth itself
 # (flows/maestro/live/api.js). On a phone: every numbered flow of an app
 # in light, in order; then its tour (every screen, nothing changed) in
