@@ -93,7 +93,7 @@ struct FileImage: View {
 
     /// The frames and their total time (each frame's delay, as WebP and GIF
     /// keep it; 0.1 s where none is given).
-    private static func frames(_ source: CGImageSource, _ count: Int) -> UIImage? {
+    nonisolated private static func frames(_ source: CGImageSource, _ count: Int) -> UIImage? {
         var images: [UIImage] = []
         var total = 0.0
         for i in 0..<count {
