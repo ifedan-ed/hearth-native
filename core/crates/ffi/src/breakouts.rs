@@ -25,7 +25,14 @@ pub struct BreakoutPlan {
 
 impl From<core_talk::Breakouts> for BreakoutPlan {
     fn from(b: core_talk::Breakouts) -> Self {
-        BreakoutPlan { open: b.open, rooms: b.rooms, room: b.room, ends_at_ms: b.ends_at_ms, version: b.version, host: b.host }
+        BreakoutPlan {
+            open: b.open,
+            rooms: b.rooms,
+            room: b.room,
+            ends_at_ms: b.ends_at_ms,
+            version: b.version,
+            host: b.host,
+        }
     }
 }
 

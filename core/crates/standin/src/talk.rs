@@ -978,7 +978,11 @@ impl Talk {
                 let r = self.room(room)?;
                 let c = r.call.as_ref().filter(|c| c["id"] == call)?;
                 if r.kind != "direct" && c["startedBy"] != user {
-                    return Some((403, json!({"status": 403, "code": "talk_not_host", "message": "Only the call's host can do that"}), None));
+                    return Some((
+                        403,
+                        json!({"status": 403, "code": "talk_not_host", "message": "Only the call's host can do that"}),
+                        None,
+                    ));
                 }
                 let mut c = r.call.take()?;
                 c["endedAt"] = json!(real_text(0));
