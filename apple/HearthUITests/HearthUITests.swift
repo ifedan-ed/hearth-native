@@ -860,7 +860,7 @@ final class HearthUITests: XCTestCase {
         // The menu is looked at again until the Library has the file
         // (Hearth's answer): closed beside itself in between.
         var held = false
-        for _ in 0..<6 where !held {
+        for attempt in 0..<6 where !held {
             tap("pdf.more")
             let read = element("pdf.menu.read")
             XCTAssertTrue(read.waitForExistence(timeout: 10), "pdf.menu.read did not appear")
@@ -868,13 +868,21 @@ final class HearthUITests: XCTestCase {
             if !held {
                 app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.9)).tap()
                 Thread.sleep(forTimeInterval: 1)
+                shot("pdf", "01a-menu-closed-\(attempt)")
             }
         }
         XCTAssertTrue(held, "Read stayed on: the PDF did not reach the Library")
 
         // The contents, from the bar's own button (the menu is closed
         // first), then the pages.
+        // Known problem (iPad, all four modes, Hearth 29's runs): the
+        // simulator's software keyboard covers the lower half here and
+        // the More menu is still open, so this blind tap to close it lands
+        // on the keyboard and pdf.outline.1 never appears. Suspected cause:
+        // the coordinate tap (dx 0.5, dy 0.9) itself, on a page whose form
+        // field takes it; docs/todo.md, "Test stability (later)".
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.9)).tap()
+        shot("pdf", "01b-before-contents")
         tap("pdf.outline")
         wait("pdf.outline.1")
         shot("pdf", "02-outline")

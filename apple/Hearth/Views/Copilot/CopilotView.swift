@@ -20,7 +20,15 @@ import UniformTypeIdentifiers
 final class CopilotPresence {
     static let shared = CopilotPresence()
     var shown = false
-    var available = false
+    /// The app, set once at start (Startup).
+    weak var app: AppModel?
+
+    /// Read from the app itself, so it is right at a bar's first drawing:
+    /// the Mac's window toolbar does not draw a toolbar's content again
+    /// when a value it read changes afterwards, and a copy set after the
+    /// shell's first frame left the first Home after sign-in with no
+    /// Copilot button (testCopilot on the Mac).
+    var available: Bool { app?.copilot != nil }
 }
 
 /// The Copilot's button, on the leading side of a main place's bar.
@@ -54,7 +62,6 @@ struct CopilotPresentation: ViewModifier {
     func body(content: Content) -> some View {
         @Bindable var presence = CopilotPresence.shared
         content
-            .onChange(of: app.copilot != nil, initial: true) { presence.available = app.copilot != nil }
             // Leaving the app: a deletion still offered for Undo is done.
             .onChange(of: phase) { if phase == .background, let c = app.copilot { Task { await c.deletePending() } } }
             #if os(iOS)
