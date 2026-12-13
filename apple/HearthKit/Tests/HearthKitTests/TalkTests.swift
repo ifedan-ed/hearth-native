@@ -480,6 +480,45 @@ struct CallModelTests {
         #expect(talk.hungUp.isEmpty && talk.left == [77])
     }
 
+    /// A host of a group's call ends it for everyone: offered from the
+    /// plan, over at once here (no hang-up besides); never offered in a
+    /// direct chat; a refusal takes it away and the call goes on.
+    @Test func aHostEndsAGroupCallForEveryone() async {
+        let talk = samples()
+        let call = CallModel(talk: talk, media: FakeMedia(), roomId: 1, title: "Family", video: false)
+        await call.start()
+        #expect(call.mayEndForEveryone)
+        let id = call.callId
+        await call.endForEveryone()
+        #expect(call.phase == .ended && call.endedHere)
+        #expect(talk.endedForAll == [id].compactMap { $0 } && talk.hungUp.isEmpty)
+
+        let direct = CallModel(talk: samples(), media: FakeMedia(), roomId: 2, title: "Ada", video: false)
+        direct.direct = true
+        await direct.start()
+        #expect(!direct.mayEndForEveryone)
+
+        let refusing = samples()
+        refusing.mayEndCalls = false
+        let refused = CallModel(talk: refusing, media: FakeMedia(), roomId: 1, title: "Family", video: false)
+        await refused.start()
+        await refused.endForEveryone()
+        #expect(!refused.mayEndForEveryone && refused.phase != .ended)
+    }
+
+    /// Ended from elsewhere (Hearth's word, a lost connection), the screen
+    /// says so before it closes; the person's own hang-up closes at once.
+    @Test func anEndFromElsewhereIsNotThePersonsOwn() async {
+        let call = CallModel(talk: samples(), media: FakeMedia(), roomId: 2, title: "Ada", video: false)
+        await call.answer(callId: 77)
+        await call.callChanged(callId: 77, active: false)
+        #expect(call.phase == .ended && !call.endedHere)
+        let own = CallModel(talk: samples(), media: FakeMedia(), roomId: 2, title: "Ada", video: false)
+        await own.answer(callId: 78)
+        await own.hangUp()
+        #expect(own.endedHere)
+    }
+
     /// Hanging up reaches Hearth though leaving LiveKit reports the room
     /// gone: Maintainer's call of 2026-12-13 never told Hearth (the report,
     /// taken for a lost connection, forgot the call first), and the other

@@ -335,6 +335,7 @@ private fun CallHost(parts: TalkParts, args: CallArgs, pictures: Pictures, onDon
         CallModel(
             parts.talk, engine, args.roomId, args.name, args.video, args.callId,
             endsUnanswered = parts.talk.room(args.roomId)?.kind == com.danvics.hearth.talk.model.RoomKind.Direct,
+            direct = parts.talk.room(args.roomId)?.kind == com.danvics.hearth.talk.model.RoomKind.Direct,
         )
     }
     val ui by model.ui.collectAsState()

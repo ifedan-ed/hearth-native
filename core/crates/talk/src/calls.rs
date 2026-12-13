@@ -11,7 +11,7 @@
 
 use crate::payload::Payload;
 use crate::{Error, Result, Talk, b64, unb64};
-use hearth_core_api::types;
+use hearth_core_api::{Error as ApiError, types};
 use hearth_core_store::TalkMessageRow;
 use hearth_crypt::talk::kind;
 use std::sync::Arc;
@@ -137,6 +137,22 @@ impl Talk {
         self.rt.spawn(async move {
             let _ = me.api.talk_call_leave(room, call, None).await;
         });
+    }
+
+    /// End for everyone: a host (the call's starter, a group's owner) ends
+    /// the call for all in it, every breakout room too; Hearth then tells
+    /// everyone the call is over. False when Hearth says this person may
+    /// not (403): the apps then hide the button. Out of the call here
+    /// either way only when it ended.
+    pub async fn end_call(&self, room: i64, call: i64) -> Result<bool> {
+        match self.api.talk_call_end(room, call).await {
+            Ok(_) => {
+                self.lock_live().joined.remove(&call);
+                Ok(true)
+            }
+            Err(ApiError::Api { status: 403, .. }) => Ok(false),
+            Err(e) => Err(e.into()),
+        }
     }
 
     /// The key of the call notice at `seq`: kept, in the store, or that

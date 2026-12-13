@@ -188,6 +188,8 @@ talk-call-join
 talk-call-key
 talk-call-leave
 talk-call-decline
+# End for everyone (a host: the starter or a group's owners)
+talk-call-end
 # Breakout rooms: the plan, and a token into the room one belongs in
 talk-breakouts
 talk-breakouts-join
@@ -201,6 +203,7 @@ talk-meeting-leave
 talk-meeting-lobby
 talk-meeting-door
 talk-meeting-end
+talk-meeting-call-end
 # The live event stream (server-sent events), read by the core
 events stream
 # Calls ringing a closed Talk app: its VoIP token (PushKit on Apple, its

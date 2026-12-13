@@ -294,6 +294,10 @@ async fn talk_end_to_end() {
     let joined = talk.join_call(room, invite.call_id).await.unwrap();
     let want = base64::engine::general_purpose::STANDARD.decode(rang["key"].as_str().unwrap()).unwrap();
     assert_eq!(joined.key, want, "the key Ben sealed into the room");
+    // End for everyone (either person may in a direct chat): the call is
+    // over for both.
+    assert!(talk.end_call(room, invite.call_id).await.unwrap(), "ended");
+    until("the call over for everyone", || talk.room(room).unwrap().unwrap().call.is_none()).await;
 
     // Offline: a send waits; the app starts again; back online it goes.
     talk.stop();

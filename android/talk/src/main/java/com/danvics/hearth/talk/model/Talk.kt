@@ -189,7 +189,10 @@ class CallJoin(
  * room this person belongs in (0: the main room), and when the host's
  * timer brings everyone back (Unix ms).
  */
-data class CallBreakouts(val open: Boolean, val room: Int, val endsAtMs: Long?) {
+/** A call's breakout plan as this device follows it; [host]: this person
+ *  hosts the call (its starter or a group's owner) and may end it for
+ *  everyone. */
+data class CallBreakouts(val open: Boolean, val room: Int, val endsAtMs: Long?, val host: Boolean = false) {
     companion object {
         /** Never split. */
         val None = CallBreakouts(false, 0, null)

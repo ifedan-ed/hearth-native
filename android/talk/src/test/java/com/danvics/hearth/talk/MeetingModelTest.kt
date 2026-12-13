@@ -13,6 +13,7 @@ import com.danvics.hearth.talk.meet.MeetingStage
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -37,6 +38,9 @@ class MeetingModelTest {
         var decided: Pair<List<Long>, Boolean>? = null
         var left = 0L
         var ended = false
+        /** Hearth's answer to End for everyone in the call; the calls ended. */
+        var mayEndCall = true
+        val callsEnded = ArrayList<Long>()
         override fun guestToken(): String? = null
         override suspend fun info() = info
         override suspend fun joinAsGuest(name: String) = info.copy(me = name).also { info = it }
@@ -45,6 +49,7 @@ class MeetingModelTest {
         override suspend fun decide(who: List<Long>, admit: Boolean): MeetingInfo { decided = who to admit; return info.copy(waiting = emptyList()) }
         override suspend fun setDoor(open: Boolean) = info.copy(door = open)
         override suspend fun end() { ended = true }
+        override suspend fun endCall(callId: Long): Boolean { if (mayEndCall) callsEnded += callId; return mayEndCall }
     }
 
     private class Media : MeetingMedia {
@@ -105,5 +110,27 @@ class MeetingModelTest {
         m.leave(endForEveryone = true)
         assertTrue(meeting.ended)
         assertEquals(1, media.leaves)
+    }
+
+    /** One of the event's Hearth people (not the organiser) ends the call
+     *  for everyone: the call's own end, not the meeting's; refused, they
+     *  stay in the call and the choice goes. */
+    @Test fun an_invitee_ends_the_call_for_everyone_or_is_refused() {
+        val joined = { ArrayDeque(listOf<MeetingCallState>(MeetingCallState.Joined(901, "wss://lk", "t-ben"))) }
+        val meeting = Meeting(info(me = "Ben", lobby = "", admits = true), joined())
+        val media = Media()
+        val m = MeetingModel(meeting, media, everyMs = 1000)
+        m.join(video = false)
+        m.leave(endForEveryone = true)
+        assertEquals(listOf(901L), meeting.callsEnded)
+        assertFalse("the meeting itself is the organiser's", meeting.ended)
+        assertEquals(MeetingStage.Left, m.ui.value.stage)
+
+        val refused = Meeting(info(me = "Ben", lobby = "", admits = true), joined()).apply { mayEndCall = false }
+        val stays = MeetingModel(refused, Media(), everyMs = 1000)
+        stays.join(video = false)
+        stays.leave(endForEveryone = true)
+        assertEquals(MeetingStage.InCall(901), stays.ui.value.stage)
+        assertTrue(stays.ui.value.endRefused)
     }
 }

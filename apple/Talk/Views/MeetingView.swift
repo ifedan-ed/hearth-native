@@ -171,7 +171,9 @@ struct MeetingView: View {
                     }
                 }
             round("ic_call_end", "Leave", off: false, end: true, id: "meeting.leave") {
-                if model.info?.organising == true { ending = true } else { Task { await model.leave() } }
+                // Those who may let people in (the organiser and the event's
+                // Hearth people) may also end the call for everyone.
+                if model.info?.admits == true && !model.endRefused { ending = true } else { Task { await model.leave() } }
             }
         }
         .frame(maxWidth: .infinity)

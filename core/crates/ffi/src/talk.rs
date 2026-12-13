@@ -1393,6 +1393,12 @@ impl Talk {
         Ok(crate::breakouts::CallRoomTicket { url, token })
     }
 
+    /// End for everyone (a host): false when Hearth says this person may
+    /// not, and the app hides the button.
+    pub async fn end_call(&self, room_id: i64, call_id: i64) -> Result<bool, CoreError> {
+        self.check(self.inner.end_call(room_id, call_id).await)
+    }
+
     /// Says no to a call.
     pub async fn decline_call(&self, room_id: i64, call_id: i64) -> Result<(), CoreError> {
         self.check(self.inner.decline_call(room_id, call_id).await)

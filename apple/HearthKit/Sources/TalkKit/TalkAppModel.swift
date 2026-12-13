@@ -163,6 +163,7 @@ public final class TalkAppModel {
         let model = CallModel(talk: talk, media: media, roomId: roomId, title: title, video: video)
         model.ringFor = ringFor
         model.endsUnanswered = (try? talk.room(id: roomId))?.kind == .direct
+        model.direct = model.endsUnanswered
         call = model
         await model.start()
     }
@@ -174,6 +175,7 @@ public final class TalkAppModel {
         ringTimer?.cancel()
         let title = (try? talk.room(id: invite.roomId))?.name ?? invite.callerName
         let model = CallModel(talk: talk, media: media, roomId: invite.roomId, title: title, video: invite.video)
+        model.direct = (try? talk.room(id: invite.roomId))?.kind == .direct
         call = model
         await model.answer(callId: invite.callId)
     }

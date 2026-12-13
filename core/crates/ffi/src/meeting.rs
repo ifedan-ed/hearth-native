@@ -161,6 +161,12 @@ impl TalkMeeting {
         Ok(self.inner.set_door(open).await?.into())
     }
 
+    /// Ends the meeting's call for everyone (the organiser and the event's
+    /// Hearth people): false when Hearth says this person may not.
+    pub async fn end_call(&self, call_id: i64) -> Result<bool, CoreError> {
+        Ok(self.inner.end_call(call_id).await?)
+    }
+
     /// Ends the meeting for everyone (the organiser).
     pub async fn end(&self) -> Result<(), CoreError> {
         Ok(self.inner.end().await?)

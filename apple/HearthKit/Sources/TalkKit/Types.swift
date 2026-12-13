@@ -423,16 +423,20 @@ public enum KeyState: Sendable, Equatable {
 
 /// A call's breakout rooms as this device follows them (Hearth's
 /// breakouts.go): open or not, the room this person belongs in (0: the
-/// main room), and when the host's timer brings everyone back.
+/// main room), and when the host's timer brings everyone back; `host`:
+/// this person hosts the call (its starter or a group's owner) and may end
+/// it for everyone.
 public struct CallBreakouts: Sendable, Equatable {
     public let open: Bool
     public let room: UInt32
     public let endsAt: Date?
+    public let host: Bool
 
-    public init(open: Bool, room: UInt32, endsAt: Date?) {
+    public init(open: Bool, room: UInt32, endsAt: Date?, host: Bool = false) {
         self.open = open
         self.room = room
         self.endsAt = endsAt
+        self.host = host
     }
 
     /// Never split.

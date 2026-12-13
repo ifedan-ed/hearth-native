@@ -432,8 +432,21 @@ public final class FakeTalk: TalkService, @unchecked Sendable {
     /// split): test builds set it (HEARTH_TEST_BREAKOUT), and so do tests.
     public var breakoutRoom: UInt32 = 0
 
+    /// Whether Hearth lets this person end a sample call for everyone (a
+    /// sample call's person hosts it, as its starter would); the calls
+    /// ended so, in order.
+    public var mayEndCalls = true
+    public private(set) var endedForAll: [Int64] = []
+
     public func breakouts(roomId: Int64, callId: Int64) async throws -> CallBreakouts {
-        breakoutRoom == 0 ? .none : CallBreakouts(open: true, room: breakoutRoom, endsAt: Date().addingTimeInterval(300))
+        breakoutRoom == 0 ? CallBreakouts(open: false, room: 0, endsAt: nil, host: mayEndCalls)
+            : CallBreakouts(open: true, room: breakoutRoom, endsAt: Date().addingTimeInterval(300), host: mayEndCalls)
+    }
+
+    public func endCall(roomId: Int64, callId: Int64) async throws -> Bool {
+        guard mayEndCalls else { return false }
+        endedForAll.append(callId)
+        return true
     }
 
     public func breakoutJoin(roomId: Int64, callId: Int64, room: UInt32) async throws -> (url: String, token: String) {

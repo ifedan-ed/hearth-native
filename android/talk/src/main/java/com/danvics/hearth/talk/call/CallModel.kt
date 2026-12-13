@@ -108,6 +108,12 @@ data class CallUi(
     val board: BoardScene? = null,
     /** The caller's ringback plays: started here, nobody in yet, not rung out. */
     val ringing: Boolean = false,
+    /** End for everyone is offered: this person hosts a group's call
+     *  (Hearth's plan says so) and Hearth has not refused it. */
+    val mayEndForEveryone: Boolean = false,
+    /** Ended by this person's own press (hang up, End for everyone): the
+     *  screen closes at once; otherwise it says why for a moment first. */
+    val endedHere: Boolean = false,
 )
 
 /**
@@ -128,6 +134,9 @@ class CallModel(
     private val endsUnanswered: Boolean = false,
     /** How long a call started here rings (the web's RING_FOR). */
     private val ringForMs: Long = RING_FOR_MS,
+    /** A direct chat's call: hanging up ends it for both already, so End
+     *  for everyone is never offered. */
+    private val direct: Boolean = false,
 ) : ViewModel() {
     private val state = MutableStateFlow(CallUi(roomId, name, video))
     val ui: StateFlow<CallUi> = state.asStateFlow()
@@ -142,6 +151,8 @@ class CallModel(
     private var boardModel = CallBoard()
     private var following: Job? = null
     private var timer: Job? = null
+    /** Hearth refused End for everyone (403): not offered again. */
+    private var endRefused = false
 
     init {
         // A call LiveKit lost is over on this screen too; it once stayed
@@ -200,7 +211,7 @@ class CallModel(
         if (state.value.phase is CallPhase.Ended) return
         val plan = runCatching { talk.breakouts(j.roomId, j.callId) }.getOrNull() ?: return
         val ends = if (plan.open) plan.endsAtMs else null
-        state.update { it.copy(breakoutEndsMs = ends) }
+        state.update { it.copy(breakoutEndsMs = ends, mayEndForEveryone = plan.host && !direct && !endRefused) }
         timer?.cancel()
         if (ends != null) {
             timer = viewModelScope.launch {
@@ -315,16 +326,35 @@ class CallModel(
         viewModelScope.launch { end(null, hungUp = true) }
     }
 
+    /** A host's End for everyone (Hearth's talk-call-end): the call is over
+     *  for all in it, every breakout room too, and Hearth tells them. A
+     *  refusal (403) takes the button away; a failure leaves the call on. */
+    fun endForEveryone() {
+        val j = join ?: return
+        viewModelScope.launch {
+            val ended = runCatching { talk.endCall(j.roomId, j.callId) }.getOrNull() ?: return@launch
+            if (ended) {
+                end(null, endedHere = true)
+            } else {
+                endRefused = true
+                state.update { it.copy(mayEndForEveryone = false) }
+            }
+        }
+    }
+
     /** Ends the call on this screen. [hungUp]: by the person's own press,
      *  which Hearth is told; otherwise the call ended, failed or was lost,
-     *  and only this device is out of it. */
-    private suspend fun end(problem: String?, hungUp: Boolean = false) {
+     *  and only this device is out of it. [endedHere]: this person ended
+     *  it for everyone (Hearth knows already). */
+    private suspend fun end(problem: String?, hungUp: Boolean = false, endedHere: Boolean = false) {
         if (state.value.phase is CallPhase.Ended) return
         ticking?.cancel()
         watching?.cancel()
         timer?.cancel()
         ringTimer?.cancel()
-        state.update { it.copy(phase = CallPhase.Ended(problem), reconnecting = false, ringing = false) }
+        state.update {
+            it.copy(phase = CallPhase.Ended(problem), reconnecting = false, ringing = false, endedHere = hungUp || endedHere)
+        }
         // Hearth hears a hang-up before LiveKit hears this phone go: in a
         // direct chat the other side then gets the call over, not LiveKit's
         // word that this side went (which had it wait for this one).

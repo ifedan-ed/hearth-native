@@ -76,6 +76,8 @@ public final class MeetingModel {
     public private(set) var microphone = true
     public private(set) var camera = true
     public private(set) var error: String?
+    /// Hearth refused this person's End for everyone (403): not offered again.
+    public private(set) var endRefused = false
 
     @ObservationIgnored private let meeting: any TalkMeetingProtocol
     @ObservationIgnored public let media: any MeetingMedia
@@ -196,12 +198,21 @@ public final class MeetingModel {
         await media.setCamera(camera)
     }
 
-    /// Hangs up; the organiser's End for everyone ends it for all.
+    /// Hangs up. End for everyone: the organiser ends the meeting itself;
+    /// the event's other Hearth people end its call (Hearth's
+    /// talk-meeting-call-end). Hearth refusing that (403) leaves this
+    /// person in the call and takes the choice away.
     public func leave(endForEveryone: Bool = false) async {
+        let organising = info?.organising == true
+        if endForEveryone, !organising, case .inCall(let callId) = stage,
+           (try? await meeting.endCall(callId: callId)) == false {
+            endRefused = true
+            return
+        }
         polling?.cancel()
         await media.leave()
         if case .inCall(let callId) = stage { try? await meeting.leave(callId: callId) }
-        if endForEveryone { try? await meeting.end() }
+        if endForEveryone && organising { try? await meeting.end() }
         stage = .left
     }
 }

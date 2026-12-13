@@ -16,6 +16,9 @@ final class StandInMeeting: TalkMeetingProtocol, @unchecked Sendable {
     var decided: ([Int64], Bool)?
     var left: Int64 = 0
     var ended = false
+    /// Hearth's answer to End for everyone in the call; the calls ended.
+    var mayEndCall = true
+    var callsEnded: [Int64] = []
 
     init(_ info: MeetingInfo, answers: [MeetingCallState]) {
         current = info
@@ -43,6 +46,10 @@ final class StandInMeeting: TalkMeetingProtocol, @unchecked Sendable {
         return current
     }
     func end() async throws { ended = true }
+    func endCall(callId: Int64) async throws -> Bool {
+        if mayEndCall { callsEnded.append(callId) }
+        return mayEndCall
+    }
 }
 
 @MainActor
@@ -107,5 +114,27 @@ struct MeetingModelTests {
         #expect(model.info?.waiting.isEmpty == true)
         await model.leave(endForEveryone: true)
         #expect(meeting.ended && media.leaves == 1)
+    }
+
+    /// One of the event's Hearth people (not the organiser) ends the call
+    /// for everyone: the call's own end, not the meeting's; refused, they
+    /// stay in the call and the choice goes.
+    @Test func anInviteeEndsTheCallForEveryoneOrIsRefused() async {
+        let meeting = StandInMeeting(meetingInfo(me: "Ben", lobby: "", admits: true),
+                                     answers: [.joined(callId: 901, url: "wss://lk", token: "t-ben")])
+        let model = MeetingModel(meeting: meeting, media: StandInMedia(), every: .seconds(60))
+        await model.load()
+        await model.join(video: false)
+        await model.leave(endForEveryone: true)
+        #expect(meeting.callsEnded == [901] && !meeting.ended && model.stage == .left)
+
+        let refused = StandInMeeting(meetingInfo(me: "Ben", lobby: "", admits: true),
+                                     answers: [.joined(callId: 901, url: "wss://lk", token: "t-ben")])
+        refused.mayEndCall = false
+        let stays = MeetingModel(meeting: refused, media: StandInMedia(), every: .seconds(60))
+        await stays.load()
+        await stays.join(video: false)
+        await stays.leave(endForEveryone: true)
+        #expect(stays.stage == .inCall(callId: 901) && stays.endRefused)
     }
 }

@@ -109,6 +109,16 @@ public final class CallModel {
     /// A direct chat's call ends by itself when nobody answers within
     /// ``ringFor``, as the web's; a group's stays open for whoever comes.
     @ObservationIgnored public var endsUnanswered = false
+    /// A direct chat's call: hanging up ends it for both already, so End
+    /// for everyone is never offered.
+    @ObservationIgnored public var direct = false
+    /// End for everyone is offered: this person hosts a group's call
+    /// (Hearth's plan says so) and Hearth has not refused it.
+    public private(set) var mayEndForEveryone = false
+    /// Ended by this person's own press (hang up, End for everyone): the
+    /// screen closes at once; otherwise it says why for a moment first.
+    public private(set) var endedHere = false
+    @ObservationIgnored private var endRefused = false
     @ObservationIgnored private var ringTimer: Task<Void, Never>?
 
     /// The caller's ringback tone plays: a call started here, connected,
@@ -169,8 +179,26 @@ public final class CallModel {
         // call in the core first, so the hang-up never reached Hearth
         // (Maintainer's call of 2026-12-13).
         if let callId { talk.hangUpCall(callId: callId) }
+        endedHere = true
         stopWatching()
         await media.leave()
+    }
+
+    /// A host's End for everyone (Hearth's talk-call-end): the call is
+    /// over for all in it, every breakout room too, and Hearth tells them.
+    /// A refusal (403) takes the button away; a failure leaves the call on.
+    public func endForEveryone() async {
+        guard let callId, phase != .ended, let ended = try? await talk.endCall(roomId: roomId, callId: callId) else { return }
+        guard ended else {
+            endRefused = true
+            mayEndForEveryone = false
+            return
+        }
+        guard phase != .ended else { return }
+        endedHere = true
+        stopWatching()
+        await media.leave()
+        talk.leftCall(callId: callId)
     }
 
     /// The call ended for everyone (Hearth said so): out of it here, with
@@ -267,6 +295,7 @@ public final class CallModel {
     public func followBreakouts() async {
         guard let callId, phase != .ended, let plan = try? await talk.breakouts(roomId: roomId, callId: callId) else { return }
         breakoutEnds = plan.open ? plan.endsAt : nil
+        mayEndForEveryone = plan.host && !direct && !endRefused
         timer?.cancel()
         if let ends = breakoutEnds {
             let wait = max(0, ends.timeIntervalSince(now())) + 0.5

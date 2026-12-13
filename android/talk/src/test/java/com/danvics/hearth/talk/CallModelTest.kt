@@ -130,6 +130,43 @@ class CallModelTest {
         assertEquals("leave", engine.asked.last())
     }
 
+    /** A host of a group's call ends it for everyone: offered from the
+     *  plan, over at once here; never offered in a direct chat (hanging
+     *  up ends that for both); a refusal takes it away and the call goes on. */
+    @Test fun a_host_ends_a_group_call_for_everyone() {
+        val told = Told(Samples.talk())
+        val m = CallModel(told, Recorder(), 1, "Family", video = false, callId = null)
+        assertTrue(m.ui.value.mayEndForEveryone)
+        m.endForEveryone()
+        assertEquals(CallPhase.Ended(null), m.ui.value.phase)
+        assertTrue("closes at once", m.ui.value.endedHere)
+        assertFalse("no hang-up besides", "hung up" in told.said)
+
+        val direct = CallModel(Samples.talk(), Recorder(), 2, "Ada Okafor", video = false, callId = null, direct = true)
+        assertFalse(direct.ui.value.mayEndForEveryone)
+        direct.hangUp()
+
+        val refusing = Samples.talk()
+        val refused = CallModel(refusing, Recorder(), 1, "Family", video = false, callId = null)
+        refusing.mayEndCalls = false
+        refused.endForEveryone()
+        assertFalse(refused.ui.value.mayEndForEveryone)
+        assertEquals(CallPhase.Calling, refused.ui.value.phase)
+        refused.hangUp()
+    }
+
+    /** Ended by someone else, the screen says so before it closes; the
+     *  person's own hang-up closes it at once. */
+    @Test fun an_end_from_elsewhere_is_not_the_persons_own() {
+        val m = CallModel(Samples.talk(), Recorder(), 2, "Ada Okafor", video = false, callId = null)
+        m.hangUp()
+        assertTrue(m.ui.value.endedHere)
+        val engine = Recorder()
+        val lost = CallModel(Samples.talk(), engine, 2, "Ada Okafor", video = false, callId = null)
+        engine.onLost()
+        assertFalse(lost.ui.value.endedHere)
+    }
+
     @Test fun a_failed_connect_ends_with_its_reason() {
         val m = CallModel(Samples.talk(), Recorder(fail = true), 2, "Ada Okafor", video = false, callId = null)
         assertEquals(CallPhase.Ended("no route"), m.ui.value.phase)

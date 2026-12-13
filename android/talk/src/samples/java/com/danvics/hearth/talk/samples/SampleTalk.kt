@@ -336,8 +336,19 @@ class SampleTalk(
      *  split): the UI tests' launch sets it (Samples.BREAKOUT), and tests. */
     var breakoutRoom = 0
 
+    /** Whether Hearth lets this person end a sample call for everyone (a
+     *  sample call's person hosts it, as its starter would). */
+    var mayEndCalls = true
+
     override suspend fun breakouts(roomId: Long, callId: Long) =
-        if (breakoutRoom == 0) CallBreakouts.None else CallBreakouts(true, breakoutRoom, System.currentTimeMillis() + 300_000)
+        if (breakoutRoom == 0) CallBreakouts(false, 0, null, host = mayEndCalls)
+        else CallBreakouts(true, breakoutRoom, System.currentTimeMillis() + 300_000, host = mayEndCalls)
+
+    override suspend fun endCall(roomId: Long, callId: Long): Boolean {
+        if (!mayEndCalls) return false
+        leftCall(callId)
+        return true
+    }
 
     override suspend fun breakoutJoin(roomId: Long, callId: Long, room: Int) = "$SAMPLE_CALL_URL-r$room" to "sample"
 

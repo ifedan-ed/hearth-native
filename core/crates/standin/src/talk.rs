@@ -970,6 +970,22 @@ impl Talk {
                 self.publish(&members, json!({"t": "call", "room": room, "call": c}));
                 ok(c)
             }
+            // End for everyone: the call's starter, or either person in a
+            // direct chat (the stand-in has no owners); anyone else 403.
+            (Method::Post, ["rooms", room, "calls", call, "end"]) => {
+                let room: i64 = room.parse().ok()?;
+                let call: i64 = call.parse().ok()?;
+                let r = self.room(room)?;
+                let c = r.call.as_ref().filter(|c| c["id"] == call)?;
+                if r.kind != "direct" && c["startedBy"] != user {
+                    return Some((403, json!({"status": 403, "code": "talk_not_host", "message": "Only the call's host can do that"}), None));
+                }
+                let mut c = r.call.take()?;
+                c["endedAt"] = json!(real_text(0));
+                let members = r.members.clone();
+                self.publish(&members, json!({"t": "call", "room": room, "call": c}));
+                ok(c)
+            }
             _ => None,
         }
     }

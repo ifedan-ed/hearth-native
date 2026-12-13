@@ -169,6 +169,9 @@ public protocol TalkService: AnyObject, Sendable {
     func startCall(roomId: Int64, video: Bool) async throws -> CallTicket
     func joinCall(roomId: Int64, callId: Int64) async throws -> CallTicket
     func declineCall(roomId: Int64, callId: Int64) async throws
+    /// End for everyone (a host): false when Hearth says this person may
+    /// not (403), and the call screen hides the button.
+    func endCall(roomId: Int64, callId: Int64) async throws -> Bool
     /// The call's breakout rooms as this person follows them.
     func breakouts(roomId: Int64, callId: Int64) async throws -> CallBreakouts
     /// LiveKit's address and a token into room `room` of the call (0: the

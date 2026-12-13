@@ -152,6 +152,18 @@ impl Meeting {
         Ok(view_of(self.api.talk_meeting_door(&self.token, &types::MeetDoorInputBody { open }).await?))
     }
 
+    /// End for everyone in the meeting's call (those who may let people
+    /// in: the organiser and the event's Hearth people): false when Hearth
+    /// says this person may not (403), and the apps hide the button.
+    pub async fn end_call(&self, call_id: i64) -> Result<bool, ApiError> {
+        let g = self.guest();
+        match self.api.talk_meeting_call_end(&self.token, call_id, g.as_deref()).await {
+            Ok(_) => Ok(true),
+            Err(ApiError::Api { status: 403, .. }) => Ok(false),
+            Err(e) => Err(e),
+        }
+    }
+
     /// The organiser ends the meeting for everyone.
     pub async fn end(&self) -> Result<(), ApiError> {
         self.api.talk_meeting_end(&self.token).await

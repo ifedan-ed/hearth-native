@@ -159,6 +159,9 @@ interface TalkService {
     /** The person hung up: Hearth is told at once (a direct chat's call is
      *  then over for both, as a phone call). */
     fun hangUpCall(callId: Long)
+    /** End for everyone (a host): false when Hearth says this person may
+     *  not (403), and the call screen hides the button. */
+    suspend fun endCall(roomId: Long, callId: Long): Boolean
     /** The call's breakout rooms as this person follows them. */
     suspend fun breakouts(roomId: Long, callId: Long): CallBreakouts
     /** LiveKit's address and a token into room [room] of the call (0: the
