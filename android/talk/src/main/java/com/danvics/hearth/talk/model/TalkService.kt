@@ -157,8 +157,9 @@ interface TalkService {
      *  or its connection was lost). */
     fun leftCall(callId: Long)
     /** The person hung up: Hearth is told at once (a direct chat's call is
-     *  then over for both, as a phone call). */
-    fun hangUpCall(callId: Long)
+     *  then over for both, as a phone call); returns once Hearth answered
+     *  or after two seconds, before the call leaves LiveKit. */
+    suspend fun hangUpCall(callId: Long)
     /** End for everyone (a host): false when Hearth says this person may
      *  not (403), and the call screen hides the button. */
     suspend fun endCall(roomId: Long, callId: Long): Boolean

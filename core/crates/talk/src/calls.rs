@@ -16,6 +16,10 @@ use hearth_core_store::TalkMessageRow;
 use hearth_crypt::talk::kind;
 use std::sync::Arc;
 
+/// How long a hang-up waits for Hearth's answer before the apps leave
+/// LiveKit anyway.
+pub const HANG_UP_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
+
 /// LiveKit's key ring has 16 places, used in turn.
 const RING: u32 = 16;
 
@@ -129,14 +133,21 @@ impl Talk {
     /// once, as the web's Hang up tells it. In a direct chat that ends the
     /// call for both; left to LiveKit's notice of someone gone, the other
     /// side waited for this one to come back and the call's line stayed
-    /// "going on". Not waited for: the call screen closes now, and a word
-    /// that does not arrive leaves LiveKit's notice, as before.
-    pub fn hang_up_call(self: &Arc<Self>, call: i64) {
+    /// "going on". Returns once Hearth answered, or after [`HANG_UP_WAIT`]
+    /// (as the web's LEAVE_WAIT): the apps leave LiveKit after it, so the
+    /// other side hears Call ended before LiveKit's word that this one went
+    /// (told first but not waited for, LiveKit's word still came first and
+    /// the web said "Waiting for ... to reconnect", the live call check of
+    /// 2026-12-13). A word that does not arrive leaves LiveKit's notice.
+    pub async fn hang_up_call(self: &Arc<Self>, call: i64) {
         let Some((room, _, _)) = self.lock_live().joined.remove(&call) else { return };
         let me = self.clone();
+        let (told, heard) = tokio::sync::oneshot::channel();
         self.rt.spawn(async move {
-            let _ = me.api.talk_call_leave(room, call, None).await;
+            let _ = tokio::time::timeout(HANG_UP_WAIT, me.api.talk_call_leave(room, call, None)).await;
+            let _ = told.send(());
         });
+        let _ = heard.await;
     }
 
     /// End for everyone: a host (the call's starter, a group's owner) ends

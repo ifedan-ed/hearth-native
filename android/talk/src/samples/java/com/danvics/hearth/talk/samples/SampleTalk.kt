@@ -356,7 +356,7 @@ class SampleTalk(
         rooms.values.firstOrNull { it.call?.id == callId }?.let { r -> update(r.id) { it.copy(call = null) } }
     }
 
-    override fun hangUpCall(callId: Long) = leftCall(callId)
+    override suspend fun hangUpCall(callId: Long) = leftCall(callId)
 
     /** Someone calls (the call flows' incoming call). */
     fun ring(roomId: Long, video: Boolean) {

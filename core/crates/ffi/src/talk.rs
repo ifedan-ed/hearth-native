@@ -1411,8 +1411,9 @@ impl Talk {
     }
 
     /// The person hung up: Hearth is told at once (in a direct chat the
-    /// call is then over for both).
-    pub fn hang_up_call(&self, call_id: i64) {
-        self.inner.hang_up_call(call_id)
+    /// call is then over for both); returns once Hearth answered or after
+    /// two seconds, and the app leaves LiveKit then.
+    pub async fn hang_up_call(&self, call_id: i64) {
+        self.inner.hang_up_call(call_id).await
     }
 }

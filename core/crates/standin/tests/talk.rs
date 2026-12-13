@@ -267,7 +267,7 @@ async fn talk_end_to_end() {
     until("the declined call gone", || talk.room(room).unwrap().unwrap().call.is_none()).await;
     let call = talk.start_call(room, false).await.unwrap();
     until("the call going on", || talk.room(room).unwrap().unwrap().call.is_some()).await;
-    talk.hang_up_call(call.call_id);
+    talk.hang_up_call(call.call_id).await;
     until("the call over after the hang-up", || talk.room(room).unwrap().unwrap().call.is_none()).await;
 
     // Talk's VoIP token, registered (an Android build here: no APNs

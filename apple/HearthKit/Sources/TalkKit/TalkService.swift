@@ -182,7 +182,7 @@ public protocol TalkService: AnyObject, Sendable {
     func leftCall(callId: Int64)
     /// The person hung up: Hearth is told at once (a direct chat's call is
     /// then over for both, as a phone call).
-    func hangUpCall(callId: Int64)
+    func hangUpCall(callId: Int64) async
 
     // MARK: Push
 

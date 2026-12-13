@@ -355,9 +355,10 @@ class CallModel(
         state.update {
             it.copy(phase = CallPhase.Ended(problem), reconnecting = false, ringing = false, endedHere = hungUp || endedHere)
         }
-        // Hearth hears a hang-up before LiveKit hears this phone go: in a
-        // direct chat the other side then gets the call over, not LiveKit's
-        // word that this side went (which had it wait for this one).
+        // Hearth hears a hang-up before LiveKit hears this phone go (its
+        // answer waited for, up to two seconds): in a direct chat the other
+        // side then gets the call over, not LiveKit's word that this side
+        // went (which had it wait for this one).
         join?.let { if (hungUp) talk.hangUpCall(it.callId) }
         runCatching { engine.leave() }
         join?.let { if (!hungUp) talk.leftCall(it.callId) }

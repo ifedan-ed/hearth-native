@@ -258,7 +258,7 @@ public final class CoreTalk: TalkService, @unchecked Sendable {
         try await talk.declineCall(roomId: roomId, callId: callId)
     }
     public func leftCall(callId: Int64) { talk.leftCall(callId: callId) }
-    public func hangUpCall(callId: Int64) { talk.hangUpCall(callId: callId) }
+    public func hangUpCall(callId: Int64) async { await talk.hangUpCall(callId: callId) }
     public func breakouts(roomId: Int64, callId: Int64) async throws -> CallBreakouts {
         let p = try await talk.breakouts(roomId: roomId, callId: callId)
         return CallBreakouts(open: p.open, room: p.room, endsAt: p.endsAtMs.map { Date(timeIntervalSince1970: Double($0) / 1000) },

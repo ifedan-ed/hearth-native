@@ -171,16 +171,17 @@ public final class CallModel {
 
     public func hangUp() async {
         guard phase != .ended else { return }
-        // Hearth is told first: a direct chat's call is over for both at
+        // Hearth is told first, its answer waited for (up to two seconds,
+        // as the web's Hang up): a direct chat's call is over for both at
         // once, and the other side hears that before LiveKit's word that
-        // this phone went (which had it wait for this one to come back).
-        // Told before the phase ends too: LiveKit's leaving below reports
-        // the room gone, and that path (lost, not hung up) forgot the
-        // call in the core first, so the hang-up never reached Hearth
-        // (Maintainer's call of 2026-12-13).
-        if let callId { talk.hangUpCall(callId: callId) }
+        // this phone went (told but not waited for, LiveKit's word still
+        // came first). The phase ends before: LiveKit's own report of the
+        // room going, or Hearth's word of the call's end, is then not taken
+        // for a lost connection, whose path forgot the call in the core so
+        // the hang-up never reached Hearth (Maintainer's call of 2026-12-13).
         endedHere = true
         stopWatching()
+        if let callId { await talk.hangUpCall(callId: callId) }
         await media.leave()
     }
 

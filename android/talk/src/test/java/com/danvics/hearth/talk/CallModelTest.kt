@@ -106,7 +106,7 @@ class CallModelTest {
     private class Told(private val talk: TalkService) : TalkService by talk {
         val said = ArrayList<String>()
         override fun leftCall(callId: Long) { said += "left"; talk.leftCall(callId) }
-        override fun hangUpCall(callId: Long) { said += "hung up"; talk.hangUpCall(callId) }
+        override suspend fun hangUpCall(callId: Long) { said += "hung up"; talk.hangUpCall(callId) }
     }
 
     @Test fun hanging_up_tells_hearth_and_a_lost_call_only_ends_here() {

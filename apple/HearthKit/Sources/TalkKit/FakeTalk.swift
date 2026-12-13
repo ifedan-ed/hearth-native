@@ -426,7 +426,7 @@ public final class FakeTalk: TalkService, @unchecked Sendable {
     public func leftCall(callId: Int64) { left.append(callId) }
     /// The calls hung up, in order.
     public private(set) var hungUp: [Int64] = []
-    public func hangUpCall(callId: Int64) { hungUp.append(callId) }
+    public func hangUpCall(callId: Int64) async { hungUp.append(callId) }
 
     /// The breakout room a sample call places this person in (0: never
     /// split): test builds set it (HEARTH_TEST_BREAKOUT), and so do tests.
