@@ -15,7 +15,8 @@ struct ChatFollowTests {
 
     @Test func aMoveUpStopsFollowingEvenWithinTheThreshold() {
         var (mark, end) = atEnd(1000)
-        #expect(!mark.follows(true, was: end, now: .init(top: 988, below: 12)))
+        let on1 = mark.follows(true, was: end, now: .init(top: 988, below: 12))
+        #expect(!on1)
     }
 
     @Test func aSlowDragAddsUpToAMoveUp() {
@@ -32,22 +33,28 @@ struct ChatFollowTests {
     @Test func aChatGettingShorterAtItsEndKeepsFollowing() {
         var (mark, end) = atEnd(1000)
         // The keyboard put away: the scroll held at its end, further up.
-        #expect(mark.follows(true, was: end, now: .init(top: 700, below: 0)))
+        let on2 = mark.follows(true, was: end, now: .init(top: 700, below: 0))
+        #expect(on2)
     }
 
     @Test func wordsBelowLeaveItAsItWas() {
         var (mark, end) = atEnd(1000)
         let grown = ChatFollow.Place(top: 1000, below: 300)
-        #expect(mark.follows(true, was: end, now: grown))
-        #expect(!mark.follows(false, was: end, now: grown))
+        let on3 = mark.follows(true, was: end, now: grown)
+        #expect(on3)
+        let on4 = mark.follows(false, was: end, now: grown)
+        #expect(!on4)
     }
 
     @Test func comingBackNearTheEndFollowsAgainButNotFarFromIt() {
         var (mark, _) = atEnd(1000)
         let up = ChatFollow.Place(top: 400, below: 600)
-        #expect(!mark.follows(true, was: .init(top: 1000, below: 0), now: up))
+        let on5 = mark.follows(true, was: .init(top: 1000, below: 0), now: up)
+        #expect(!on5)
         let nearer = ChatFollow.Place(top: 800, below: 200)
-        #expect(!mark.follows(false, was: up, now: nearer))
-        #expect(mark.follows(false, was: nearer, now: .init(top: 970, below: 30)))
+        let on6 = mark.follows(false, was: up, now: nearer)
+        #expect(!on6)
+        let on7 = mark.follows(false, was: nearer, now: .init(top: 970, below: 30))
+        #expect(on7)
     }
 }
