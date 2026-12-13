@@ -38,6 +38,8 @@ final class LiveKitMedia: CallMedia, CallStage {
     @ObservationIgnored private var room: Room?
     @ObservationIgnored private var keys: BaseKeyProvider?
     @ObservationIgnored private lazy var listener = Listener(owner: self)
+    /// The tracks LiveKit was asked to measure (receivedBytes).
+    @ObservationIgnored private var measured = Set<ObjectIdentifier>()
 
     var remoteVideo: AnyView? { remoteTrack.map { AnyView(SwiftUIVideoView($0, layoutMode: .fill)) } }
     var localVideo: AnyView? { localTrack.map { AnyView(SwiftUIVideoView($0, layoutMode: .fill, mirrorMode: .mirror)) } }
@@ -53,7 +55,7 @@ final class LiveKitMedia: CallMedia, CallStage {
     /// Joins one LiveKit room of the call with the keys held.
     private func open(url: String, token: String, microphone: Bool, camera: Bool) async throws {
         guard let keys else { return }
-        let room = Room(delegate: listener, roomOptions: RoomOptions(encryptionOptions: EncryptionOptions(keyProvider: keys)))
+        let room = Room(delegate: listener, roomOptions: Self.options(keys))
         self.room = room
         microphoneOn = microphone
         cameraOn = camera
@@ -62,6 +64,19 @@ final class LiveKitMedia: CallMedia, CallStage {
         if camera { try await setCameraOn(true) }
         // Someone already there (answering a call): shown at once.
         remoteChanged(room.remoteParticipants.values.first)
+    }
+
+    /// A room's settings, as the web's (Hearth web call/live.ts
+    /// roomOptions): adaptive streams take only the layer a view's size
+    /// needs and dynacast sends only the layers someone watches. Speech
+    /// without RED: LiveKit cannot strip RED from encrypted audio, so a
+    /// browser that takes plain audio alone heard nothing from this phone
+    /// (Maintainer's call of 2026-12-13; the web's client leaves RED out
+    /// under frame encryption too, and Hearth's LiveKit now refuses it).
+    private static func options(_ keys: BaseKeyProvider) -> RoomOptions {
+        RoomOptions(defaultAudioPublishOptions: AudioPublishOptions(red: false),
+                    adaptiveStream: true, dynacast: true,
+                    encryptionOptions: EncryptionOptions(keyProvider: keys))
     }
 
     func move(url: String, token: String) async throws {
@@ -82,8 +97,12 @@ final class LiveKitMedia: CallMedia, CallStage {
     /// shows the connection alive) and the transports' own, which carry
     /// the server's reports on what this phone sends, so the others'
     /// network failing is not taken for this phone's. LiveKit reads each
-    /// track's statistics once a second once asked to. Nil while nothing
-    /// is expected: nobody else, or nobody sending and nothing sent.
+    /// track's statistics once a second once asked to, and asked once:
+    /// asking again restarts its one-second timer, and asked every half
+    /// second (each sample) the timer never fired, the figures never came
+    /// and the call said Reconnecting all along (Maintainer's call of
+    /// 2026-12-13). Nil while nothing is expected (nobody else, or nobody
+    /// sending and nothing sent) or nothing is measured yet.
     func receivedBytes() async -> UInt64? {
         guard let room, !room.remoteParticipants.isEmpty else { return nil }
         let theirs = room.remoteParticipants.values.flatMap { $0.trackPublications.values }
@@ -93,22 +112,27 @@ final class LiveKitMedia: CallMedia, CallStage {
         let mine = room.localParticipant.trackPublications.values.filter { $0.source == .microphone || $0.source == .camera }.compactMap(\.track)
         let tracks = Array(theirs) + mine
         guard !tracks.isEmpty, !(theirs.isEmpty && !room.localParticipant.isMicrophoneEnabled()) else { return nil }
-        var bytes: UInt64 = 0
+        var bytes: UInt64?
         var transports = Set<String>()
         for track in tracks {
-            await track.set(reportStatistics: true)
+            if measured.insert(ObjectIdentifier(track)).inserted { await track.set(reportStatistics: true) }
             guard let stats = track.statistics else { continue }
-            bytes += stats.inboundRtpStream.reduce(0) { $0 + ($1.bytesReceived ?? 0) }
-            if let t = stats.transportStats, transports.insert(t.id).inserted { bytes += t.bytesReceived ?? 0 }
+            bytes = (bytes ?? 0) + stats.inboundRtpStream.reduce(0) { $0 + ($1.bytesReceived ?? 0) }
+            if let t = stats.transportStats, transports.insert(t.id).inserted { bytes = (bytes ?? 0) + (t.bytesReceived ?? 0) }
         }
         return bytes
     }
 
     func leave() async {
-        await room?.disconnect()
+        // Let go first, as move does: the room's own leaving is then not
+        // reported as a lost connection (the listener hears only the room
+        // held).
+        let was = room
         room = nil
         remoteTrack = nil
         localTrack = nil
+        measured = []
+        await was?.disconnect()
     }
 
     func setMicrophone(_ on: Bool) async {

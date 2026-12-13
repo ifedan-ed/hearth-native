@@ -145,12 +145,25 @@ public final class CallModel {
 
     public func hangUp() async {
         guard phase != .ended else { return }
+        // Hearth is told first: a direct chat's call is over for both at
+        // once, and the other side hears that before LiveKit's word that
+        // this phone went (which had it wait for this one to come back).
+        // Told before the phase ends too: LiveKit's leaving below reports
+        // the room gone, and that path (lost, not hung up) forgot the
+        // call in the core first, so the hang-up never reached Hearth
+        // (Maintainer's call of 2026-12-13).
+        if let callId { talk.hangUpCall(callId: callId) }
         stopWatching()
         await media.leave()
-        // Hearth is told: a direct chat's call is over for both at once,
-        // not when LiveKit notices this device gone (the other side then
-        // waited for it to come back).
-        if let callId { talk.hangUpCall(callId: callId) }
+    }
+
+    /// The call ended for everyone (Hearth said so): out of it here, with
+    /// nothing to tell Hearth.
+    private func ended() async {
+        guard phase != .ended else { return }
+        stopWatching()
+        await media.leave()
+        if let callId { talk.leftCall(callId: callId) }
     }
 
     public func toggleMuted() async {
@@ -181,7 +194,7 @@ public final class CallModel {
     /// Talk's call_changed: the call ended for everyone.
     public func callChanged(callId: Int64, active: Bool) async {
         guard callId == self.callId, !active else { return }
-        await hangUp()
+        await ended()
     }
 
     /// The time since the other side joined ("12:48"), or nil before.
@@ -284,7 +297,9 @@ public final class CallModel {
             if present { phase = .active(since: now()) } else if case .active = phase { phase = .calling }
         case .disconnected:
             // Lost, not hung up: the call may go on for the others or on
-            // the person's other device, so Hearth is told nothing.
+            // the person's other device, so Hearth is told nothing. Not
+            // after a hang-up or the call's end (the room's own leaving).
+            guard phase != .ended else { return }
             stopWatching()
             if let callId { talk.leftCall(callId: callId) }
         case .reconnecting(let on):

@@ -285,8 +285,12 @@ class CallModel(
         watching?.cancel()
         timer?.cancel()
         state.update { it.copy(phase = CallPhase.Ended(problem), reconnecting = false) }
+        // Hearth hears a hang-up before LiveKit hears this phone go: in a
+        // direct chat the other side then gets the call over, not LiveKit's
+        // word that this side went (which had it wait for this one).
+        join?.let { if (hungUp) talk.hangUpCall(it.callId) }
         runCatching { engine.leave() }
-        join?.let { if (hungUp) talk.hangUpCall(it.callId) else talk.leftCall(it.callId) }
+        join?.let { if (!hungUp) talk.leftCall(it.callId) }
     }
 
     override fun onCleared() {
