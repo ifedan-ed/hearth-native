@@ -280,14 +280,14 @@ fun ChatScreen(
             FoundList(ui.found) { m -> model.find(null); jumpTo(m) }
         }
         if (ui.details) {
-            val detailsModel: DetailsModel = androidx.lifecycle.viewmodel.compose.viewModel(key = "details-${model.roomId}") {
+            val detailsModel: DetailsModel = androidx.lifecycle.viewmodel.compose.viewModel(key = "details-${com.danvics.hearth.talk.platform.LocalTalkSession.current}-${model.roomId}") {
                 DetailsModel(model.talkService, model.roomId)
             }
             DetailsScreen(detailsModel, pictures, onView = { m -> model.showDetails(false); model.view(m) }, onLeft = { model.showDetails(false); onBack() },
                 onClose = { model.showDetails(false) }, onScheduled = { model.showDetails(false); laterList = true })
         }
         ui.thread?.let { root ->
-            val threadModel: ThreadModel = androidx.lifecycle.viewmodel.compose.viewModel(key = "thread-${model.roomId}-${root.key}") {
+            val threadModel: ThreadModel = androidx.lifecycle.viewmodel.compose.viewModel(key = "thread-${com.danvics.hearth.talk.platform.LocalTalkSession.current}-${model.roomId}-${root.key}") {
                 ThreadModel(model.talkService, times, model.roomId, root.key)
             }
             ThreadScreen(threadModel, ui.room?.name.orEmpty(), actions, times) { model.openThread(null) }
@@ -303,7 +303,7 @@ fun ChatScreen(
     }
     if (laterCustom) LaterTimeDialog(ui.zone, null, onPick = { at -> laterCustom = false; model.schedule(at) }, onDismiss = { laterCustom = false })
     if (laterList) {
-        val laterModel: LaterModel = androidx.lifecycle.viewmodel.compose.viewModel(key = "later-${model.roomId}") {
+        val laterModel: LaterModel = androidx.lifecycle.viewmodel.compose.viewModel(key = "later-${com.danvics.hearth.talk.platform.LocalTalkSession.current}-${model.roomId}") {
             LaterModel(model.talkService, model.roomId)
         }
         ModalBottomSheet(onDismissRequest = { laterList = false }, containerColor = c.low) { ScheduledList(laterModel, ui.zone) }
