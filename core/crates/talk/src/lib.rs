@@ -14,8 +14,16 @@
 //!   without keys;
 //! - [`media`]: files, pictures and voice notes sealed into a chat, and
 //!   opened from it;
+//! - [`compose`]: the formatting bar's marks and formatted pastes as
+//!   a message's Markdown;
+//! - [`preview`]: link previews made by the sender's device and sent
+//!   inside the message;
+//! - [`stickers`]: the composer's picker (sticker packs, recent stickers,
+//!   GIPHY's GIFs) and the device's own transcripts of voice notes;
 //! - [`events`]: Hearth's live stream into the store, the app told per
 //!   room;
+//! - [`listening`]: voice notes played one after another, and which this
+//!   device has played;
 //! - [`links`]: the links in a message's text (what is drawn, what opens),
 //!   by one set of rules for both apps;
 //! - [`markdown`]: a message's Markdown as the blocks both apps draw;
@@ -45,10 +53,12 @@ use std::sync::{Arc, Mutex};
 pub mod board;
 pub mod breakouts;
 pub mod calls;
+pub mod compose;
 pub mod details;
 pub mod events;
 pub mod keys;
 pub mod links;
+pub mod listening;
 pub mod markdown;
 pub mod media;
 pub mod meeting;
@@ -56,9 +66,11 @@ pub mod oneline;
 pub mod payload;
 pub mod pins;
 pub mod plain;
+pub mod preview;
 pub mod push;
 pub mod scheduled;
 pub mod send;
+pub mod stickers;
 pub mod sync;
 pub mod threads;
 pub mod view;
@@ -177,6 +189,9 @@ pub struct Talk {
     /// Messages read for a list but kept out of the store (a media page's):
     /// by (room, client), so their files open.
     pub(crate) held: Mutex<HashMap<(i64, String), hearth_core_store::TalkMessageRow>>,
+    /// GIPHY's key as Hearth last handed it out (stickers.rs), None while
+    /// the admins have GIFs off or before the picker first asked.
+    pub(crate) giphy: Mutex<Option<String>>,
 }
 
 impl Talk {
@@ -213,6 +228,7 @@ impl Talk {
             listing: tokio::sync::Mutex::new(()),
             resealing: tokio::sync::Mutex::new(()),
             held: Mutex::new(HashMap::new()),
+            giphy: Mutex::new(None),
         });
         // What this device kept opens without Hearth: the list draws at once.
         talk.open_kept()?;

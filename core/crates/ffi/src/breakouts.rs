@@ -19,11 +19,20 @@ pub struct BreakoutPlan {
     pub ends_at_ms: Option<i64>,
     /// Moves on with every change.
     pub version: i64,
+    /// This person hosts the call and may end it for everyone.
+    pub host: bool,
 }
 
 impl From<core_talk::Breakouts> for BreakoutPlan {
     fn from(b: core_talk::Breakouts) -> Self {
-        BreakoutPlan { open: b.open, rooms: b.rooms, room: b.room, ends_at_ms: b.ends_at_ms, version: b.version }
+        BreakoutPlan {
+            open: b.open,
+            rooms: b.rooms,
+            room: b.room,
+            ends_at_ms: b.ends_at_ms,
+            version: b.version,
+            host: b.host,
+        }
     }
 }
 

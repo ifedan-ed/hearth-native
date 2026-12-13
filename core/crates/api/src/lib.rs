@@ -445,6 +445,26 @@ impl Client {
         self.fetch_built(b, dest, &|_| {}).await
     }
 
+    /// A GET of a third party's address (Talk's GIFs: GIPHY's search and
+    /// pictures, which GIPHY's rules have each device load from GIPHY):
+    /// the shared connection pool, but none of the app's headers and never
+    /// the token, and the answer is not read as Hearth's (no API version
+    /// is taken from it). The body comes back in memory; one longer than
+    /// `max` bytes is refused rather than read on.
+    pub async fn third_party_get(&self, url: &str, max: usize) -> Result<RawAnswer, Error> {
+        let mut res = self.http.get(url).send().await.map_err(|_| Error::Offline)?;
+        let status = res.status().as_u16();
+        let headers = answer_headers(res.headers());
+        let mut body = Vec::new();
+        while let Some(chunk) = res.chunk().await.map_err(|_| Error::Offline)? {
+            if body.len() + chunk.len() > max {
+                return Err(Error::Decode(format!("larger than {max} bytes")));
+            }
+            body.extend_from_slice(&chunk);
+        }
+        Ok(RawAnswer { status, headers, body })
+    }
+
     /// Sends a built request and writes a 2xx answer's body to `dest`
     /// (appending a 206), streamed, telling `progress` the bytes written.
     async fn fetch_built(

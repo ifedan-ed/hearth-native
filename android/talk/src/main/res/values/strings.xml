@@ -145,6 +145,7 @@
     <string name="camera_on">Camera</string>
     <string name="flip_camera">Flip camera</string>
     <string name="connecting">Connecting…</string>
+    <string name="calling">Calling…</string>
     <string name="reconnecting">Reconnecting…</string>
     <string name="call_ended">Call ended</string>
     <string name="breakout_room">Room %1$d</string>
@@ -189,4 +190,30 @@
     <string name="later_choose_coming">Choose a time to come</string>
     <string name="scheduled_for">Scheduled for %1$s</string>
     <string name="not_scheduled">Not scheduled: %1$s</string>
+    <!-- The composer's picker, Format, voice notes and link previews. -->
+    <string name="stickers_and_gifs">Stickers and GIFs</string>
+    <string name="stickers">Stickers</string>
+    <string name="gifs">GIFs</string>
+    <string name="xkcd">xkcd</string>
+    <string name="search_stickers">Search stickers</string>
+    <string name="search_gifs">Search GIFs</string>
+    <string name="search_xkcd">Number or words</string>
+    <string name="recently_used">Recently used</string>
+    <string name="powered_by_giphy">Powered by GIPHY</string>
+    <string name="format">Format</string>
+    <string name="format_bold">Bold</string>
+    <string name="format_italic">Italic</string>
+    <string name="format_strike">Strikethrough</string>
+    <string name="format_mono">Monospace</string>
+    <string name="format_link">Link</string>
+    <string name="format_quote">Quote</string>
+    <string name="slide_to_cancel">Slide left to cancel</string>
+    <string name="discard">Discard</string>
+    <string name="transcribe">Transcribe</string>
+    <string name="no_words">No words heard</string>
+    <string name="transcribe_setting">Transcribe voice notes</string>
+    <string name="previews_setting">Link previews</string>
+    <string name="no_preview">No preview</string>
+    <string name="forwarded_from">Forwarded from %1$s</string>
+    <string name="animated">Animated</string>
 </resources>

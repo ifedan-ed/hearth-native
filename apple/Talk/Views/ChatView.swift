@@ -29,6 +29,10 @@ struct ChatView: View {
     @State private var deletingSelected = false
     /// A message's web link open in the browser inside Talk.
     @State private var browsing: BrowsedLink?
+    /// The picker sheet over the composer, at a tab and with words.
+    @State private var picking: PickerModel?
+    /// The chat's one voice player: notes play one after another.
+    @State private var voicePlayer = VoicePlayer()
     @Environment(\.joinMeeting) private var joinMeeting
     @Environment(\.hearthOrigin) private var origin
     /// How far the title's photo and capsule hang below the bar (ChatTitle;
@@ -98,13 +102,23 @@ struct ChatView: View {
                 if chat.selected != nil {
                     SelectionBar(chat: chat, forward: { forwardingSelected = true }, delete: { deletingSelected = true })
                 } else {
-                    ComposerBar(chat: chat, attach: { attaching = true }, camera: { camera = true })
+                    ComposerBar(chat: chat, attach: { attaching = true }, camera: { camera = true }) { tab, query in
+                        if let talk = app.talk { picking = PickerModel(talk: talk, roomId: chat.roomId, tab: tab, query: query) }
+                    }
                 }
             }
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { toolbar }
             .task { await chat.opened() }
-            .onDisappear { app.closed(chat: chat.roomId) }
+            .onDisappear {
+                voicePlayer.pause()
+                app.closed(chat: chat.roomId)
+            }
+            .sheet(item: $picking) { model in
+                PickerSheet(model: model) { picking = nil }
+                    .presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.medium, .large])
+                    .presentationDragIndicator(.visible)
+            }
             .sheet(isPresented: $attaching) {
                 AttachSheet(chat: chat, camera: { attaching = false; camera = true })
                     // Its own height; the largest text sizes need the whole
@@ -166,13 +180,14 @@ struct ChatView: View {
             let bubbleMax = min(geo.size.width * 0.8, 560)
             let opener = MessageLinks.action(origin: origin, joinMeeting: joinMeeting) { browsing = BrowsedLink(url: $0) }
             MessageColumn(items: chat.items, room: geo.safeAreaInsets, epoch: RowEpoch(bubbleMax: bubbleMax, colours: colours, typeSize: typeSize, selecting: chat.selected != nil),
-                          hasOlder: chat.hasOlder, loadOlder: { Task { await chat.loadOlder() } }) { item in
+                          hasOlder: chat.hasOlder, loadOlder: { Task { await chat.loadOlder() } }, reveal: chat.playingVoice) { item in
                 MessageRow(item: item, chat: chat, openMedia: { shown = $0 }, forward: { forwarding = $0 }, delete: { deleting = $0 },
                         openLink: { opener($0) })
                     .environment(app)
                     .environment(\.colours, colours)
                     .environment(\.bubbleMax, bubbleMax)
                     .environment(\.openURL, opener)
+                    .environment(\.voicePlayer, voicePlayer)
             }
             // Under the bars above and below (their room is the column's
             // inset), never beside it: on an iPad the chat list floats over
@@ -268,7 +283,10 @@ struct MessageRow: View {
                     VStack(alignment: m.message.own ? .trailing : .leading, spacing: 4) {
                         SwipeToReply(own: m.message.own) { chat.reply(to: m.message) } content: {
                             MessageView(item: m, roomId: chat.roomId, quoted: chat.quoted(by: m.message), openMedia: openMedia,
-                                        react: { chat.react(m.message, $0) })
+                                        react: { chat.react(m.message, $0) }, words: chat.words[m.message.key],
+                                        transcribing: chat.transcribing.contains(m.message.key),
+                                        transcribe: chat.canTranscribe(m.message) ? { Task { await chat.transcribe(m.message) } } : nil,
+                                        chat: chat)
                         }
                         .contextMenu { menu(m.message, links: m.links) }
                         if m.message.replies > 0 { ThreadChip(message: m.message) { chat.thread = m.message } }
@@ -302,6 +320,9 @@ struct MessageRow: View {
         }
         if numbered, !message.own, case .text = message.body, chat.chat?.standard == true, chat.chat?.copilot == true {
             Button { Task { await chat.draft(message) } } label: { Label("Draft reply", image: "ic_compose") }
+        }
+        if chat.canTranscribe(message) {
+            Button { Task { await chat.transcribe(message) } } label: { Label("Transcribe", image: "ic_text_words") }
         }
         if let text = message.body.copyText {
             Button { UIPasteboard.general.string = text } label: { Label("Copy", image: "ic_copy") }

@@ -10,6 +10,24 @@ at its test in apple/HearthUITests/HearthUITests.swift). From runs
 48932309839 (Mac), 48978095801 and 48985829082 (iPad), 48992778004
 (iPhone).
 
+- HearthKit on macOS (GitHub's quick job, run 49091420835):
+  StandinTests aWipedDeviceRunsTheWipeAndSignsOut read the wipe's flag
+  false once after the account was gone (suspected: the wipe closure
+  runs after `account` turns nil); it held the branch's Talk jobs back
+  until the job was run again. Marked "Known problem" at the test.
+- Talk on iPad (run 49051639321, Talk 13's branch): testReplyAndCancel
+  (and testFormatAndPreview's last step, run 49091420835)
+  "the keyboard is lowered" in three of four modes while the screenshot
+  shows no keyboard (keyboardShown() suspected of counting the keyboard
+  bar the composer's UITextView leaves); testLinks once (light default,
+  the browser not seen opening) and testChat once (dark default, a UI
+  query timed out). Run 49134322062: testHoldAndSwipe once on the iPad
+  (light xxxl, "pinned.Ada did not appear"), and on the iPhone, dark
+  default, the runner restarted after testHoldAndSwipe (testLinks' launch
+  could not end the app; XCTest's own query held the main thread, the
+  stall sample shows) and every test then passed, but the mode counts as
+  failed. Marked "Known problem" at the tests in
+  apple/TalkUITests/TalkUITests.swift.
 - iPad, testPdf's contents (pdf.outline.1), all four modes: the
   simulator's software keyboard covers the lower half and the More menu
   is still open; the test's blind tap to close the menu (dx 0.5, dy 0.9)

@@ -42,6 +42,8 @@ data class MeetingUi(
     val camera: Boolean = true,
     val chatOpen: Boolean = false,
     val error: String? = null,
+    /** Hearth refused this person's End for everyone (403): not offered again. */
+    val endRefused: Boolean = false,
 )
 
 /**
@@ -174,14 +176,26 @@ class MeetingModel(
         state.update { it.copy(chatOpen = open) }
     }
 
-    /** Hangs up (the organiser's End for everyone ends it for all). */
+    /**
+     * Hangs up. End for everyone: the organiser ends the meeting itself; the
+     * event's other Hearth people end its call (Hearth's
+     * talk-meeting-call-end). Hearth refusing that (403) leaves this person
+     * in the call and takes the choice away.
+     */
     fun leave(endForEveryone: Boolean = false) {
         val stage = state.value.stage
-        polling?.cancel()
+        val organising = state.value.info?.organising == true
         viewModelScope.launch {
+            if (endForEveryone && !organising && stage is MeetingStage.InCall) {
+                if (runCatching { meeting.endCall(stage.callId) }.getOrNull() == false) {
+                    state.update { it.copy(endRefused = true) }
+                    return@launch
+                }
+            }
+            polling?.cancel()
             media.leave()
             if (stage is MeetingStage.InCall) runCatching { meeting.leave(stage.callId) }
-            if (endForEveryone) runCatching { meeting.end() }
+            if (endForEveryone && organising) runCatching { meeting.end() }
             state.update { it.copy(stage = MeetingStage.Left) }
         }
     }

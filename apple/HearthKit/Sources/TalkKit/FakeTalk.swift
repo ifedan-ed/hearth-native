@@ -375,6 +375,9 @@ public final class FakeTalk: TalkService, @unchecked Sendable {
     }
 
     public func attachment(roomId: Int64, key: String) async throws -> URL {
+        if let m = lock.withLock({ log[roomId]?.first { $0.key == key } }), case .gif(let url, _, _, _) = m.body {
+            return try await gifPicture(url: url)
+        }
         guard let m = lock.withLock({ log[roomId]?.first { $0.key == key } }),
               let name = Samples.mediaSample(m.body), let url = sample(name) else { throw FakeTalkError.noFile }
         return url
@@ -418,17 +421,32 @@ public final class FakeTalk: TalkService, @unchecked Sendable {
     }
 
     public func declineCall(roomId: Int64, callId: Int64) async throws {}
-    public func leftCall(callId: Int64) {}
+    /// The calls left without hanging up (ended, lost), in order.
+    public private(set) var left: [Int64] = []
+    public func leftCall(callId: Int64) { left.append(callId) }
     /// The calls hung up, in order.
     public private(set) var hungUp: [Int64] = []
-    public func hangUpCall(callId: Int64) { hungUp.append(callId) }
+    public func hangUpCall(callId: Int64) async { hungUp.append(callId) }
 
     /// The breakout room a sample call places this person in (0: never
     /// split): test builds set it (HEARTH_TEST_BREAKOUT), and so do tests.
     public var breakoutRoom: UInt32 = 0
 
+    /// Whether Hearth lets this person end a sample call for everyone (a
+    /// sample call's person hosts it, as its starter would); the calls
+    /// ended so, in order.
+    public var mayEndCalls = true
+    public private(set) var endedForAll: [Int64] = []
+
     public func breakouts(roomId: Int64, callId: Int64) async throws -> CallBreakouts {
-        breakoutRoom == 0 ? .none : CallBreakouts(open: true, room: breakoutRoom, endsAt: Date().addingTimeInterval(300))
+        breakoutRoom == 0 ? CallBreakouts(open: false, room: 0, endsAt: nil, host: mayEndCalls)
+            : CallBreakouts(open: true, room: breakoutRoom, endsAt: Date().addingTimeInterval(300), host: mayEndCalls)
+    }
+
+    public func endCall(roomId: Int64, callId: Int64) async throws -> Bool {
+        guard mayEndCalls else { return false }
+        endedForAll.append(callId)
+        return true
     }
 
     public func breakoutJoin(roomId: Int64, callId: Int64, room: UInt32) async throws -> (url: String, token: String) {
@@ -439,6 +457,135 @@ public final class FakeTalk: TalkService, @unchecked Sendable {
     public private(set) var pushTokens: [String] = []
     public func registerPush(token: String, apnsEnvironment: String) async throws {
         lock.withLock { pushTokens.append("\(apnsEnvironment):\(token)") }
+    }
+
+    // MARK: The composer's picker
+
+    /// The sample picker: one pack of the samples' stickers (the wave
+    /// moves), an admin's pack of one, GIFs on with two moving samples.
+    public static let samplePacks = [
+        StickerPack(id: 12, title: "Sunny days", total: 3, stickers: [
+            PickerSticker(stickerId: 301, set: 12, emoji: "☀️", width: 384, height: 384, mime: "image/png"),
+            PickerSticker(stickerId: 302, set: 12, emoji: "👋", animated: true),
+            PickerSticker(stickerId: 303, set: 12, emoji: "❤️"),
+        ]),
+        StickerPack(id: 5, title: "Team", total: 1, stickers: [
+            PickerSticker(stickerId: 9, set: 5, emoji: "Love", sealed: true),
+        ]),
+    ]
+    static let sampleGifs = [
+        GifItem(kind: "gif", id: "sample-bars", title: "Dancing bars", webp: "https://media.giphy.com/media/sample-bars/200.webp",
+                width: 356, height: 200, page: "", preview: "https://media.giphy.com/media/sample-bars/100.webp"),
+        GifItem(kind: "gif", id: "sample-ball", title: "Bouncing ball", webp: "https://media.giphy.com/media/sample-ball/200.webp",
+                width: 270, height: 200, page: "", preview: "https://media.giphy.com/media/sample-ball/100.webp"),
+    ]
+    static let sampleComics = [
+        Comic(num: 1, title: "Sample comic", alt: "A comic of the samples"),
+        Comic(num: 2, title: "Another sample", alt: "Its alt text"),
+    ]
+    /// The samples' emoji in words, as the system's names would give.
+    static let emojiNames = ["☀️": "BLACK SUN WITH RAYS", "👋": "WAVING HAND SIGN", "❤️": "HEAVY BLACK HEART"]
+    private var recentStickers: [PickerSticker] = []
+    private var transcripts: [String: String] = [:]
+
+    public func stickerPicker() async throws -> StickerPicker {
+        lock.withLock { StickerPicker(packs: Self.samplePacks, recent: recentStickers, gifs: true) }
+    }
+
+    public func stickerPicture(_ sticker: PickerSticker, still: Bool) async throws -> URL {
+        guard let url = sample(Self.stickerSample(sticker.stickerId)) else { throw FakeTalkError.noFile }
+        return url
+    }
+
+    public func sendSticker(roomId: Int64, _ sticker: PickerSticker) async throws -> ChatMessage {
+        lock.withLock { recentStickers = [sticker] + recentStickers.filter { $0.id != sticker.id } }
+        let media = Media(mime: sticker.mime, name: Self.stickerSample(sticker.stickerId), size: 0, width: sticker.width,
+                          height: sticker.height)
+        return try add(roomId: roomId, body: .sticker(media), replyTo: nil)
+    }
+
+    public func searchStickers(_ packs: [StickerPack], query: String) -> [PickerSticker] {
+        let q = query.trimmingCharacters(in: .whitespaces).lowercased()
+        guard !q.isEmpty else { return packs.flatMap(\.stickers) }
+        return packs.flatMap { p in
+            p.stickers.filter { s in
+                p.title.lowercased().contains(q) || s.emoji.lowercased().contains(q)
+                    || (Self.emojiNames[s.emoji] ?? "").lowercased().split(separator: " ").contains { $0.hasPrefix(q) }
+            }
+        }
+    }
+
+    public func gifSearch(kind: GifItem.Kind, query: String) async throws -> [GifItem] {
+        let q = query.trimmingCharacters(in: .whitespaces).lowercased()
+        return Self.sampleGifs.filter { q.isEmpty || $0.title.lowercased().contains(q) }
+    }
+
+    public func gifPicture(url: String) async throws -> URL {
+        let name = url.contains("sample-bars") ? "gif_bars.webp" : "gif_ball.webp"
+        guard let file = sample(name) else { throw FakeTalkError.noFile }
+        return file
+    }
+
+    public func sendGif(roomId: Int64, _ gif: GifItem) throws -> ChatMessage {
+        try add(roomId: roomId, body: .gif(url: gif.webp, width: gif.width, height: gif.height, title: gif.title), replyTo: nil)
+    }
+
+    public func xkcd(query: String) async throws -> [Comic] {
+        let q = query.trimmingCharacters(in: .whitespaces).lowercased()
+        return Self.sampleComics.filter { "\($0.num)" == q || $0.title.lowercased().contains(q) }
+    }
+
+    public func sendXkcd(roomId: Int64, _ comic: Comic) async throws -> ChatMessage {
+        let media = Media(mime: "image/png", name: "scene_city", size: 0, width: 740, height: 400)
+        return try add(roomId: roomId, body: .xkcd(media, num: comic.num, title: comic.title, alt: comic.alt), replyTo: nil)
+    }
+
+    /// The samples' page: any https link previews as the hike's page.
+    public func linkPreview(text: String) async throws -> LinkPreviewDraft? {
+        guard text.contains("https://") else { return nil }
+        let url = text.split(separator: " ").first { $0.hasPrefix("https://") }.map(String.init) ?? ""
+        return LinkPreviewDraft(url: url, title: "Kinder Scout", text: "The Peak District's highest point, 636 m, a moorland plateau.",
+                                site: "Wikipedia", picture: sample("scene_mountains")?.path)
+    }
+
+    public func sendText(roomId: Int64, text: String, replyTo: String?, preview: LinkPreviewDraft) throws -> ChatMessage {
+        let m = try add(roomId: roomId, body: .text(text), replyTo: replyTo)
+        let card = LinkCard(url: preview.url, title: preview.title, text: preview.text, site: preview.site, hasPicture: preview.picture != nil)
+        let withCard = ChatMessage(key: m.key, seq: m.seq, roomId: m.roomId, senderId: m.senderId, senderName: m.senderName, own: m.own,
+                                   sentAtMs: m.sentAtMs, body: m.body, replyTo: m.replyTo, status: m.status,
+                                   canDeleteForEveryone: m.canDeleteForEveryone, preview: card)
+        change(roomId, m.key) { _ in withCard }
+        return withCard
+    }
+
+    public func previewPicture(roomId: Int64, key: String) async throws -> URL {
+        guard let url = sample("scene_mountains") else { throw FakeTalkError.noFile }
+        return url
+    }
+
+    private var played: Set<String> = []
+    public func voicePlayed(roomId: Int64, key: String) -> Bool {
+        lock.withLock { played.contains("\(roomId)/\(key)") }
+    }
+    public func markVoicePlayed(roomId: Int64, key: String) {
+        lock.withLock { _ = played.insert("\(roomId)/\(key)") }
+    }
+
+    public func transcript(roomId: Int64, key: String) -> String? {
+        lock.withLock { transcripts["\(roomId)/\(key)"] }
+    }
+
+    public func keepTranscript(roomId: Int64, key: String, text: String) {
+        lock.withLock { transcripts["\(roomId)/\(key)"] = text }
+    }
+
+    /// A sample sticker's picture file.
+    static func stickerSample(_ id: Int64) -> String {
+        switch id {
+        case 302: "sticker_wave.webp"
+        case 303, 9: "sticker_heart.webp"
+        default: "sticker_sun"
+        }
     }
 
     // MARK: Test controls
@@ -581,8 +728,19 @@ struct Samples {
                     reactions: [Reaction(emoji: "❤️", count: 1, mine: false)], status: .read),
                 msg("a5", 5, 5, from: ada, at(0, 9, 7), .voice(voice, durationMs: 23_000, waveform: Self.waveform())),
                 msg("a6", 6, 5, from: ada, at(0, 9, 7), .sticker(sun)),
-                msg("a7", 7, 5, from: me, at(0, 9, 36), .text("I’ll bring the cool box"), status: .read),
-                msg("a8", 8, 5, from: me, at(0, 9, 38), .text("See you at 6 then"), status: .sent),
+                // A GIF, a message forwarded from elsewhere and a link with
+                // its preview, as the sender's device made it.
+                msg("a9", 7, 5, from: ada, at(0, 9, 20),
+                    .gif(url: "https://media.giphy.com/media/sample-ball/200.webp", width: 270, height: 200, title: "Bouncing ball")),
+                ChatMessage(key: "a10", seq: 8, roomId: 5, senderId: ada.userId, senderName: ada.name, own: false, sentAtMs: at(0, 9, 21),
+                            body: .text("Edale car park fills by 9:30 on Saturdays."), forwardedFrom: "Peak Rangers"),
+                ChatMessage(key: "a11", seq: 9, roomId: 5, senderId: ada.userId, senderName: ada.name, own: false, sentAtMs: at(0, 9, 22),
+                            body: .text("https://en.wikipedia.org/wiki/Kinder_Scout"),
+                            preview: LinkCard(url: "https://en.wikipedia.org/wiki/Kinder_Scout", title: "Kinder Scout",
+                                              text: "The Peak District's highest point, 636 m, a moorland plateau.",
+                                              site: "Wikipedia", hasPicture: true)),
+                msg("a7", 10, 5, from: me, at(0, 9, 36), .text("I’ll bring the cool box"), status: .read),
+                msg("a8", 11, 5, from: me, at(0, 9, 38), .text("See you at 6 then"), status: .sent),
             ],
         ]
         // Every other chat holds its last message, so each opens to
@@ -623,6 +781,12 @@ struct Samples {
             default: .text(last.text)
             }
             messages[chat.id] = [msg("c\(chat.id)", 1, chat.id, from: from, chat.lastAtMs, body, status: last.status)]
+        }
+        // Grace's two voice notes back to back: a run that plays on.
+        if let last = messages[9]?.first {
+            messages[9] = [msg("c9a", 1, 9, from: person(12), last.sentAtMs - 60_000,
+                               .voice(voice, durationMs: 2_000, waveform: Self.waveform(seed: 5))),
+                           msg("c9", 2, 9, from: person(12), last.sentAtMs, last.body)]
         }
         // The Design team's chat also holds links as people send them (a
         // short one, a tracking link of over 300 characters, one inside a
@@ -697,7 +861,9 @@ struct Samples {
     static func mediaSample(_ body: MessageBody) -> String? {
         switch body {
         case .photo(let m, _): m.name == "food.png" ? "scene_food" : "scene_sunset"
-        case .sticker: "sticker_sun"
+        case .sticker(let m): m.name.hasPrefix("sticker_") ? m.name : "sticker_sun"
+        case .xkcd(let m, _, _, _): m.name
+        case .voice: "voice_sample.wav"
         default: nil
         }
     }

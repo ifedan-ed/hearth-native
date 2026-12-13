@@ -3,6 +3,7 @@
 // file. Each is drawn as direction B draws it (docs/design.md).
 
 import HearthKit
+import ImageIO
 import SwiftUI
 import TalkKit
 #if os(iOS)
@@ -52,34 +53,88 @@ struct Initial: View {
     }
 }
 
-/// A picture from a file on the device, decoded off the main thread.
+/// A picture from a file on the device, decoded off the main thread. A
+/// picture of several frames (an animated sticker's WebP, a GIF) plays,
+/// while it is on the screen (a UIImageView animates only in a window).
 struct FileImage: View {
     let url: URL
     /// Fill the frame (cropped) rather than fit inside it.
     var fill = false
-    @State private var image: Image?
+    @State private var loaded: Loaded?
+
+    /// A still picture, or the frames of a moving one.
+    enum Loaded {
+        case still(Image)
+        case moving(UIImage)
+    }
 
     var body: some View {
         Group {
-            if let image {
-                image.resizable().aspectRatio(contentMode: fill ? .fill : .fit)
-            } else {
-                Color.secondary.opacity(0.12)
+            switch loaded {
+            case .still(let image): image.resizable().aspectRatio(contentMode: fill ? .fill : .fit)
+            case .moving(let frames):
+                // Never the touch's target: the UIKit view took a tap meant
+                // for the button or message round it (a moving GIF in the
+                // picker did not send).
+                MovingImage(image: frames, fill: fill)
+                    .allowsHitTesting(false)
+                    .accessibilityValue("Animated")
+            case nil: Color.secondary.opacity(0.12)
             }
         }
-        .task(id: url) { image = await Self.load(url) }
+        .task(id: url) { loaded = await Self.load(url) }
     }
 
-    private static func load(_ url: URL) async -> Image? {
+    private static func load(_ url: URL) async -> Loaded? {
         await Task.detached(priority: .userInitiated) {
-            #if os(iOS)
+            guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
+            let count = CGImageSourceGetCount(source)
+            if count > 1, let moving = frames(source, count) { return .moving(moving) }
             guard let data = try? Data(contentsOf: url), let ui = UIImage(data: data)?.preparingForDisplay() else { return nil }
-            return Image(uiImage: ui)
-            #else
-            guard let ns = NSImage(contentsOf: url) else { return nil }
-            return Image(nsImage: ns)
-            #endif
+            return .still(Image(uiImage: ui))
         }.value
+    }
+
+    /// The frames and their total time (each frame's delay, as WebP and GIF
+    /// keep it; 0.1 s where none is given).
+    nonisolated private static func frames(_ source: CGImageSource, _ count: Int) -> UIImage? {
+        var images: [UIImage] = []
+        var total = 0.0
+        for i in 0..<count {
+            guard let cg = CGImageSourceCreateImageAtIndex(source, i, nil) else { continue }
+            images.append(UIImage(cgImage: cg))
+            let props = CGImageSourceCopyPropertiesAtIndex(source, i, nil) as? [CFString: Any]
+            let webp = props?[kCGImagePropertyWebPDictionary] as? [CFString: Any]
+            let gif = props?[kCGImagePropertyGIFDictionary] as? [CFString: Any]
+            let delay = (webp?[kCGImagePropertyWebPUnclampedDelayTime] ?? webp?[kCGImagePropertyWebPDelayTime]
+                ?? gif?[kCGImagePropertyGIFUnclampedDelayTime] ?? gif?[kCGImagePropertyGIFDelayTime]) as? Double
+            total += (delay ?? 0) > 0.01 ? delay! : 0.1
+        }
+        return images.isEmpty ? nil : UIImage.animatedImage(with: images, duration: total)
+    }
+}
+
+/// A moving picture: UIKit's image view, which plays the frames.
+struct MovingImage: UIViewRepresentable {
+    let image: UIImage
+    let fill: Bool
+
+    func makeUIView(context: Context) -> UIImageView {
+        let v = UIImageView()
+        v.clipsToBounds = true
+        v.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        v.setContentCompressionResistancePriority(.defaultLow, for: .vertical)
+        v.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        v.setContentHuggingPriority(.defaultLow, for: .vertical)
+        return v
+    }
+
+    func updateUIView(_ v: UIImageView, context: Context) {
+        v.contentMode = fill ? .scaleAspectFill : .scaleAspectFit
+        if v.image !== image {
+            v.image = image
+            v.startAnimating()
+        }
     }
 }
 

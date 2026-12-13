@@ -19,6 +19,15 @@ import com.danvics.hearth.core.TalkLater
 import com.danvics.hearth.core.TalkRoom
 import com.danvics.hearth.core.TalkRoomKind
 import com.danvics.hearth.core.TalkStatus
+import com.danvics.hearth.core.TalkComic
+import com.danvics.hearth.core.TalkEmojiNames
+import com.danvics.hearth.core.TalkGif
+import com.danvics.hearth.core.TalkGifKind
+import com.danvics.hearth.core.TalkLinkPreview
+import com.danvics.hearth.core.TalkPackState
+import com.danvics.hearth.core.TalkSticker
+import com.danvics.hearth.core.TalkStickerPack
+import com.danvics.hearth.core.talkSearchStickers
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -150,14 +159,64 @@ class CoreTalk private constructor(private val talk: TalkInterface, private val 
     override suspend fun joinCall(roomId: Long, callId: Long) = talk.joinCall(roomId, callId).app()
     override suspend fun declineCall(roomId: Long, callId: Long) = talk.declineCall(roomId, callId)
     override fun leftCall(callId: Long) = talk.leftCall(callId)
-    override fun hangUpCall(callId: Long) = talk.hangUpCall(callId)
+    override suspend fun hangUpCall(callId: Long) = talk.hangUpCall(callId)
     override suspend fun breakouts(roomId: Long, callId: Long) =
-        talk.breakouts(roomId, callId).let { CallBreakouts(it.open, it.room.toInt(), it.endsAtMs) }
+        talk.breakouts(roomId, callId).let { CallBreakouts(it.open, it.room.toInt(), it.endsAtMs, it.host) }
+    override suspend fun endCall(roomId: Long, callId: Long) = talk.endCall(roomId, callId)
     override suspend fun breakoutJoin(roomId: Long, callId: Long, room: Int) =
         talk.breakoutJoin(roomId, callId, room.toUInt()).let { it.url to it.token }
     // Android passes no APNs environment.
     override suspend fun registerPush(token: String) = talk.registerPush(token, null)
+
+    // The composer's picker, link previews and voice notes' words.
+    override suspend fun stickerPicker() = talk.stickerPicker().let { p ->
+        StickerPicker(p.packs.map { it.app() }, p.recent.map { it.app() }, p.gifs)
+    }
+    override suspend fun stickerPicture(sticker: PickerSticker, still: Boolean) = talk.stickerPicture(sticker.core(), still)
+    override suspend fun sendSticker(roomId: Long, sticker: PickerSticker) = talk.sendSticker(roomId, sticker.core()).app()
+    override fun searchStickers(packs: List<StickerPack>, query: String) =
+        talkSearchStickers(packs.map { it.core() }, query, UnicodeNames).map { it.app() }
+    override suspend fun gifSearch(stickers: Boolean, query: String) =
+        talk.gifSearch(if (stickers) TalkGifKind.STICKERS else TalkGifKind.GIFS, query).map { it.app() }
+    override suspend fun gifPicture(url: String) = talk.gifPicture(url)
+    override fun sendGif(roomId: Long, gif: GifItem) = talk.sendGif(roomId, gif.core()).app()
+    override suspend fun xkcd(query: String) = talk.xkcd(query).map { Comic(it.num, it.title, it.alt) }
+    override suspend fun sendXkcd(roomId: Long, comic: Comic) = talk.sendXkcd(roomId, TalkComic(comic.num, comic.title, comic.alt)).app()
+    override suspend fun linkPreview(text: String) =
+        talk.linkPreview(text)?.let { LinkPreviewDraft(it.url, it.title, it.text, it.site, it.picture) }
+    override fun sendText(roomId: Long, text: String, replyTo: String?, preview: LinkPreviewDraft) =
+        talk.sendTextWithPreview(roomId, text, replyTo, TalkLinkPreview(preview.url, preview.title, preview.text, preview.site, preview.picture)).app()
+    override suspend fun previewPicture(roomId: Long, key: String) = talk.previewPicture(roomId, key)
+    override fun voicePlayed(roomId: Long, key: String) = talk.voicePlayed(roomId, key)
+    // A mark that could not be written shows the note as not played.
+    override fun markVoicePlayed(roomId: Long, key: String) {
+        runCatching { talk.markVoicePlayed(roomId, key) }
+    }
+    override fun transcript(roomId: Long, key: String) = talk.transcript(roomId, key)
+    // The cache is the words' only home: a failed write leaves them to be recognised again.
+    override fun keepTranscript(roomId: Long, key: String, text: String) {
+        runCatching { talk.keepTranscript(roomId, key, text) }
+    }
 }
+
+/** Unicode's names of an emoji's code points, for the picker's search in words ("heart"). */
+private object UnicodeNames : TalkEmojiNames {
+    override fun name(emoji: String): String =
+        emoji.codePoints().toArray().joinToString(" ") { Character.getName(it) ?: "" }
+}
+
+private fun TalkSticker.app() = PickerSticker(id, set, emoji, width.toInt(), height.toInt(), animated, sealed, mime)
+private fun PickerSticker.core() = TalkSticker(stickerId, set, emoji, width.toUInt(), height.toUInt(), animated, sealed, mime)
+private fun TalkStickerPack.app() = StickerPack(
+    id, title, stickers.map { it.app() }, fetching = state is TalkPackState.Fetching, failed = (state as? TalkPackState.Failed)?.reason,
+)
+private fun StickerPack.core() = TalkStickerPack(
+    id, title,
+    when { failed != null -> TalkPackState.Failed(failed); fetching -> TalkPackState.Fetching; else -> TalkPackState.Ready },
+    stickers.size.toLong(), stickers.map { it.core() },
+)
+private fun TalkGif.app() = GifItem(kind, id, title, webp, width.toInt(), height.toInt(), page, preview)
+private fun GifItem.core() = TalkGif(kind, id, title, webp, width.toUInt(), height.toUInt(), page, preview)
 
 // --- The core's records in the app's types ----------------------------------
 
@@ -231,6 +290,7 @@ private fun TalkMessage.app() = Message(
     reactions.map { Reaction(it.emoji, it.count.toInt(), it.mine) },
     status.app(), edited, canDeleteForEveryone, guest, refused,
     replies.toInt(), threadUnread.toInt(), pinned,
+    preview?.let { LinkCard(it.url, it.title, it.text, it.site, it.hasPicture) }, forwardedFrom,
 )
 
 private fun com.danvics.hearth.core.CallJoin.app() = CallJoin(callId, roomId, url, token, key, keyIndex.toInt(), video)

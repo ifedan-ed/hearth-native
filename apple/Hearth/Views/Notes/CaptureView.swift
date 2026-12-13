@@ -8,7 +8,6 @@ import AVFoundation
 import HearthKit
 import ImageIO
 import PhotosUI
-import Speech
 import SwiftUI
 
 /// The capture sheet. `full`: the app's, with the camera and recording
@@ -340,33 +339,11 @@ final class VoiceNote {
     }
 
     /// The recording's words, recognised on the device ("" where it
-    /// cannot, or is not allowed to).
+    /// cannot, or is not allowed to): SharedUI's OnDeviceSpeech, which
+    /// Hearth Talk's voice notes use too.
     func transcribe(_ file: URL) async -> String {
         transcribing = true
         defer { transcribing = false }
-        let allowed = await withCheckedContinuation { done in
-            SFSpeechRecognizer.requestAuthorization { done.resume(returning: $0 == .authorized) }
-        }
-        guard allowed, let recogniser = SFSpeechRecognizer(), recogniser.supportsOnDeviceRecognition else { return "" }
-        let request = SFSpeechURLRecognitionRequest(url: file)
-        request.requiresOnDeviceRecognition = true
-        request.shouldReportPartialResults = false
-        request.addsPunctuation = true
-        /// Answered once: the recogniser may call again after its final
-        /// result (its handler runs on one queue).
-        final class Once: @unchecked Sendable { var answered = false }
-        return await withCheckedContinuation { done in
-            let once = Once()
-            recogniser.recognitionTask(with: request) { result, error in
-                guard !once.answered else { return }
-                if let result, result.isFinal {
-                    once.answered = true
-                    done.resume(returning: result.bestTranscription.formattedString)
-                } else if error != nil {
-                    once.answered = true
-                    done.resume(returning: "")
-                }
-            }
-        }
+        return (try? await OnDeviceSpeech.words(of: file)) ?? ""
     }
 }

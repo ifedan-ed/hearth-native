@@ -15,6 +15,13 @@ import com.danvics.hearth.talk.model.Link
 val LocalHearthOrigin = androidx.compose.runtime.staticCompositionLocalOf { "" }
 
 /**
+ * The sign-in the screens belong to (the session's epoch): every screen
+ * model's key carries it, so a model of one person's session is never
+ * handed to the next person signed in within the same activity.
+ */
+val LocalTalkSession = androidx.compose.runtime.staticCompositionLocalOf { 0 }
+
+/**
  * What a link in a message does (the chat's and a thread's bubbles, and a
  * held message's sheet). Nothing is fetched to show a link: Talk's chats
  * are sealed, so there is no preview of a page to draw.

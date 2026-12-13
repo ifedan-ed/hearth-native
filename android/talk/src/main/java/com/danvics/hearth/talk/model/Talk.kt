@@ -156,6 +156,10 @@ data class Message(
     val threadUnread: Int = 0,
     /** Pinned in the chat, for everyone in it. */
     val pinned: Boolean = false,
+    /** The card of its link, as the sender's device made it. */
+    val preview: LinkCard? = null,
+    /** Forwarded from whoever wrote it first. */
+    val forwardedFrom: String? = null,
 )
 
 /** A member of a chat, as its details list them. */
@@ -185,7 +189,10 @@ class CallJoin(
  * room this person belongs in (0: the main room), and when the host's
  * timer brings everyone back (Unix ms).
  */
-data class CallBreakouts(val open: Boolean, val room: Int, val endsAtMs: Long?) {
+/** A call's breakout plan as this device follows it; [host]: this person
+ *  hosts the call (its starter or a group's owner) and may end it for
+ *  everyone. */
+data class CallBreakouts(val open: Boolean, val room: Int, val endsAtMs: Long?, val host: Boolean = false) {
     companion object {
         /** Never split. */
         val None = CallBreakouts(false, 0, null)
@@ -211,3 +218,55 @@ sealed interface TalkEvent {
     class CallKey(val callId: Long, val key: ByteArray, val keyIndex: Int) : TalkEvent
     data class KeyChanged(val state: KeyState) : TalkEvent
 }
+
+/** A message's link card: what the sender's device read of the page. */
+data class LinkCard(val url: String, val title: String, val text: String, val site: String, val hasPicture: Boolean)
+
+/** A link's preview made on this device while the message is written;
+ *  [picture] is its file in the cache, if the page had one to take. */
+data class LinkPreviewDraft(val url: String, val title: String, val text: String, val site: String, val picture: String?)
+
+/**
+ * A sticker the picker offers: of a Telegram pack (sent by reference to
+ * the server's picture) or an admin's pack ([sealed]: its picture sealed
+ * into the chat). [id] is one id across both kinds.
+ */
+data class PickerSticker(
+    val stickerId: Long,
+    val set: Long,
+    val emoji: String,
+    val width: Int = 256,
+    val height: Int = 256,
+    val animated: Boolean = false,
+    val sealed: Boolean = false,
+    val mime: String = "image/webp",
+) {
+    val id: String get() = (if (sealed) "a" else "t") + stickerId
+}
+
+/** A pack in the picker; [failed] says why bringing it in failed. */
+data class StickerPack(
+    val id: Long,
+    val title: String,
+    val stickers: List<PickerSticker>,
+    val fetching: Boolean = false,
+    val failed: String? = null,
+)
+
+/** The Stickers tab's packs and recent stickers, and whether GIFs are on. */
+data class StickerPicker(val packs: List<StickerPack>, val recent: List<PickerSticker>, val gifs: Boolean)
+
+/** A GIPHY result: what a message carries and the picker's [preview]. */
+data class GifItem(
+    val kind: String,
+    val id: String,
+    val title: String,
+    val webp: String,
+    val width: Int,
+    val height: Int,
+    val page: String,
+    val preview: String,
+)
+
+/** A comic of Hearth's xkcd index. */
+data class Comic(val num: Long, val title: String, val alt: String)

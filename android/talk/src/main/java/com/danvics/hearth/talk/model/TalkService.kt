@@ -60,6 +60,38 @@ interface TalkService {
     /** The attachment's bytes as a plain file on the device. */
     suspend fun attachment(roomId: Long, key: String): String
 
+    // The composer's picker (sealed like any message in an Encrypted chat).
+    /** The packs and recent stickers, and whether GIFs are on. */
+    suspend fun stickerPicker(): StickerPicker
+    /** A sticker's picture as a file: the picker's still, or a chat's. */
+    suspend fun stickerPicture(sticker: PickerSticker, still: Boolean): String
+    suspend fun sendSticker(roomId: Long, sticker: PickerSticker): Message
+    /** The stickers whose emoji, its name in words or its pack's title hold the words. */
+    fun searchStickers(packs: List<StickerPack>, query: String): List<PickerSticker>
+    /** GIPHY's GIFs ([stickers] false) or stickers for the words (trending for none). */
+    suspend fun gifSearch(stickers: Boolean, query: String): List<GifItem>
+    /** A GIF of GIPHY's (a preview, or a message's) as a file. */
+    suspend fun gifPicture(url: String): String
+    fun sendGif(roomId: Long, gif: GifItem): Message
+    /** Comics of Hearth's xkcd index, by number or words. */
+    suspend fun xkcd(query: String): List<Comic>
+    suspend fun sendXkcd(roomId: Long, comic: Comic): Message
+
+    // Link previews: made by this device, sent inside the message.
+    /** The preview of the first https link of [text]; null for none. */
+    suspend fun linkPreview(text: String): LinkPreviewDraft?
+    fun sendText(roomId: Long, text: String, replyTo: String?, preview: LinkPreviewDraft): Message
+    /** A message's preview picture (from the chat's sealed copy). */
+    suspend fun previewPicture(roomId: Long, key: String): String
+
+    // Voice notes played on this device (their marks), for the run of notes.
+    fun voicePlayed(roomId: Long, key: String): Boolean
+    fun markVoicePlayed(roomId: Long, key: String)
+
+    // Voice notes' words: recognised on this device, kept in its cache, never sent.
+    fun transcript(roomId: Long, key: String): String?
+    fun keepTranscript(roomId: Long, key: String, text: String)
+
     // Pins: messages pinned for everyone in the chat.
     /** The chat's pins from the device, the newest pin first. */
     fun pins(roomId: Long): List<Pinned>
@@ -125,8 +157,12 @@ interface TalkService {
      *  or its connection was lost). */
     fun leftCall(callId: Long)
     /** The person hung up: Hearth is told at once (a direct chat's call is
-     *  then over for both, as a phone call). */
-    fun hangUpCall(callId: Long)
+     *  then over for both, as a phone call); returns once Hearth answered
+     *  or after two seconds, before the call leaves LiveKit. */
+    suspend fun hangUpCall(callId: Long)
+    /** End for everyone (a host): false when Hearth says this person may
+     *  not (403), and the call screen hides the button. */
+    suspend fun endCall(roomId: Long, callId: Long): Boolean
     /** The call's breakout rooms as this person follows them. */
     suspend fun breakouts(roomId: Long, callId: Long): CallBreakouts
     /** LiveKit's address and a token into room [room] of the call (0: the

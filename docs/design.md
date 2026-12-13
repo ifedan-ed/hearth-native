@@ -535,6 +535,22 @@ top right on iPhone; the self-view a 112 x 164 dp rounded tile at the
 top right; one dark glass bar at the foot: mute (white when on), speaker,
 video, end (red).
 
+Talk 13's additions, drawn in this look (no restyle; Maintainer,
+2026-12-12, "Don't rebuild, just add those features"): the sticker
+button in the field opens the picker as a sheet (Stickers, GIFs while
+GIPHY is on, xkcd; a search field; the packs' row, recent and each pack
+as a grid); selected words offer Format in the system's selection menu;
+held, the microphone shows a lock (slide up to lock, left to discard) and
+a locked recording takes the bar's place (Discard, the time with pause,
+Send); a voice note has Transcribe beside its length where the device
+recognises speech, its words under a hairline in the bubble, and an
+accent dot while not yet played; the preview of a draft's link sits over
+the bar as a reply's quote does, and a sent one is a card under the
+words drawn as a quote (a bar, the site, the title, the description,
+the picture); a forwarded message has "Forwarded from <name>" at its
+top; a call started here says Calling and plays the ringback until
+someone joins.
+
 Attach: the platform's sheet with Camera, Photo library and Files as
 large soft round buttons with labels. Nothing else. On Android there is
 no strip of recent photos: Photo library is the system's photo picker,

@@ -88,6 +88,69 @@ pub struct Payload {
     /// A link to something in Hearth.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub card: Option<Card>,
+    /// The preview of the words' first link, made by the sender's device
+    /// (preview.rs; docs/talk-format.md, "A link's preview").
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preview: Option<Preview>,
+    /// Forwarded: whose message it was (docs/talk-format.md, "Forwarded").
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fwd: Option<Forwarded>,
+}
+
+/// Where a forwarded message came from.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Forwarded {
+    /// The name it was written under where it came from.
+    pub from: String,
+}
+
+/// A link's preview as a message carries it: what the sender's device
+/// read of the page, and its picture sealed into the chat.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Preview {
+    /// The link as written.
+    pub url: String,
+    /// The page's title.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub title: String,
+    /// Its description.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub text: String,
+    /// Its site's name.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub site: String,
+    /// Its picture, a sealed attachment of the room.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pic: Option<FileRef>,
+}
+
+/// A message's link card, as the apps draw it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct LinkCard {
+    /// The link.
+    pub url: String,
+    /// The page's title.
+    pub title: String,
+    /// Its description.
+    pub text: String,
+    /// Its site's name.
+    pub site: String,
+    /// Its picture (opened by `preview_picture`).
+    pub picture: Option<Media>,
+}
+
+impl LinkCard {
+    /// The card of a payload's words, if they carry one.
+    pub fn of(p: &Payload) -> Option<LinkCard> {
+        let v = p.preview.as_ref().filter(|_| p.text.is_some())?;
+        Some(LinkCard {
+            url: v.url.clone(),
+            title: v.title.clone(),
+            text: v.text.clone(),
+            site: v.site.clone(),
+            picture: v.pic.as_ref().filter(|f| f.id > 0).map(Media::from),
+        })
+    }
 }
 
 /// What a payload's `sticker` says. Two shapes share the member: the

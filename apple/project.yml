@@ -134,6 +134,7 @@ targets:
     sources:
       - CaptureExtension
       - Shared
+      - SharedUI/OnDeviceSpeech.swift
       - Hearth/Views/Notes/CaptureView.swift
       - Hearth/Views/CameraPicker.swift
       - Hearth/Assets.xcassets
@@ -194,6 +195,11 @@ targets:
           - $(SRCROOT)/../design/talk-samples/sticker_sun.png
           - $(SRCROOT)/../design/talk-samples/video_ada.png
           - $(SRCROOT)/../design/talk-samples/video_me.png
+          - $(SRCROOT)/../design/talk-samples/sticker_heart.webp
+          - $(SRCROOT)/../design/talk-samples/sticker_wave.webp
+          - $(SRCROOT)/../design/talk-samples/gif_bars.webp
+          - $(SRCROOT)/../design/talk-samples/gif_ball.webp
+          - $(SRCROOT)/../design/talk-samples/voice_sample.wav
         outputFiles:
           - $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/TalkSamples/person_ada.png
           - $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/TalkSamples/person_grace.png
@@ -212,6 +218,11 @@ targets:
           - $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/TalkSamples/sticker_sun.png
           - $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/TalkSamples/video_ada.png
           - $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/TalkSamples/video_me.png
+          - $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/TalkSamples/sticker_heart.webp
+          - $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/TalkSamples/sticker_wave.webp
+          - $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/TalkSamples/gif_bars.webp
+          - $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/TalkSamples/gif_ball.webp
+          - $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/TalkSamples/voice_sample.wav
         script: |
           case " $SWIFT_ACTIVE_COMPILATION_CONDITIONS " in
             *" HEARTH_TEST_SEAMS "*) ;;
@@ -219,7 +230,7 @@ targets:
           esac
           dest="$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/TalkSamples"
           mkdir -p "$dest"
-          cp "$SRCROOT"/../design/talk-samples/*.png "$dest/"
+          cp "$SRCROOT"/../design/talk-samples/*.png "$SRCROOT"/../design/talk-samples/*.webp "$SRCROOT"/../design/talk-samples/*.wav "$dest/"
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.danvics.hearth.talk

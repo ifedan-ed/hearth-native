@@ -183,7 +183,9 @@ private fun InCall(model: MeetingModel, media: MeetingMedia, ui: MeetingUi) {
                 }
             }
             Round(R.drawable.ic_call_end, R.string.end_meeting, "meeting-leave", false, end = true) {
-                if (ui.info?.organising == true) ending = true else model.leave()
+                // Those who may let people in (the organiser and the event's
+                // Hearth people) may also end the call for everyone.
+                if (ui.info?.admits == true && !ui.endRefused) ending = true else model.leave()
             }
         }
         if (ui.chatOpen) ChatPanel(media) { model.setChatOpen(false) }

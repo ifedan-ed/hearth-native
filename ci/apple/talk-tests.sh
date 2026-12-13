@@ -47,6 +47,9 @@ udid=$(xcrun simctl list devices available -j |
 step "booting $sim ($udid)"
 xcrun simctl boot "$udid" 2>/dev/null
 xcrun simctl bootstatus "$udid" -b >/dev/null
+# The microphone for the voice note's tests (testVoiceLock): granted, as a
+# person would when asked; the system's prompt would stand over the chat.
+xcrun simctl privacy "$udid" grant microphone com.danvics.hearth.talk 2>/dev/null || true
 
 port=18992
 origin="http://127.0.0.1:$port"

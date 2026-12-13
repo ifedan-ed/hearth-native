@@ -110,7 +110,7 @@ fun TalkRoot(core: TalkCore, passkeys: PasskeyPrompt, onServerKept: () -> Unit) 
                         null
                     }
                 }
-                if (talk == null) Unavailable() else SignedIn(talk, s.account.displayName, core.origin, passkeys, locked, session::signOut)
+                if (talk == null) Unavailable() else SignedIn(talk, s.account.displayName, core.origin, passkeys, locked, session::signOut, s.epoch)
             }
         }
     }
@@ -122,7 +122,7 @@ fun TalkRoot(core: TalkCore, passkeys: PasskeyPrompt, onServerKept: () -> Unit) 
  * device has no key and Hearth keeps no sealed copy, the passkey opens it.
  */
 @Composable
-private fun SignedIn(talk: CoreTalk, name: String, origin: String, passkeys: PasskeyPrompt, locked: Boolean, onSignOut: () -> Unit) {
+private fun SignedIn(talk: CoreTalk, name: String, origin: String, passkeys: PasskeyPrompt, locked: Boolean, onSignOut: () -> Unit, session: Int) {
     val context = LocalContext.current
     var key by remember { mutableStateOf(talk.keyState()) }
     LaunchedEffect(talk) {
@@ -151,9 +151,10 @@ private fun SignedIn(talk: CoreTalk, name: String, origin: String, passkeys: Pas
         TalkParts(
             talk, name, null,
             newCall = { LiveKitEngine(context).let { it to it } },
+            recognizer = com.danvics.hearth.talk.platform.DeviceRecognizer(context.applicationContext),
         )
     }
-    TalkShell(parts, origin.removePrefix("https://"), locked, onSignOut)
+    TalkShell(parts, origin.removePrefix("https://"), locked, onSignOut, session)
 }
 
 /** The passkey opens Talk's key (its PRF output, through Credential Manager). */

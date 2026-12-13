@@ -1,55 +1,126 @@
 // Voice notes: recording one (AAC in audio/mp4, as Hearth's voice notes
-// are sent from the apps) with its waveform, and playing one back.
+// are sent from the apps) with its waveform, and playing a chat's notes
+// one after another.
 
 import AVFoundation
 import Observation
+import SwiftUI
+import TalkKit
 
-/// Plays one voice note, with its progress for the waveform.
+/// Plays a chat's voice notes, one at a time and one after another, as
+/// WhatsApp does: when a note ends, the next message below it plays if it
+/// is a voice note too (ChatModel.nextVoice: never past a message of
+/// another kind, whoever sent it), after a short tone. Each note is marked
+/// played as it starts, and the chat keeps the one playing in view.
+/// Pausing, or tapping another note, ends the run there.
 @MainActor
 @Observable
-final class VoicePlayer {
+final class VoicePlayer: NSObject, AVAudioPlayerDelegate {
+    /// The note playing (or paused at its place), and how far it is (0 to 1).
+    private(set) var key: String?
     private(set) var playing = false
-    /// 0 to 1.
     private(set) var progress: Double = 0
     @ObservationIgnored private var player: AVAudioPlayer?
     @ObservationIgnored private var ticker: Task<Void, Never>?
+    @ObservationIgnored private var chat: ChatModel?
+    @ObservationIgnored private var current: ChatMessage?
+    @ObservationIgnored private var app: TalkAppModel?
+    /// The short tone between two notes of a run.
+    @ObservationIgnored private var tone: AVAudioPlayer?
 
-    func play(_ url: URL) {
-        do {
-            try AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio)
-            try AVAudioSession.sharedInstance().setActive(true)
-            if player?.url != url { player = try AVAudioPlayer(contentsOf: url) }
-            player?.play()
-            playing = true
-            tick()
-        } catch {
-            // A note the system cannot read (the web's voice notes in
-            // WebM): nothing plays, the button stays as it was.
-            playing = false
+    /// Plays `message` (or pauses it, when it is the one playing); a run
+    /// follows on from it.
+    func toggle(_ message: ChatMessage, in chat: ChatModel, app: TalkAppModel) async {
+        if key == message.key, playing {
+            pause()
+            return
         }
+        self.chat = chat
+        self.app = app
+        if key == message.key, let player {
+            player.play()
+            playing = true
+            chat.voiceStarted(message)
+            tick()
+            return
+        }
+        await start(message)
     }
 
+    /// Pauses: the run ends here.
     func pause() {
         player?.pause()
         playing = false
         ticker?.cancel()
+        chat?.voiceStopped()
     }
 
-    /// Follows the playback a few times a second until it ends.
+    private func start(_ message: ChatMessage) async {
+        guard let chat, let app, let url = try? await app.talk?.attachment(roomId: chat.roomId, key: message.key) else { return }
+        do {
+            try AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio)
+            try AVAudioSession.sharedInstance().setActive(true)
+            let p = try AVAudioPlayer(contentsOf: url)
+            p.delegate = self
+            player?.stop()
+            player = p
+            key = message.key
+            current = message
+            progress = 0
+            p.play()
+            playing = true
+            chat.voiceStarted(message)
+            tick()
+        } catch {
+            // A note the system cannot read: nothing plays, the run ends.
+            playing = false
+            chat.voiceStopped()
+        }
+    }
+
+    nonisolated func audioPlayerDidFinishPlaying(_ p: AVAudioPlayer, successfully flag: Bool) {
+        Task { @MainActor in await self.finished() }
+    }
+
+    /// A note ended: the next of the run after the tone, else the end.
+    private func finished() async {
+        playing = false
+        progress = 0
+        ticker?.cancel()
+        guard let chat, let current, let next = chat.nextVoice(after: current) else {
+            key = nil
+            chat?.voiceStopped()
+            return
+        }
+        await playTone()
+        await start(next)
+    }
+
+    /// WhatsApp's short tone between two notes of a run.
+    private func playTone() async {
+        guard let url = Bundle.main.url(forResource: "voice-next", withExtension: "wav"),
+              let t = try? AVAudioPlayer(contentsOf: url) else { return }
+        tone = t
+        t.volume = 0.5
+        t.play()
+        try? await Task.sleep(for: .milliseconds(Int(t.duration * 1000) + 80))
+    }
+
+    /// Follows the playback a few times a second.
     private func tick() {
         ticker?.cancel()
         ticker = Task { [weak self] in
-            while let self, let player = self.player, !Task.isCancelled {
+            while let self, let player = self.player, !Task.isCancelled, player.isPlaying {
                 self.progress = player.duration > 0 ? player.currentTime / player.duration : 0
-                if !player.isPlaying {
-                    self.playing = false
-                    if self.progress > 0.98 || player.currentTime == 0 { self.progress = 0 }
-                    return
-                }
                 try? await Task.sleep(for: .milliseconds(50))
             }
         }
     }
+}
+
+extension EnvironmentValues {
+    /// The chat's one voice player (ChatView makes it).
+    @Entry var voicePlayer: VoicePlayer?
 }
 
 /// Records a voice note while the microphone is held: AAC, mono, into a
@@ -61,6 +132,10 @@ final class VoiceRecorder {
     private(set) var recording = false
     /// Since the press, for the clock over the bar.
     private(set) var started: Date?
+    /// Paused (the locked bar's pause): the clock and the levels stand.
+    private(set) var paused = false
+    /// The latest levels (0 to 1), for the live waveform of the locked bar.
+    private(set) var recent: [Double] = []
     @ObservationIgnored private var recorder: AVAudioRecorder?
     @ObservationIgnored private var levels: [Float] = []
     @ObservationIgnored private var sampler: Task<Void, Never>?
@@ -97,6 +172,16 @@ final class VoiceRecorder {
         }
     }
 
+    /// The length recorded so far (pauses left out).
+    var elapsed: TimeInterval { recorder?.currentTime ?? 0 }
+
+    /// Pauses or goes on (a locked recording).
+    func togglePause() {
+        guard let r = recorder else { return }
+        if paused { r.record() } else { r.pause() }
+        paused.toggle()
+    }
+
     /// Stops; nil when it was too short to send (under half a second) or
     /// `discard` (the press slid away).
     func stop(discard: Bool = false) -> Note? {
@@ -106,6 +191,8 @@ final class VoiceRecorder {
         r.stop()
         recorder = nil
         recording = false
+        paused = false
+        recent = []
         started = nil
         guard !discard, duration >= 0.5 else {
             try? FileManager.default.removeItem(at: r.url)
@@ -118,7 +205,13 @@ final class VoiceRecorder {
         sampler = Task { [weak self] in
             while let self, let r = self.recorder, !Task.isCancelled {
                 r.updateMeters()
-                self.levels.append(r.averagePower(forChannel: 0))
+                guard !self.paused else {
+                    try? await Task.sleep(for: .milliseconds(50))
+                    continue
+                }
+                let level = r.averagePower(forChannel: 0)
+                self.levels.append(level)
+                self.recent = Array((self.recent + [Double(max(0, min(1, (level + 50) / 50)))]).suffix(40))
                 try? await Task.sleep(for: .milliseconds(50))
             }
         }

@@ -891,6 +891,32 @@ impl Talk {
                 let _: i64 = id.parse().ok()?;
                 Some((200, Value::Null, Some(crate::png::picture(256, 256, [250, 200, 40], [240, 90, 60]))))
             }
+            // Its small still for the picker.
+            (Method::Get, ["sticker-sets", "stickers", id, "thumb"]) => {
+                let _: i64 = id.parse().ok()?;
+                Some((200, Value::Null, Some(crate::png::picture(96, 96, [250, 200, 40], [240, 90, 60]))))
+            }
+            // The person's packs from Telegram: one, ready, of two
+            // stickers (the first animated, as Ben's pack sticker).
+            (Method::Get, ["sticker-sets"]) => ok(json!({
+                "canImport": false,
+                "sets": [{"id": 12, "name": "standin_pack", "title": "Stand-in pack", "state": "ready", "total": 2,
+                          "stickers": [{"id": 302, "emoji": "\u{1F7E6}", "w": 256, "h": 256, "animated": true},
+                                       {"id": 303, "emoji": "\u{2764}\u{FE0F}", "w": 256, "h": 256}]}],
+                "hidden": []
+            })),
+            // The picker's offer: GIFs off (the stand-in has no GIPHY key)
+            // and one pack an admin uploaded.
+            (Method::Get, ["media"]) => ok(json!({
+                "gifs": false, "canGifs": false,
+                "packs": [{"id": 5, "name": "Admin pack",
+                           "stickers": [{"id": 9, "name": "Wave", "mime": "image/png", "width": 128, "height": 128}]}]
+            })),
+            // An admin's pack's sticker, sealed into the chat by the sender.
+            (Method::Get, ["stickers", id]) => {
+                let _: i64 = id.parse().ok()?;
+                Some((200, Value::Null, Some(crate::png::picture(128, 128, [60, 160, 240], [250, 250, 250]))))
+            }
             (Method::Get, ["rooms", room, "attachments", id]) => {
                 let bytes = self.room(room.parse().ok()?)?.attachments.get(&id.parse().ok()?)?.clone();
                 Some((200, Value::Null, Some(bytes)))
@@ -937,6 +963,26 @@ impl Talk {
                 let c = r.call.as_ref().filter(|c| c["id"] == call)?.clone();
                 if r.kind != "direct" {
                     return ok(c);
+                }
+                let mut c = r.call.take()?;
+                c["endedAt"] = json!(real_text(0));
+                let members = r.members.clone();
+                self.publish(&members, json!({"t": "call", "room": room, "call": c}));
+                ok(c)
+            }
+            // End for everyone: the call's starter, or either person in a
+            // direct chat (the stand-in has no owners); anyone else 403.
+            (Method::Post, ["rooms", room, "calls", call, "end"]) => {
+                let room: i64 = room.parse().ok()?;
+                let call: i64 = call.parse().ok()?;
+                let r = self.room(room)?;
+                let c = r.call.as_ref().filter(|c| c["id"] == call)?;
+                if r.kind != "direct" && c["startedBy"] != user {
+                    return Some((
+                        403,
+                        json!({"status": 403, "code": "talk_not_host", "message": "Only the call's host can do that"}),
+                        None,
+                    ));
                 }
                 let mut c = r.call.take()?;
                 c["endedAt"] = json!(real_text(0));
@@ -1115,7 +1161,23 @@ impl Talk {
                 self.person(BEN).ring.open(&m.body).ok().and_then(|(_, p)| serde_json::from_slice::<Value>(&p).ok())
             }
         };
-        let text = payload.and_then(|p| p["text"].as_str().map(str::to_string)).unwrap_or_default();
+        // What Ben read: the words, else what a sticker or GIF names (so a
+        // test sees the payload reached him as the web would send it).
+        let text = payload
+            .map(|p| {
+                if let Some(t) = p["text"].as_str() {
+                    t.to_string()
+                } else if let Some(id) = p["sticker"]["id"].as_i64() {
+                    format!("sticker {id} of pack {}", p["sticker"]["set"])
+                } else if p["sticker"] == json!(true) && !p["pic"]["key"].as_str().unwrap_or("").is_empty() {
+                    format!("sealed sticker {}", p["pic"]["name"].as_str().unwrap_or(""))
+                } else if let Some(id) = p["gif"]["id"].as_str() {
+                    format!("GIF {id}")
+                } else {
+                    String::new()
+                }
+            })
+            .unwrap_or_default();
         let r = self.room(room).expect("room");
         r.reads.insert(BEN, m.seq);
         let members = r.members.clone();

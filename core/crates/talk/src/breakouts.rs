@@ -30,6 +30,9 @@ pub struct Breakouts {
     pub ends_at_ms: Option<i64>,
     /// Moves on with every change.
     pub version: i64,
+    /// This person hosts the call (its starter or a group's owner): they
+    /// may end it for everyone.
+    pub host: bool,
 }
 
 impl Talk {
@@ -42,6 +45,7 @@ impl Talk {
             room: u32::try_from(b.room).unwrap_or(0),
             ends_at_ms: if b.open { b.ends_at.as_deref().map(crate::ms) } else { None },
             version: b.version,
+            host: b.host,
         })
     }
 

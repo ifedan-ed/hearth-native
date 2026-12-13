@@ -1,5 +1,7 @@
 package com.danvics.hearth.talk.ui
 
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.semantics
 import android.graphics.BitmapFactory
 import android.util.LruCache
 import androidx.compose.foundation.Canvas
@@ -168,4 +170,39 @@ fun Ticks(status: Status, colour: Color, modifier: Modifier = Modifier, height: 
         line(listOf(Offset(1f, 6.2f), Offset(4f, 9.2f), Offset(10.5f, 1.8f)))
         if (double) line(listOf(Offset(7.4f, 8.6f), Offset(8.1f, 9.2f), Offset(14.6f, 1.8f)))
     }
+}
+
+/**
+ * A picture that may move (an animated sticker's WebP, a GIF of GIPHY's),
+ * decoded by the platform's ImageDecoder: an animated one plays while it
+ * is on the screen (started as it is drawn, stopped as it leaves), a still
+ * one shows still; the moving kind says so ("Animated").
+ */
+@Composable
+fun MovingPicture(key: String, modifier: Modifier, load: suspend () -> String?, fill: Boolean = false) {
+    val drawable by produceState<android.graphics.drawable.Drawable?>(null, key) {
+        value = withContext(Dispatchers.IO) {
+            runCatching {
+                load()?.let { path ->
+                    android.graphics.ImageDecoder.decodeDrawable(android.graphics.ImageDecoder.createSource(java.io.File(path)))
+                }
+            }.getOrNull()
+        }
+    }
+    val d = drawable
+    if (d == null) {
+        Box(modifier)
+        return
+    }
+    val moving = d is android.graphics.drawable.AnimatedImageDrawable
+    androidx.compose.ui.viewinterop.AndroidView(
+        factory = { c -> android.widget.ImageView(c) },
+        update = { v ->
+            v.scaleType = if (fill) android.widget.ImageView.ScaleType.CENTER_CROP else android.widget.ImageView.ScaleType.FIT_CENTER
+            if (v.drawable !== d) v.setImageDrawable(d)
+            (d as? android.graphics.drawable.AnimatedImageDrawable)?.start()
+        },
+        onRelease = { (d as? android.graphics.drawable.AnimatedImageDrawable)?.stop() },
+        modifier = modifier.semantics { if (moving) stateDescription = "Animated" },
+    )
 }

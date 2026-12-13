@@ -44,6 +44,8 @@
 	<string>Video calls and photos to send.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Calls and voice notes.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Write out a voice note's words on this device.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Photos to send.</string>
 	<!-- Hearth's scheme: Settings opens Hearth, sign-in asks Hearth's

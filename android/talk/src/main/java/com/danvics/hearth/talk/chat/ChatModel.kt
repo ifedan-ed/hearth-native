@@ -1,6 +1,8 @@
 package com.danvics.hearth.talk.chat
 
 import androidx.lifecycle.ViewModel
+import com.danvics.hearth.core.TalkQueueItem
+import com.danvics.hearth.core.talkNextVoice
 import androidx.lifecycle.viewModelScope
 import com.danvics.hearth.talk.model.Body
 import com.danvics.hearth.talk.model.Day
@@ -100,6 +102,17 @@ data class ChatUi(
     /** Send later's time zone: the person's (Hearth's Settings, as the
      *  web's), the device's until it is known or when none is set. */
     val zone: java.time.ZoneId = java.time.ZoneId.systemDefault(),
+    /** The preview of the draft's link, made by this device, shown over
+     *  the field and sent with the words. */
+    val linkPreview: com.danvics.hearth.talk.model.LinkPreviewDraft? = null,
+    /** Voice notes' words as this device recognised them, by key, and those
+     *  being recognised now. */
+    val words: Map<String, String> = emptyMap(),
+    val transcribing: Set<String> = emptySet(),
+    /** The voice note playing (the column keeps it in view), and those
+     *  this device has played (others' unplayed ones show a dot). */
+    val playingVoice: String? = null,
+    val played: Set<String> = emptySet(),
 )
 
 /** Send later's outcome, for the screen to say. */
@@ -154,6 +167,128 @@ class ChatModel(
         val was = state.value.draft
         state.update { it.copy(draft = text) }
         if (text.length > was.length) talk.typing(roomId)
+        if (text != was) followLink()
+    }
+
+    // --- Format (the selection's menu, as Telegram's) ------------------------
+
+    /** A Format mark over the selection [start]..[end] (UTF-16, as the
+     *  field counts): the draft changes; it and the selection to show come back. */
+    fun format(mark: DraftMark, start: Int, end: Int): Pair<String, Pair<Int, Int>> {
+        val edited = Drafts.apply(mark, state.value.draft, start, end)
+        setDraft(edited.first)
+        return edited
+    }
+
+    // --- Link previews (made by this device, as Telegram's and Signal's) -----
+
+    /** Previews are made (the person's setting; on unless turned off). */
+    var makesPreviews = true
+    /** The pause after typing before the page is fetched. */
+    var previewPauseMs = 600L
+    private var dismissedLink: String? = null
+    private var previewing: kotlinx.coroutines.Job? = null
+
+    /** The person took the preview away: the words go without it. */
+    fun dismissPreview() {
+        dismissedLink = state.value.linkPreview?.url
+        previewing?.cancel()
+        state.update { it.copy(linkPreview = null) }
+    }
+
+    /** Fetches the preview of the draft's first link once typing pauses. */
+    private fun followLink() {
+        val s = state.value
+        val link = if (makesPreviews && s.editing == null) Drafts.firstLink(s.draft) else null
+        if (link == s.linkPreview?.url) return
+        previewing?.cancel()
+        state.update { it.copy(linkPreview = null) }
+        if (link == null || link == dismissedLink) return
+        val text = s.draft
+        previewing = viewModelScope.launch {
+            kotlinx.coroutines.delay(previewPauseMs)
+            val made = runCatching { talk.linkPreview(text) }.getOrNull()
+            if (Drafts.firstLink(state.value.draft) == link) state.update { it.copy(linkPreview = made) }
+        }
+    }
+
+    /** Waits for the preview being made (tests). */
+    suspend fun previewSettled() {
+        previewing?.join()
+    }
+
+    // --- Voice notes one after another (as WhatsApp plays them) -------------
+
+    /** A voice note started playing: marked played, kept in view. */
+    fun voiceStarted(m: Message) {
+        if (!m.own) talk.markVoicePlayed(roomId, m.key)
+        state.update { it.copy(playingVoice = m.key, played = it.played + m.key) }
+    }
+
+    /** Playing stopped (paused, or the run ended). */
+    fun voiceStopped() = state.update { it.copy(playingVoice = null) }
+
+    /** Whether a voice note has been played here (one's own count as played). */
+    fun voicePlayed(m: Message): Boolean = m.own || m.key in state.value.played || talk.voicePlayed(roomId, m.key)
+
+    /** The voice note to play after [m] (the core's rule: the next message,
+     *  if a voice note; never past one of another kind). */
+    fun nextVoice(m: Message): Message? {
+        val shown = state.value.items.filterIsInstance<ChatItem.Bubble>().map { it.message }
+        val key = talkNextVoice(shown.map { TalkQueueItem(it.key, it.body is Body.Voice) }, m.key) ?: return null
+        return shown.firstOrNull { it.key == key }
+    }
+
+    // --- Voice notes' words (on this device only) ----------------------------
+
+    /** The device's on-device recognition, when it has one. */
+    var recognizer: VoiceRecognizer? = null
+    /** Voice notes are transcribed as they show (the setting; off unless turned on). */
+    var transcribesByItself = false
+    private var autoRun: kotlinx.coroutines.Job? = null
+
+    /** Whether Transcribe is offered for the message. */
+    fun canTranscribe(m: Message): Boolean {
+        val s = state.value
+        return m.body is Body.Voice && recognizer?.available == true && (m.seq > 0 || m.own) &&
+            m.key !in s.words && m.key !in s.transcribing
+    }
+
+    /** Recognises a voice note's words on this device and keeps them in
+     *  the device's cache (never sent); shown under its bubble. */
+    suspend fun transcribe(m: Message) {
+        val r = recognizer ?: return
+        if (m.body !is Body.Voice || !r.available || m.key in state.value.transcribing) return
+        state.update { it.copy(transcribing = it.transcribing + m.key) }
+        try {
+            val file = talk.attachment(roomId, m.key)
+            val words = r.words(file).trim()
+            talk.keepTranscript(roomId, m.key, words)
+            state.update { it.copy(words = it.words + (m.key to words)) }
+        } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
+        } finally {
+            state.update { it.copy(transcribing = it.transcribing - m.key) }
+        }
+    }
+
+    fun transcribeLater(m: Message) {
+        viewModelScope.launch { transcribe(m) }
+    }
+
+    /** Reads the words kept for the voice notes shown; transcribes the
+     *  others when the setting says so, newest first, one at a time. */
+    private fun readWords(messages: List<Message>) {
+        val kept = HashMap<String, String>()
+        val waiting = ArrayList<Message>()
+        for (m in messages) {
+            if (m.body !is Body.Voice || m.key in state.value.words) continue
+            val words = talk.transcript(roomId, m.key)
+            if (words != null) kept[m.key] = words else if (m.seq > 0 || m.own) waiting += m
+        }
+        if (kept.isNotEmpty()) state.update { it.copy(words = it.words + kept) }
+        if (!transcribesByItself || recognizer?.available != true || waiting.isEmpty() || autoRun?.isActive == true) return
+        autoRun = viewModelScope.launch { for (m in waiting.asReversed()) if (m.key !in state.value.words) transcribe(m) }
     }
 
     /** Sends the field's text (quoting [ChatUi.replyTo]), or, while
@@ -166,9 +301,11 @@ class ChatModel(
         if (editing != null) {
             if (text != (editing.body as? Body.Text)?.text) talk.edit(roomId, editing.key, text)
         } else {
-            talk.sendText(roomId, text, s.replyTo?.key)
+            val card = s.linkPreview?.takeIf { text.contains(it.url) }
+            if (card != null) talk.sendText(roomId, text, s.replyTo?.key, card) else talk.sendText(roomId, text, s.replyTo?.key)
         }
-        state.update { it.copy(draft = "", replyTo = null, editing = null) }
+        previewing?.cancel()
+        state.update { it.copy(draft = "", replyTo = null, editing = null, linkPreview = null) }
         reload()
     }
 
@@ -316,6 +453,9 @@ class ChatModel(
         }
     }
 
+    /** The file of a message's link preview picture (from the chat's sealed copy). */
+    suspend fun previewPicture(m: Message): String = talk.previewPicture(roomId, m.key)
+
     /** The file of a message's attachment (a photo to draw, a voice note to play). */
     suspend fun attachment(m: Message): String = talk.attachment(roomId, m.key)
 
@@ -341,6 +481,7 @@ class ChatModel(
             )
         }
         readWordsAhead(state.value.items)
+        readWords(messages)
     }
 
     /**

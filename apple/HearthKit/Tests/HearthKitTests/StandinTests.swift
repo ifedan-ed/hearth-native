@@ -62,6 +62,9 @@ struct StandinTests {
     /// Hearth's remote wipe: a 401 `device_wiped` (the stand-in's account
     /// `wipe`, after POST /standin/wipe) runs the app's wipe, then shows
     /// sign-in; the core's account data is gone from its folder.
+    // Known problem (macOS, GitHub's quick job, run 49091420835): `wiped.on`
+    // read false once after the account was gone; passes on Linux and on
+    // the rerun. docs/todo.md.
     @Test func aWipedDeviceRunsTheWipeAndSignsOut() async throws {
         let events = CoreEvents()
         let (core, dir) = try makeCore(MemorySecrets(), events: events)

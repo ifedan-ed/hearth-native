@@ -129,6 +129,15 @@ struct SettingsView: View {
                 }
                 .accessibilityIdentifier("settings.hearth")
             }
+            Section {
+                @Bindable var app = app
+                Toggle("Link previews", isOn: $app.makesLinkPreviews)
+                    .accessibilityIdentifier("settings.previews")
+                if app.canTranscribe {
+                    Toggle("Transcribe voice notes", isOn: $app.transcribesVoiceNotes)
+                        .accessibilityIdentifier("settings.transcribe")
+                }
+            }
             // Which build this is, as Hearth Talk for Android says it.
             Section {
                 LabeledContent("Version", value: "\(Device.version) (\(Device.build))")

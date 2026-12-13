@@ -75,12 +75,24 @@ interface CallVideo {
 fun CallScreen(model: CallModel, video: CallVideo, pictureKey: String?, picture: suspend () -> String?, onEnded: () -> Unit) {
     val ui by model.ui.collectAsState()
     val remote by model.remoteVideo.collectAsState()
-    LaunchedEffect(ui.phase) { if (ui.phase is CallPhase.Ended) onEnded() }
+    // Ended by someone else (the other side hung up, a host ended it, it
+    // rang out or failed): "Call ended" or why stands a moment before the
+    // screen closes. The person's own press closes it at once.
+    LaunchedEffect(ui.phase) {
+        val ended = ui.phase as? CallPhase.Ended ?: return@LaunchedEffect
+        if (!ui.endedHere || !ended.problem.isNullOrEmpty()) kotlinx.coroutines.delay(ENDED_SHOWN_MS)
+        onEnded()
+    }
     var boardHidden by remember { mutableStateOf(false) }
     // The room's board, while shown, takes the grid's place (as on Apple):
     // drawn over it, the tiles showed around its edges.
     val boardShown = ui.board?.shown == true && !boardHidden
-    Box(Modifier.fillMaxSize().background(Color(0xFF101214)).testTag("call")) {
+    // The caller's ringback while it rings (Ringback: the voice call's
+    // stream, the system's own supervisory tone).
+    val ringback = remember { Ringback() }
+    LaunchedEffect(ui.ringing) { ringback.set(ui.ringing) }
+    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { ringback.set(false) } }
+    Box(Modifier.fillMaxSize().background(Color(0xFF101214)).testTag("call").semantics { stateDescription = if (ui.ringing) "ringing" else "" }) {
         if (ui.people.size >= 2) {
             if (!boardShown) {
                 // Under the self view when the camera is on, so it covers no one,
@@ -104,14 +116,16 @@ fun CallScreen(model: CallModel, video: CallVideo, pictureKey: String?, picture:
             Text(
                 when (ui.phase) {
                     CallPhase.Connecting -> stringResource(R.string.connecting)
+                    CallPhase.Calling -> stringResource(R.string.calling)
                     is CallPhase.Live -> if (ui.reconnecting) stringResource(R.string.reconnecting) else CallModel.duration(ui.elapsedS)
-                    is CallPhase.Ended -> stringResource(R.string.call_ended)
+                    is CallPhase.Ended -> (ui.phase as CallPhase.Ended).problem?.takeIf(String::isNotEmpty) ?: stringResource(R.string.call_ended)
                 },
                 color = Color.White.copy(alpha = 0.85f), fontSize = 15.sp, letterSpacing = 0.3.sp,
                 modifier = Modifier.padding(top = 4.dp).testTag("call-time"),
             )
             if (ui.breakoutRoom > 0) RoomLine(ui.breakoutRoom, ui.breakoutEndsMs)
             ui.said?.let { Said(it, model::dismissSaid) }
+            if (ui.mayEndForEveryone && ui.phase !is CallPhase.Ended) EndForEveryone(model::endForEveryone)
         }
         val board = ui.board
         if (board != null && board.shown) {
@@ -234,6 +248,22 @@ private fun RoomLine(room: Int, endsMs: Long?) {
     )
 }
 
+/** How long "Call ended" stands before the screen closes. */
+private const val ENDED_SHOWN_MS = 1_500L
+
+/** A host's End for everyone: red words on a dark pill, under the call's
+ *  lines (the web's sits in the call's top bar). */
+@Composable
+private fun EndForEveryone(onClick: () -> Unit) {
+    Box(
+        Modifier.padding(top = 12.dp).height(48.dp).clip(RoundedCornerShape(24.dp)).background(Color.Black.copy(alpha = 0.55f))
+            .clickable(onClick = onClick).padding(horizontal = 18.dp).testTag("call-end-all").semantics { role = Role.Button },
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(stringResource(R.string.end_for_everyone), color = Color(0xFFFF6B60), fontSize = 16.sp)
+    }
+}
+
 /** A host's broadcast to every room, until dismissed. */
 @Composable
 private fun Said(text: String, onDismiss: () -> Unit) {
@@ -262,3 +292,4 @@ private fun Control(icon: Int, label: Int, on: Boolean, tag: String, onClick: ()
         Icon(painterResource(icon), words, Modifier.size(28.dp), tint = if (on) Color(0xFF111111) else Color.White)
     }
 }
+

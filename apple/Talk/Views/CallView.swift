@@ -55,11 +55,36 @@ struct CallView: View {
         }
         .foregroundStyle(.white)
         .environment(\.colorScheme, .dark)
+        // The caller's ringback, while it rings (Ringback: in CallKit's
+        // audio session once it is active).
+        .onChange(of: call.ringing, initial: true) { _, on in Ringback.shared.set(ringing: on) }
+        .onDisappear { Ringback.shared.set(ringing: false) }
+        #if HEARTH_TEST_SEAMS
+        // Whether the ringback plays, for the UI tests (not drawn).
+        .overlay(alignment: .topTrailing) {
+            Color.clear.frame(width: 1, height: 1)
+                .accessibilityElement()
+                .accessibilityLabel(Ringback.shared.playing ? "playing" : "stopped")
+                .accessibilityIdentifier("test.ringback")
+        }
+        #endif
         .onChange(of: call.phase) { _, phase in
             if case .active = phase { calls?.answered() }
             if phase == .ended {
                 calls?.ended()
-                app.callClosed()
+                // Ended by someone else (the other side hung up, a host
+                // ended it, it rang out or failed): "Call ended" or why
+                // stands a moment first. The person's own press closes it
+                // at once.
+                if call.endedHere && call.error == nil {
+                    app.callClosed()
+                } else {
+                    Task { [call] in
+                        try? await Task.sleep(for: .seconds(1.5))
+                        // Not a call started in the meantime.
+                        if app.call === call { app.callClosed() }
+                    }
+                }
             }
         }
     }
@@ -160,6 +185,7 @@ struct CallView: View {
                 }
                 .accessibilityIdentifier("call.time")
                 if call.breakoutRoom > 0 { roomLine }
+                if call.mayEndForEveryone && call.phase != .ended { endForEveryone }
             }
             .shadow(color: .black.opacity(0.3), radius: 6, y: 1)
             Spacer()
@@ -193,6 +219,22 @@ struct CallView: View {
             }
         }
         .padding(.top, 8)
+    }
+
+    /// A host's End for everyone: red words on glass, under the call's
+    /// lines (the web's sits in the call's top bar).
+    private var endForEveryone: some View {
+        Button { Task { await call.endForEveryone() } } label: {
+            Text("End for everyone")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(Color(red: 1, green: 0.42, blue: 0.38))
+                .padding(.horizontal, 16)
+                .frame(minHeight: 44)
+        }
+        .buttonStyle(.plain)
+        .glass(Capsule())
+        .padding(.top, 10)
+        .accessibilityIdentifier("call.endAll")
     }
 
     /// The breakout room this device is in, and the time left on the
@@ -232,7 +274,8 @@ struct CallView: View {
         switch call.phase {
         case .connecting: "Connecting"
         case .calling: "Calling"
-        case .active, .ended: ""
+        case .active: ""
+        case .ended: call.error ?? "Call ended"
         }
     }
 

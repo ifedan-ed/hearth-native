@@ -71,6 +71,46 @@ public protocol TalkService: AnyObject, Sendable {
     /// Leaves a group (a direct chat or Note to self cannot be left).
     func leave(roomId: Int64) async throws
 
+    // MARK: The composer's picker (sealed like any message in an Encrypted chat)
+
+    /// The packs and recent stickers, and whether GIFs are on.
+    func stickerPicker() async throws -> StickerPicker
+    /// A sticker's picture as a file: the picker's still, or the one a
+    /// chat shows (animated when the sticker moves).
+    func stickerPicture(_ sticker: PickerSticker, still: Bool) async throws -> URL
+    func sendSticker(roomId: Int64, _ sticker: PickerSticker) async throws -> ChatMessage
+    /// The stickers whose emoji, its name in words or its pack's title
+    /// hold the words.
+    func searchStickers(_ packs: [StickerPack], query: String) -> [PickerSticker]
+    /// GIPHY's GIFs or stickers for the words (trending for none).
+    func gifSearch(kind: GifItem.Kind, query: String) async throws -> [GifItem]
+    /// A GIF of GIPHY's (a preview, or a message's) as a file.
+    func gifPicture(url: String) async throws -> URL
+    func sendGif(roomId: Int64, _ gif: GifItem) throws -> ChatMessage
+    /// Comics of Hearth's xkcd index, by number or words.
+    func xkcd(query: String) async throws -> [Comic]
+    func sendXkcd(roomId: Int64, _ comic: Comic) async throws -> ChatMessage
+
+    // MARK: Link previews (made by this device, sent inside the message)
+
+    /// The preview of the first https link of `text`, fetched by this
+    /// device; nil when there is none or the page shows nothing.
+    func linkPreview(text: String) async throws -> LinkPreviewDraft?
+    /// Words sent with their link's preview.
+    func sendText(roomId: Int64, text: String, replyTo: String?, preview: LinkPreviewDraft) throws -> ChatMessage
+    /// A message's preview picture (from the chat's sealed copy).
+    func previewPicture(roomId: Int64, key: String) async throws -> URL
+
+    // MARK: Voice notes played (on this device) and their queue
+
+    func voicePlayed(roomId: Int64, key: String) -> Bool
+    func markVoicePlayed(roomId: Int64, key: String)
+
+    // MARK: Voice notes' words (recognised on this device, never sent)
+
+    func transcript(roomId: Int64, key: String) -> String?
+    func keepTranscript(roomId: Int64, key: String, text: String)
+
     // MARK: A chat's details and tools
 
     /// The signed-in person's user id.
@@ -129,6 +169,9 @@ public protocol TalkService: AnyObject, Sendable {
     func startCall(roomId: Int64, video: Bool) async throws -> CallTicket
     func joinCall(roomId: Int64, callId: Int64) async throws -> CallTicket
     func declineCall(roomId: Int64, callId: Int64) async throws
+    /// End for everyone (a host): false when Hearth says this person may
+    /// not (403), and the call screen hides the button.
+    func endCall(roomId: Int64, callId: Int64) async throws -> Bool
     /// The call's breakout rooms as this person follows them.
     func breakouts(roomId: Int64, callId: Int64) async throws -> CallBreakouts
     /// LiveKit's address and a token into room `room` of the call (0: the
@@ -139,7 +182,7 @@ public protocol TalkService: AnyObject, Sendable {
     func leftCall(callId: Int64)
     /// The person hung up: Hearth is told at once (a direct chat's call is
     /// then over for both, as a phone call).
-    func hangUpCall(callId: Int64)
+    func hangUpCall(callId: Int64) async
 
     // MARK: Push
 

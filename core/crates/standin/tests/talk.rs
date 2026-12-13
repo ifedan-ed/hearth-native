@@ -267,7 +267,7 @@ async fn talk_end_to_end() {
     until("the declined call gone", || talk.room(room).unwrap().unwrap().call.is_none()).await;
     let call = talk.start_call(room, false).await.unwrap();
     until("the call going on", || talk.room(room).unwrap().unwrap().call.is_some()).await;
-    talk.hang_up_call(call.call_id);
+    talk.hang_up_call(call.call_id).await;
     until("the call over after the hang-up", || talk.room(room).unwrap().unwrap().call.is_none()).await;
 
     // Talk's VoIP token, registered (an Android build here: no APNs
@@ -294,6 +294,10 @@ async fn talk_end_to_end() {
     let joined = talk.join_call(room, invite.call_id).await.unwrap();
     let want = base64::engine::general_purpose::STANDARD.decode(rang["key"].as_str().unwrap()).unwrap();
     assert_eq!(joined.key, want, "the key Ben sealed into the room");
+    // End for everyone (either person may in a direct chat): the call is
+    // over for both.
+    assert!(talk.end_call(room, invite.call_id).await.unwrap(), "ended");
+    until("the call over for everyone", || talk.room(room).unwrap().unwrap().call.is_none()).await;
 
     // Offline: a send waits; the app starts again; back online it goes.
     talk.stop();
@@ -329,6 +333,152 @@ async fn talk_end_to_end() {
 /// Copilot's refusal) shown under their names, a vote given from here, a
 /// reaction and an edit in generation 0; an Encrypted group made beside it
 /// stays sealed.
+/// The composer's picker (stickers.rs) against the stand-in, in Ben's
+/// Encrypted chat: the person's pack from Telegram and an admin's pack
+/// listed, GIFs off (no GIPHY key); a pack's sticker sent by reference
+/// and an admin's sealed into the chat, each read by Ben as the web sends
+/// them (the stand-in takes nothing unsealed in an Encrypted room); the
+/// recent list kept newest first; a GIF sent by GIPHY's address and one
+/// of another address refused; a transcript kept on the device alone.
+#[tokio::test(flavor = "multi_thread")]
+async fn picker_stickers_gifs_and_transcripts() {
+    let s = standin();
+    let dir = tempfile::tempdir().unwrap();
+    let h = hearth(&s.1, dir.path(), Arc::new(Mem::default()));
+    let SignInStep::SignedIn { .. } = h.sign_in("demo".into(), "demo".into()).await.unwrap() else { panic!() };
+    let talk = h.clone().talk(Arc::new(Told::default())).unwrap();
+    assert_eq!(talk.open().await.unwrap(), TalkKeyState::Ready);
+    let room = talk.rooms().unwrap().into_iter().find(|r| r.name == "Ben Okafor").unwrap();
+    assert!(!room.standard, "Ben's chat is Encrypted");
+    let room = room.id;
+    talk.sync_room(room).await.unwrap();
+    talk.start();
+
+    let picker = talk.sticker_picker().await.unwrap();
+    assert!(!picker.gifs, "the stand-in has no GIPHY key");
+    assert!(picker.recent.is_empty());
+    let titles: Vec<_> = picker.packs.iter().map(|p| p.title.as_str()).collect();
+    assert_eq!(titles, ["Stand-in pack", "Admin pack"]);
+    let pack = &picker.packs[0];
+    assert_eq!(pack.state, TalkPackState::Ready);
+    let blue = pack.stickers[0].clone();
+    assert!(blue.animated && !blue.sealed && blue.set == 12);
+    let wave = picker.packs[1].stickers[0].clone();
+    assert!(wave.sealed && wave.mime == "image/png");
+    // The picker's still and the chat's picture come from the server.
+    let still = talk.sticker_picture(blue.clone(), true).await.unwrap();
+    assert!(std::fs::read(&still).unwrap().starts_with(b"\x89PNG"));
+
+    // A pack's sticker by reference: Ben reads which one it is.
+    let sent = talk.send_sticker(room, blue.clone()).await.unwrap();
+    assert!(matches!(sent.body, TalkBody::Sticker { ref media } if media.width == 256));
+    let read_by_ben = |want: &str| {
+        let want = format!("Got it: {want}");
+        talk.messages(room, None, 100).unwrap().iter().any(|m| text(m) == want)
+    };
+    until("Ben reads the pack's sticker", || read_by_ben("sticker 302 of pack 12")).await;
+    // Its picture opens from the server's (no key in the message).
+    let picture = talk.attachment(room, sent.key.clone()).await.unwrap();
+    assert!(std::fs::read(&picture).unwrap().starts_with(b"\x89PNG"));
+
+    // An admin's pack's sticker: its picture sealed into the chat.
+    let sealed = talk.send_sticker(room, wave.clone()).await.unwrap();
+    until("Ben reads the sealed sticker", || read_by_ben("sealed sticker Wave")).await;
+    until("the sealed sticker numbered", || {
+        talk.messages(room, None, 100).unwrap().iter().any(|m| m.key == sealed.key && m.seq > 0)
+    })
+    .await;
+    let opened = talk.attachment(room, sealed.key.clone()).await.unwrap();
+    assert!(std::fs::read(&opened).unwrap().starts_with(b"\x89PNG"), "opened from the chat's sealed copy");
+
+    // The recent list, newest first, kept across a new reading.
+    let recent: Vec<_> = talk.sticker_picker().await.unwrap().recent.into_iter().map(|s| (s.id, s.sealed)).collect();
+    assert_eq!(recent, [(9, true), (302, false)]);
+    talk.send_sticker(room, blue.clone()).await.unwrap();
+    let recent: Vec<_> = talk.sticker_picker().await.unwrap().recent.into_iter().map(|s| s.id).collect();
+    assert_eq!(recent, [302, 9], "sent again: to the front, once");
+
+    // GIFs: none while off; one of GIPHY's goes by its address.
+    assert!(talk.gif_search(TalkGifKind::Gifs, "cat".into()).await.unwrap().is_empty());
+    let gif = TalkGif {
+        kind: "gif".into(),
+        id: "xT9IgG50Fb7Mi0prBC".into(),
+        title: "Wave".into(),
+        webp: "https://media2.giphy.com/media/xT9IgG50Fb7Mi0prBC/200.webp".into(),
+        width: 356,
+        height: 200,
+        page: "https://giphy.com/gifs/xT9IgG50Fb7Mi0prBC".into(),
+        preview: String::new(),
+    };
+    let m = talk.send_gif(room, gif.clone()).unwrap();
+    assert!(matches!(m.body, TalkBody::Gif { ref title, width: 356, .. } if title == "Wave"));
+    until("Ben reads the GIF", || read_by_ben("GIF xT9IgG50Fb7Mi0prBC")).await;
+    let elsewhere = TalkGif { webp: "https://evil.example/a.webp".into(), ..gif };
+    assert!(talk.send_gif(room, elsewhere).is_err(), "only GIPHY's addresses");
+    assert!(talk.gif_picture("https://evil.example/a.webp".into()).await.is_err());
+
+    // A link's preview made on this device goes inside the message, its
+    // picture sealed into the chat; the card shows and its picture opens
+    // from the chat (never from the page).
+    let pic = dir.path().join("page.png");
+    std::fs::write(&pic, b"\x89PNG\r\n\x1a\npreview").unwrap();
+    let preview = TalkLinkPreview {
+        url: "https://example.com/hike".into(),
+        title: "Kinder Scout".into(),
+        text: "The highest point".into(),
+        site: "Example".into(),
+        picture: Some(pic.display().to_string()),
+    };
+    let m = talk.send_text_with_preview(room, "See https://example.com/hike".into(), None, preview).unwrap();
+    assert_eq!(
+        m.preview.as_ref().map(|c| (c.title.as_str(), c.has_picture)),
+        Some(("Kinder Scout", false)),
+        "waiting: no attachment yet"
+    );
+    until("Ben reads the words", || read_by_ben("See https://example.com/hike")).await;
+    until("the card numbered with its picture", || {
+        talk.messages(room, None, 100)
+            .unwrap()
+            .iter()
+            .any(|x| x.key == m.key && x.seq > 0 && x.preview.as_ref().is_some_and(|c| c.has_picture))
+    })
+    .await;
+    let opened = talk.preview_picture(room, m.key.clone()).await.unwrap();
+    assert!(std::fs::read(&opened).unwrap().ends_with(b"preview"));
+    assert!(talk.link_preview("no link here".into()).await.unwrap().is_none());
+    assert!(talk.link_preview("https://127.0.0.1/".into()).await.unwrap().is_none(), "never a local address");
+
+    // Forwarded: a pack's sticker goes by reference again, marked with
+    // whose it was; Ben reads which sticker it is.
+    let count = talk.messages(room, None, 200).unwrap().len();
+    talk.forward(room, sent.key.clone(), vec![room]).await.unwrap();
+    let copy = talk.messages(room, None, 200).unwrap().into_iter().skip(count).find(|x| x.own).unwrap();
+    assert!(matches!(copy.body, TalkBody::Sticker { .. }), "{:?}", copy.body);
+    assert!(copy.forwarded_from.is_some(), "marked as forwarded");
+    until("Ben reads the forwarded sticker", || {
+        talk.messages(room, None, 200).unwrap().iter().filter(|m| text(m) == "Got it: sticker 302 of pack 0").count()
+            == 1
+    })
+    .await;
+
+    // A voice note's words stay on the device.
+    assert_eq!(talk.transcript(room, sent.key.clone()), None);
+    talk.keep_transcript(room, sent.key.clone(), "see you at ten".into()).unwrap();
+    assert_eq!(talk.transcript(room, sent.key.clone()).as_deref(), Some("see you at ten"));
+    // Played marks stay on the device too.
+    assert!(!talk.voice_played(room, sent.key.clone()));
+    talk.mark_voice_played(room, sent.key.clone()).unwrap();
+    assert!(talk.voice_played(room, sent.key.clone()));
+    let order = vec![
+        TalkQueueItem { key: "a".into(), voice: true },
+        TalkQueueItem { key: "b".into(), voice: true },
+        TalkQueueItem { key: "c".into(), voice: false },
+    ];
+    assert_eq!(talk_next_voice(order.clone(), "a".into()).as_deref(), Some("b"));
+    assert_eq!(talk_next_voice(order, "b".into()), None);
+    talk.stop();
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn standard_room_end_to_end() {
     let s = standin();

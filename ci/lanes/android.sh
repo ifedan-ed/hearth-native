@@ -372,7 +372,12 @@ boot() {
     printf 'hw.lcd.width=%s\nhw.lcd.height=%s\nhw.lcd.density=%s\nskin.name=%s\nskin.path=_no_skin\nhw.initialOrientation=%s\n' \
       "$w" "$h" "${display#*@}" "$size" "$([ "$w" -gt "$h" ] && echo landscape || echo portrait)" >> "$ANDROID_AVD_HOME/$name.avd/config.ini"
   fi
-  emulator -avd "$name" -no-window -no-audio -no-boot-anim -no-snapshot -gpu "${HN_GPU:-swiftshader_indirect}" \
+  # HN_EMU_AUDIO=1 (the live call check): the device keeps its sound
+  # devices, fed by no host device (the microphone hears silence), so a
+  # call's audio is captured and sent; otherwise none at all.
+  local audio=(-no-audio)
+  [ -n "${HN_EMU_AUDIO:-}" ] && { audio=(); export QEMU_AUDIO_DRV=none; }
+  emulator -avd "$name" -no-window "${audio[@]}" -no-boot-anim -no-snapshot -gpu "${HN_GPU:-swiftshader_indirect}" \
     -accel on -cores 4 > "$out/emulator-$name.log" 2>&1 &
   emu_pid=$!
   timeout 120 adb wait-for-device
@@ -515,7 +520,8 @@ talk_tests() {
   for m in light dark large; do
     mode $m
     instrument "handoff-$name-$m" -e class com.danvics.hearth.HandoffSide#signIn
-    use_runner=$talk_runner instrument "talk-$name-$m"
+    # LiveTalkPresence and LiveTalkCall run against live Hearth only (live, HN_ONLY=talk-presence, talk-call).
+    use_runner=$talk_runner instrument "talk-$name-$m" -e notClass com.danvics.hearth.talk.LiveTalkPresence,com.danvics.hearth.talk.LiveTalkCall
   done
   mode light
   talk_scroll "$name"
@@ -1663,6 +1669,8 @@ live() {
   [ "${HN_ONLY:-}" = dav ] && { live_dav; return; }
   [ "${HN_ONLY:-}" = walk ] && { live_walk; return; }
   [ "${HN_ONLY:-}" = handoff ] && { live_handoff; return; }
+  [ "${HN_ONLY:-}" = talk-presence ] && { live_talk_presence; return; }
+  [ "${HN_ONLY:-}" = talk-call ] && { live_talk_call; return; }
   [ "${HN_ONLY:-}" = typst ] && { live_typst; return; }
   [ "${HN_ONLY:-}" = speed ] && { live_speed; return; }
   build
@@ -1763,6 +1771,57 @@ live_handoff() {
   mode light
   origin=$HN_LIVE_ORIGIN instrument live-handoff-hearth -e class com.danvics.hearth.HandoffSide#signInLive
   origin=$HN_LIVE_ORIGIN use_runner=$talk_runner instrument live-handoff -e class com.danvics.hearth.talk.HandoffFlowTest
+  adb shell rm -f /data/local/tmp/hearth-live
+  pull_shots
+  halt
+  if [ ${#failed[@]} -gt 0 ]; then echo "failed: ${failed[*]}" >&2; return 1; fi
+}
+
+# live, HN_ONLY=talk-presence: Hearth Talk's typing and online marks
+# both ways against live Hearth (LiveTalkPresence): the app signed in as
+# one temporary account (HN_LIVE_USER), the test speaking for a second
+# (HN_LIVE_USER_B) over Hearth's API and event stream. The accounts are
+# made and deleted by whoever runs it.
+live_talk_presence() {
+  : "${HN_LIVE_USER_B:?two temporary accounts}" "${HN_LIVE_PASSWORD_B:?}"
+  build
+  rm -rf "$shots"
+  adb start-server >/dev/null
+  local secret=$root/.work/hearth-live
+  boot phone pixel_7
+  adb install -r -t "$talk_apks/debug/talk-debug.apk" >/dev/null
+  adb install -r -t "$talk_apks/androidTest/debug/talk-debug-androidTest.apk" >/dev/null
+  ( umask 077; printf '%s\n%s\n%s\n%s\n' "$HN_LIVE_USER" "$HN_LIVE_PASSWORD" "$HN_LIVE_USER_B" "$HN_LIVE_PASSWORD_B" > "$secret" )
+  adb push "$secret" /data/local/tmp/hearth-live >/dev/null
+  rm -f "$secret"
+  mode light
+  origin=$HN_LIVE_ORIGIN use_runner=$talk_runner instrument live-talk-presence -e class com.danvics.hearth.talk.LiveTalkPresence
+  adb shell rm -f /data/local/tmp/hearth-live
+  pull_shots
+  halt
+  if [ ${#failed[@]} -gt 0 ]; then echo "failed: ${failed[*]}" >&2; return 1; fi
+}
+
+# live, HN_ONLY=talk-call: a Talk call between the app and a browser
+# against live Hearth (LiveTalkCall): the app signed in as one temporary
+# account (HN_LIVE_USER, "Callq Ada"), the browser as the other, run beside
+# it by Hearth's scripts/golive-dell.sh with web/golive/app-call.spec.ts.
+# HN_CALL_SECONDS: the long call's length (default 300). The test's audio
+# figures and lines land in shots/live-call-*.txt.
+live_talk_call() {
+  build
+  rm -rf "$shots"
+  adb start-server >/dev/null
+  local secret=$root/.work/hearth-live
+  HN_EMU_AUDIO=1 boot phone pixel_7
+  adb install -r -t "$talk_apks/debug/talk-debug.apk" >/dev/null
+  adb install -r -t "$talk_apks/androidTest/debug/talk-debug-androidTest.apk" >/dev/null
+  ( umask 077; printf '%s\n%s\n' "$HN_LIVE_USER" "$HN_LIVE_PASSWORD" > "$secret" )
+  adb push "$secret" /data/local/tmp/hearth-live >/dev/null
+  rm -f "$secret"
+  mode light
+  origin=$HN_LIVE_ORIGIN use_runner=$talk_runner instrument live-talk-call -e class com.danvics.hearth.talk.LiveTalkCall \
+    -e callSeconds "${HN_CALL_SECONDS:-300}"
   adb shell rm -f /data/local/tmp/hearth-live
   pull_shots
   halt

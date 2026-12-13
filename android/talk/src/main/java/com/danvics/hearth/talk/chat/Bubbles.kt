@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -167,7 +168,26 @@ class BubbleActions(
     val onToggle: (Message) -> Unit = {},
     /** A link in a message's words was tapped. */
     val onLink: (Link) -> Unit = {},
+    /** A voice note's Transcribe (on this device). */
+    val onTranscribe: (Message) -> Unit = {},
+    /** The file of a message's link preview picture. */
+    val previewPicture: suspend (Message) -> String? = { null },
 )
+
+/**
+ * Voice notes' words as the chat holds them now (a CompositionLocal, so a
+ * voice note's bubble redraws when its words come): the words by key,
+ * those being recognised, and whether Transcribe is offered for a message.
+ */
+class VoiceWords(
+    val words: Map<String, String>,
+    val transcribing: Set<String>,
+    val offered: (Message) -> Boolean,
+    /** Played on this device (an unplayed note shows the accent's dot). */
+    val played: (Message) -> Boolean,
+)
+
+val LocalVoiceWords = androidx.compose.runtime.compositionLocalOf { VoiceWords(emptyMap(), emptySet(), { false }, { true }) }
 
 /**
  * One message in the column (docs/design.md, Hearth Talk, "Bubbles"):
@@ -275,7 +295,7 @@ private fun BubbleBody(item: ChatItem.Bubble, playing: Pair<String, Float>?, act
                 TextBubble(item, item.blocks, time, actions, click, quoted = false, selecting = selecting)
             }
         }
-        is Body.Sticker -> Picture(m, StickerSide, RoundedCornerShape(0.dp), actions, click, meta = null, fit = true)
+        is Body.Sticker, is Body.Gif -> Picture(m, StickerSide, RoundedCornerShape(0.dp), actions, click, meta = null, fit = true)
         is Body.Xkcd -> Picture(m, LocalBubbleMax.current, RoundedCornerShape(12.dp), actions, click, meta = time, fit = true)
         is Body.Voice -> VoiceBubble(item, b, time, playing, actions, click)
         is Body.Poll -> PollBubble(item, b, time, actions)
@@ -361,6 +381,12 @@ private fun Bubble(
                 overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(bottom = 2.dp).testTag("sender:${m.key}"),
             )
         }
+        m.forwardedFrom?.let { from ->
+            Text(
+                stringResource(R.string.forwarded_from, from), fontSize = 13.5.sp, color = if (m.own) c.ownMark else c.accent, maxLines = 1,
+                overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(bottom = 2.dp).testTag("forwarded:${m.key}"),
+            )
+        }
         if (quoted) m.replyTo?.let { q -> Quote(q.senderName, q.text, item.quoted, m.own, actions) }
         content()
     }
@@ -398,6 +424,36 @@ private fun TextBubble(
             onLongPress = { actions.onLongPress(item) },
         )
         MessageBlocks(blocks, MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp, lineHeight = 21.sp), lookOf(m, italic), touch) { Meta(m, time, c) }
+        m.preview?.let { LinkCardView(m, it, actions) }
+    }
+}
+
+/**
+ * A link's card inside its bubble, as a quote is drawn: a bar, the
+ * site's name, the title, the description and the page's picture, as the
+ * sender's device read them; a tap opens the link.
+ */
+@Composable
+private fun LinkCardView(m: Message, card: com.danvics.hearth.talk.model.LinkCard, actions: BubbleActions) {
+    val c = talkColours
+    val mark = if (m.own) c.ownMark else c.accent
+    Row(
+        Modifier.padding(top = 6.dp).fillMaxWidth().height(IntrinsicSize.Min).clip(RoundedCornerShape(8.dp))
+            .background(if (m.own) c.quoteOwn else c.quoteOther)
+            .clickable { actions.onLink(Link(card.url, card.url, card.url)) }.testTag("linkcard:${m.key}"),
+    ) {
+        Box(Modifier.width(3.dp).fillMaxHeight().background(mark))
+        Column(Modifier.padding(8.dp)) {
+            if (card.site.isNotEmpty()) Text(card.site, color = mark, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            if (card.title.isNotEmpty()) Text(card.title, color = if (m.own) c.ownText else c.otherText, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 2)
+            if (card.text.isNotEmpty()) Text(card.text, color = if (m.own) c.ownText else c.otherText, fontSize = 14.sp, maxLines = 3)
+            if (card.hasPicture) {
+                FilePicture(
+                    "preview-${m.key}", 240.dp, Modifier.padding(top = 4.dp).fillMaxWidth().height(130.dp).clip(RoundedCornerShape(8.dp)),
+                    { actions.previewPicture(m) },
+                )
+            }
+        }
     }
 }
 
@@ -571,22 +627,32 @@ private fun Picture(m: Message, side: Dp, shape: RoundedCornerShape, actions: Bu
         is Body.Photo -> b.media.width to b.media.height
         is Body.Sticker -> b.media.width to b.media.height
         is Body.Xkcd -> b.media.width to b.media.height
+        is Body.Gif -> b.width to b.height
         else -> 1 to 1
     }
     // A photo keeps a square box (236 dp); a comic its own proportions
     // within the bubble's width.
-    val height = if (fit && m.body is Body.Xkcd && w > 0) side * (h.toFloat() / w).coerceIn(0.3f, 2f) else side
+    val height = when {
+        fit && m.body is Body.Xkcd && w > 0 -> side * (h.toFloat() / w).coerceIn(0.3f, 2f)
+        m.body is Body.Gif && w > 0 -> side * (h.toFloat() / w).coerceIn(0.4f, 1.6f)
+        else -> side
+    }
     // In line with the bubbles: the tail's gutter at the sender's side.
     Box(
         Modifier.padding(start = if (m.own) 0.dp else TailWidth, end = if (m.own) TailWidth else 0.dp)
             .size(side, height).clip(shape).then(click).testTag("picture:${m.key}"),
     ) {
-        FilePicture(
-            "pic-${m.key}", side, Modifier.size(side, height),
-            { actions.picture(m) },
-            contentScale = if (fit) androidx.compose.ui.layout.ContentScale.Fit else androidx.compose.ui.layout.ContentScale.Crop,
-            placeholder = { if (!fit) Box(Modifier.size(side, height).background(c.other)) },
-        )
+        if (m.body is Body.Sticker || m.body is Body.Gif) {
+            // Stickers and GIFs may move: they play while on the screen.
+            com.danvics.hearth.talk.ui.MovingPicture("pic-${m.key}", Modifier.size(side, height), { actions.picture(m) }, fill = !fit)
+        } else {
+            FilePicture(
+                "pic-${m.key}", side, Modifier.size(side, height),
+                { actions.picture(m) },
+                contentScale = if (fit) androidx.compose.ui.layout.ContentScale.Fit else androidx.compose.ui.layout.ContentScale.Crop,
+                placeholder = { if (!fit) Box(Modifier.size(side, height).background(c.other)) },
+            )
+        }
         if (meta != null) {
             Box(Modifier.align(Alignment.BottomEnd).padding(8.dp).background(Color.Black.copy(alpha = 0.32f), RoundedCornerShape(11.dp)).padding(horizontal = 8.dp, vertical = 4.dp)) {
                 Meta(m, meta, c, onMedia = true)
@@ -617,7 +683,30 @@ private fun VoiceBubble(item: ChatItem.Bubble, b: Body.Voice, time: String, play
             }
             Waveform(b.waveform, progress, if (m.own) c.waveOwn else c.wave, if (m.own) c.ownMark else c.wavePlayed)
             Text(CallModel.duration(b.durationMs / 1000), fontSize = 12.sp, color = if (m.own) c.ownMeta else c.otherMeta)
+            val voice = LocalVoiceWords.current
+            if (!voice.played(m)) Box(Modifier.size(7.dp).clip(CircleShape).background(c.accent).testTag("unplayed:${m.key}"))
+            if (m.key in voice.transcribing) {
+                androidx.compose.material3.CircularProgressIndicator(Modifier.size(18.dp).testTag("transcribing:${m.key}"), strokeWidth = 2.dp)
+            } else if (voice.offered(m)) {
+                // Transcribe: the words recognised on this device.
+                Box(
+                    Modifier.size(30.dp).clip(RoundedCornerShape(8.dp)).background((if (m.own) c.ownText else c.accent).copy(alpha = 0.16f))
+                        .clickable { actions.onTranscribe(m) }.testTag("transcribe:${m.key}"),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(painterResource(R.drawable.ic_text_words), stringResource(R.string.transcribe), Modifier.size(18.dp),
+                        tint = if (m.own) c.ownText else c.accent)
+                }
+            }
             Meta(m, time, c)
+        }
+        LocalVoiceWords.current.words[m.key]?.let { words ->
+            Box(Modifier.padding(top = 6.dp).fillMaxWidth().height(0.5.dp).background(if (m.own) c.ownMeta else c.line))
+            Text(
+                words.ifEmpty { stringResource(R.string.no_words) }, fontSize = 15.sp, color = if (m.own) c.ownText else c.otherText,
+                fontStyle = if (words.isEmpty()) androidx.compose.ui.text.font.FontStyle.Italic else null,
+                modifier = Modifier.padding(top = 6.dp).testTag("transcript:${m.key}"),
+            )
         }
     }
 }

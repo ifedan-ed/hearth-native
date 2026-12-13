@@ -7,11 +7,13 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.AndroidView
+import com.danvics.hearth.talk.BuildConfig
 import com.danvics.hearth.talk.model.CallJoin
 import io.livekit.android.LiveKit
 import io.livekit.android.LiveKitOverrides
 import io.livekit.android.AudioOptions
 import io.livekit.android.RoomOptions
+import io.livekit.android.room.participant.AudioTrackPublishDefaults
 import io.livekit.android.audio.NoAudioHandler
 import io.livekit.android.e2ee.BaseKeyProvider
 import io.livekit.android.e2ee.E2EEOptions
@@ -66,9 +68,17 @@ class LiveKitEngine(context: Context) : CallEngine, CallVideo {
         LiveKit.init(app)
         BaseKeyProvider(ratchetSalt = "LKFrameEncryptionKey", enableSharedKey = true)
     }
+    // Speech without RED: LiveKit cannot strip RED from encrypted
+    // audio, so a browser that takes plain audio alone heard nothing from a phone
+    // (an iPhone, Maintainer's call of 2026-12-13; this client sent RED the
+    // same way). The web's client leaves RED out under frame encryption,
+    // and Hearth's LiveKit now refuses it.
     private val room: Room = LiveKit.create(
         app,
-        RoomOptions(adaptiveStream = true, dynacast = true, e2eeOptions = E2EEOptions(keyProvider = keys)),
+        RoomOptions(
+            adaptiveStream = true, dynacast = true, e2eeOptions = E2EEOptions(keyProvider = keys),
+            audioTrackPublishDefaults = AudioTrackPublishDefaults(red = false),
+        ),
         LiveKitOverrides(audioOptions = AudioOptions(audioHandler = NoAudioHandler())),
     )
     private val remote = MutableStateFlow<VideoTrack?>(null)
@@ -103,7 +113,11 @@ class LiveKitEngine(context: Context) : CallEngine, CallVideo {
         scope.launch {
             room.events.collect { e ->
                 when (e) {
-                    is RoomEvent.TrackSubscribed, is RoomEvent.TrackUnsubscribed, is RoomEvent.ParticipantDisconnected,
+                    is RoomEvent.TrackUnsubscribed -> {
+                        dropCryptor(e.track, e.publications, e.participant)
+                        findRemote()
+                    }
+                    is RoomEvent.TrackSubscribed, is RoomEvent.ParticipantDisconnected,
                     is RoomEvent.ParticipantConnected, is RoomEvent.TrackMuted, is RoomEvent.TrackUnmuted,
                     is RoomEvent.ActiveSpeakersChanged, is RoomEvent.ParticipantNameChanged -> findRemote()
                     is RoomEvent.Reconnecting -> mending.value = true
@@ -132,6 +146,7 @@ class LiveKitEngine(context: Context) : CallEngine, CallVideo {
     /** Connects the room to one of the call's LiveKit rooms. */
     private suspend fun enter(url: String, token: String, microphone: Boolean, camera: Boolean) {
         room.connect(url, token)
+        e2ee = room.e2eeManager
         microphoneOn = microphone
         room.localParticipant.setMicrophoneEnabled(microphone)
         if (camera) setCameraNow(true)
@@ -142,6 +157,7 @@ class LiveKitEngine(context: Context) : CallEngine, CallVideo {
         val mic = microphoneOn
         val cam = cameraOn
         moves++
+        dropCryptors()
         room.disconnect()
         local.value = null
         enter(url, token, mic, cam)
@@ -180,14 +196,51 @@ class LiveKitEngine(context: Context) : CallEngine, CallVideo {
         if (others.isEmpty()) return null
         val sending = others.any { p -> p.trackPublications.values.any { it.subscribed && !it.muted } }
         if (!sending && !room.localParticipant.isMicrophoneEnabled) return null
-        suspend fun bytesOf(get: (livekit.org.webrtc.RTCStatsCollectorCallback) -> Unit): Long =
+        suspend fun report(get: (livekit.org.webrtc.RTCStatsCollectorCallback) -> Unit) =
             withTimeoutOrNull(1_000) {
                 suspendCancellableCoroutine<RTCStatsReport> { c -> get { r -> if (c.isActive) c.resume(r) } }
-            }?.statsMap?.values?.sumOf { s ->
-                if (s.type == "transport" || s.type == "inbound-rtp") (s.members["bytesReceived"] as? Number)?.toLong() ?: 0L else 0L
-            } ?: 0L
-        return bytesOf(room::getSubscriberRTCStats) + bytesOf(room::getPublisherRTCStats)
+            }?.statsMap?.values.orEmpty()
+        fun bytes(s: livekit.org.webrtc.RTCStats) = (s.members["bytesReceived"] as? Number)?.toLong() ?: 0L
+        val subscriber = report(room::getSubscriberRTCStats)
+        val publisher = report(room::getPublisherRTCStats)
+        if (BuildConfig.DEBUG && samples++ % 20 == 0) {
+            // Debug builds only: the others' sound received so far and what
+            // this phone sent, every ten seconds, for the live call check
+            // (LiveTalkCall reads them from the log).
+            val heard = subscriber.filter { it.type == "inbound-rtp" && it.members["kind"] == "audio" }.sumOf(::bytes)
+            val sent = publisher.filter { it.type == "outbound-rtp" && it.members["kind"] == "audio" }
+                .sumOf { (it.members["bytesSent"] as? Number)?.toLong() ?: 0L }
+            android.util.Log.d("HearthCall", "audio in=$heard out=$sent")
+        }
+        return (subscriber + publisher).sumOf { s -> if (s.type == "transport" || s.type == "inbound-rtp") bytes(s) else 0L }
     }
+
+    /**
+     * The room's end-to-end encryption, kept from joining: LiveKit (2.29)
+     * forgets it before it takes the others' tracks away as a room closes,
+     * so their frame decryptors were never let go, and one reporting a
+     * state afterwards read its track gone and took the app down (an
+     * abort in WebRTC's signalling thread on hanging up, the live call
+     * check of 2026-12-13). Each one is let go here as its track goes,
+     * and all of them before this phone leaves a room.
+     */
+    private var e2ee: io.livekit.android.e2ee.E2EEManager? = null
+
+    private fun dropCryptor(track: Track, publication: io.livekit.android.room.track.TrackPublication, participant: io.livekit.android.room.participant.RemoteParticipant) {
+        runCatching { e2ee?.removeSubscribedTrack(track, publication, participant, room) }
+    }
+
+    private fun dropCryptors() {
+        val e = e2ee ?: return
+        for (p in room.remoteParticipants.values) {
+            for (pub in p.trackPublications.values) pub.track?.let { dropCryptor(it, pub, p) }
+        }
+        val me = room.localParticipant
+        for (pub in me.trackPublications.values) pub.track?.let { t -> runCatching { e.removePublishedTrack(t, pub, me, room) } }
+    }
+
+    /** The samples taken, for the debug builds' audio line. */
+    private var samples = 0
 
     private suspend fun setCameraNow(on: Boolean) {
         cameraOn = on
@@ -218,7 +271,16 @@ class LiveKitEngine(context: Context) : CallEngine, CallVideo {
 
     override suspend fun leave() {
         leaving = true
+        dropCryptors()
         room.disconnect()
+        // The room is let go only once LiveKit has closed it: released at
+        // once, its frame decryptor's thread still took the other side's
+        // frames and the app died in WebRTC (SIGSEGV in FrameCryptorTransformer
+        // on hanging up, the live call check of 2026-12-13).
+        withTimeoutOrNull(3_000) {
+            while (room.state != Room.State.DISCONNECTED) kotlinx.coroutines.delay(50)
+        }
+        kotlinx.coroutines.delay(300)
         room.release()
         scope.cancel()
     }

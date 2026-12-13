@@ -82,8 +82,13 @@ private val WIDE = 780.dp
 /** The three places of the navigation bar. */
 enum class Place { Chats, Calls, Settings }
 
-/** A call on the screen: started here ([callId] null) or answered. */
-data class CallArgs(val roomId: Long, val name: String, val video: Boolean, val callId: Long?)
+/** A call on the screen: started here ([callId] null) or answered.
+ *  [serial]: each call put on the screen its own, so its model is its own
+ *  (keyed by room and call alone, a second call started in the same chat
+ *  took the first one's ended model and closed at once). */
+data class CallArgs(val roomId: Long, val name: String, val video: Boolean, val callId: Long?, val serial: Long = serials.incrementAndGet())
+
+private val serials = java.util.concurrent.atomic.AtomicLong()
 
 /**
  * The call on the screen, held by the process and not by the activity: a
@@ -104,11 +109,14 @@ internal object OnCall {
  * screen is up ([locked]) only a call shows, live or ringing (LockScreen).
  */
 @Composable
-fun TalkShell(parts: TalkParts, server: String, locked: Boolean, onSignOut: () -> Unit) {
+fun TalkShell(parts: TalkParts, server: String, locked: Boolean, onSignOut: () -> Unit, session: Int = 0) {
     val tone = parts.tone
     // Links to Hearth's own paths open on the server signed in to.
     val origin = if (server.contains("://")) server else "https://$server"
-    androidx.compose.runtime.CompositionLocalProvider(com.danvics.hearth.talk.platform.LocalHearthOrigin provides origin) {
+    androidx.compose.runtime.CompositionLocalProvider(
+        com.danvics.hearth.talk.platform.LocalHearthOrigin provides origin,
+        com.danvics.hearth.talk.platform.LocalTalkSession provides session,
+    ) {
         if (tone != null) {
             androidx.compose.runtime.CompositionLocalProvider(com.danvics.hearth.talk.ui.LocalTone provides tone) { Shell(parts, server, locked, onSignOut) }
         } else {
@@ -120,9 +128,12 @@ fun TalkShell(parts: TalkParts, server: String, locked: Boolean, onSignOut: () -
 @Composable
 private fun Shell(parts: TalkParts, server: String, locked: Boolean, onSignOut: () -> Unit) {
     val talk = parts.talk
+    val settingsContext = androidx.compose.ui.platform.LocalContext.current
+    val settings = remember { com.danvics.hearth.talk.platform.TalkSettings(settingsContext.applicationContext) }
     val context = LocalContext.current
     val times = remember { Times(ZoneId.systemDefault(), System::currentTimeMillis) }
-    val list: ChatListModel = viewModel(key = "list") { ChatListModel(talk, times) }
+    val session = com.danvics.hearth.talk.platform.LocalTalkSession.current
+    val list: ChatListModel = viewModel(key = "list-$session") { ChatListModel(talk, times) }
     val pictures = remember(talk) { Pictures { r -> talk.picture(r.id) } }
     var place by rememberSaveable { mutableStateOf(Place.Chats) }
     var open by rememberSaveable { mutableStateOf<Long?>(null) }
@@ -189,7 +200,13 @@ private fun Shell(parts: TalkParts, server: String, locked: Boolean, onSignOut: 
     BoxWithConstraints(Modifier.fillMaxSize().background(talkColours.page)) {
         val wide = maxWidth >= WIDE
         val chat: @Composable (Long, Boolean) -> Unit = { id, showBack ->
-            val model: ChatModel = viewModel(key = "chat-$id") { ChatModel(talk, times, id) }
+            val model: ChatModel = viewModel(key = "chat-$session-$id") {
+                ChatModel(talk, times, id).also {
+                    it.recognizer = parts.recognizer
+                    it.transcribesByItself = settings.transcribe
+                    it.makesPreviews = settings.linkPreviews
+                }
+            }
             BackHandler(enabled = showBack) { open = null }
             ChatHost(model, times, pictures, list, showBack, onBack = { open = null }) { video ->
                 model.ui.value.room?.let { startCall(it.id, it.name, video) }
@@ -216,7 +233,8 @@ private fun Shell(parts: TalkParts, server: String, locked: Boolean, onSignOut: 
                     Place.Calls -> CallsScreen(list, pictures, bar, { r, video -> startCall(r.id, r.name, video) }) { r ->
                         r.call?.let { c -> OnCall.args.value = CallArgs(r.id, r.name, c.video, c.id) }
                     }
-                    Place.Settings -> SettingsScreen(parts.accountName, parts.accountPicture, server, bar, onSignOut)
+                    Place.Settings -> SettingsScreen(parts.accountName, parts.accountPicture, server, bar, onSignOut, settings,
+                        canTranscribe = parts.recognizer?.available == true)
                 }
                 if (place == Place.Chats) {
                     FloatingActionButton(
@@ -318,8 +336,12 @@ private fun CallHost(parts: TalkParts, args: CallArgs, pictures: Pictures, onDon
     val context = LocalContext.current
     val (engine, video) = remember(args) { parts.newCall() }
     if (engine is LiveKitEngine) engine.route = Calls::speaker
-    val model: CallModel = viewModel(key = "call-${args.roomId}-${args.callId}") {
-        CallModel(parts.talk, engine, args.roomId, args.name, args.video, args.callId)
+    val model: CallModel = viewModel(key = "call-${com.danvics.hearth.talk.platform.LocalTalkSession.current}-${args.serial}") {
+        CallModel(
+            parts.talk, engine, args.roomId, args.name, args.video, args.callId,
+            endsUnanswered = parts.talk.room(args.roomId)?.kind == com.danvics.hearth.talk.model.RoomKind.Direct,
+            direct = parts.talk.room(args.roomId)?.kind == com.danvics.hearth.talk.model.RoomKind.Direct,
+        )
     }
     val ui by model.ui.collectAsState()
     LaunchedEffect(ui.phase) {

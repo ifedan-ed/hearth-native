@@ -86,7 +86,7 @@ class ChatModelTest {
 
         val direct = bubbles(ChatModel(Samples.talk(), Samples.times, ada))
         assertTrue(direct.none { it.showsName || it.showsAvatar })
-        assertEquals(listOf(true, true, true, true, false, true, false, true), direct.map { it.last })
+        assertEquals(listOf(true, true, true, true, false, true, false, false, true, false, true), direct.map { it.last })
     }
 
     /** Messages further apart than five minutes are two runs, each with

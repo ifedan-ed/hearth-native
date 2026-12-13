@@ -96,9 +96,53 @@ public final class TalkAppModel {
         guard let talk else { return nil }
         if let chat, chat.roomId == roomId { return chat }
         let model = ChatModel(talk: talk, roomId: roomId)
+        model.recognizer = recognizer
+        model.transcribesByItself = transcribesVoiceNotes
+        model.makesPreviews = makesLinkPreviews
         chat = model
         return model
     }
+
+    // MARK: Voice notes' words
+
+    /// The device's own speech recognition (the app's; nil in tests that
+    /// leave it out). Transcribe and its setting show only where it is
+    /// available.
+    @ObservationIgnored public var recognizer: (any VoiceRecognizer)?
+    /// Where the setting is kept (the app's own defaults).
+    @ObservationIgnored public var settings: UserDefaults = .standard
+    static let transcribeKey = "talk.transcribeVoiceNotes"
+
+    /// Voice notes are transcribed on this device as they show (the
+    /// person's setting; off until they turn it on).
+    public var transcribesVoiceNotes: Bool {
+        get {
+            access(keyPath: \.transcribesVoiceNotes)
+            return settings.bool(forKey: Self.transcribeKey)
+        }
+        set {
+            withMutation(keyPath: \.transcribesVoiceNotes) { settings.set(newValue, forKey: Self.transcribeKey) }
+            chat?.transcribesByItself = newValue
+        }
+    }
+
+    static let previewsKey = "talk.linkPreviews"
+
+    /// Links in one's messages get a preview made by this device (the
+    /// person's setting; on until they turn it off).
+    public var makesLinkPreviews: Bool {
+        get {
+            access(keyPath: \.makesLinkPreviews)
+            return settings.object(forKey: Self.previewsKey) as? Bool ?? true
+        }
+        set {
+            withMutation(keyPath: \.makesLinkPreviews) { settings.set(newValue, forKey: Self.previewsKey) }
+            chat?.makesPreviews = newValue
+        }
+    }
+
+    /// Whether this device recognises speech on the device itself.
+    public var canTranscribe: Bool { recognizer?.available == true }
 
     /// A thread of a chat, opened over it.
     public func thread(roomId: Int64, rootKey: String) -> ThreadModel? {
@@ -117,6 +161,9 @@ public final class TalkAppModel {
     public func startCall(roomId: Int64, title: String, video: Bool, media: any CallMedia) async {
         guard let talk, call == nil else { return }
         let model = CallModel(talk: talk, media: media, roomId: roomId, title: title, video: video)
+        model.ringFor = ringFor
+        model.endsUnanswered = (try? talk.room(id: roomId))?.kind == .direct
+        model.direct = model.endsUnanswered
         call = model
         await model.start()
     }
@@ -128,6 +175,7 @@ public final class TalkAppModel {
         ringTimer?.cancel()
         let title = (try? talk.room(id: invite.roomId))?.name ?? invite.callerName
         let model = CallModel(talk: talk, media: media, roomId: invite.roomId, title: title, video: invite.video)
+        model.direct = (try? talk.room(id: invite.roomId))?.kind == .direct
         call = model
         await model.answer(callId: invite.callId)
     }

@@ -78,8 +78,9 @@ struct ChatModelTests {
         }
         // Yesterday 21:14 Ada; 21:15 me; 21:20 Ada (a new run: me between).
         // Today 09:05 me; 09:07 Ada voice and sticker (one run); 09:36 and
-        // 09:38 me (one run).
-        #expect(shape == ["[Yesterday]", "a1<>", "a2<>", "a3<>", "[Today]", "a4<>", "a5<", "a6>", "a7<", "a8>"])
+        // 09:38 me (one run); between them 09:20 to 09:22 Ada's GIF, a
+        // forwarded message and a link with its preview (one run).
+        #expect(shape == ["[Yesterday]", "a1<>", "a2<>", "a3<>", "[Today]", "a4<>", "a5<", "a6>", "a9<", "a10", "a11>", "a7<", "a8>"])
         #expect(chat.status == "online")
         #expect(chat.chat?.name == "Ada Okafor")
     }
@@ -95,7 +96,7 @@ struct ChatModelTests {
         talk.settle(roomId: 5)
         chat.reload()
         guard case .message(let settled) = chat.items.last else { return }
-        #expect(settled.message.status == .sent && settled.message.seq == 9)
+        #expect(settled.message.status == .sent && settled.message.seq == 12)
     }
 
     @Test func aReplyQuotesTheMessage() {
@@ -275,7 +276,7 @@ struct ChatModelTests {
         let direct = ChatModel(talk: samples(), roomId: 5, time: talkTime, now: { talkNow })
         let theirs = direct.items.compactMap { if case .message(let m) = $0 { m } else { nil } }
         #expect(theirs.allSatisfy { !$0.showsName && !$0.showsAvatar })
-        #expect(theirs.map(\.hasTail) == [true, true, true, true, false, true, false, true])
+        #expect(theirs.map(\.hasTail) == [true, true, true, true, false, true, false, false, true, false, true])
     }
 
     /// Messages further apart than five minutes are two runs, each with
@@ -337,7 +338,13 @@ final class FakeMedia: CallMedia {
     func connect(_ join: CallTicket, microphone: Bool, camera: Bool) async throws {
         log.append("connect \(join.callId) mic=\(microphone) cam=\(camera) key=\(join.key.count)")
     }
-    func leave() async { log.append("leave") }
+    /// LiveKit's own report as the room is left (its delegate hears the
+    /// disconnect): on for the tests of the order of a hang-up.
+    var reportsLeaving = false
+    func leave() async {
+        log.append("leave")
+        if reportsLeaving { changed?(.disconnected) }
+    }
     func setMicrophone(_ on: Bool) async { log.append("mic \(on)") }
     func setCamera(_ on: Bool) async { log.append("cam \(on)") }
     func setSpeaker(_ on: Bool) { log.append("speaker \(on)") }
@@ -463,10 +470,68 @@ struct CallModelTests {
 
     @Test func theCallEndingForEveryoneEndsIt() async {
         let media = FakeMedia()
-        let call = CallModel(talk: samples(), media: media, roomId: 5, title: "Ada", video: false)
+        media.reportsLeaving = true
+        let talk = samples()
+        let call = CallModel(talk: talk, media: media, roomId: 5, title: "Ada", video: false)
         await call.answer(callId: 77)
         await call.callChanged(callId: 77, active: false)
         #expect(call.phase == .ended && media.log.last == "leave")
+        // Over already: Hearth is not told of a hang-up, only forgotten here.
+        #expect(talk.hungUp.isEmpty && talk.left == [77])
+    }
+
+    /// A host of a group's call ends it for everyone: offered from the
+    /// plan, over at once here (no hang-up besides); never offered in a
+    /// direct chat; a refusal takes it away and the call goes on.
+    @Test func aHostEndsAGroupCallForEveryone() async {
+        let talk = samples()
+        let call = CallModel(talk: talk, media: FakeMedia(), roomId: 1, title: "Family", video: false)
+        await call.start()
+        #expect(call.mayEndForEveryone)
+        let id = call.callId
+        await call.endForEveryone()
+        #expect(call.phase == .ended && call.endedHere)
+        #expect(talk.endedForAll == [id].compactMap { $0 } && talk.hungUp.isEmpty)
+
+        let direct = CallModel(talk: samples(), media: FakeMedia(), roomId: 2, title: "Ada", video: false)
+        direct.direct = true
+        await direct.start()
+        #expect(!direct.mayEndForEveryone)
+
+        let refusing = samples()
+        refusing.mayEndCalls = false
+        let refused = CallModel(talk: refusing, media: FakeMedia(), roomId: 1, title: "Family", video: false)
+        await refused.start()
+        await refused.endForEveryone()
+        #expect(!refused.mayEndForEveryone && refused.phase != .ended)
+    }
+
+    /// Ended from elsewhere (Hearth's word, a lost connection), the screen
+    /// says so before it closes; the person's own hang-up closes at once.
+    @Test func anEndFromElsewhereIsNotThePersonsOwn() async {
+        let call = CallModel(talk: samples(), media: FakeMedia(), roomId: 2, title: "Ada", video: false)
+        await call.answer(callId: 77)
+        await call.callChanged(callId: 77, active: false)
+        #expect(call.phase == .ended && !call.endedHere)
+        let own = CallModel(talk: samples(), media: FakeMedia(), roomId: 2, title: "Ada", video: false)
+        await own.answer(callId: 78)
+        await own.hangUp()
+        #expect(own.endedHere)
+    }
+
+    /// Hanging up reaches Hearth though leaving LiveKit reports the room
+    /// gone: Maintainer's call of 2026-12-13 never told Hearth (the report,
+    /// taken for a lost connection, forgot the call first), and the other
+    /// side was left waiting for him to come back.
+    @Test func hangingUpTellsHearthFirst() async {
+        let media = FakeMedia()
+        media.reportsLeaving = true
+        let talk = samples()
+        let call = CallModel(talk: talk, media: media, roomId: 5, title: "Ada", video: false)
+        await call.answer(callId: 77)
+        await call.hangUp()
+        #expect(call.phase == .ended && media.log.last == "leave")
+        #expect(talk.hungUp == [77] && talk.left.isEmpty)
     }
 }
 

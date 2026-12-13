@@ -3,6 +3,7 @@
 // or a swipe on a bubble does.
 
 import Foundation
+import HearthCore
 import HearthKit
 import Observation
 
@@ -95,6 +96,7 @@ public final class ChatModel {
     public var draft = "" {
         didSet {
             if !draft.isEmpty && draft != oldValue { talk.typing(roomId: roomId) }
+            if draft != oldValue { followLink() }
         }
     }
     /// The message being answered (the quote over the field).
@@ -168,6 +170,7 @@ public final class ChatModel {
             let messages = try talk.messages(roomId: roomId, beforeSeq: nil, limit: limit)
             bySeq = Dictionary(messages.lazy.filter { $0.seq > 0 }.map { ($0.seq, $0) }, uniquingKeysWith: { _, newer in newer })
             items = Self.items(messages, time: time, now: now(), group: chat?.kind == .group, blocks: read.blocks)
+            readWords(messages)
             pins = try talk.pins(roomId: roomId)
             if pinShown >= pins.count { pinShown = 0 }
             // An open thread's root follows its changes (its count).
@@ -234,11 +237,65 @@ public final class ChatModel {
             return
         }
         let reply = replyingTo?.key
+        let card = linkPreview.flatMap { text.contains($0.url) ? $0 : nil }
         attempt {
-            _ = try talk.sendText(roomId: roomId, text: text, replyTo: reply)
+            if let card {
+                _ = try talk.sendText(roomId: roomId, text: text, replyTo: reply, preview: card)
+            } else {
+                _ = try talk.sendText(roomId: roomId, text: text, replyTo: reply)
+            }
             draft = ""
             replyingTo = nil
         }
+    }
+
+    // MARK: Link previews (made by this device, as Telegram's and Signal's)
+
+    /// Previews are made (the person's setting; on unless turned off).
+    @ObservationIgnored public var makesPreviews = true
+    /// The preview of the draft's link, shown over the field and sent
+    /// with the words.
+    public private(set) var linkPreview: LinkPreviewDraft?
+    /// The link whose preview the person took away (not made again).
+    @ObservationIgnored private var dismissedLink: String?
+    @ObservationIgnored private var previewing: Task<Void, Never>?
+    /// The pause after typing before the page is fetched.
+    @ObservationIgnored public var previewPause: Duration = .milliseconds(600)
+
+    /// The person took the preview away: the words go without it.
+    public func dismissPreview() {
+        dismissedLink = linkPreview?.url
+        linkPreview = nil
+        previewing?.cancel()
+    }
+
+    /// Fetches the preview of the draft's first link once typing pauses;
+    /// none when the link went or the setting is off.
+    private func followLink() {
+        let link = makesPreviews && editing == nil ? Self.firstLink(draft) : nil
+        guard link != linkPreview?.url else { return }
+        previewing?.cancel()
+        linkPreview = nil
+        guard let link, link != dismissedLink else { return }
+        previewing = Task { [weak self, talk, previewPause, draft] in
+            try? await Task.sleep(for: previewPause)
+            guard !Task.isCancelled else { return }
+            let made = try? await talk.linkPreview(text: draft)
+            guard !Task.isCancelled, let self, Self.firstLink(self.draft) == link else { return }
+            self.linkPreview = made
+        }
+    }
+
+    /// The draft's first https link as typed (the core finds the same).
+    static func firstLink(_ text: String) -> String? {
+        text.split(whereSeparator: { $0.isWhitespace || "<>\"()".contains($0) })
+            .first { $0.lowercased().hasPrefix("https://") && $0.count > 8 }
+            .map { String($0).trimmingCharacters(in: CharacterSet(charactersIn: ".,;:!?'")) }
+    }
+
+    /// Waits for the preview being made (tests).
+    public func previewSettled() async {
+        await previewing?.value
     }
 
     /// Send later's sheet open over the chat (a custom time, the list).
@@ -376,6 +433,109 @@ public final class ChatModel {
     public func sendVoice(path: String, durationMs: Int64, waveform: [UInt8]) {
         attempt { _ = try talk.sendVoice(roomId: roomId, path: path, mime: "audio/mp4", durationMs: durationMs, waveform: waveform) }
     }
+
+    // MARK: Formatting
+
+    /// A Format mark of the edit menu at the field's selection (UTF-16 units):
+    /// the draft changes, and the selection to show comes back.
+    public func format(_ mark: DraftMark, selection: Range<Int>) -> Range<Int> {
+        let (text, sel) = Drafts.apply(mark, to: draft, selection: selection)
+        draft = text
+        return sel
+    }
+
+    // MARK: Voice notes one after another (as WhatsApp plays them)
+
+    /// The voice note playing now (the chat keeps it in view).
+    public var playingVoice: String?
+
+    /// Whether this device has played a voice note (one's own count as played).
+    public func played(_ message: ChatMessage) -> Bool {
+        message.own || talk.voicePlayed(roomId: roomId, key: message.key)
+    }
+
+    /// A voice note started playing: marked played, kept in view.
+    public func voiceStarted(_ message: ChatMessage) {
+        playingVoice = message.key
+        if !message.own { talk.markVoicePlayed(roomId: roomId, key: message.key) }
+    }
+
+    /// Playing stopped (paused, or the queue ended).
+    public func voiceStopped() {
+        playingVoice = nil
+    }
+
+    /// The voice note to play after `message` (the core's rule: the next
+    /// message, if a voice note; never past one of another kind).
+    public func nextVoice(after message: ChatMessage) -> ChatMessage? {
+        let shown = items.compactMap { if case .message(let m) = $0 { m.message } else { nil } }
+        let order = shown.map { m -> TalkQueueItem in
+            if case .voice = m.body { TalkQueueItem(key: m.key, voice: true) } else { TalkQueueItem(key: m.key, voice: false) }
+        }
+        guard let key = talkNextVoice(order: order, current: message.key) else { return nil }
+        return shown.first { $0.key == key }
+    }
+
+    // MARK: Voice notes' words (on this device only)
+
+    /// The device's recognition, when it has one on the device (the
+    /// Transcribe action and the setting are offered only then).
+    @ObservationIgnored public var recognizer: (any VoiceRecognizer)?
+    /// Voice notes are transcribed as they show, without asking (the
+    /// person's setting, off unless they turned it on).
+    @ObservationIgnored public var transcribesByItself = false
+    /// The words of the voice notes transcribed, by message key.
+    public private(set) var words: [String: String] = [:]
+    /// The voice notes being transcribed now.
+    public private(set) var transcribing: Set<String> = []
+
+    /// Whether Transcribe is offered for the message.
+    public func canTranscribe(_ message: ChatMessage) -> Bool {
+        guard case .voice = message.body, recognizer?.available == true, message.seq > 0 || message.own else { return false }
+        return words[message.key] == nil && !transcribing.contains(message.key)
+    }
+
+    /// Recognises a voice note's words on this device and keeps them in
+    /// the device's cache (never sent); shown under its bubble.
+    public func transcribe(_ message: ChatMessage) async {
+        guard let recognizer, recognizer.available, case .voice = message.body,
+              !transcribing.contains(message.key) else { return }
+        transcribing.insert(message.key)
+        defer { transcribing.remove(message.key) }
+        do {
+            let file = try await talk.attachment(roomId: roomId, key: message.key)
+            let text = try await recognizer.words(of: file).trimmingCharacters(in: .whitespacesAndNewlines)
+            words[message.key] = text
+            talk.keepTranscript(roomId: roomId, key: message.key, text: text)
+        } catch {
+            self.error = CoreErrors.message(error)
+        }
+    }
+
+    /// Reads the words kept for the voice notes shown, and transcribes
+    /// the others when the setting says so (the newest first, one at a
+    /// time).
+    private func readWords(_ messages: [ChatMessage]) {
+        var waiting: [ChatMessage] = []
+        for m in messages {
+            guard case .voice = m.body, words[m.key] == nil else { continue }
+            if let kept = talk.transcript(roomId: roomId, key: m.key) {
+                words[m.key] = kept
+            } else if m.seq > 0 || m.own {
+                waiting.append(m)
+            }
+        }
+        guard transcribesByItself, recognizer?.available == true, !waiting.isEmpty, autoRun == nil else { return }
+        autoRun = Task { [weak self] in
+            for m in waiting.reversed() {
+                guard let self, !Task.isCancelled else { return }
+                if self.words[m.key] == nil { await self.transcribe(m) }
+            }
+            self?.autoRun = nil
+        }
+    }
+
+    @ObservationIgnored private var autoRun: Task<Void, Never>?
 
     /// A swipe on a bubble, or Reply in its menu.
     public func reply(to message: ChatMessage) {

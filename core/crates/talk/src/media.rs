@@ -123,7 +123,7 @@ impl Talk {
 
     /// Seals a file to the staging folder under a fresh key: the staged
     /// path, the key and the plain size.
-    fn stage(&self, src: &Path) -> Result<(String, [u8; 32], u64)> {
+    pub(crate) fn stage(&self, src: &Path) -> Result<(String, [u8; 32], u64)> {
         let size = std::fs::metadata(src).map_err(|e| Error::Local(e.to_string()))?.len();
         if size > MAX_FILE {
             return Err(Error::Local("larger than a chat takes (25 MB)".into()));
@@ -155,10 +155,20 @@ impl Talk {
     /// once, then from the cache).
     pub async fn attachment(&self, room: i64, key: &str) -> Result<String> {
         let m = self.message(room, key)?.ok_or(Error::Missing("the message"))?;
+        // A GIF names GIPHY's address, not a file of the chat.
+        if let crate::payload::Body::Gif { url, .. } = &m.body {
+            return self.gif_picture(url).await;
+        }
         let media = m.body.media().ok_or(Error::Missing("a file"))?.clone();
         if let Some(sticker) = media.pack_sticker {
             return self.pack_sticker(sticker).await;
         }
+        self.open_media(room, &media).await
+    }
+
+    /// A sealed attachment of the room opened to a plain file in the
+    /// cache (fetched and opened once; later from the cache).
+    pub(crate) async fn open_media(&self, room: i64, media: &crate::payload::Media) -> Result<String> {
         let plain = self.dir.join("cache").join(format!("{room}-{}{}", media.id, extension(&media.mime, &media.name)));
         if plain.exists() {
             let caf = plain.with_extension("caf");
@@ -188,7 +198,7 @@ impl Talk {
     /// A pack's sticker as a plain WebP file: the server keeps the
     /// pack's pictures once for everybody, so it is fetched as it is (no
     /// file key) and kept once per sticker, whichever chat shows it.
-    async fn pack_sticker(&self, sticker: i64) -> Result<String> {
+    pub(crate) async fn pack_sticker(&self, sticker: i64) -> Result<String> {
         let plain = self.dir.join("cache").join(format!("sticker-{sticker}.webp"));
         if plain.exists() {
             return Ok(plain.to_string_lossy().into_owned());
@@ -243,6 +253,10 @@ pub(crate) fn set_id(p: &mut Payload, id: i64) {
     }
     if let Some(v) = p.voice.as_mut() {
         v.id = id;
+    }
+    // A text's link preview carries its picture (the send's only file).
+    if let Some(pic) = p.preview.as_mut().and_then(|v| v.pic.as_mut()) {
+        pic.id = id;
     }
 }
 

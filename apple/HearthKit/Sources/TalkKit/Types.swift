@@ -343,13 +343,18 @@ public struct ChatMessage: Sendable, Equatable, Identifiable {
     public let threadUnread: UInt32
     /// Pinned in the chat, for everyone in it.
     public let pinned: Bool
+    /// The card of its link, as the sender's device made it.
+    public let preview: LinkCard?
+    /// Forwarded from whoever wrote it first.
+    public let forwardedFrom: String?
 
     public var id: String { key }
 
     public init(key: String, seq: Int64, roomId: Int64, senderId: Int64, senderName: String, own: Bool, bot: Bool = false,
                 guest: Bool = false, refused: Bool = false, sentAtMs: Int64, body: MessageBody, replyTo: Quote? = nil, reactions: [Reaction] = [],
                 status: MessageStatus = .sent, edited: Bool = false, canDeleteForEveryone: Bool = false,
-                replies: UInt32 = 0, threadUnread: UInt32 = 0, pinned: Bool = false) {
+                replies: UInt32 = 0, threadUnread: UInt32 = 0, pinned: Bool = false, preview: LinkCard? = nil,
+                forwardedFrom: String? = nil) {
         self.key = key
         self.seq = seq
         self.roomId = roomId
@@ -369,6 +374,8 @@ public struct ChatMessage: Sendable, Equatable, Identifiable {
         self.replies = replies
         self.threadUnread = threadUnread
         self.pinned = pinned
+        self.preview = preview
+        self.forwardedFrom = forwardedFrom
     }
 
     /// The same message with other reactions, status or body (the sample
@@ -379,7 +386,7 @@ public struct ChatMessage: Sendable, Equatable, Identifiable {
                     bot: bot, guest: guest, refused: refused, sentAtMs: sentAtMs, body: body ?? self.body, replyTo: replyTo,
                     reactions: reactions ?? self.reactions, status: status ?? self.status, edited: edited ?? self.edited,
                     canDeleteForEveryone: canDeleteForEveryone, replies: replies ?? self.replies, threadUnread: threadUnread,
-                    pinned: pinned ?? self.pinned)
+                    pinned: pinned ?? self.pinned, preview: preview, forwardedFrom: forwardedFrom)
     }
 
     /// One line of what the message says, for a quote, the pinned bar or
@@ -416,16 +423,20 @@ public enum KeyState: Sendable, Equatable {
 
 /// A call's breakout rooms as this device follows them (Hearth's
 /// breakouts.go): open or not, the room this person belongs in (0: the
-/// main room), and when the host's timer brings everyone back.
+/// main room), and when the host's timer brings everyone back; `host`:
+/// this person hosts the call (its starter or a group's owner) and may end
+/// it for everyone.
 public struct CallBreakouts: Sendable, Equatable {
     public let open: Bool
     public let room: UInt32
     public let endsAt: Date?
+    public let host: Bool
 
-    public init(open: Bool, room: UInt32, endsAt: Date?) {
+    public init(open: Bool, room: UInt32, endsAt: Date?, host: Bool = false) {
         self.open = open
         self.room = room
         self.endsAt = endsAt
+        self.host = host
     }
 
     /// Never split.
@@ -540,4 +551,40 @@ public struct ChatMember: Sendable, Equatable, Identifiable {
 /// Which of a chat's media its details list.
 public enum ChatMediaKind: Sendable, Equatable, CaseIterable {
     case media, file, voice
+}
+
+/// A message's link card: what the sender's device read of the page.
+public struct LinkCard: Sendable, Equatable {
+    public let url: String
+    public let title: String
+    public let text: String
+    public let site: String
+    /// It has a picture (``TalkService/previewPicture(roomId:key:)``).
+    public let hasPicture: Bool
+
+    public init(url: String, title: String, text: String, site: String, hasPicture: Bool) {
+        self.url = url
+        self.title = title
+        self.text = text
+        self.site = site
+        self.hasPicture = hasPicture
+    }
+}
+
+/// A link's preview made on this device while the message is written.
+public struct LinkPreviewDraft: Sendable, Equatable {
+    public let url: String
+    public let title: String
+    public let text: String
+    public let site: String
+    /// Its picture in the cache, if the page had one that could be taken.
+    public let picture: String?
+
+    public init(url: String, title: String, text: String, site: String, picture: String?) {
+        self.url = url
+        self.title = title
+        self.text = text
+        self.site = site
+        self.picture = picture
+    }
 }

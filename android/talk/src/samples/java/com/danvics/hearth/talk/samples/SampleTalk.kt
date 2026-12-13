@@ -1,6 +1,13 @@
 package com.danvics.hearth.talk.samples
 
 import com.danvics.hearth.talk.model.Body
+import com.danvics.hearth.talk.model.Comic
+import com.danvics.hearth.talk.model.GifItem
+import com.danvics.hearth.talk.model.LinkCard
+import com.danvics.hearth.talk.model.LinkPreviewDraft
+import com.danvics.hearth.talk.model.PickerSticker
+import com.danvics.hearth.talk.model.StickerPack
+import com.danvics.hearth.talk.model.StickerPicker
 import com.danvics.hearth.talk.model.Later
 import com.danvics.hearth.talk.model.Call
 import com.danvics.hearth.talk.model.CallBreakouts
@@ -189,6 +196,8 @@ class SampleTalk(
 
     override suspend fun attachment(roomId: Long, key: String): String {
         val m = messages[roomId]?.firstOrNull { it.key == key } ?: error("no message $key")
+        // A GIF names GIPHY's address, as the core opens it.
+        (m.body as? Body.Gif)?.let { return gifPicture(it.url) }
         return attachments[m.key]?.let { if (it.startsWith("/")) it else files(it) } ?: error("no attachment for $key")
     }
 
@@ -196,6 +205,57 @@ class SampleTalk(
     override fun typing(roomId: Long) = Unit
     override suspend fun setPinned(roomId: Long, on: Boolean) = update(roomId) { it.copy(pinned = on) }
     override suspend fun setMuted(roomId: Long, on: Boolean) = update(roomId) { it.copy(muted = on) }
+
+    // --- The composer's picker, link previews and voice notes' words ---------
+
+    private var recentStickers = listOf<PickerSticker>()
+    private val transcripts = HashMap<String, String>()
+
+    override suspend fun stickerPicker() = StickerPicker(SAMPLE_PACKS, recentStickers, gifs = true)
+    override suspend fun stickerPicture(sticker: PickerSticker, still: Boolean) =
+        files(stickerSample(sticker.stickerId)) ?: error("no sample")
+    override suspend fun sendSticker(roomId: Long, sticker: PickerSticker): Message {
+        recentStickers = listOf(sticker) + recentStickers.filter { it.id != sticker.id }
+        return add(roomId, Body.Sticker(Media(sticker.mime, "sticker", 0, sticker.width, sticker.height)), null, stickerSample(sticker.stickerId))
+    }
+    override fun searchStickers(packs: List<StickerPack>, query: String): List<PickerSticker> {
+        val q = query.trim().lowercase()
+        return packs.flatMap { p ->
+            p.stickers.filter { s ->
+                q.isEmpty() || p.title.lowercase().contains(q) || s.emoji.lowercase().contains(q) ||
+                    EMOJI_NAMES[s.emoji].orEmpty().lowercase().split(' ').any { it.startsWith(q) }
+            }
+        }
+    }
+    override suspend fun gifSearch(stickers: Boolean, query: String) =
+        SAMPLE_GIFS.filter { query.isBlank() || it.title.contains(query.trim(), ignoreCase = true) }
+    override suspend fun gifPicture(url: String) = files(if ("sample-bars" in url) "gif_bars.webp" else "gif_ball.webp") ?: error("no sample")
+    override fun sendGif(roomId: Long, gif: GifItem) = add(roomId, Body.Gif(gif.webp, gif.width, gif.height, gif.title), null)
+    override suspend fun xkcd(query: String) =
+        SAMPLE_COMICS.filter { it.num.toString() == query.trim() || it.title.contains(query.trim(), ignoreCase = true) }
+    override suspend fun sendXkcd(roomId: Long, comic: Comic) =
+        add(roomId, Body.Xkcd(Media("image/png", "comic", 0, 740, 400), comic.num.toInt(), comic.title, comic.alt), null, "scene_city")
+    /** Any https link previews as the hike's page. */
+    override suspend fun linkPreview(text: String): LinkPreviewDraft? {
+        val url = text.split(' ').firstOrNull { it.startsWith("https://") } ?: return null
+        return LinkPreviewDraft(url, "Kinder Scout", "The Peak District's highest point, 636 m, a moorland plateau.", "Wikipedia", files("scene_mountains"))
+    }
+    override fun sendText(roomId: Long, text: String, replyTo: String?, preview: LinkPreviewDraft): Message {
+        val m = add(roomId, Body.Text(text), quoteOf(roomId, replyTo))
+        val card = m.copy(preview = LinkCard(preview.url, preview.title, preview.text, preview.site, preview.picture != null))
+        change(roomId, m.key) { card }
+        return card
+    }
+    override suspend fun previewPicture(roomId: Long, key: String) = files("scene_mountains") ?: error("no sample")
+    private val played = HashSet<String>()
+    override fun voicePlayed(roomId: Long, key: String) = "$roomId/$key" in played
+    override fun markVoicePlayed(roomId: Long, key: String) {
+        played += "$roomId/$key"
+    }
+    override fun transcript(roomId: Long, key: String) = transcripts["$roomId/$key"]
+    override fun keepTranscript(roomId: Long, key: String, text: String) {
+        transcripts["$roomId/$key"] = text
+    }
 
     override fun me() = ME
     override suspend fun members(roomId: Long): List<Member> {
@@ -276,8 +336,19 @@ class SampleTalk(
      *  split): the UI tests' launch sets it (Samples.BREAKOUT), and tests. */
     var breakoutRoom = 0
 
+    /** Whether Hearth lets this person end a sample call for everyone (a
+     *  sample call's person hosts it, as its starter would). */
+    var mayEndCalls = true
+
     override suspend fun breakouts(roomId: Long, callId: Long) =
-        if (breakoutRoom == 0) CallBreakouts.None else CallBreakouts(true, breakoutRoom, System.currentTimeMillis() + 300_000)
+        if (breakoutRoom == 0) CallBreakouts(false, 0, null, host = mayEndCalls)
+        else CallBreakouts(true, breakoutRoom, System.currentTimeMillis() + 300_000, host = mayEndCalls)
+
+    override suspend fun endCall(roomId: Long, callId: Long): Boolean {
+        if (!mayEndCalls) return false
+        leftCall(callId)
+        return true
+    }
 
     override suspend fun breakoutJoin(roomId: Long, callId: Long, room: Int) = "$SAMPLE_CALL_URL-r$room" to "sample"
 
@@ -285,7 +356,7 @@ class SampleTalk(
         rooms.values.firstOrNull { it.call?.id == callId }?.let { r -> update(r.id) { it.copy(call = null) } }
     }
 
-    override fun hangUpCall(callId: Long) = leftCall(callId)
+    override suspend fun hangUpCall(callId: Long) = leftCall(callId)
 
     /** Someone calls (the call flows' incoming call). */
     fun ring(roomId: Long, video: Boolean) {
@@ -421,7 +492,29 @@ class SampleTalk(
             msg(today, 9, 36, true, Body.Text("I’ll bring the cool box")),
             msg(today, 9, 38, true, Body.Text("See you at 6 then"), status = Status.Sent),
         )
+        // A GIF, a message forwarded from elsewhere and a link with the
+        // preview its sender's device made, after the sticker.
+        messages[2]!!.addAll(6, listOf(
+            Message("ada-gif", 201, 2, ADA.userId, ADA.name, false, false, at(today, 9, 20),
+                Body.Gif("https://media.giphy.com/media/sample-ball/200.webp", 270, 200, "Bouncing ball"), null, emptyList(), Status.Read, false, false),
+            Message("ada-fwd", 202, 2, ADA.userId, ADA.name, false, false, at(today, 9, 21),
+                Body.Text("Edale car park fills by 9:30 on Saturdays."), null, emptyList(), Status.Read, false, false, forwardedFrom = "Peak Rangers"),
+            Message("ada-link", 203, 2, ADA.userId, ADA.name, false, false, at(today, 9, 22),
+                Body.Text("https://en.wikipedia.org/wiki/Kinder_Scout"), null, emptyList(), Status.Read, false, false,
+                preview = LinkCard("https://en.wikipedia.org/wiki/Kinder_Scout", "Kinder Scout",
+                    "The Peak District's highest point, 636 m, a moorland plateau.", "Wikipedia", hasPicture = true)),
+        ))
+        // Grace's two voice notes back to back: a run that plays on.
+        messages[4] = mutableListOf(
+            Message("grace-1", 1, 4, PEOPLE[1].userId, PEOPLE[1].name, false, false, at(today, 8, 54),
+                Body.Voice(Media("audio/mp4", "voice.m4a", 0, 0, 0), 2_000, WAVEFORM), null, emptyList(), Status.Read, false, false),
+            Message("grace-2", 2, 4, PEOPLE[1].userId, PEOPLE[1].name, false, false, at(today, 8, 55),
+                Body.Voice(Media("audio/mp4", "voice.m4a", 0, 0, 0), 2_000, WAVEFORM), null, emptyList(), Status.Read, false, false),
+        )
+        attachments["grace-1"] = "voice_sample.wav"
+        attachments["grace-2"] = "voice_sample.wav"
         attachments["ada-103"] = "scene_sunset"
+        attachments["ada-105"] = "voice_sample.wav"
         attachments["ada-106"] = "sticker_sun"
 
         // The Design team's chat holds links as people send them (a short
@@ -505,6 +598,33 @@ class SampleTalk(
     }
 
     companion object {
+        /** The sample picker: a pack of the samples' stickers (the wave
+         *  moves) and an admin's pack of one; GIFs on with two moving ones. */
+        val SAMPLE_PACKS = listOf(
+            StickerPack(12, "Sunny days", listOf(
+                PickerSticker(301, 12, "☀️", 384, 384, mime = "image/png"),
+                PickerSticker(302, 12, "👋", animated = true),
+                PickerSticker(303, 12, "❤️"),
+            )),
+            StickerPack(5, "Team", listOf(PickerSticker(9, 5, "Love", sealed = true))),
+        )
+        val SAMPLE_GIFS = listOf(
+            GifItem("gif", "sample-bars", "Dancing bars", "https://media.giphy.com/media/sample-bars/200.webp", 356, 200, "",
+                "https://media.giphy.com/media/sample-bars/100.webp"),
+            GifItem("gif", "sample-ball", "Bouncing ball", "https://media.giphy.com/media/sample-ball/200.webp", 270, 200, "",
+                "https://media.giphy.com/media/sample-ball/100.webp"),
+        )
+        val SAMPLE_COMICS = listOf(Comic(1, "Sample comic", "A comic of the samples"), Comic(2, "Another sample", "Its alt text"))
+        /** The samples' emoji in words, as the system's names give them. */
+        val EMOJI_NAMES = mapOf("☀️" to "BLACK SUN WITH RAYS", "👋" to "WAVING HAND SIGN", "❤️" to "HEAVY BLACK HEART")
+
+        /** A sample sticker's picture file. */
+        fun stickerSample(id: Long) = when (id) {
+            302L -> "sticker_wave.webp"
+            303L, 9L -> "sticker_heart.webp"
+            else -> "sticker_sun"
+        }
+
         /** The person signed in. */
         const val ME = 1L
         /** The group that holds one of everything a chat draws. */

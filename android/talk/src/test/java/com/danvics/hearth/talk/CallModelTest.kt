@@ -81,8 +81,14 @@ class CallModelTest {
     @Test fun a_call_connects_switches_and_hangs_up() {
         val engine = Recorder()
         var clock = 1_000L
-        val m = CallModel(Samples.talk(), engine, 2, "Ada Okafor", video = true, callId = null) { clock }
-        assertTrue(m.ui.value.phase is CallPhase.Live)
+        val m = CallModel(Samples.talk(), engine, 2, "Ada Okafor", video = true, callId = null, clock = { clock })
+        assertEquals("nobody in yet: Calling, and it rings", CallPhase.Calling, m.ui.value.phase)
+        assertTrue(m.ui.value.ringing)
+        engine.people.value = listOf(CallPerson("ada", "Ada Okafor", video = true))
+        assertEquals(CallPhase.Live(1_000), m.ui.value.phase)
+        assertFalse("answered: the ring stops", m.ui.value.ringing)
+        engine.people.value = emptyList()
+        assertFalse("they left: it does not ring again", m.ui.value.ringing)
         assertEquals(32, engine.joined?.key?.size)
         m.toggleMicrophone()
         assertFalse(m.ui.value.microphone)
@@ -100,7 +106,7 @@ class CallModelTest {
     private class Told(private val talk: TalkService) : TalkService by talk {
         val said = ArrayList<String>()
         override fun leftCall(callId: Long) { said += "left"; talk.leftCall(callId) }
-        override fun hangUpCall(callId: Long) { said += "hung up"; talk.hangUpCall(callId) }
+        override suspend fun hangUpCall(callId: Long) { said += "hung up"; talk.hangUpCall(callId) }
     }
 
     @Test fun hanging_up_tells_hearth_and_a_lost_call_only_ends_here() {
@@ -117,11 +123,48 @@ class CallModelTest {
         val lostTold = Told(Samples.talk())
         val engine = Recorder()
         val lost = CallModel(lostTold, engine, 2, "Ada Okafor", video = false, callId = null)
-        assertTrue(lost.ui.value.phase is CallPhase.Live)
+        assertTrue(lost.ui.value.phase is CallPhase.Calling)
         engine.onLost()
         assertEquals(CallPhase.Ended(null), lost.ui.value.phase)
         assertEquals(listOf("left"), lostTold.said)
         assertEquals("leave", engine.asked.last())
+    }
+
+    /** A host of a group's call ends it for everyone: offered from the
+     *  plan, over at once here; never offered in a direct chat (hanging
+     *  up ends that for both); a refusal takes it away and the call goes on. */
+    @Test fun a_host_ends_a_group_call_for_everyone() {
+        val told = Told(Samples.talk())
+        val m = CallModel(told, Recorder(), 1, "Family", video = false, callId = null)
+        assertTrue(m.ui.value.mayEndForEveryone)
+        m.endForEveryone()
+        assertEquals(CallPhase.Ended(null), m.ui.value.phase)
+        assertTrue("closes at once", m.ui.value.endedHere)
+        assertFalse("no hang-up besides", "hung up" in told.said)
+
+        val direct = CallModel(Samples.talk(), Recorder(), 2, "Ada Okafor", video = false, callId = null, direct = true)
+        assertFalse(direct.ui.value.mayEndForEveryone)
+        direct.hangUp()
+
+        val refusing = Samples.talk()
+        val refused = CallModel(refusing, Recorder(), 1, "Family", video = false, callId = null)
+        refusing.mayEndCalls = false
+        refused.endForEveryone()
+        assertFalse(refused.ui.value.mayEndForEveryone)
+        assertEquals(CallPhase.Calling, refused.ui.value.phase)
+        refused.hangUp()
+    }
+
+    /** Ended by someone else, the screen says so before it closes; the
+     *  person's own hang-up closes it at once. */
+    @Test fun an_end_from_elsewhere_is_not_the_persons_own() {
+        val m = CallModel(Samples.talk(), Recorder(), 2, "Ada Okafor", video = false, callId = null)
+        m.hangUp()
+        assertTrue(m.ui.value.endedHere)
+        val engine = Recorder()
+        val lost = CallModel(Samples.talk(), engine, 2, "Ada Okafor", video = false, callId = null)
+        engine.onLost()
+        assertFalse(lost.ui.value.endedHere)
     }
 
     @Test fun a_failed_connect_ends_with_its_reason() {
@@ -132,7 +175,7 @@ class CallModelTest {
     @Test fun reconnecting_is_said_while_nothing_arrives_and_while_livekit_mends() {
         val engine = Recorder()
         var clock = 0L
-        val m = CallModel(Samples.talk(), engine, 2, "Ada Okafor", video = false, callId = null) { clock }
+        val m = CallModel(Samples.talk(), engine, 2, "Ada Okafor", video = false, callId = null, clock = { clock })
         suspend fun at(ms: Long, bytes: Long?) {
             clock = ms
             engine.bytes = bytes
@@ -179,6 +222,34 @@ class CallModelTest {
         // rest keep their places, the newcomer at the end.
         engine.people.value = engine.people.value.map { it.copy(speaking = false) }.filter { it.id != "p3" } + CallPerson("p6", "P6", video = true)
         assertEquals(listOf("p5", "p2", "p4", "p1", "p6"), m.ui.value.people.map { it.id })
+    }
+
+    @Test fun an_answered_call_never_rings_here() {
+        val m = CallModel(Samples.talk(), Recorder(), 2, "Ada Okafor", video = false, callId = 77)
+        assertEquals(CallPhase.Calling, m.ui.value.phase)
+        assertFalse(m.ui.value.ringing)
+    }
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    @Test fun a_direct_call_rings_out_and_ends_a_groups_stays_open() {
+        val direct = CallModel(Samples.talk(), Recorder(), 2, "Ada Okafor", video = false, callId = null, endsUnanswered = true, ringForMs = 1_000)
+        val group = CallModel(Samples.talk(), Recorder(), 1, "Family", video = false, callId = null, ringForMs = 1_000)
+        assertTrue(direct.ui.value.ringing && group.ui.value.ringing)
+        main.dispatcher.scheduler.advanceTimeBy(1_001)
+        main.dispatcher.scheduler.runCurrent()
+        assertEquals(CallPhase.Ended(CallModel.NO_ANSWER), direct.ui.value.phase)
+        assertFalse(direct.ui.value.ringing)
+        assertEquals("the tone stops; the call stays for whoever comes", CallPhase.Calling, group.ui.value.phase)
+        assertFalse(group.ui.value.ringing)
+        group.hangUp()
+    }
+
+    @Test fun declining_or_ending_stops_the_ring() {
+        val talk = Samples.talk()
+        val m = CallModel(talk, Recorder(), 2, "Ada Okafor", video = false, callId = null)
+        assertTrue(m.ui.value.ringing)
+        m.hangUp()
+        assertFalse(m.ui.value.ringing)
     }
 
     @Test fun durations() {

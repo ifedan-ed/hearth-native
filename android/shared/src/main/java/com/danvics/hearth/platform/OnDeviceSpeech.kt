@@ -1,0 +1,198 @@
+package com.danvics.hearth.platform
+
+import android.content.Context
+import android.content.Intent
+import android.media.AudioFormat
+import android.media.MediaCodec
+import android.media.MediaExtractor
+import android.media.MediaFormat
+import android.os.Build
+import android.os.Bundle
+import android.os.ParcelFileDescriptor
+import android.speech.RecognitionListener
+import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
+import androidx.annotation.ChecksSdkIntAtLeast
+import androidx.annotation.RequiresApi
+import java.io.File
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import kotlin.coroutines.resume
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+
+/**
+ * The system's on-device speech recognition (Android 13 and later, where
+ * the phone has an on-device recogniser: its audio-source extras read a
+ * file's samples), for Hearth's Quick capture and Hearth Talk's voice
+ * notes. Nothing leaves the device. A recording of any kind the platform
+ * decodes (AAC in MP4, the web's WebM voice notes, WAV) is decoded here to
+ * 16 kHz mono 16-bit PCM, the shape the recogniser reads. Answers the
+ * words, or "" where the phone cannot transcribe on the device.
+ */
+object OnDeviceSpeech {
+    /** The rate the recogniser is given. */
+    const val RATE = 16_000
+
+    /** Whether this phone transcribes on the device. */
+    @ChecksSdkIntAtLeast(api = Build.VERSION_CODES.TIRAMISU)
+    fun available(context: Context): Boolean =
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && SpeechRecognizer.isOnDeviceRecognitionAvailable(context)
+
+    /** [audio]'s words: decoded to PCM beside it, recognised, the PCM removed. */
+    suspend fun words(context: Context, audio: File): String {
+        if (!available(context)) return ""
+        val pcm = File(context.cacheDir, "speech-${System.nanoTime()}.pcm")
+        try {
+            withContext(Dispatchers.IO) { decodeToPcm(audio, pcm) }
+            return withTimeoutOrNull(LIMIT_MS) { recognise(context, pcm) }.orEmpty()
+        } finally {
+            pcm.delete()
+        }
+    }
+
+    /**
+     * Decodes the first audio track of [src] into [dest] as 16 kHz mono
+     * 16-bit little-endian PCM: the platform's decoder, its channels mixed
+     * down and its rate brought to 16 kHz by linear interpolation (speech
+     * needs no better). A WAV's samples are taken as they are.
+     */
+    fun decodeToPcm(src: File, dest: File) {
+        val ex = MediaExtractor()
+        ex.setDataSource(src.path)
+        val track = (0 until ex.trackCount).firstOrNull { ex.getTrackFormat(it).getString(MediaFormat.KEY_MIME)?.startsWith("audio/") == true }
+            ?: error("no sound in ${src.name}")
+        ex.selectTrack(track)
+        val format = ex.getTrackFormat(track)
+        val codec = MediaCodec.createDecoderByType(format.getString(MediaFormat.KEY_MIME)!!)
+        codec.configure(format, null, null, 0)
+        codec.start()
+        var rate = format.getInteger(MediaFormat.KEY_SAMPLE_RATE)
+        var channels = format.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
+        val out = dest.outputStream().buffered()
+        val resampler = Resampler(RATE)
+        val info = MediaCodec.BufferInfo()
+        var inputDone = false
+        try {
+            while (true) {
+                if (!inputDone) {
+                    val i = codec.dequeueInputBuffer(10_000)
+                    if (i >= 0) {
+                        val n = ex.readSampleData(codec.getInputBuffer(i)!!, 0)
+                        if (n < 0) {
+                            codec.queueInputBuffer(i, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                            inputDone = true
+                        } else {
+                            codec.queueInputBuffer(i, 0, n, ex.sampleTime, 0)
+                            ex.advance()
+                        }
+                    }
+                }
+                val o = codec.dequeueOutputBuffer(info, 10_000)
+                when {
+                    o == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
+                        rate = codec.outputFormat.getInteger(MediaFormat.KEY_SAMPLE_RATE)
+                        channels = codec.outputFormat.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
+                    }
+                    o >= 0 -> {
+                        val buf = codec.getOutputBuffer(o)!!.order(ByteOrder.LITTLE_ENDIAN)
+                        buf.position(info.offset)
+                        buf.limit(info.offset + info.size)
+                        val shorts = buf.asShortBuffer()
+                        val frames = shorts.remaining() / channels
+                        val mono = ShortArray(frames) { f ->
+                            var sum = 0
+                            for (ch in 0 until channels) sum += shorts.get(f * channels + ch)
+                            (sum / channels).toShort()
+                        }
+                        out.write(resampler.feed(mono, rate))
+                        codec.releaseOutputBuffer(o, false)
+                        if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) break
+                    }
+                }
+            }
+        } finally {
+            out.close()
+            codec.stop()
+            codec.release()
+            ex.release()
+        }
+    }
+
+    /** Linear resampling to [target] Hz across successive blocks. */
+    class Resampler(private val target: Int) {
+        private var pos = 0.0
+        private var last: Short = 0
+
+        /** [mono] at [rate] Hz as little-endian 16-bit samples at the target rate. */
+        fun feed(mono: ShortArray, rate: Int): ByteArray {
+            if (mono.isEmpty()) return ByteArray(0)
+            val step = rate.toDouble() / target
+            val out = ByteBuffer.allocate(((mono.size / step) + 2).toInt() * 2).order(ByteOrder.LITTLE_ENDIAN)
+            // Sample -1 is the previous block's last, so the blocks join.
+            while (pos < mono.size - 1) {
+                val i = kotlin.math.floor(pos).toInt()
+                val frac = pos - i
+                val a = if (i < 0) last.toInt() else mono[i].toInt()
+                val b = mono[i + 1].toInt()
+                out.putShort((a + (b - a) * frac).toInt().toShort())
+                pos += step
+            }
+            pos -= mono.size
+            last = mono.last()
+            return out.array().copyOf(out.position())
+        }
+    }
+
+    // Reached only through [available]: the audio-source extras are Android 13.
+    @RequiresApi(Build.VERSION_CODES.TIRAMISU)
+    private suspend fun recognise(context: Context, pcm: File): String = withContext(Dispatchers.Main) {
+        suspendCancellableCoroutine { done ->
+            val words = StringBuilder()
+            val source = ParcelFileDescriptor.open(pcm, ParcelFileDescriptor.MODE_READ_ONLY)
+            val recogniser = SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
+            var ended = false
+            fun finish() {
+                if (ended) return
+                ended = true
+                recogniser.destroy()
+                source.close()
+                if (done.isActive) done.resume(words.toString().trim())
+            }
+            recogniser.setRecognitionListener(object : RecognitionListener {
+                override fun onSegmentResults(segment: Bundle) {
+                    segment.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.let { words.append(it).append(' ') }
+                }
+                override fun onResults(results: Bundle) {
+                    results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.let { words.append(it) }
+                    finish()
+                }
+                override fun onEndOfSegmentedSession() = finish()
+                override fun onError(error: Int) = finish()
+                override fun onReadyForSpeech(params: Bundle?) {}
+                override fun onBeginningOfSpeech() {}
+                override fun onRmsChanged(rmsdB: Float) {}
+                override fun onBufferReceived(buffer: ByteArray?) {}
+                override fun onEndOfSpeech() {}
+                override fun onPartialResults(partialResults: Bundle?) {}
+                override fun onEvent(eventType: Int, params: Bundle?) {}
+            })
+            val ask = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                .putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE, source)
+                .putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_CHANNEL_COUNT, 1)
+                .putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_ENCODING, AudioFormat.ENCODING_PCM_16BIT)
+                .putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_SAMPLING_RATE, RATE)
+                // The whole recording, pause after pause, not only its
+                // first sentence.
+                .putExtra(RecognizerIntent.EXTRA_SEGMENTED_SESSION, RecognizerIntent.EXTRA_AUDIO_SOURCE)
+            recogniser.startListening(ask)
+            done.invokeOnCancellation { finish() }
+        }
+    }
+
+    /** The longest a transcription may take before it gives up. */
+    private const val LIMIT_MS = 60_000L
+}
