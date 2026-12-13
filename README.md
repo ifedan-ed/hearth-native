@@ -20,9 +20,10 @@ Self-hosters: full documentation at https://docs.hearthsuite.cloud
   the bell's notifications, and your contacts and calendars in the
   phone's own apps.
 - Hearth Talk for iPhone, iPad and Android: encrypted and standard chats
-  with Markdown, threads, pins, voice messages and stickers; calls shown
-  as the phone's own calls, group calls, breakout rooms and the call's
-  whiteboard; meetings by their link.
+  with Markdown, threads, pins, stickers, GIFs and link previews; voice
+  messages that lock while recording, play in a row and can be
+  transcribed on the device; calls shown as the phone's own calls, group
+  calls, breakout rooms and the call's whiteboard; meetings by their link.
 - One Rust core under every app: each platform draws natively, and
   sign-in, sync, the offline store and encryption behave the same
   everywhere.
