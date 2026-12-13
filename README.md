@@ -44,7 +44,7 @@ release builds run through `fastlane/` on GitHub's runners.
 
 - [Development](docs/development.md): the layout, the core's crates, the
   design tokens, building and testing, the live walk
-- [The Android apps](docs/android.md) and [the Apple apps](docs/apple.md)
+- [The Android apps](android/README.md) and [the Apple apps](apple/README.md)
 - [Release builds](docs/release.md)
 - [Design notes](docs/design.md); the working rules are in AGENTS.md
 - [Phone apps](https://docs.hearthsuite.cloud/user/phone-apps.html) in

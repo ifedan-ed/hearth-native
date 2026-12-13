@@ -1,7 +1,8 @@
 # The Android apps
 
 Hearth and Hearth Talk for Android: what each screen does and how it is
-built and tested. Moved here from the README on 2026-12-13.
+built and tested, beside their code (moved from the README on
+2026-12-13).
 
 ## The Android app
 
