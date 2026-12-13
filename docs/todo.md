@@ -10,6 +10,11 @@ at its test in apple/HearthUITests/HearthUITests.swift). From runs
 48932309839 (Mac), 48978095801 and 48985829082 (iPad), 48992778004
 (iPhone).
 
+- HearthKit on macOS (GitHub's quick job, run 49091420835):
+  StandinTests aWipedDeviceRunsTheWipeAndSignsOut read the wipe's flag
+  false once after the account was gone (suspected: the wipe closure
+  runs after `account` turns nil); it held the branch's Talk jobs back
+  until the job was run again. Marked "Known problem" at the test.
 - Talk on iPad (run 49051639321, Talk 13's branch): testReplyAndCancel
   "the keyboard is lowered" in three of four modes while the screenshot
   shows no keyboard (keyboardShown() suspected of counting the keyboard
