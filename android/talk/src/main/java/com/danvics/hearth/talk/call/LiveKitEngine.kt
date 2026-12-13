@@ -7,6 +7,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.AndroidView
+import com.danvics.hearth.talk.BuildConfig
 import com.danvics.hearth.talk.model.CallJoin
 import io.livekit.android.LiveKit
 import io.livekit.android.LiveKitOverrides
@@ -189,14 +190,27 @@ class LiveKitEngine(context: Context) : CallEngine, CallVideo {
         if (others.isEmpty()) return null
         val sending = others.any { p -> p.trackPublications.values.any { it.subscribed && !it.muted } }
         if (!sending && !room.localParticipant.isMicrophoneEnabled) return null
-        suspend fun bytesOf(get: (livekit.org.webrtc.RTCStatsCollectorCallback) -> Unit): Long =
+        suspend fun report(get: (livekit.org.webrtc.RTCStatsCollectorCallback) -> Unit) =
             withTimeoutOrNull(1_000) {
                 suspendCancellableCoroutine<RTCStatsReport> { c -> get { r -> if (c.isActive) c.resume(r) } }
-            }?.statsMap?.values?.sumOf { s ->
-                if (s.type == "transport" || s.type == "inbound-rtp") (s.members["bytesReceived"] as? Number)?.toLong() ?: 0L else 0L
-            } ?: 0L
-        return bytesOf(room::getSubscriberRTCStats) + bytesOf(room::getPublisherRTCStats)
+            }?.statsMap?.values.orEmpty()
+        fun bytes(s: livekit.org.webrtc.RTCStats) = (s.members["bytesReceived"] as? Number)?.toLong() ?: 0L
+        val subscriber = report(room::getSubscriberRTCStats)
+        val publisher = report(room::getPublisherRTCStats)
+        if (BuildConfig.DEBUG && samples++ % 20 == 0) {
+            // Debug builds only: the others' sound received so far and what
+            // this phone sent, every ten seconds, for the live call check
+            // (LiveTalkCall reads them from the log).
+            val heard = subscriber.filter { it.type == "inbound-rtp" && it.members["kind"] == "audio" }.sumOf(::bytes)
+            val sent = publisher.filter { it.type == "outbound-rtp" && it.members["kind"] == "audio" }
+                .sumOf { (it.members["bytesSent"] as? Number)?.toLong() ?: 0L }
+            android.util.Log.d("HearthCall", "audio in=$heard out=$sent")
+        }
+        return (subscriber + publisher).sumOf { s -> if (s.type == "transport" || s.type == "inbound-rtp") bytes(s) else 0L }
     }
+
+    /** The samples taken, for the debug builds' audio line. */
+    private var samples = 0
 
     private suspend fun setCameraNow(on: Boolean) {
         cameraOn = on
