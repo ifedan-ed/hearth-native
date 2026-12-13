@@ -113,7 +113,11 @@ class LiveKitEngine(context: Context) : CallEngine, CallVideo {
         scope.launch {
             room.events.collect { e ->
                 when (e) {
-                    is RoomEvent.TrackSubscribed, is RoomEvent.TrackUnsubscribed, is RoomEvent.ParticipantDisconnected,
+                    is RoomEvent.TrackUnsubscribed -> {
+                        dropCryptor(e.track, e.publications, e.participant)
+                        findRemote()
+                    }
+                    is RoomEvent.TrackSubscribed, is RoomEvent.ParticipantDisconnected,
                     is RoomEvent.ParticipantConnected, is RoomEvent.TrackMuted, is RoomEvent.TrackUnmuted,
                     is RoomEvent.ActiveSpeakersChanged, is RoomEvent.ParticipantNameChanged -> findRemote()
                     is RoomEvent.Reconnecting -> mending.value = true
@@ -142,6 +146,7 @@ class LiveKitEngine(context: Context) : CallEngine, CallVideo {
     /** Connects the room to one of the call's LiveKit rooms. */
     private suspend fun enter(url: String, token: String, microphone: Boolean, camera: Boolean) {
         room.connect(url, token)
+        e2ee = room.e2eeManager
         microphoneOn = microphone
         room.localParticipant.setMicrophoneEnabled(microphone)
         if (camera) setCameraNow(true)
@@ -152,6 +157,7 @@ class LiveKitEngine(context: Context) : CallEngine, CallVideo {
         val mic = microphoneOn
         val cam = cameraOn
         moves++
+        dropCryptors()
         room.disconnect()
         local.value = null
         enter(url, token, mic, cam)
@@ -209,6 +215,30 @@ class LiveKitEngine(context: Context) : CallEngine, CallVideo {
         return (subscriber + publisher).sumOf { s -> if (s.type == "transport" || s.type == "inbound-rtp") bytes(s) else 0L }
     }
 
+    /**
+     * The room's end-to-end encryption, kept from joining: LiveKit (2.29)
+     * forgets it before it takes the others' tracks away as a room closes,
+     * so their frame decryptors were never let go, and one reporting a
+     * state afterwards read its track gone and took the app down (an
+     * abort in WebRTC's signalling thread on hanging up, the live call
+     * check of 2026-12-13). Each one is let go here as its track goes,
+     * and all of them before this phone leaves a room.
+     */
+    private var e2ee: io.livekit.android.e2ee.E2EEManager? = null
+
+    private fun dropCryptor(track: Track, publication: io.livekit.android.room.track.TrackPublication, participant: io.livekit.android.room.participant.RemoteParticipant) {
+        runCatching { e2ee?.removeSubscribedTrack(track, publication, participant, room) }
+    }
+
+    private fun dropCryptors() {
+        val e = e2ee ?: return
+        for (p in room.remoteParticipants.values) {
+            for (pub in p.trackPublications.values) pub.track?.let { dropCryptor(it, pub, p) }
+        }
+        val me = room.localParticipant
+        for (pub in me.trackPublications.values) pub.track?.let { t -> runCatching { e.removePublishedTrack(t, pub, me, room) } }
+    }
+
     /** The samples taken, for the debug builds' audio line. */
     private var samples = 0
 
@@ -241,6 +271,7 @@ class LiveKitEngine(context: Context) : CallEngine, CallVideo {
 
     override suspend fun leave() {
         leaving = true
+        dropCryptors()
         room.disconnect()
         // The room is let go only once LiveKit has closed it: released at
         // once, its frame decryptor's thread still took the other side's
