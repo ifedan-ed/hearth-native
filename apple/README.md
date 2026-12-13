@@ -1,8 +1,8 @@
 # The Apple apps
 
 Hearth and Hearth Talk for iPhone, iPad and Mac: what each screen does
-and how it is built and tested. Moved here from the README on
-2026-12-13.
+and how it is built and tested, beside their code (moved from the README
+on 2026-12-13).
 
 ## The Apple app
 
