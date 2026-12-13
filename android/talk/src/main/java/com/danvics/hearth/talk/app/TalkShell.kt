@@ -82,8 +82,13 @@ private val WIDE = 780.dp
 /** The three places of the navigation bar. */
 enum class Place { Chats, Calls, Settings }
 
-/** A call on the screen: started here ([callId] null) or answered. */
-data class CallArgs(val roomId: Long, val name: String, val video: Boolean, val callId: Long?)
+/** A call on the screen: started here ([callId] null) or answered.
+ *  [serial]: each call put on the screen its own, so its model is its own
+ *  (keyed by room and call alone, a second call started in the same chat
+ *  took the first one's ended model and closed at once). */
+data class CallArgs(val roomId: Long, val name: String, val video: Boolean, val callId: Long?, val serial: Long = serials.incrementAndGet())
+
+private val serials = java.util.concurrent.atomic.AtomicLong()
 
 /**
  * The call on the screen, held by the process and not by the activity: a
@@ -331,7 +336,7 @@ private fun CallHost(parts: TalkParts, args: CallArgs, pictures: Pictures, onDon
     val context = LocalContext.current
     val (engine, video) = remember(args) { parts.newCall() }
     if (engine is LiveKitEngine) engine.route = Calls::speaker
-    val model: CallModel = viewModel(key = "call-${com.danvics.hearth.talk.platform.LocalTalkSession.current}-${args.roomId}-${args.callId}") {
+    val model: CallModel = viewModel(key = "call-${com.danvics.hearth.talk.platform.LocalTalkSession.current}-${args.serial}") {
         CallModel(
             parts.talk, engine, args.roomId, args.name, args.video, args.callId,
             endsUnanswered = parts.talk.room(args.roomId)?.kind == com.danvics.hearth.talk.model.RoomKind.Direct,
