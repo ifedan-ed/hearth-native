@@ -57,4 +57,22 @@ struct ChatFollowTests {
         let on7 = mark.follows(false, was: nearer, now: .init(top: 970, below: 30))
         #expect(on7)
     }
+
+    @Test func rowsMeasuredAboveAtTheEndAreNoMoveUp() {
+        var (mark, _) = atEnd(1000)
+        // Landing at the end, the lazy stack measured rows it had guessed:
+        // shorter, the offset moved up with them, the end not yet shown.
+        let was = ChatFollow.Place(top: 1000, below: 0, height: 1800)
+        let measured = ChatFollow.Place(top: 900, below: 40, height: 1740)
+        let on8 = mark.follows(true, was: was, now: measured)
+        #expect(on8)
+        // The person's flick at the same time still counts.
+        var (byHand, _) = atEnd(1000)
+        let on9 = byHand.follows(true, was: was, now: measured, byHand: true)
+        #expect(!on9)
+        // And a move up from the new mark with the height held does.
+        let up = ChatFollow.Place(top: 880, below: 60, height: 1740)
+        let on10 = mark.follows(true, was: measured, now: up)
+        #expect(!on10)
+    }
 }

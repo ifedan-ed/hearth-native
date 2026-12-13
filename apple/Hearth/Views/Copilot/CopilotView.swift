@@ -199,7 +199,7 @@ private struct ChatView: View {
         // change ran before the new layout and left what it added out of
         // view (a finished turn's actions row lay under the field).
         .onScrollGeometryChange(for: ChatFollow.Place.self) { ChatFollow.Place($0) } action: { was, now in
-            follows = mark.follows(follows, was: was, now: now)
+            follows = mark.follows(follows, was: was, now: now, byHand: moving)
             if follows, !moving, !now.atEnd { position.scrollTo(edge: .bottom) }
         }
         .onScrollPhaseChange { _, phase in
@@ -283,7 +283,8 @@ extension ChatFollow.Place {
     init(_ g: ScrollGeometry) {
         self.init(
             top: g.contentOffset.y,
-            below: g.contentSize.height - (g.contentOffset.y + g.containerSize.height - g.contentInsets.bottom))
+            below: g.contentSize.height - (g.contentOffset.y + g.containerSize.height - g.contentInsets.bottom),
+            height: g.contentSize.height)
     }
 }
 
