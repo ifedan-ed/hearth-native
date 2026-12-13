@@ -179,6 +179,13 @@ async fn a_question_streams_settles_and_is_kept_for_offline_reading() {
     assert_eq!(last.sources.len(), 6);
     let settled = last.settled.clone().expect("the chat read again");
     assert_eq!(settled.turns.len(), 1);
+    // One key from Hearth's naming of the question to the chat read again:
+    // the apps draw the turn as one row throughout.
+    let kept = turn_view(&settled.turns[0], &settled.sources, false, "").key;
+    assert!(kept > 0);
+    let keys: Vec<i64> = snaps.iter().map(|s| turn_view(&s.live.turn, &s.sources, !s.finished, "").key).collect();
+    let named: Vec<i64> = keys.iter().copied().skip_while(|k| *k < 0).collect();
+    assert!(!named.is_empty() && named.iter().all(|k| *k == kept), "{keys:?} against {kept}");
     // Kept: listed and readable with no network.
     assert_eq!(cp.chats(10, 0).unwrap()[0].id, 995);
     assert_eq!(cp.thread(995).unwrap().unwrap(), settled);

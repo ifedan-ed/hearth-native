@@ -30,6 +30,10 @@ struct TurnView: View {
             } else {
                 question
             }
+            ForEach(Array(turn.parts.enumerated()), id: \.offset) { _, p in part(p, steps) }
+            // The live line at the turn's foot, as the web draws it: coming
+            // and going above the answer (a step between its words), it
+            // moved the words a person was reading.
             if turn.live, let working = turn.working {
                 switch steps {
                 case .hidden: if !answered { Dots() }
@@ -37,7 +41,6 @@ struct TurnView: View {
                 case .listed: EmptyView()
                 }
             }
-            ForEach(Array(turn.parts.enumerated()), id: \.offset) { _, p in part(p, steps) }
             if !turn.error.isEmpty {
                 Text(turn.error).font(.subheadline).foregroundStyle(Color(colours.danger))
                     .accessibilityIdentifier("copilot.error")

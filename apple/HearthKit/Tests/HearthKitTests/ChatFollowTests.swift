@@ -1,0 +1,53 @@
+// The web's following rule as the Apple chat applies it (ChatFollow).
+
+import Foundation
+import Testing
+@testable import HearthKit
+
+struct ChatFollowTests {
+    /// Following at the end of a chat scrolled to `top`, `below` 0.
+    private func atEnd(_ top: CGFloat) -> (ChatFollow.Mark, ChatFollow.Place) {
+        var mark = ChatFollow.Mark()
+        let end = ChatFollow.Place(top: top, below: 0)
+        _ = mark.follows(true, was: end, now: end)
+        return (mark, end)
+    }
+
+    @Test func aMoveUpStopsFollowingEvenWithinTheThreshold() {
+        var (mark, end) = atEnd(1000)
+        #expect(!mark.follows(true, was: end, now: .init(top: 988, below: 12)))
+    }
+
+    @Test func aSlowDragAddsUpToAMoveUp() {
+        var (mark, was) = atEnd(1000)
+        var on = true
+        for i in 1...4 {
+            let now = ChatFollow.Place(top: 1000 - 0.4 * CGFloat(i), below: 0.4 * CGFloat(i))
+            on = mark.follows(on, was: was, now: now)
+            was = now
+        }
+        #expect(!on)
+    }
+
+    @Test func aChatGettingShorterAtItsEndKeepsFollowing() {
+        var (mark, end) = atEnd(1000)
+        // The keyboard put away: the scroll held at its end, further up.
+        #expect(mark.follows(true, was: end, now: .init(top: 700, below: 0)))
+    }
+
+    @Test func wordsBelowLeaveItAsItWas() {
+        var (mark, end) = atEnd(1000)
+        let grown = ChatFollow.Place(top: 1000, below: 300)
+        #expect(mark.follows(true, was: end, now: grown))
+        #expect(!mark.follows(false, was: end, now: grown))
+    }
+
+    @Test func comingBackNearTheEndFollowsAgainButNotFarFromIt() {
+        var (mark, _) = atEnd(1000)
+        let up = ChatFollow.Place(top: 400, below: 600)
+        #expect(!mark.follows(true, was: .init(top: 1000, below: 0), now: up))
+        let nearer = ChatFollow.Place(top: 800, below: 200)
+        #expect(!mark.follows(false, was: up, now: nearer))
+        #expect(mark.follows(false, was: nearer, now: .init(top: 970, below: 30)))
+    }
+}

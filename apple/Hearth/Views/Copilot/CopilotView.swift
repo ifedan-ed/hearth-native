@@ -150,19 +150,23 @@ private struct ChatView: View {
     let list: (() -> Void)?
     let link: (String) -> Void
 
-    /// Where the chat is scrolled: at its end from the first draw.
+    /// Where the chat is scrolled: at its end from the first draw; once the
+    /// person scrolls, the turn at the top of the view (the stack is the
+    /// scroll's targets), which SwiftUI keeps in place when what is above
+    /// it changes size, so a turn growing above never moves what is read.
     @State private var position = ScrollPosition(edge: .bottom)
-    /// Whether the chat follows its end as it grows: only while the person
-    /// is at the end (within about a line). Scrolling up stops it until
-    /// they come back down or tap Jump to latest (Maintainer, 2026-12-07: the
-    /// answer kept pulling him down while he read above).
+    /// Whether the chat follows its end as it grows, the web's rule
+    /// (Thread.tsx): only while the person is at the end (within
+    /// `ChatFollow.near`). Any move up by their hand stops it until they
+    /// come back to the end or tap Jump to latest (Maintainer, 2026-12-07 and
+    /// 2026-12-13: the answer kept pulling him down while he read above).
     @State private var follows = true
-    /// Whether the end is in view (within about a line), as last scrolled.
-    @State private var atEnd = true
-    /// The person is moving the chat now.
+    /// What the rule measures a move up from (`ChatFollow.Mark`).
+    @State private var mark = ChatFollow.Mark()
+    /// The person's finger is on the chat or its fling is running: nothing
+    /// is scrolled for them meanwhile (a word's scroll to the end fought the
+    /// finger and stopped the fling).
     @State private var moving = false
-    /// Words came below while the chat did not follow: Jump to latest shows.
-    @State private var newBelow = false
     /// The keyboard shortcuts' list is shown.
     @State private var shortcuts = false
     /// The field has the focus (Shift+Esc gives it).
@@ -178,60 +182,42 @@ private struct ChatView: View {
                     TurnView(model: model, aloud: aloud, turn: t, isLast: t.key == model.turns.last?.key, link: link)
                 }
             }
+            .scrollTargetLayout()
             .frame(maxWidth: 760)
             .padding(.horizontal, 16)
             .padding(.vertical, 8)
             .frame(maxWidth: .infinity)
-            // The end is kept in view from here, after each layout, not
-            // when the turn changes: a scroll asked for at the change ran
-            // before the new layout, so what the change added was left out
-            // of view. When a turn finished, its actions row (Copy, Answer
-            // again, Summary), about 100 pt tall at the largest text
-            // sizes, lay under the field, where no tap could reach it.
-            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { _ in
-                if follows { position.scrollTo(edge: .bottom) } else if model.writing { newBelow = true }
-            }
         }
         .accessibilityIdentifier("copilot.turns")
         .scrollPosition($position)
-        // Whether the end is in view, within about a line (40 pt).
-        .onScrollGeometryChange(for: Bool.self) { g in
-            g.contentOffset.y + g.containerSize.height - g.contentInsets.bottom >= g.contentSize.height - 40
-        } action: { _, end in
-            atEnd = end
-            // Only the person's own scrolling decides the following.
-            if moving { follows = end }
-            if end { newBelow = false }
+        // Every change of the scroll's geometry, after its layout, as the
+        // web's scroll and resize handlers: a move up stops the following,
+        // coming near the end starts it again; while it follows, anything
+        // that grew (words, a table or picture drawn, a step opened, the
+        // keyboard, a finished turn's actions row) is scrolled to. From
+        // here and not when the turn changes: a scroll asked for at the
+        // change ran before the new layout and left what it added out of
+        // view (a finished turn's actions row lay under the field).
+        .onScrollGeometryChange(for: ChatFollow.Place.self) { ChatFollow.Place($0) } action: { was, now in
+            follows = mark.follows(follows, was: was, now: now)
+            if follows, !moving, !now.atEnd { position.scrollTo(edge: .bottom) }
         }
         .onScrollPhaseChange { _, phase in
-            moving = phase != .idle && phase != .animating
-            if moving { follows = atEnd }
+            moving = phase == .tracking || phase == .interacting || phase == .decelerating
+            // Let go at the end: whatever came meanwhile, to its end.
+            if follows, !moving { position.scrollTo(edge: .bottom) }
         }
-        // Words came below while the chat does not follow: Jump to latest.
-        // The layout above says so only while the end is laid out; at the
-        // largest text sizes, scrolled up, it is not (the lazy list leaves
-        // it out), and Jump never showed.
-        .onChange(of: model.updates) {
-            if !follows && model.writing { newBelow = true }
-        }
-        // A new question (a new turn), once: to its end, following again.
-        // A new word moves nothing here; the layout above follows it only
-        // while the person is at the end.
-        .onChange(of: model.turns.last?.key) {
-            follows = true
-            newBelow = false
-            position.scrollTo(edge: .bottom)
-        }
+        // A new answer (a question sent, Answer again, Continue, a proposal
+        // decided) and another chat opened: to the end once, following.
+        .onChange(of: model.writing) { _, now in if now { toEnd() } }
+        .onChange(of: model.chat) { toEnd() }
         .safeAreaInset(edge: .bottom) {
             VStack(spacing: 8) {
-                // While words come below a chat scrolled up: back to them,
-                // following again.
-                if !follows && newBelow {
-                    Button {
-                        follows = true
-                        newBelow = false
-                        position.scrollTo(edge: .bottom)
-                    } label: {
+                // While an answer is written and the chat does not follow:
+                // back to its end, following again (the web's: shown while
+                // away from the end and live).
+                if !follows && model.writing {
+                    Button(action: toEnd) {
                         Label("Jump to latest", systemImage: "arrow.down")
                     }
                     .buttonStyle(.glass)
@@ -281,6 +267,23 @@ private struct ChatView: View {
         .alert(model.notice ?? "", isPresented: Binding(get: { model.notice != nil }, set: { if !$0 { model.noticeSeen() } })) {
             Button("OK") { model.noticeSeen() }
         }
+    }
+
+    /// To the chat's end, following it again; a move up is measured
+    /// afresh from there (another chat's end can lie above this one's).
+    private func toEnd() {
+        follows = true
+        mark = ChatFollow.Mark()
+        position.scrollTo(edge: .bottom)
+    }
+}
+
+extension ChatFollow.Place {
+    /// What the rule reads of a scroll's geometry.
+    init(_ g: ScrollGeometry) {
+        self.init(
+            top: g.contentOffset.y,
+            below: g.contentSize.height - (g.contentOffset.y + g.containerSize.height - g.contentInsets.bottom))
     }
 }
 
