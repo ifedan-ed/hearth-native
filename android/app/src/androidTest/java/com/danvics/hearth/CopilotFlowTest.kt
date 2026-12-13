@@ -249,7 +249,7 @@ class CopilotFlowTest {
             flick()
             compose.waitUntil(10_000) { shown("copilot-jump") }
             Thread.sleep(1_500)
-            val top = lastTurnTop()
+            val top = topTurnTop()
             Thread.sleep(2_000)
             check(shown("copilot-stop")) { "the answer finished before the check" }
             sameTop(top, "the chat moved while the person read above")
@@ -326,7 +326,7 @@ class CopilotFlowTest {
             flick()
             compose.waitUntil(10_000) { shown("copilot-jump") }
             Thread.sleep(1_500)
-            val top = lastTurnTop()
+            val top = topTurnTop()
             Device.web("POST", "/standin/copilot", """{"delay_ms":40}""")
             compose.waitUntil(90_000) { !shown("copilot-stop") }
             Thread.sleep(1_000)
@@ -344,14 +344,19 @@ class CopilotFlowTest {
         }
     }
 
-    /** Where the chat's last turn begins (above the screen while the person
-     *  reads inside it; unclipped): it moves only when the chat scrolls. */
-    private fun lastTurnTop(): Float =
-        compose.onAllNodes(hasTestTag("copilot-turn")).onLast().fetchSemanticsNode().positionInRoot.y
+    /** Where the turn at the top of the chat's view begins (above the
+     *  screen while the person reads inside it; unclipped): it moves only
+     *  when the chat scrolls. The list composes only the turns in view, so
+     *  the one at the top, which stays composed, is the reference. */
+    private fun topTurnTop(): Float = turnTops().first()
 
+    private fun turnTops(): List<Float> =
+        compose.onAllNodes(hasTestTag("copilot-turn")).fetchSemanticsNodes().map { it.positionInRoot.y }
+
+    /** A turn still begins at [top]: the reading position held. */
     private fun sameTop(top: Float, what: String) {
-        val now = lastTurnTop()
-        check(kotlin.math.abs(now - top) < 2f) { "$what: $top -> $now" }
+        val now = turnTops()
+        check(now.any { kotlin.math.abs(it - top) < 2f }) { "$what: $top -> $now" }
     }
 
     /** The last turn's foot is on the screen, above the field. */

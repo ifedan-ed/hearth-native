@@ -1254,23 +1254,23 @@ final class HearthUITests: XCTestCase {
         flick(by: 150)
         wait("copilot.jump", timeout: 10)
         Thread.sleep(forTimeInterval: 1.5)
-        let top = liveTurnTop()
+        let top = topTurnTop()
         Thread.sleep(forTimeInterval: 2)
         XCTAssertTrue(element("copilot.stop").exists, "the answer finished before the check")
-        XCTAssertEqual(liveTurnTop(), top, accuracy: 2, "the chat moved while the person read above")
+        assertSameTop(top, "the chat moved while the person read above")
         shot("copilot", "09-scrolled-up")
         // The keyboard shown while reading above: nothing moves.
         field.tap()
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5), "the keyboard did not show")
         Thread.sleep(forTimeInterval: 1)
-        XCTAssertEqual(liveTurnTop(), top, accuracy: 2, "the keyboard moved the chat")
+        assertSameTop(top, "the keyboard moved the chat")
         XCTAssertTrue(element("copilot.jump").exists, "Jump to latest went with the keyboard")
         // The answer ends (Hearth's copy replaces the one written, the
         // actions row comes under it): nothing moves, Jump goes.
         _ = standinCall("POST", "/standin/copilot", #"{"delay_ms":5}"#)
         XCTAssertTrue(poll(seconds: 90) { !self.element("copilot.stop").exists }, "the answer did not finish")
         Thread.sleep(forTimeInterval: 1)
-        XCTAssertEqual(liveTurnTop(), top, accuracy: 2, "the answer's end moved the chat")
+        assertSameTop(top, "the answer's end moved the chat")
         XCTAssertFalse(element("copilot.jump").exists, "Jump to latest stayed after the answer ended")
         shot("copilot", "09a-ended-scrolled-up")
 
@@ -1345,11 +1345,11 @@ final class HearthUITests: XCTestCase {
         drag(by: 150)
         wait("copilot.jump", timeout: 10)
         Thread.sleep(forTimeInterval: 1.5)
-        let top = liveTurnTop()
+        let top = topTurnTop()
         _ = standinCall("POST", "/standin/copilot", #"{"delay_ms":40}"#)
         XCTAssertTrue(poll(seconds: 90) { !self.element("copilot.stop").exists }, "the answer did not finish")
         Thread.sleep(forTimeInterval: 1)
-        XCTAssertEqual(liveTurnTop(), top, accuracy: 2, "the answer after Continue moved the chat")
+        assertSameTop(top, "the answer after Continue moved the chat")
         shot("copilot", "12-continued-scrolled-up")
         _ = standinCall("POST", "/standin/copilot", #"{"delay_ms":25}"#)
         #endif
@@ -1648,10 +1648,24 @@ final class HearthUITests: XCTestCase {
         from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: 0, dy: dy)), withVelocity: 600, thenHoldForDuration: 0)
     }
 
-    /// Where the chat's last turn begins on the screen (above it while the
-    /// person reads inside it): it moves only when the chat scrolls.
-    private func liveTurnTop() -> CGFloat {
-        app.descendants(matching: .any).matching(identifier: "copilot.turn").allElementsBoundByIndex.last?.frame.minY ?? .nan
+    /// Where the turn at the top of the chat's view begins (above the
+    /// screen while the person reads inside it): it moves only when the
+    /// chat scrolls. The lazy stack keeps only the turns near the screen,
+    /// so the one spanning the top of the view, which stays, is the
+    /// reference.
+    private func topTurnTop() -> CGFloat {
+        let tops = turnFrames()
+        return (tops.last { $0.minY <= 150 && $0.maxY > 150 } ?? tops.first)?.minY ?? .nan
+    }
+
+    private func turnFrames() -> [CGRect] {
+        app.descendants(matching: .any).matching(identifier: "copilot.turn").allElementsBoundByIndex.map(\.frame)
+    }
+
+    /// A turn still begins at `top`: the reading position held.
+    private func assertSameTop(_ top: CGFloat, _ what: String, file: StaticString = #filePath, line: UInt = #line) {
+        let tops = turnFrames().map(\.minY)
+        XCTAssertTrue(tops.contains { abs($0 - top) < 2 }, "\(what): \(top) -> \(tops)", file: file, line: line)
     }
 
     /// The last turn's foot is on the screen, above the field.

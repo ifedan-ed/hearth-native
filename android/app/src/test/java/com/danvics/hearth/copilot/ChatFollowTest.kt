@@ -1,5 +1,6 @@
 package com.danvics.hearth.copilot
 
+import com.danvics.hearth.copilot.ChatFollow.Place
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -8,39 +9,35 @@ import org.junit.Test
 class ChatFollowTest {
     private val near = 100f
 
+    /** Following at the end, the list's first item shown being item 3. */
+    private fun atEnd() = ChatFollow().also { it.follows(true, Place(3, 500), 0f, near) }
+
     @Test
     fun aMoveUpStopsFollowingEvenWithinTheThreshold() {
-        val f = ChatFollow()
-        assertFalse(f.follows(true, dy = 12f, below = 12f, near = near))
+        assertFalse(atEnd().follows(true, Place(3, 488), 12f, near))
     }
 
     @Test
-    fun aSlowDragAddsUpToAMoveUp() {
-        val f = ChatFollow()
-        var on = true
-        repeat(4) { i -> on = f.follows(on, dy = 0.4f, below = 0.4f * (i + 1), near = near) }
-        assertFalse(on)
+    fun aOnePixelMoveUpCounts() {
+        assertFalse(atEnd().follows(true, Place(3, 499), 1.5f, near))
     }
 
     @Test
-    fun aMoveUpThatKeepsTheEndInViewKeepsFollowing() {
-        val f = ChatFollow()
-        assertTrue(f.follows(true, dy = 5f, below = 0f, near = near))
+    fun aListGettingShorterAtItsEndKeepsFollowing() {
+        assertTrue(atEnd().follows(true, Place(3, 200), 0f, near))
+    }
+
+    @Test
+    fun wordsBelowLeaveItAsItWas() {
+        assertTrue(atEnd().follows(true, Place(3, 500), 300f, near))
+        assertFalse(atEnd().follows(false, Place(3, 500), 300f, near))
     }
 
     @Test
     fun comingBackNearTheEndFollowsAgainButNotFarFromIt() {
-        val f = ChatFollow()
-        assertFalse(f.follows(false, dy = -50f, below = 400f, near = near))
-        assertTrue(f.follows(false, dy = -50f, below = 60f, near = near))
-    }
-
-    @Test
-    fun aMoveDownCancelsTheDriftSoFar() {
-        val f = ChatFollow()
-        var on = f.follows(true, dy = 0.8f, below = 0.8f, near = near)
-        on = f.follows(on, dy = -0.5f, below = 0.3f, near = near)
-        on = f.follows(on, dy = 0.8f, below = 1.1f, near = near)
-        assertTrue(on)
+        val f = atEnd()
+        assertFalse(f.follows(true, Place(2, 100), 900f, near))
+        assertFalse(f.follows(false, Place(2, 600), 400f, near))
+        assertTrue(f.follows(false, Place(3, 420), 60f, near))
     }
 }

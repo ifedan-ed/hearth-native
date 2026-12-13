@@ -7,7 +7,6 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -221,18 +220,9 @@ private fun Chat(
             }
         }
     }
-    // Only the person's drags and flings come through here.
-    val moves = remember(list) {
+    // Only flings come through here (the drag is its interaction above).
+    val flings = remember(list) {
         object : androidx.compose.ui.input.nestedscroll.NestedScrollConnection {
-            override fun onPostScroll(
-                consumed: androidx.compose.ui.geometry.Offset,
-                available: androidx.compose.ui.geometry.Offset,
-                source: androidx.compose.ui.input.nestedscroll.NestedScrollSource,
-            ): androidx.compose.ui.geometry.Offset {
-                follows = rule.follows(follows, consumed.y, list.layoutInfo.below(), near)
-                return androidx.compose.ui.geometry.Offset.Zero
-            }
-
             override suspend fun onPreFling(available: androidx.compose.ui.unit.Velocity): androidx.compose.ui.unit.Velocity {
                 flinging = true
                 return androidx.compose.ui.unit.Velocity.Zero
@@ -246,6 +236,12 @@ private fun Chat(
                 return androidx.compose.ui.unit.Velocity.Zero
             }
         }
+    }
+    // After each layout, as the web's scroll handler: the rule reads where
+    // the list is now.
+    LaunchedEffect(list) {
+        snapshotFlow { list.place to list.layoutInfo.below() }
+            .collect { (now, below) -> follows = rule.follows(follows, now, below, near) }
     }
     // To the end in a task of its own: a drag that starts meanwhile
     // cancels the scroll, not the watch below.
@@ -310,7 +306,7 @@ private fun Chat(
         }
         Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
             LazyColumn(
-                Modifier.widthIn(max = 760.dp).fillMaxSize().nestedScroll(moves).testTag("copilot-turns"),
+                Modifier.widthIn(max = 760.dp).fillMaxSize().nestedScroll(flings).testTag("copilot-turns"),
                 state = list,
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(20.dp),
@@ -658,9 +654,10 @@ fun CopilotButton(onClick: () -> Unit) {
     }
 }
 
-/** To the chat's very end: the last turn, then to its foot (a long answer
- *  is taller than the screen, and its newest words are at its foot). */
+/** To the chat's very end, the last turn's foot (a long answer is taller
+ *  than the screen, and its newest words are at its foot), in one step:
+ *  an offset past the end is held at it. Two steps (the turn's top, then
+ *  its foot) showed a move up between them, which stopped the following. */
 private suspend fun androidx.compose.foundation.lazy.LazyListState.toEnd(lastIndex: Int) {
-    scrollToItem(lastIndex)
-    scrollBy(100_000f)
+    scrollToItem(lastIndex, Int.MAX_VALUE / 2)
 }

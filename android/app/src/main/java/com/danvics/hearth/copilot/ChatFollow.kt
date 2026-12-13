@@ -1,42 +1,47 @@
 package com.danvics.hearth.copilot
 
 import androidx.compose.foundation.lazy.LazyListLayoutInfo
+import androidx.compose.foundation.lazy.LazyListState
 
 /**
  * The web's rule for following a chat's end as an answer is written
  * (Thread.tsx), with its numbers, so the three platforms behave alike
- * (Apple: CopilotView.swift's ChatFollow): the chat follows only while
- * the person is at the end, within [NEAR_DP]; any move up by their hand
- * stops it until they come back near the end or tap Jump to latest.
- * Programmatic scrolls and layout never reach it: on Android only the
- * person's drags and flings arrive through nested scrolling.
+ * (Apple: HearthKit's ChatFollow): the chat follows only while the person
+ * is at the end, within [NEAR_DP]; any move up stops it until they come
+ * back near the end or tap Jump to latest. It reads the list's position
+ * after each layout, so every way of scrolling counts the same: a drag, a
+ * fling, TalkBack's scroll, a test's.
  */
 internal class ChatFollow {
-    /** How much of a move up has added up since the last one counted: a
-     *  slow drag moves under a pixel a frame and would go unseen frame by
-     *  frame. */
-    private var drift = 0f
+    /** Where the list was at the last layout: its first item shown and how
+     *  far into it. */
+    private var was = Place(0, 0)
+
+    /** A position in the list: [index] of the first item shown, [offset]
+     *  pixels into it. */
+    data class Place(val index: Int, val offset: Int) : Comparable<Place> {
+        override fun compareTo(other: Place): Int =
+            if (index != other.index) index.compareTo(other.index) else offset.compareTo(other.offset)
+    }
 
     /**
-     * Whether the chat follows after the person moved it by [dy] (nested
-     * scrolling's consumed y: above 0 toward its start), with [below]
-     * pixels of it below the view after the move and [near] the
-     * threshold in pixels. A move up of more than a pixel stops it unless
-     * the end is still in view; a move down that ends within [near] of the
-     * end starts it again; anything else leaves [follows] as it was.
+     * Whether the chat follows with the list now at [now], [below] pixels
+     * of it below the view and [near] the threshold in pixels. A move up
+     * stops it unless the end is still in view (the list only got shorter
+     * at its end: the keyboard put away, a row taken off its foot); a move
+     * down that ends within [near] of the end starts it again; anything
+     * else (words below, the keyboard shown) leaves [follows] as it was.
+     * Items put in above keep the one shown (the list is keyed), which
+     * reads as a move down, never up.
      */
-    fun follows(follows: Boolean, dy: Float, below: Float, near: Float): Boolean {
-        if (dy > 0f) {
-            drift += dy
-            if (drift <= 1f) return follows
-            drift = 0f
-            return if (below > 1f) false else follows
+    fun follows(follows: Boolean, now: Place, below: Float, near: Float): Boolean {
+        val before = was
+        was = now
+        return when {
+            now < before -> if (below > 1f) false else follows
+            now > before && below <= near -> true
+            else -> follows
         }
-        if (dy < 0f) {
-            drift = 0f
-            if (below <= near) return true
-        }
-        return follows
     }
 
     companion object {
@@ -44,6 +49,9 @@ internal class ChatFollow {
         const val NEAR_DP = 40
     }
 }
+
+/** The list's position as [ChatFollow] reads it. */
+internal val LazyListState.place get() = ChatFollow.Place(firstVisibleItemIndex, firstVisibleItemScrollOffset)
 
 /** How many pixels of the list lie below its view (0 or less: its end is
  *  in view; the largest float while its last item is not laid out). */
