@@ -242,6 +242,14 @@ class LiveKitEngine(context: Context) : CallEngine, CallVideo {
     override suspend fun leave() {
         leaving = true
         room.disconnect()
+        // The room is let go only once LiveKit has closed it: released at
+        // once, its frame decryptor's thread still took the other side's
+        // frames and the app died in WebRTC (SIGSEGV in FrameCryptorTransformer
+        // on hanging up, the live call check of 2026-12-13).
+        withTimeoutOrNull(3_000) {
+            while (room.state != Room.State.DISCONNECTED) kotlinx.coroutines.delay(50)
+        }
+        kotlinx.coroutines.delay(300)
         room.release()
         scope.cancel()
     }
