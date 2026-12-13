@@ -1700,7 +1700,10 @@ final class HearthUITests: XCTestCase {
             if seen.last != now { seen.append(now) }
             return results
         }
-        XCTAssertTrue(shown, "search.results did not appear; the field and the results, sampled: \(seen)")
+        if !shown {
+            shot("failed", "search.results")
+            XCTFail("search.results did not appear; the field and the results, sampled: \(seen); windows \(app.windows.count), search fields \(app.searchFields.count)\n\(app.debugDescription)")
+        }
 
         wait("file.Contract.pdf")
         shot("system", "01-search")
