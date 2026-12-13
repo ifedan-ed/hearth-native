@@ -337,6 +337,8 @@ final class TalkUITests: XCTestCase {
     /// written there counts under it), starts selecting; one's own
     /// message held offers Edit; a chat held in the list offers Pin, Mute
     /// and Read.
+    // Known problem (iPad, run 49134322062, light xxxl only): "pinned.Ada
+    // did not appear" once; the other seven runs passed. docs/todo.md.
     func testHoldAndSwipe() throws {
         openAda()
         lowerKeyboard()
