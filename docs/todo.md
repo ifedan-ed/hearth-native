@@ -16,6 +16,7 @@ at its test in apple/HearthUITests/HearthUITests.swift). From runs
   runs after `account` turns nil); it held the branch's Talk jobs back
   until the job was run again. Marked "Known problem" at the test.
 - Talk on iPad (run 49051639321, Talk 13's branch): testReplyAndCancel
+  (and testFormatAndPreview's last step, run 49091420835)
   "the keyboard is lowered" in three of four modes while the screenshot
   shows no keyboard (keyboardShown() suspected of counting the keyboard
   bar the composer's UITextView leaves); testLinks once (light default,

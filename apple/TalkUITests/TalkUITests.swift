@@ -554,6 +554,9 @@ final class TalkUITests: XCTestCase {
 
     /// Format in the edit menu over selected words puts Markdown round
     /// them; a link typed gets its preview over the field, sent as a card.
+    // Known problem (iPad, run 49091420835, light default and xxxl): its last
+    // step, lowerKeyboard, fails "the keyboard is lowered" as in
+    // testReplyAndCancel; Format, Bold and the card passed. docs/todo.md.
     func testFormatAndPreview() throws {
         openAda()
         compose("hello")

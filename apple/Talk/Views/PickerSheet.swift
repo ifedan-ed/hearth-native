@@ -142,7 +142,7 @@ struct PickerSheet: View {
 
     private func stickerTile(_ s: PickerSticker) -> some View {
         Button { send { await model.send(s) } } label: {
-            StickerImage(sticker: s, still: !s.animated).frame(width: tile, height: tile)
+            StickerImage(sticker: s, still: !s.animated).frame(width: tile, height: tile).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(s.emoji.isEmpty ? "Sticker" : s.emoji)
@@ -167,6 +167,7 @@ struct PickerSheet: View {
                                 .frame(height: tile * 1.2)
                                 .frame(maxWidth: .infinity)
                                 .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                                .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel(g.title.isEmpty ? "GIF" : g.title)

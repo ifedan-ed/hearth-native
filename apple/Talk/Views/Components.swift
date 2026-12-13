@@ -73,7 +73,11 @@ struct FileImage: View {
             switch loaded {
             case .still(let image): image.resizable().aspectRatio(contentMode: fill ? .fill : .fit)
             case .moving(let frames):
+                // Never the touch's target: the UIKit view took a tap meant
+                // for the button or message round it (a moving GIF in the
+                // picker did not send).
                 MovingImage(image: frames, fill: fill)
+                    .allowsHitTesting(false)
                     .accessibilityValue("Animated")
             case nil: Color.secondary.opacity(0.12)
             }
