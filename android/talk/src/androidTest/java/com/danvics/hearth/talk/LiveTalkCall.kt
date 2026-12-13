@@ -107,8 +107,8 @@ class LiveTalkCall {
                 callAndWaitForAnswer()
                 Shots.shot("live-call-answered")
                 val lines = ArrayList<String>()
-                val until = System.currentTimeMillis() + seconds * 1000L
-                while (System.currentTimeMillis() < until) {
+                val ends = System.currentTimeMillis() + seconds * 1000L
+                while (System.currentTimeMillis() < ends) {
                     val now = line() ?: error("the call screen closed after ${lines.size} s: ${lines.takeLast(5)}")
                     lines += now
                     if (lines.size == seconds / 2) Shots.shot("live-call-middle")
