@@ -246,6 +246,11 @@ final class HearthUITests: XCTestCase {
         element("bell.item.3").swipeLeft()
         tap("bell.delete.3")
         #else
+        // Known problem (Mac, light and dark, main's runs to Hearth 29): the
+        // notification is still listed after Delete. Suspected cause: this
+        // test's menuItems["Delete"].firstMatch can be the menu bar's Edit >
+        // Delete rather than the row's context menu (docs/todo.md, "Test
+        // stability (later)").
         element("bell.item.3").rightClick()
         app.menuItems["Delete"].firstMatch.click()
         #endif
@@ -492,6 +497,10 @@ final class HearthUITests: XCTestCase {
         app.typeKey(.escape, modifierFlags: [])
         #endif
         // A table, edited in place.
+        // Known problem (Mac, light and dark): note.block.table is never found,
+        // though the screenshot shows the table made in the note. Suspected
+        // cause: the Mac does not report the table block's identifier to the
+        // test (docs/todo.md, "Test stability (later)").
         tap("note.bar.table")
         wait("note.block.table")
         Thread.sleep(forTimeInterval: 1)
@@ -847,6 +856,12 @@ final class HearthUITests: XCTestCase {
         tap("file.Documents")
         find("file.Harbour form.pdf")
         tap("file.Harbour form.pdf")
+        // Known problem (Mac, light and dark): pdf.pages and pdf.more are not
+        // found. The screenshot shows the PDF sheet (at least 900 x 640) taller
+        // than the runner's small window, its bar (Close, More) off the window.
+        // Suspected cause: the runner's screen size; to be checked on a real
+        // Mac whether a small window loses the bar too (docs/todo.md, "Test
+        // stability (later)").
         wait("pdf.pages", timeout: 20)
         Thread.sleep(forTimeInterval: 1)
         shot("pdf", "01-reader")
@@ -860,7 +875,7 @@ final class HearthUITests: XCTestCase {
         // The menu is looked at again until the Library has the file
         // (Hearth's answer): closed beside itself in between.
         var held = false
-        for _ in 0..<6 where !held {
+        for attempt in 0..<6 where !held {
             tap("pdf.more")
             let read = element("pdf.menu.read")
             XCTAssertTrue(read.waitForExistence(timeout: 10), "pdf.menu.read did not appear")
@@ -868,13 +883,21 @@ final class HearthUITests: XCTestCase {
             if !held {
                 app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.9)).tap()
                 Thread.sleep(forTimeInterval: 1)
+                shot("pdf", "01a-menu-closed-\(attempt)")
             }
         }
         XCTAssertTrue(held, "Read stayed on: the PDF did not reach the Library")
 
         // The contents, from the bar's own button (the menu is closed
         // first), then the pages.
+        // Known problem (iPad, all four modes, Hearth 29's runs): the
+        // simulator's software keyboard covers the lower half here and
+        // the More menu is still open, so this blind tap to close it lands
+        // on the keyboard and pdf.outline.1 never appears. Suspected cause:
+        // the coordinate tap (dx 0.5, dy 0.9) itself, on a page whose form
+        // field takes it; docs/todo.md, "Test stability (later)".
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.9)).tap()
+        shot("pdf", "01b-before-contents")
         tap("pdf.outline")
         wait("pdf.outline.1")
         shot("pdf", "02-outline")
@@ -1506,6 +1529,11 @@ final class HearthUITests: XCTestCase {
     /// Scrolls the chat until the top of `e` is in view under the bar,
     /// with room below it for a drag.
     private func showTop(_ e: XCUIElement) {
+        // Known problem (testCopilotSelect, iPhone, one xxxl mode per run, now
+        // and then): the answer's top stays at y 344, below the 320 limit, and
+        // the 84-point drag does not move the chat in 40 tries. Suspected
+        // cause: settle timing; a short drag on a chat still laying out is
+        // taken as nothing (docs/todo.md, "Test stability (later)").
         for _ in 0..<40 {
             // Far above (the largest text sizes), or out of the lazy
             // list's laid-out rows (its frame is then infinite, and it lies
@@ -1660,6 +1688,10 @@ final class HearthUITests: XCTestCase {
         files()
         app.terminate()
 
+        // Known problem (Mac, light and dark, since build 15): Files opens but
+        // the search field stays empty and search.results never appears. This
+        // looks like an app problem on the Mac (Search Hearth's phrase lost),
+        // not the test's: open in docs/todo.md, "Test stability (later)".
         launch(reset: false, link: "hearth:///search?q=contr")
         wait("search.results")
         wait("file.Contract.pdf")
@@ -2081,6 +2113,11 @@ final class HearthUITests: XCTestCase {
         let photos = XCUIApplication(bundleIdentifier: "com.apple.mobileslideshow")
         shareVideoAndPhoto(from: photos)
         XCTAssertTrue(inShare("share.files", photos).waitForExistence(timeout: 60), "the sheet did not start on Files")
+        // Known problem (iPhone light default once in Hearth 29's runs; iPad
+        // "no Select in Photos" and a missing "Photo" tile): the sheet held only
+        // the photo. Suspected cause: Photos' selection, the film's tap in
+        // Select not taken (nothing checks both tiles are selected before Share)
+        // (docs/todo.md, "Test stability (later)").
         XCTAssertEqual(shareCount("share.item", photos), 2, "the film and the photo in the sheet")
         inShare("share.folder", photos).tap()
         XCTAssertTrue(inShare("share.folder.choose", photos).waitForExistence(timeout: 10))
@@ -2422,6 +2459,9 @@ final class HearthUITests: XCTestCase {
         choose("new.office.document", "New document")
         wait("office.new.name")
         type("office.new.name", "Plan")
+        // Known problem (Mac, light and dark): the label reads "". Suspected
+        // cause: on the Mac a Text's words are its value, not its label
+        // (docs/todo.md, "Test stability (later)").
         XCTAssertEqual(element("office.new.file").label, "Plan.docx")
         shot("office", "05-new-document")
         tap("office.new.create")

@@ -2,6 +2,66 @@
 
 Work agreed but not started, newest first.
 
+## Test stability (later)
+
+Apple UI test failures left after Hearth 29 (Maintainer, 2026-12-13: note
+the test-only ones and fix them later; each is marked "Known problem"
+at its test in apple/HearthUITests/HearthUITests.swift). From runs
+48932309839 (Mac), 48978095801 and 48985829082 (iPad), 48992778004
+(iPhone).
+
+- iPad, testPdf's contents (pdf.outline.1), all four modes: the
+  simulator's software keyboard covers the lower half and the More menu
+  is still open; the test's blind tap to close the menu (dx 0.5, dy 0.9)
+  lands on the keyboard. Suspected: that coordinate tap (or one before
+  it) falls on the form's text field. Fix: a shared helper that closes
+  menus and dismisses the keyboard before a tap; check whether a tap on
+  the page while reading should ever focus a field (if so, an app bug).
+  testPdf now takes screenshots after each close tap (pdf-01a-*,
+  pdf-01b-before-contents) to show, on the next full run, which tap
+  brings the keyboard up.
+- iPad, photo shares (testShareAVideoAndAPhotoToFiles "no Select in
+  Photos" and no "Photo" tile, testShareTwoPhotosToANote and
+  testShareFivePhotosToAFolder "no outcome after Save",
+  testShareOnePhotoToFiles kAXErrorServerNotFound): the same keyboard
+  is suspected in some; Photos' own screens in the others.
+- iPhone, testShareAVideoAndAPhotoToFiles, light default once: the sheet
+  held only the photo ("1 is not 2"). Suspected: the film's tap in
+  Photos' Select not taken; check that both tiles show as selected
+  before Share, and tap again if not.
+- iPhone, testCopilotSelect at the largest text, one xxxl mode per run:
+  the answer's top stays at y 344 and showTop's 84-point drag never
+  moves the chat. Suspected: settle timing; wait for the chat to stop
+  laying out (hittable, frame unchanged) and drag at least a swipe's
+  length.
+- Mac, testCopilot, testCopilotParity, testCopilotDrawingOpens: an app
+  bug, not the test's. The first Home after sign-in has no Copilot button
+  (the screenshots: Home later and Files have it), so a Mac user cannot
+  open the Copilot from the first screen. CopilotPresence.available was
+  a copy set after the shell's first frame, and the Mac's window toolbar
+  does not draw again for it. Fixed on branch mac-copilot-button
+  (ffc73525: the value read from the app); testCopilot catches it. Not
+  run on a Mac yet: merge after one Mac run of testCopilot passes.
+- Mac, testBell: the notification stays after Delete. Suspected: the
+  test's menuItems["Delete"].firstMatch is the menu bar's Edit > Delete,
+  not the row's context menu.
+- Mac, testNotes: note.block.table never found though the table is made
+  (screenshot). Suspected: the block's identifier is not reported on
+  the Mac.
+- Mac, testOffice: office.new.file's label is "". Suspected: a Text's
+  words are its value on the Mac, not its label.
+- Mac, testPdf: pdf.pages and pdf.more not found; the PDF sheet (at
+  least 900 x 640) is taller than the runner's window and its bar falls
+  outside it. Suspected: the runner's small screen. Check on a real Mac
+  whether a small window loses the bar too (then an app bug).
+- Mac, testSystemActions: hearth:///search opens Files with an empty
+  search field (since build 15, the next-turn change did not help).
+  This one looks like an app problem (Search Hearth's phrase lost on the
+  Mac), not the test's; it needs a Mac to find why.
+- Also failing on iPad before Hearth 29 and not looked at here:
+  testContactsSetup, testCopilotParity, testCopilotLinkAndScroll,
+  testCopilotDrawingOpens, testSharing, testLibrary, testBudgetsPrepare.
+
 - GitHub's phone emulator job loses adb at a mode switch (2026-12-05):
   run 47506822655 (build 16 candidate 5d0dbbe5) attempts 1 and 2 passed
   the light pass (OK, 40 tests), switched to dark, and 6 to 8 s later

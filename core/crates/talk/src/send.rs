@@ -96,10 +96,14 @@ impl Talk {
             failed: None,
         };
         self.store.put_talk_outbox(&row)?;
+        // The message as it waits, read before the flush starts: read after,
+        // a quick Hearth had numbered it already and the send came back as
+        // Sent, never shown as Sending (the test machine's core lane, 2026-12-11).
+        let waiting = self.message(room, &client)?.ok_or(Error::Missing("the message"))?;
         self.observer.room_changed(room);
         self.observer.rooms_changed();
         self.spawn_flush();
-        self.message(room, &client)?.ok_or(Error::Missing("the message"))
+        Ok(waiting)
     }
 
     /// Starts a flush on the core's runtime.
