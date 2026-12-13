@@ -446,8 +446,14 @@ struct FilesStack: View {
                 // The field is opened first and takes the phrase on the
                 // main actor's next turn: on the Mac a phrase set in the
                 // same turn as the stack's appearing was lost (the field
-                // stayed empty, build 15's first Mac run).
+                // stayed empty, build 15's first Mac run). The Mac's field
+                // is always in the window's toolbar, so it is not opened
+                // there: an opening the window refuses (it is not yet key
+                // at a start from a link) ends the search, and ending a
+                // search empties its field (testSystemActions on the Mac).
+                #if os(iOS)
                 searching = true
+                #endif
                 Task { @MainActor in
                     query = phrase
                     files.search.search(phrase)

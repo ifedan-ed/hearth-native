@@ -1688,12 +1688,20 @@ final class HearthUITests: XCTestCase {
         files()
         app.terminate()
 
-        // Known problem (Mac, light and dark, since build 15): Files opens but
-        // the search field stays empty and search.results never appears. This
-        // looks like an app problem on the Mac (Search Hearth's phrase lost),
-        // not the test's: open in docs/todo.md, "Test stability (later)".
         launch(reset: false, link: "hearth:///search?q=contr")
-        wait("search.results")
+        // The search field's words and the results, sampled while they
+        // come, so a failure says whether the phrase reached the field and
+        // was lost or never reached it (the Mac's empty field).
+        var seen: [String] = []
+        let shown = poll(seconds: 15) {
+            let field = self.app.searchFields.firstMatch
+            let results = self.element("search.results").exists
+            let now = "\(field.exists ? (field.value as? String ?? "nil") : "no field")/\(results)"
+            if seen.last != now { seen.append(now) }
+            return results
+        }
+        XCTAssertTrue(shown, "search.results did not appear; the field and the results, sampled: \(seen)")
+
         wait("file.Contract.pdf")
         shot("system", "01-search")
         app.terminate()
