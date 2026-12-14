@@ -51,6 +51,7 @@ public final class FakeTalk: TalkService, @unchecked Sendable {
         chats = Dictionary(uniqueKeysWithValues: samples.chats.map { ($0.id, $0) })
         log = samples.messages
         pictures = samples.pictures
+        transcripts = samples.transcripts
         pinned = samples.pins.mapValues { $0.map { (key: $0, at: ChatTime.ms(now)) } }
         for (room, keys) in samples.pins {
             log[room] = log[room]?.map { keys.contains($0.key) ? $0.with(pinned: true) : $0 }
@@ -788,6 +789,22 @@ struct Samples {
                                .voice(voice, durationMs: 2_000, waveform: Self.waveform(seed: 5))),
                            msg("c9", 2, 9, from: person(12), last.sentAtMs, last.body)]
         }
+        // Tunde's chat: a call, three voice notes back to back (one with
+        // no words heard, kept from before), the next day's pill and two
+        // calls before the last message: the lines of different heights
+        // that once drew over one another as their words came.
+        if let last = messages[25]?.first {
+            func voiceNote(_ ms: Int64, seed: Int) -> MessageBody { .voice(voice, durationMs: ms, waveform: Self.waveform(seed: seed)) }
+            messages[25] = [
+                msg("t1", 1, 25, from: me, at(9, 22, 13), .call(video: false), status: .read),
+                msg("t2", 2, 25, from: me, at(9, 22, 14), voiceNote(1_000, seed: 3), status: .read),
+                msg("t3", 3, 25, from: me, at(9, 22, 14), voiceNote(1_000, seed: 7), status: .read),
+                msg("t4", 4, 25, from: me, at(9, 22, 14), voiceNote(5_000, seed: 9), status: .read),
+                msg("t5", 5, 25, from: me, at(8, 17, 24), .call(video: false), status: .read),
+                msg("t6", 6, 25, from: me, at(8, 17, 26), .call(video: false), status: .read),
+                last.with(seq: 7),
+            ]
+        }
         // The Design team's chat also holds links as people send them (a
         // short one, a tracking link of over 300 characters, one inside a
         // sentence, mail and telephone, names with underscores, a long
@@ -818,6 +835,10 @@ struct Samples {
     static let tripLast = "See you all on Saturday. I will bring the cool box, the speaker and the big umbrella."
     /// The messages pinned from the start, per room.
     let pins: [Int64: [String]] = [Samples.tripRoom: ["w7"]]
+    /// Voice notes' words kept on the device from the start, by
+    /// "room/key" (FakeTalk.transcript): Tunde's last voice note, where
+    /// none were heard.
+    let transcripts: [String: String] = ["25/t4": ""]
 
     /// The long chat's id (FakeTalk's `long`).
     static let longRoom: Int64 = 40

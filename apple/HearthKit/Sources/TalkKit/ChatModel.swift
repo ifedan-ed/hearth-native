@@ -40,14 +40,31 @@ public struct MessageItem: Sendable, Equatable {
     /// The chat is a group: others' bubbles stand beside a column for
     /// their senders' pictures.
     public let inGroup: Bool
+    /// A voice note's words as this device recognised them (empty: none
+    /// heard; nil: not transcribed), and whether it is recognising them
+    /// now. They are part of the line, not read beside it: the chat's
+    /// column measures a line once per item, so everything that changes
+    /// a line's height must change its item (a transcript that came after
+    /// the measuring drew past its line, over the lines around it).
+    public let transcript: String?
+    public let transcribing: Bool
 
-    public init(message: ChatMessage, startsRun: Bool, endsRun: Bool, time: String, blocks: [MessageBlock], inGroup: Bool) {
+    public init(message: ChatMessage, startsRun: Bool, endsRun: Bool, time: String, blocks: [MessageBlock], inGroup: Bool,
+                transcript: String? = nil, transcribing: Bool = false) {
         self.message = message
         self.startsRun = startsRun
         self.endsRun = endsRun
         self.time = time
         self.blocks = blocks
         self.inGroup = inGroup
+        self.transcript = transcript
+        self.transcribing = transcribing
+    }
+
+    /// The same line with a voice note's words and their state.
+    public func with(transcript: String?, transcribing: Bool) -> MessageItem {
+        MessageItem(message: message, startsRun: startsRun, endsRun: endsRun, time: time, blocks: blocks, inGroup: inGroup,
+                    transcript: transcript, transcribing: transcribing)
     }
 
     /// The bubble has the tail: the last of its run.
@@ -169,8 +186,9 @@ public final class ChatModel {
             if let typing = chat?.typing, typingNames.isEmpty { typingNames = typing }
             let messages = try talk.messages(roomId: roomId, beforeSeq: nil, limit: limit)
             bySeq = Dictionary(messages.lazy.filter { $0.seq > 0 }.map { ($0.seq, $0) }, uniquingKeysWith: { _, newer in newer })
-            items = Self.items(messages, time: time, now: now(), group: chat?.kind == .group, blocks: read.blocks)
             readWords(messages)
+            items = Self.items(messages, time: time, now: now(), group: chat?.kind == .group, blocks: read.blocks,
+                               words: words, transcribing: transcribing)
             pins = try talk.pins(roomId: roomId)
             if pinShown >= pins.count { pinShown = 0 }
             // An open thread's root follows its changes (its count).
@@ -501,7 +519,11 @@ public final class ChatModel {
         guard let recognizer, recognizer.available, case .voice = message.body,
               !transcribing.contains(message.key) else { return }
         transcribing.insert(message.key)
-        defer { transcribing.remove(message.key) }
+        showWords()
+        defer {
+            transcribing.remove(message.key)
+            showWords()
+        }
         do {
             let file = try await talk.attachment(roomId: roomId, key: message.key)
             let text = try await recognizer.words(of: file).trimmingCharacters(in: .whitespacesAndNewlines)
@@ -536,6 +558,17 @@ public final class ChatModel {
     }
 
     @ObservationIgnored private var autoRun: Task<Void, Never>?
+
+    /// Gives the voice notes' lines their words and state as they are now
+    /// (MessageItem.transcript); a line that gains words is a changed
+    /// item, so the column measures it again.
+    private func showWords() {
+        items = items.map { item in
+            guard case .message(let m) = item, case .voice = m.message.body else { return item }
+            let shown = m.with(transcript: words[m.message.key], transcribing: transcribing.contains(m.message.key))
+            return shown == m ? item : .message(shown)
+        }
+    }
 
     /// A swipe on a bubble, or Reply in its menu.
     public func reply(to message: ChatMessage) {
@@ -590,9 +623,12 @@ public final class ChatModel {
     /// The messages as the column draws them: a day's name before each
     /// day's first, each message with its place in its run. `group`: the
     /// chat is a group (names and pictures stand by the runs). `blocks`
-    /// reads a message's words (a model passes its cache).
+    /// reads a message's words (a model passes its cache); `words` and
+    /// `transcribing` are the voice notes' words recognised on this
+    /// device, by key.
     static func items(_ messages: [ChatMessage], time: ChatTime, now: Date, group: Bool,
-                      blocks: (ChatMessage) -> [MessageBlock] = { $0.body.words.map(MessageText.blocks) ?? [] }) -> [ChatItem] {
+                      blocks: (ChatMessage) -> [MessageBlock] = { $0.body.words.map(MessageText.blocks) ?? [] },
+                      words: [String: String] = [:], transcribing: Set<String> = []) -> [ChatItem] {
         var out: [ChatItem] = []
         out.reserveCapacity(messages.count + 4)
         for (i, m) in messages.enumerated() {
@@ -602,19 +638,28 @@ public final class ChatModel {
             if newDay { out.append(.day(time.dayLabel(m.sentAtMs, now: now), at: m.sentAtMs)) }
             out.append(.message(MessageItem(message: m, startsRun: newDay || !sameRun(prev, m, time),
                                             endsRun: !sameRun(m, next, time), time: time.time(m.sentAtMs),
-                                            blocks: blocks(m), inGroup: group)))
+                                            blocks: blocks(m), inGroup: group,
+                                            transcript: words[m.key], transcribing: transcribing.contains(m.key))))
         }
         return out
     }
 
     /// Two neighbours belong to one run: one sender, one day, close in time,
-    /// and neither a notice. The server writes as many (bots, the Copilot)
-    /// under one sender id, so the name must match too.
+    /// and neither a notice nor a call's line (each stands alone, with the
+    /// gap between runs around it: a call is an event, not part of what
+    /// was said). The server writes as many (bots, the Copilot) under one
+    /// sender id, so the name must match too.
     private static func sameRun(_ a: ChatMessage?, _ b: ChatMessage?, _ time: ChatTime) -> Bool {
-        guard let a, let b else { return false }
-        if case .notice = a.body { return false }
-        if case .notice = b.body { return false }
+        guard let a, let b, !standsAlone(a), !standsAlone(b) else { return false }
         return a.senderId == b.senderId && a.senderName == b.senderName && time.sameDay(a.sentAtMs, b.sentAtMs) && b.sentAtMs - a.sentAtMs <= runGapMs
+    }
+
+    /// A notice or a call's line: never part of a run.
+    private static func standsAlone(_ m: ChatMessage) -> Bool {
+        switch m.body {
+        case .notice, .call: true
+        default: false
+        }
     }
 
     private var messageCount: Int {

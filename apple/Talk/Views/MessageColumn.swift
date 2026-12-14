@@ -15,9 +15,13 @@
 // offset for every estimated row above as it learnt its height, recursed
 // until it gave up and crashed the app (on opening a chat of 50 rows, and
 // scrolling back through one). A row is measured once, when it comes, at
-// the column's width, and again only when its message, the width or what
+// the column's width, and again only when its item, the width or what
 // rows are drawn with changes: the layout always knows every height, so
-// nothing moves on its own and an older page is put above exactly.
+// nothing moves on its own and an older page is put above exactly. So
+// whatever changes a row's height belongs in its item, never read by the
+// row from the chat beside it: a cell drawn taller than its measure spills
+// over its neighbours (a voice note's words, read beside the item, came
+// after the measuring and drew over the lines around it, Talk 13).
 //
 // What the column itself does, and nothing else does:
 // - it stays at its foot while its foot is in view: when a message

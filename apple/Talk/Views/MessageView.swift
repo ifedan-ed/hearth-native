@@ -37,10 +37,6 @@ struct MessageView: View {
     let openMedia: (ChatMessage) -> Void
     /// An emoji given (or taken back) on this message: a poll's vote.
     let react: (String) -> Void
-    /// A voice note's words as this device recognised them, and whether
-    /// it is recognising them now.
-    var words: String? = nil
-    var transcribing = false
     /// Transcribe, where this device recognises speech on the device.
     var transcribe: (() -> Void)? = nil
     /// The chat the message is in (a voice note plays in its queue).
@@ -124,12 +120,12 @@ struct MessageView: View {
         case .voice(_, let duration, let waveform):
             bubble(padding: EdgeInsets(top: 7, leading: 7, bottom: 7, trailing: 12)) {
                 VoiceNote(roomId: roomId, key: message.key, duration: duration, waveform: waveform, own: own,
-                          transcribe: transcribe, transcribing: transcribing, message: message, chat: chat) { meta }
-                if let words {
+                          transcribe: transcribe, transcribing: item.transcribing, message: message, chat: chat) { meta }
+                if let heard = item.transcript {
                     Rectangle().fill(own ? TalkTheme.ownMeta.opacity(0.4) : TalkTheme.line).frame(height: 0.5).fillsColumn()
-                    Text(words.isEmpty ? "No words heard" : words)
+                    Text(heard.isEmpty ? "No words heard" : heard)
                         .font(.body)
-                        .italic(words.isEmpty)
+                        .italic(heard.isEmpty)
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityIdentifier("transcript.\(message.key)")
                 }

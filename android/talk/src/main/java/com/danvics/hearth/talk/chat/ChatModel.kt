@@ -542,14 +542,19 @@ class ChatModel(
         }
 
         /** [b] follows [a] in one run: one sender, one day, close in time,
-         *  and neither is a notice (which stands alone, centred). The
-         *  server writes as one sender (0) under many names (bots, the
-         *  Copilot), so the name must match too. */
+         *  and neither stands alone. The server writes as one sender (0)
+         *  under many names (bots, the Copilot), so the name must match
+         *  too. */
         private fun sameRun(a: Message, b: Message, times: Times): Boolean =
             a.senderId == b.senderId && a.senderName == b.senderName && a.own == b.own &&
                 times.dateOf(a.sentAtMs) == times.dateOf(b.sentAtMs) &&
                 b.sentAtMs - a.sentAtMs <= RUN_GAP_MS &&
-                a.body !is Body.Notice && b.body !is Body.Notice
+                !standsAlone(a) && !standsAlone(b)
+
+        /** A notice (centred, muted) or a call's line: never part of a
+         *  run, so the gap between runs stands around it (a call is an
+         *  event, not part of what was said). */
+        private fun standsAlone(m: Message): Boolean = m.body is Body.Notice || m.body is Body.Call
     }
 }
 

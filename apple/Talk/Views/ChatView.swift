@@ -283,8 +283,7 @@ struct MessageRow: View {
                     VStack(alignment: m.message.own ? .trailing : .leading, spacing: 4) {
                         SwipeToReply(own: m.message.own) { chat.reply(to: m.message) } content: {
                             MessageView(item: m, roomId: chat.roomId, quoted: chat.quoted(by: m.message), openMedia: openMedia,
-                                        react: { chat.react(m.message, $0) }, words: chat.words[m.message.key],
-                                        transcribing: chat.transcribing.contains(m.message.key),
+                                        react: { chat.react(m.message, $0) },
                                         transcribe: chat.canTranscribe(m.message) ? { Task { await chat.transcribe(m.message) } } : nil,
                                         chat: chat)
                         }

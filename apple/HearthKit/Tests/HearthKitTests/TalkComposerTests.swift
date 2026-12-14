@@ -155,6 +155,28 @@ struct VoiceWordsTests {
         #expect(again.words[note.key] == "see you at ten" && words.heard.count == 1)
     }
 
+    /// The words recognised are part of the voice note's line (its item),
+    /// with "being recognised" while it is: the column measures a line by
+    /// its item, and a line whose words came later drew past its height.
+    @Test func theWordsAreInTheLineSoItIsMeasuredAgain() async throws {
+        let talk = talk()
+        let chat = ChatModel(talk: talk, roomId: 5, time: talkTime, now: { talkNow })
+        let note = try #require(voiceNote(chat))
+        func line() -> MessageItem? {
+            chat.items.lazy.compactMap { if case .message(let m) = $0, m.message.key == note.key { m } else { nil } }.first
+        }
+        #expect(line()?.transcript == nil && line()?.transcribing == false)
+        let before = chat.items
+        chat.recognizer = WordsRecognizer()
+        let run = Task { await chat.transcribe(note) }
+        await run.value
+        #expect(line()?.transcript == "see you at ten" && line()?.transcribing == false)
+        #expect(chat.items != before, "a changed line: measured again")
+        // Read again from the store, the line keeps its words.
+        chat.reload()
+        #expect(line()?.transcript == "see you at ten")
+    }
+
     @Test func theSettingTranscribesByItself() async throws {
         let talk = talk()
         let chat = ChatModel(talk: talk, roomId: 5, time: talkTime, now: { talkNow })
