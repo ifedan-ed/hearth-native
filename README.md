@@ -18,7 +18,8 @@ Self-hosters: full documentation at https://docs.hearthsuite.cloud
   the background, files kept offline, scanning, notes with ink, tasks,
   the Copilot, the library and reader, PDF reading, filling and signing,
   the bell's notifications, and your contacts and calendars in the
-  phone's own apps.
+  phone's own apps. Create account on the sign-in screen when the server
+  takes sign-ups.
 - Hearth Talk for iPhone, iPad and Android: encrypted and standard chats
   with Markdown, threads, pins, stickers, GIFs and link previews; voice
   messages that lock while recording, play in a row and can be

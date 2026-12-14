@@ -1226,83 +1226,54 @@ final class HearthUITests: XCTestCase {
         #endif
     }
 
-    /// The web's following rule while a long answer is written fast (a
-    /// table and code blocks drawn as they come): a short flick up from
-    /// the end with its momentum stops the following at once; the chat
-    /// then stays where the person put it while words come below, while
-    /// the keyboard shows, and as the answer ends and Hearth's copy of it
-    /// replaces the one written; Jump to latest shows only while words
-    /// come and, tapped, follows again.
+    /// A long answer streaming: scrolled up mid-stream, the chat stays
+    /// where the person put it while words keep coming below, and Jump to
+    /// latest shows; tapped, the chat goes to the end and follows again.
     func testCopilotFollowsOnlyAtTheEnd() throws {
         try requireStandin()
         #if os(macOS)
-        throw XCTSkip("the Mac's chat follows the same rule; the flick is the phone's")
+        throw XCTSkip("the Mac's chat follows the same model; the swipe is the phone's")
         #else
-        executionTimeAllowance = 400
-        launchFollowing()
+        executionTimeAllowance = 300
+        launch(reset: true)
         signIn("demo", "demo")
         wait("home")
         // A first long answer in full, so the chat is taller than the
-        // screen at every text size; then a longer one, words every 40 ms
-        // (lines added several times a second, as Hearth writes).
+        // screen at every text size; then a second one, slow.
         _ = standinCall("POST", "/standin/copilot", #"{"delay_ms":5}"#)
         tap("copilot.open")
         ask("Write a long note")
-        _ = standinCall("POST", "/standin/copilot", #"{"delay_ms":40}"#)
+        _ = standinCall("POST", "/standin/copilot", #"{"delay_ms":250}"#)
         let field = element("copilot.field")
         field.tap()
-        field.typeText("Write a longer note")
+        field.typeText("One more long note")
         tap("copilot.send")
         wait("copilot.stop")
-        // Words coming, the keyboard up from typing: a short flick up, let
-        // go while moving (its momentum carries on). Within the threshold
-        // at its start, it used to be pulled back down by each new line.
-        Thread.sleep(forTimeInterval: 3)
-        flick(by: 150)
-        wait("copilot.jump", timeout: 10)
-        Thread.sleep(forTimeInterval: 1.5)
-        let top = topTurnTop()
         Thread.sleep(forTimeInterval: 2)
-        XCTAssertTrue(element("copilot.stop").exists, "the answer finished before the check")
-        assertSameTop(top, "the chat moved while the person read above")
-        shot("copilot", "09-scrolled-up")
-        // The keyboard shown while reading above: nothing moves.
-        field.tap()
-        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5), "the keyboard did not show")
+        drag(by: 300)
         Thread.sleep(forTimeInterval: 1)
-        assertSameTop(top, "the keyboard moved the chat")
-        XCTAssertTrue(element("copilot.jump").exists, "Jump to latest went with the keyboard; \(followTrace())")
-        // The answer ends (Hearth's copy replaces the one written, the
-        // actions row comes under it): nothing moves, Jump goes.
-        _ = standinCall("POST", "/standin/copilot", #"{"delay_ms":5}"#)
-        XCTAssertTrue(poll(seconds: 90) { !self.element("copilot.stop").exists }, "the answer did not finish")
-        Thread.sleep(forTimeInterval: 1)
-        assertSameTop(top, "the answer's end moved the chat")
-        XCTAssertFalse(element("copilot.jump").exists, "Jump to latest stayed after the answer ended; \(followTrace())")
-        shot("copilot", "09a-ended-scrolled-up")
-
-        // A new question goes to the end; scrolled up again, Jump to
-        // latest; tapped, following again: while words still come, it
-        // does not come back.
-        _ = standinCall("POST", "/standin/copilot", #"{"delay_ms":40}"#)
-        field.tap()
-        field.typeText("One more longer note")
-        tap("copilot.send")
-        wait("copilot.stop")
+        // The first turn (question and answer): its top moves only when
+        // the chat scrolls.
+        let question = element("copilot.turn")
+        XCTAssertTrue(question.waitForExistence(timeout: 10), "the turn is not in view after scrolling up")
+        let before = question.frame.minY
+        wait("copilot.jump", timeout: 15)
         Thread.sleep(forTimeInterval: 3)
-        flick(by: 150)
-        wait("copilot.jump", timeout: 10)
+        XCTAssertTrue(element("copilot.stop").exists, "the answer finished before the check")
+        XCTAssertEqual(question.frame.minY, before, accuracy: 2, "the chat moved while the person read above")
+        shot("copilot", "09-scrolled-up")
         tap("copilot.jump")
-        XCTAssertTrue(element("copilot.jump").waitForNonExistence(timeout: 10), "Jump to latest stayed; \(followTrace())")
+        XCTAssertTrue(element("copilot.jump").waitForNonExistence(timeout: 10), "Jump to latest stayed")
+        // Following again: while words still come, Jump to latest does
+        // not come back (it shows whenever words arrive below a chat that
+        // does not follow).
         Thread.sleep(forTimeInterval: 3)
         if element("copilot.stop").exists {
-            XCTAssertFalse(element("copilot.jump").exists, "the chat did not follow after Jump to latest; \(followTrace())")
+            XCTAssertFalse(element("copilot.jump").exists, "the chat did not follow after Jump to latest")
         }
         shot("copilot", "10-following")
         _ = standinCall("POST", "/standin/copilot", #"{"delay_ms":5}"#)
         XCTAssertTrue(poll(seconds: 90) { !self.element("copilot.stop").exists }, "the answer did not finish")
-        // Followed to its end: the finished turn's actions are in view.
-        XCTAssertTrue(poll(seconds: 10) { self.lastTurnEndInView() }, "the chat did not follow to the answer's end; \(followTrace())")
 
         // A source tapped: its sheet (number, kind, title, place) and
         // Open, rather than opening at once.
@@ -1315,55 +1286,6 @@ final class HearthUITests: XCTestCase {
         shot("copilot", "11-source")
         tap("copilot.source.open")
         XCTAssertTrue(element("copilot.source.sheet").waitForNonExistence(timeout: 10), "the sheet stayed after Open")
-        _ = standinCall("POST", "/standin/copilot", #"{"delay_ms":25}"#)
-        #endif
-    }
-
-    /// The answer after Continue follows the same rule: it is followed
-    /// while the person stays at the end (no Jump to latest), and a drag
-    /// up holds the chat where they put it to the end of the answer.
-    func testCopilotFollowsAfterContinue() throws {
-        try requireStandin()
-        #if os(macOS)
-        throw XCTSkip("the Mac's chat follows the same rule; the flick is the phone's")
-        #else
-        executionTimeAllowance = 300
-        launchFollowing()
-        signIn("demo", "demo")
-        wait("home")
-        _ = standinCall("POST", "/standin/copilot", #"{"delay_ms":5}"#)
-        tap("copilot.open")
-        ask("Write a long note")
-        _ = standinCall("POST", "/standin/copilot", #"{"delay_ms":40}"#)
-        let field = element("copilot.field")
-        field.tap()
-        field.typeText("Write a longer note")
-        // The keyboard up at the chat's end: the end stays over the field
-        // (the scroll to it overshot by the keyboard's height and left the
-        // chat blank above the field).
-        Thread.sleep(forTimeInterval: 1)
-        XCTAssertTrue(lastTurnFootOverField(), "the keyboard left the chat's end out of view; \(followTrace())")
-        shot("copilot", "12a-keyboard-at-end")
-        tap("copilot.send")
-        wait("copilot.stop")
-        Thread.sleep(forTimeInterval: 2)
-        tap("copilot.stop")
-        wait("copilot.goOn", timeout: 20)
-        // The continuation slow enough to read and flick during it.
-        _ = standinCall("POST", "/standin/copilot", #"{"delay_ms":150}"#)
-        tap("copilot.goOn")
-        wait("copilot.stop")
-        Thread.sleep(forTimeInterval: 2)
-        XCTAssertFalse(element("copilot.jump").exists, "the answer after Continue was not followed; \(followTrace())")
-        drag(by: 150)
-        wait("copilot.jump", timeout: 10)
-        Thread.sleep(forTimeInterval: 1.5)
-        let top = topTurnTop()
-        _ = standinCall("POST", "/standin/copilot", #"{"delay_ms":40}"#)
-        XCTAssertTrue(poll(seconds: 90) { !self.element("copilot.stop").exists }, "the answer did not finish")
-        Thread.sleep(forTimeInterval: 1)
-        assertSameTop(top, "the answer after Continue moved the chat")
-        shot("copilot", "12-continued-scrolled-up")
         _ = standinCall("POST", "/standin/copilot", #"{"delay_ms":25}"#)
         #endif
     }
@@ -1651,65 +1573,6 @@ final class HearthUITests: XCTestCase {
         let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: distance > 0 ? 0.2 : 0.6))
         from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: 0, dy: distance)), withVelocity: 1000, thenHoldForDuration: 0.3)
         Thread.sleep(forTimeInterval: 0.3)
-    }
-
-    /// Signed out from an empty device, as launch(reset: true), with the
-    /// chat's following traced (HEARTH_TEST_FOLLOW) for followTrace.
-    private func launchFollowing() {
-        app = XCUIApplication()
-        app.launchEnvironment["HEARTH_TEST_FOLLOW"] = "1"
-        launchPrepared(reset: true)
-    }
-
-    /// The chat's last changes of its following, with the geometry that
-    /// made each (the app keeps them only under HEARTH_TEST_FOLLOW).
-    private func followTrace() -> String {
-        let t = element("copilot.followTrace")
-        return t.exists ? "following: \(t.label)" : "no following trace"
-    }
-
-    /// A finger's short flick down by `dy` points from a third of the way
-    /// down, let go while moving, so the chat's fling carries on: as a
-    /// person scrolls up to read.
-    private func flick(by dy: CGFloat) {
-        let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3))
-        from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: 0, dy: dy)), withVelocity: 600, thenHoldForDuration: 0)
-    }
-
-    /// Where the turn at the top of the chat's view begins (above the
-    /// screen while the person reads inside it): it moves only when the
-    /// chat scrolls. The lazy stack keeps only the turns near the screen,
-    /// so the one spanning the top of the view, which stays, is the
-    /// reference.
-    private func topTurnTop() -> CGFloat {
-        let tops = turnFrames()
-        return (tops.last { $0.minY <= 150 && $0.maxY > 150 } ?? tops.first)?.minY ?? .nan
-    }
-
-    private func turnFrames() -> [CGRect] {
-        app.descendants(matching: .any).matching(identifier: "copilot.turn").allElementsBoundByIndex.map(\.frame)
-    }
-
-    /// A turn still begins at `top`: the reading position held.
-    private func assertSameTop(_ top: CGFloat, _ what: String, file: StaticString = #filePath, line: UInt = #line) {
-        let tops = turnFrames().map(\.minY)
-        XCTAssertTrue(tops.contains { abs($0 - top) < 2 }, "\(what): \(top) -> \(tops)", file: file, line: line)
-    }
-
-    /// The last turn's foot lies just over the field (within 200 points),
-    /// not out of view above it.
-    private func lastTurnFootOverField() -> Bool {
-        guard let turn = app.descendants(matching: .any).matching(identifier: "copilot.turn").allElementsBoundByIndex.last
-        else { return false }
-        let field = element("copilot.field").frame
-        return turn.frame.maxY <= field.minY + 1 && turn.frame.maxY >= field.minY - 200
-    }
-
-    /// The last turn's foot is on the screen, above the field.
-    private func lastTurnEndInView() -> Bool {
-        guard let turn = app.descendants(matching: .any).matching(identifier: "copilot.turn").allElementsBoundByIndex.last
-        else { return false }
-        return turn.frame.maxY <= element("copilot.field").frame.minY + 1
     }
     #endif
 

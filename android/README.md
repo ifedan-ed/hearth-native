@@ -368,7 +368,9 @@ build fails. All three are required, with no default. The lane:
                                    200 ms, a page turn 16 ms; HN_ONLY=copilot:
                                    the Copilot's flow alone, and its budgets;
                                    HN_ONLY=tasks: Tasks' flow and its budgets,
-                                   the same way)
+                                   the same way; HN_EMU_DNS=a,b: the
+                                   emulator's DNS servers, for a host whose
+                                   own resolver the emulator cannot use)
     ci/lanes/android.sh release    the release APK (arm64-v8a, R8), unsigned, and
                                    the check of its permissions
     ci/lanes/android.sh play       both apps' Google Play AABs, unsigned, and the
