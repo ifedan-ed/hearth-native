@@ -184,6 +184,9 @@ async fn lists_and_groups() {
     assert_eq!(books.iter().map(|b| b.name.as_str()).collect::<Vec<_>>(), ["Personal", "Work"]);
     let rows = h.notes_list(NoteScopeArg::All, 100, 0, now(), 0).unwrap();
     assert_eq!(rows[0].title, "Groceries");
+    // Known problem: the stand-in stamps Groceries 40 minutes before now,
+    // so from midnight to 00:40 UTC it is yesterday's (Previous7) and this
+    // fails (the test machine's core lane, 2026-12-14 00:27); docs/todo.md.
     assert_eq!(rows[0].group, NoteGroup::Today);
     assert_eq!(rows[0].stamp, NoteStamp::Time);
     assert_eq!(rows[1].group, NoteGroup::Previous7);

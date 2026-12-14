@@ -10,6 +10,10 @@ at its test in apple/HearthUITests/HearthUITests.swift). From runs
 48932309839 (Mac), 48978095801 and 48985829082 (iPad), 48992778004
 (iPhone).
 
+- Core, the stand-in's notes test lists_and_groups: Groceries is
+  stamped 40 minutes before now, so a run between midnight and 00:40
+  UTC finds it under Previous7, not Today (the test machine's core lane,
+  2026-12-14 00:27). Marked "Known problem" at the test.
 - HearthKit on macOS (GitHub's quick job, run 49091420835):
   StandinTests aWipedDeviceRunsTheWipeAndSignsOut read the wipe's flag
   false once after the account was gone (suspected: the wipe closure
