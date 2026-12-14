@@ -97,16 +97,6 @@ internal fun TurnView(model: CopilotModel, aloud: CopilotAloud, t: CopilotTurn, 
         } else {
             Question(model, t)
         }
-        val answered = t.parts.any { it is CopilotPart.Answer }
-        // While it works: the one live line (Summary), or the dots alone.
-        val working = t.working
-        if (t.live && working != null) {
-            when (steps) {
-                CopilotSteps.HIDDEN -> if (!answered) Dots()
-                CopilotSteps.SUMMARY -> WorkingLine(working) { model.summary = t.key }
-                CopilotSteps.LISTED -> Unit
-            }
-        }
         val actions = MdActions(
             onCite = { n -> source = sourceOf(t, n) },
             onLink = onLink,
@@ -120,6 +110,18 @@ internal fun TurnView(model: CopilotModel, aloud: CopilotAloud, t: CopilotTurn, 
                 }
                 is CopilotPart.Card -> ResultCard(p.card, model, onLink)
                 is CopilotPart.Proposal -> ProposalCard(p.proposal, enabled = !model.writing, onLink) { yes -> model.decide(t.key, p.proposal.id, yes) }
+            }
+        }
+        // While it works: the one live line (Summary), or the dots alone,
+        // at the turn's foot as the web draws it (coming and going above
+        // the answer, a step between its words, it moved the words a
+        // person was reading).
+        val working = t.working
+        if (t.live && working != null) {
+            when (steps) {
+                CopilotSteps.HIDDEN -> if (t.parts.none { it is CopilotPart.Answer }) Dots()
+                CopilotSteps.SUMMARY -> WorkingLine(working) { model.summary = t.key }
+                CopilotSteps.LISTED -> Unit
             }
         }
         if (t.error.isNotEmpty()) {

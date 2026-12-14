@@ -786,7 +786,8 @@ fn position_out(p: Position) -> CopilotPosition {
 /// A turn as drawn.
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct CopilotTurn {
-    /// The question's id (negative while new): the turn's identity.
+    /// The question's id, the turn's identity: negative only until Hearth
+    /// names a new question, then the same while written and once kept.
     pub key: i64,
     /// The question.
     pub question: String,

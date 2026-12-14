@@ -7,7 +7,6 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -55,7 +54,6 @@ import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -68,6 +66,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isAltPressed
@@ -198,49 +197,76 @@ private fun Chat(
     val turns = model.turns
     val last = turns.lastOrNull()
     // The newest words stay in view as they arrive only while the person is
-    // at the end (within about a line): scrolling up stops it until they
-    // come back down or tap Jump to latest (Maintainer, 2026-12-07: the answer
-    // kept pulling him down while he read above). A new question goes to
-    // the end once; nothing else moves the chat.
+    // at the end (ChatFollow: the web's rule and threshold): any move up by
+    // their hand stops it until they come back near the end or tap Jump to
+    // latest (Maintainer, 2026-12-07 and 2026-12-13: the answer kept pulling
+    // him down while he read above). The list is keyed by turn, so what
+    // grows above the turn in view never moves it.
     var follows by remember { mutableStateOf(true) }
-    var newBelow by remember { mutableStateOf(false) }
-    // The person has moved the chat since it last followed.
-    var touched by remember { mutableStateOf(false) }
-    val line = with(androidx.compose.ui.platform.LocalDensity.current) { 40.dp.roundToPx() }
-    val atEnd by remember {
-        derivedStateOf {
-            val info = list.layoutInfo
-            val lastShown = info.visibleItemsInfo.lastOrNull()
-            lastShown == null || (lastShown.index == info.totalItemsCount - 1 &&
-                lastShown.offset + lastShown.size <= info.viewportEndOffset - info.afterContentPadding + line)
-        }
-    }
+    val rule = remember { ChatFollow() }
+    // The person's finger is on the chat or its fling runs: nothing is
+    // scrolled for them meanwhile (a word's scroll to the end stopped the
+    // fling).
+    var dragging by remember { mutableStateOf(false) }
+    var flinging by remember { mutableStateOf(false) }
+    val near = with(androidx.compose.ui.platform.LocalDensity.current) { ChatFollow.NEAR_DP.dp.toPx() }
     LaunchedEffect(list) {
         list.interactionSource.interactions.collect { i ->
-            if (i is androidx.compose.foundation.interaction.DragInteraction.Start) touched = true
-        }
-    }
-    LaunchedEffect(list) {
-        snapshotFlow { atEnd }.collect { end ->
-            if (!touched) return@collect
-            follows = end
-            if (end) {
-                // Back at the end by the person's own hand: following again.
-                touched = false
-                newBelow = false
+            when (i) {
+                is androidx.compose.foundation.interaction.DragInteraction.Start -> dragging = true
+                is androidx.compose.foundation.interaction.DragInteraction.Stop,
+                is androidx.compose.foundation.interaction.DragInteraction.Cancel -> dragging = false
+                else -> Unit
             }
         }
     }
-    LaunchedEffect(turns.size) {
-        if (turns.isEmpty()) return@LaunchedEffect
-        follows = true
-        touched = false
-        newBelow = false
-        list.toEnd(turns.size)
+    // Only flings come through here (the drag is its interaction above).
+    val flings = remember(list) {
+        object : androidx.compose.ui.input.nestedscroll.NestedScrollConnection {
+            override suspend fun onPreFling(available: androidx.compose.ui.unit.Velocity): androidx.compose.ui.unit.Velocity {
+                flinging = true
+                return androidx.compose.ui.unit.Velocity.Zero
+            }
+
+            override suspend fun onPostFling(
+                consumed: androidx.compose.ui.unit.Velocity,
+                available: androidx.compose.ui.unit.Velocity,
+            ): androidx.compose.ui.unit.Velocity {
+                flinging = false
+                return androidx.compose.ui.unit.Velocity.Zero
+            }
+        }
     }
-    LaunchedEffect(last?.parts?.size, (last?.parts?.lastOrNull() as? CopilotPart.Answer)?.text?.length) {
-        if (turns.isEmpty()) return@LaunchedEffect
-        if (follows) list.toEnd(turns.size) else if (model.writing) newBelow = true
+    // After each layout, as the web's scroll handler: the rule reads where
+    // the list is now.
+    LaunchedEffect(list) {
+        snapshotFlow { list.place to list.layoutInfo.below() }
+            .collect { (now, below) -> follows = rule.follows(follows, now, below, near) }
+    }
+    // To the end in a task of its own: a drag that starts meanwhile
+    // cancels the scroll, not the watch below.
+    val toEnd = { scope.launch { list.toEnd(model.turns.size) } }
+    // While it follows, whatever grew (words, a table or picture drawn, a
+    // step opened, the keyboard, a finished turn's actions row) is
+    // scrolled to, after its layout, as the web's resize observer does.
+    LaunchedEffect(list) {
+        snapshotFlow {
+            val i = list.layoutInfo
+            val still = follows && !dragging && !flinging
+            listOf(i.totalItemsCount, i.visibleItemsInfo.lastOrNull()?.size ?: 0, i.viewportSize.height, if (still) 1 else 0)
+        }.collect { if (follows && !dragging && !flinging && list.layoutInfo.below() > 1f) toEnd() }
+    }
+    // A new answer (a question sent, Answer again, Continue, a proposal
+    // decided) and another chat opened: to the end once, following.
+    LaunchedEffect(model.writing) {
+        if (model.writing) {
+            follows = true
+            toEnd()
+        }
+    }
+    LaunchedEffect(model.chat) {
+        follows = true
+        toEnd()
     }
     // The keyboard's shortcuts (the web's keys.ts), on a hardware keyboard.
     val keys = Modifier.onPreviewKeyEvent { e ->
@@ -280,7 +306,7 @@ private fun Chat(
         }
         Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
             LazyColumn(
-                Modifier.widthIn(max = 760.dp).fillMaxSize().testTag("copilot-turns"),
+                Modifier.widthIn(max = 760.dp).fillMaxSize().nestedScroll(flings).testTag("copilot-turns"),
                 state = list,
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(20.dp),
@@ -293,14 +319,14 @@ private fun Chat(
                 items(turns, key = { it.key }) { t -> TurnView(model, aloud, t, isLast = t === last, onLink = onLink) }
             }
         }
-        if (!follows && newBelow) {
+        // While an answer is written and the chat does not follow: back to
+        // its end, following again (the web's: shown while away and live).
+        if (!follows && model.writing) {
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                 FilledTonalButton(
                     onClick = {
                         follows = true
-                        touched = false
-                        newBelow = false
-                        scope.launch { list.toEnd(turns.size) }
+                        toEnd()
                     },
                     modifier = Modifier.testTag("copilot-jump"),
                 ) { Text(stringResource(R.string.copilot_jump)) }
@@ -628,9 +654,10 @@ fun CopilotButton(onClick: () -> Unit) {
     }
 }
 
-/** To the chat's very end: the last turn, then to its foot (a long answer
- *  is taller than the screen, and its newest words are at its foot). */
+/** To the chat's very end, the last turn's foot (a long answer is taller
+ *  than the screen, and its newest words are at its foot), in one step:
+ *  an offset past the end is held at it. Two steps (the turn's top, then
+ *  its foot) showed a move up between them, which stopped the following. */
 private suspend fun androidx.compose.foundation.lazy.LazyListState.toEnd(lastIndex: Int) {
-    scrollToItem(lastIndex)
-    scrollBy(100_000f)
+    scrollToItem(lastIndex, Int.MAX_VALUE / 2)
 }

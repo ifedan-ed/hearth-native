@@ -29,6 +29,7 @@ import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.pinch
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.danvics.hearth.Flows.WAIT
@@ -217,9 +218,13 @@ class CopilotFlowTest {
     }
 
     /**
-     * A long answer streaming: scrolled up mid-stream, the chat stays where
-     * the person put it while words keep coming below, and Jump to latest
-     * shows; tapped, the chat goes to the end and follows again.
+     * The web's following rule while a long answer is written fast (a
+     * table and code blocks drawn as they come): a short flick up from the
+     * end with its momentum stops the following at once; the chat then
+     * stays where the person put it while words come below, while the
+     * keyboard shows and hides, and as the answer ends and Hearth's copy of
+     * it replaces the one written; Jump to latest shows only while words
+     * come and, tapped, follows again.
      */
     @Test
     fun followsOnlyAtTheEnd() {
@@ -228,38 +233,140 @@ class CopilotFlowTest {
             compose.password("demo", "demo")
             compose.until("home")
             // A first long answer in full, so the chat is taller than the
-            // screen; then a second one, slow.
+            // screen; then a longer one, words every 40 ms (lines added
+            // several times a second, as Hearth writes).
             Device.web("POST", "/standin/copilot", """{"delay_ms":5}""")
             compose.until("copilot")
             compose.onNodeWithTag("copilot").performClick()
             ask("Write a long note")
-            Device.web("POST", "/standin/copilot", """{"delay_ms":250}""")
-            compose.until("copilot-field")
-            compose.onNodeWithTag("copilot-field").performTextInput("One more long note")
-            compose.waitUntil(WAIT) {
-                compose.onNodeWithTag("copilot-send").fetchSemanticsNode().config.getOrNull(SemanticsProperties.Disabled) == null
-            }
-            compose.onNodeWithTag("copilot-send").performClick()
+            Device.web("POST", "/standin/copilot", """{"delay_ms":40}""")
+            ask("Write a longer note", wait = false)
             compose.until("copilot-stop")
-            Thread.sleep(2_000)
-            compose.onNodeWithTag("copilot-turns").performTouchInput { swipeDown() }
-            compose.waitUntil(15_000) { shown("copilot-jump") }
-            // The first turn: its top moves only when the chat scrolls.
-            val top = compose.onAllNodes(hasTestTag("copilot-turn")).onFirst().fetchSemanticsNode().boundsInRoot.top
+            // Words coming: a short flick up, let go while moving (its
+            // fling carries on). Within the threshold at its start, it used
+            // to be pulled back down by each new line.
             Thread.sleep(3_000)
+            flick()
+            compose.waitUntil(10_000) { shown("copilot-jump") }
+            Thread.sleep(1_500)
+            val top = topTurnTop()
+            Thread.sleep(2_000)
             check(shown("copilot-stop")) { "the answer finished before the check" }
-            val still = compose.onAllNodes(hasTestTag("copilot-turn")).onFirst().fetchSemanticsNode().boundsInRoot.top
-            check(kotlin.math.abs(still - top) < 2f) { "the chat moved while the person read above: $top -> $still" }
+            sameTop(top, "the chat moved while the person read above")
             Device.shot("copilot-scrolled-up")
+            // The keyboard shown and put away while reading above: nothing
+            // moves.
+            compose.onNodeWithTag("copilot-field").performClick()
+            compose.waitUntil(WAIT) { keyboardShown() }
+            Thread.sleep(1_000)
+            sameTop(top, "the keyboard's showing moved the chat")
+            Device.readShell("input keyevent 4")
+            compose.waitUntil(WAIT) { !keyboardShown() }
+            Thread.sleep(1_000)
+            sameTop(top, "the keyboard's going moved the chat")
+            check(shown("copilot-jump")) { "Jump to latest went with the keyboard" }
+            // The answer ends (Hearth's copy replaces the one written, the
+            // actions row comes under it): nothing moves, Jump goes.
+            Device.web("POST", "/standin/copilot", """{"delay_ms":5}""")
+            compose.waitUntil(90_000) { !shown("copilot-stop") }
+            Thread.sleep(1_000)
+            sameTop(top, "the answer's end moved the chat")
+            check(!shown("copilot-jump")) { "Jump to latest stayed after the answer ended" }
+            Device.shot("copilot-ended-scrolled-up")
+
+            // A new question goes to the end; flicked up again, Jump to
+            // latest; tapped, following again: while words still come, it
+            // does not come back.
+            Device.web("POST", "/standin/copilot", """{"delay_ms":40}""")
+            ask("One more longer note", wait = false)
+            compose.until("copilot-stop")
+            Thread.sleep(3_000)
+            flick()
+            compose.waitUntil(10_000) { shown("copilot-jump") }
             compose.onNodeWithTag("copilot-jump").performClick()
             compose.waitUntil(WAIT) { !shown("copilot-jump") }
-            compose.waitUntil(WAIT) {
-                compose.onAllNodes(hasTestTag("copilot-turn")).fetchSemanticsNodes().firstOrNull()?.boundsInRoot?.top?.let { it < top - 50f } ?: true
-            }
+            Thread.sleep(3_000)
+            if (shown("copilot-stop")) check(!shown("copilot-jump")) { "the chat did not follow after Jump to latest" }
             Device.shot("copilot-following")
+            Device.web("POST", "/standin/copilot", """{"delay_ms":5}""")
+            compose.waitUntil(90_000) { !shown("copilot-stop") }
+            // Followed to its end: the finished turn's foot is in view.
+            compose.waitUntil(10_000) { lastTurnEndInView() }
             Device.web("POST", "/standin/copilot", """{"delay_ms":25}""")
         }
     }
+
+    /**
+     * The answer after Continue follows the same rule: it is followed
+     * while the person stays at the end (no Jump to latest), and a flick up
+     * holds the chat where they put it to the end of the answer.
+     */
+    @Test
+    fun followsAfterContinue() {
+        Device.launch().use {
+            compose.until("login")
+            compose.password("demo", "demo")
+            compose.until("home")
+            Device.web("POST", "/standin/copilot", """{"delay_ms":5}""")
+            compose.until("copilot")
+            compose.onNodeWithTag("copilot").performClick()
+            ask("Write a long note")
+            Device.web("POST", "/standin/copilot", """{"delay_ms":40}""")
+            ask("Write a longer note", wait = false)
+            compose.until("copilot-stop")
+            Thread.sleep(2_000)
+            compose.onNodeWithTag("copilot-stop").performClick()
+            compose.waitUntil(20_000) { shown("copilot-go-on") }
+            // The continuation slow enough to read and flick during it.
+            Device.web("POST", "/standin/copilot", """{"delay_ms":150}""")
+            compose.onNodeWithTag("copilot-go-on").performClick()
+            compose.until("copilot-stop")
+            Thread.sleep(2_000)
+            check(!shown("copilot-jump")) { "the answer after Continue was not followed" }
+            flick()
+            compose.waitUntil(10_000) { shown("copilot-jump") }
+            Thread.sleep(1_500)
+            val top = topTurnTop()
+            Device.web("POST", "/standin/copilot", """{"delay_ms":40}""")
+            compose.waitUntil(90_000) { !shown("copilot-stop") }
+            Thread.sleep(1_000)
+            sameTop(top, "the answer after Continue moved the chat")
+            Device.shot("copilot-continued-scrolled-up")
+            Device.web("POST", "/standin/copilot", """{"delay_ms":25}""")
+        }
+    }
+
+    /** A short flick down the chat (towards its start), let go while
+     *  moving so its fling carries on: as a person scrolls up to read. */
+    private fun flick() {
+        compose.onNodeWithTag("copilot-turns").performTouchInput {
+            swipeDown(startY = height * 0.3f, endY = height * 0.3f + 150.dp.toPx(), durationMillis = 120)
+        }
+    }
+
+    /** Where the turn at the top of the chat's view begins (above the
+     *  screen while the person reads inside it; unclipped): it moves only
+     *  when the chat scrolls. The list composes only the turns in view, so
+     *  the one at the top, which stays composed, is the reference. */
+    private fun topTurnTop(): Float = turnTops().first()
+
+    private fun turnTops(): List<Float> =
+        compose.onAllNodes(hasTestTag("copilot-turn")).fetchSemanticsNodes().map { it.positionInRoot.y }
+
+    /** A turn still begins at [top]: the reading position held. */
+    private fun sameTop(top: Float, what: String) {
+        val now = turnTops()
+        check(now.any { kotlin.math.abs(it - top) < 2f }) { "$what: $top -> $now" }
+    }
+
+    /** The last turn's foot is on the screen, above the field. */
+    private fun lastTurnEndInView(): Boolean {
+        val turn = compose.onAllNodes(hasTestTag("copilot-turn")).onLast().fetchSemanticsNode()
+        val field = compose.onNodeWithTag("copilot-field").fetchSemanticsNode().boundsInRoot
+        return turn.positionInRoot.y + turn.size.height <= field.top + 1f
+    }
+
+    private fun keyboardShown(): Boolean = Device.readShell("dumpsys input_method").contains("mInputShown=true")
 
     @Test
     fun selectCopyAndOpenALink() {
@@ -595,7 +702,8 @@ class CopilotFlowTest {
     private var lastCopied = ""
 
     /** Asks [question] in the chat open and waits for the answer to end. */
-    private fun ask(question: String) {
+    /** Sends [question]; with [wait], until its answer ends. */
+    private fun ask(question: String, wait: Boolean = true) {
         compose.until("copilot-field")
         compose.onNodeWithTag("copilot-field").performTextInput(question)
         compose.waitUntil(WAIT) {
@@ -615,7 +723,7 @@ class CopilotFlowTest {
             Device.shot("failed-copilot-ask")
             throw AssertionError("'$question' was not sent", e)
         }
-        compose.waitUntil(60_000) { !shown("copilot-stop") && shown("copilot-send") }
+        if (wait) compose.waitUntil(60_000) { !shown("copilot-stop") && shown("copilot-send") }
     }
 
     /** The text's layout as drawn, for the places of its characters. */

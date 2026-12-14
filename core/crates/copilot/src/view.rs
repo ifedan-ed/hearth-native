@@ -232,7 +232,12 @@ pub fn position(ids: &[i64], id: i64) -> Option<Position> {
 /// A turn as drawn.
 #[derive(Debug, Clone, PartialEq)]
 pub struct TurnView {
-    /// The question's id (negative while new).
+    /// The question's id: the turn's identity. Negative only until Hearth
+    /// names a new question (the stream's first event); from then on the
+    /// id the chat read again gives it, so an app keeps drawing the turn
+    /// as one row while it is written and once it is kept (a key that
+    /// changed as the answer ended had the lists draw the turn anew and
+    /// lose the person's place in it).
     pub key: i64,
     /// The question.
     pub question: String,
@@ -461,7 +466,7 @@ pub fn turn_view(t: &Turn, sources: &[ChatSource], live: bool, error: &str) -> T
     let state = r.map(|r| r.state.as_str()).unwrap_or("");
     let meta = t.meta.as_ref();
     TurnView {
-        key: t.key,
+        key: if t.key < 0 { meta.map(|m| m.message).filter(|m| *m > 0).unwrap_or(t.key) } else { t.key },
         question: t.question.text.clone().unwrap_or_default(),
         attachments: t.attachments().to_vec(),
         versions: meta.and_then(|m| position(&m.versions, m.message)),

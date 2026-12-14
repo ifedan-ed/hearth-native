@@ -690,9 +690,14 @@ impl Copilot {
             return script_of(chat, run, first, events, items, stop);
         }
         // A question asking for a long answer gets every kind of block
-        // (the apps' selection and link tests); any other the short one.
-        let answer = if lower.contains("long") {
-            LONG_ANSWER.replace("[1]", &format!("[{n}]"))
+        // (the apps' selection and link tests); a longer one that three
+        // times with a table between, for the tests that read while words
+        // still come; any other the short one.
+        let long = LONG_ANSWER.replace("[1]", &format!("[{n}]"));
+        let answer = if lower.contains("longer") {
+            format!("{long}\n\n| Place | Items |\n| --- | --- |\n| Files | 12 |\n| Notes | 4 |\n\n{long}\n\n{long}")
+        } else if lower.contains("long") {
+            long
         } else {
             format!(
                 "Here is what **Welcome.txt** says [{n}]:\n\n- Your files live in **Files**\n- Notes are kept in *Notes*\n\n| Place | Items |\n| --- | --- |\n| Files | 12 |\n| Notes | 4 |\n\nAsk again any time."
@@ -977,6 +982,15 @@ mod tests {
         assert!(answer.starts_with("## Harbour Lights"));
         assert!(answer.contains("[Documents folder](/files/all/Documents)"));
         assert!(answer.trim_end().ends_with("Ask again any time [1]."));
+    }
+
+    #[test]
+    fn a_longer_question_gets_the_long_answer_three_times_with_a_table() {
+        let mut c = Copilot::seeded();
+        let s = c.script("/api/v1/copilot/send", &json!({"chat": 0, "text": "Write a longer note"})).unwrap().unwrap();
+        let answer = s.items.iter().find_map(|i| i["text"].as_str()).unwrap();
+        assert_eq!(answer.matches("## Harbour Lights").count(), 3);
+        assert!(answer.contains("| Files | 12 |"));
     }
 
     #[test]
