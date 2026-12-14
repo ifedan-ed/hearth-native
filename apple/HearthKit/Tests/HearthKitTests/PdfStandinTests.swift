@@ -141,6 +141,10 @@ struct PdfStandinTests {
         let web = try await webSide(path)
         #expect(web.contains("\"name\":[\"Ada\"]"), "\(web)")
         #expect(web.contains("\"field\":\"signature\""), "\(web)")
+        // Known problem (GitHub's linux job, run 49185377204): once the web's
+        // markId was 500 where the signature added here was 501 (suspected:
+        // another test's signature on the shared stand-in in between);
+        // docs/todo.md, "Test stability (later)".
         #expect(web.contains("\"markId\":\(id)"), "\(web)")
         try await eventually { m.phase == .ready }
         m.close()
