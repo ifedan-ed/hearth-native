@@ -377,7 +377,14 @@ boot() {
   # call's audio is captured and sent; otherwise none at all.
   local audio=(-no-audio)
   [ -n "${HN_EMU_AUDIO:-}" ] && { audio=(); export QEMU_AUDIO_DRV=none; }
-  emulator -avd "$name" -no-window "${audio[@]}" -no-boot-anim -no-snapshot -gpu "${HN_GPU:-swiftshader_indirect}" \
+  # HN_EMU_DNS (optional, comma-separated addresses): the device's DNS
+  # servers instead of the host's. A host whose resolver is a local stub
+  # (127.0.0.53) can leave the device's lookups refused: its network is
+  # then never validated and WorkManager's and the sync adapters' work,
+  # which wait for a validated network, never run.
+  local dns=()
+  [ -n "${HN_EMU_DNS:-}" ] && dns=(-dns-server "$HN_EMU_DNS")
+  emulator -avd "$name" -no-window "${audio[@]}" "${dns[@]}" -no-boot-anim -no-snapshot -gpu "${HN_GPU:-swiftshader_indirect}" \
     -accel on -cores 4 > "$out/emulator-$name.log" 2>&1 &
   emu_pid=$!
   timeout 120 adb wait-for-device
