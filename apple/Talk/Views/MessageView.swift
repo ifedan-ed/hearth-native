@@ -504,47 +504,67 @@ struct VoiceNote<Meta: View>: View {
     private var mine: Bool { player.key == key }
 
     var body: some View {
-        HStack(spacing: 10) {
-            Button { Task { await toggle() } } label: {
-                HearthIcon(name: mine && player.playing ? "ic_pause" : "ic_play", size: 18)
-                    .foregroundStyle(.white)
-                    .frame(width: 36, height: 36)
-                    .background(Color(colours.accent), in: Circle())
+        // One line where it fits. Where it does not (a Transcribe button and
+        // the larger text sizes), the length, the marks and the time take a
+        // line of their own under the waveform, never past the bubble's
+        // edge: a row wider than the bubble drew its time outside it.
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 10) {
+                playing
+                details
+            }
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 10) { playing }
+                HStack(spacing: 10) { details }
+            }
+        }
+    }
+
+    /// Play or pause, and the waveform filling as it plays.
+    @ViewBuilder private var playing: some View {
+        Button { Task { await toggle() } } label: {
+            HearthIcon(name: mine && player.playing ? "ic_pause" : "ic_play", size: 18)
+                .foregroundStyle(.white)
+                .frame(width: 36, height: 36)
+                .background(Color(colours.accent), in: Circle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(mine && player.playing ? "Pause" : "Play")
+        .accessibilityIdentifier("voice.play")
+        // Every second bar of Hearth's 48: 24 are drawn.
+        Waveform(bars: stride(from: 0, to: waveform.count, by: 2).map { waveform[$0] }, progress: mine ? player.progress : 0,
+                 played: own ? TalkTheme.ownMark(Color(colours.accent), scheme) : Color(colours.accent),
+                 rest: own ? TalkTheme.waveOwn : TalkTheme.waveOther)
+            .frame(minWidth: 80, maxWidth: 150)
+            .frame(height: 26)
+    }
+
+    /// The length, the unplayed dot, Transcribe, and the time and ticks.
+    @ViewBuilder private var details: some View {
+        Text(Durations.clock(ms: duration)).font(.footnote.monospacedDigit())
+            .lineLimit(1)
+            .fixedSize()
+            .foregroundStyle(own ? TalkTheme.ownMeta : TalkTheme.otherMeta)
+        // Not played yet on this device: the accent's dot.
+        if let chat, !chat.played(message) {
+            Circle().fill(Color(colours.accent)).frame(width: 7, height: 7)
+                .accessibilityLabel("Not played")
+                .accessibilityIdentifier("voice.unplayed.\(key)")
+        }
+        if transcribing {
+            ProgressView().controlSize(.small).accessibilityIdentifier("voice.transcribing")
+        } else if let transcribe {
+            Button(action: transcribe) {
+                HearthIcon(name: "ic_text_words", size: 18)
+                    .frame(width: 30, height: 30)
+                    .background((own ? Color.white : Color(colours.accent)).opacity(0.16), in: RoundedRectangle(cornerRadius: 8))
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(mine && player.playing ? "Pause" : "Play")
-            .accessibilityIdentifier("voice.play")
-            // Every second bar of Hearth's 48: 24 are drawn.
-            Waveform(bars: stride(from: 0, to: waveform.count, by: 2).map { waveform[$0] }, progress: mine ? player.progress : 0,
-                     played: own ? TalkTheme.ownMark(Color(colours.accent), scheme) : Color(colours.accent),
-                     rest: own ? TalkTheme.waveOwn : TalkTheme.waveOther)
-                .frame(minWidth: 80, maxWidth: 150)
-                .frame(height: 26)
-            Text(Durations.clock(ms: duration)).font(.footnote.monospacedDigit())
-                .lineLimit(1)
-                .fixedSize()
-                .foregroundStyle(own ? TalkTheme.ownMeta : TalkTheme.otherMeta)
-            // Not played yet on this device: the accent's dot.
-            if let chat, !chat.played(message) {
-                Circle().fill(Color(colours.accent)).frame(width: 7, height: 7)
-                    .accessibilityLabel("Not played")
-                    .accessibilityIdentifier("voice.unplayed.\(key)")
-            }
-            if transcribing {
-                ProgressView().controlSize(.small).accessibilityIdentifier("voice.transcribing")
-            } else if let transcribe {
-                Button(action: transcribe) {
-                    HearthIcon(name: "ic_text_words", size: 18)
-                        .frame(width: 30, height: 30)
-                        .background((own ? Color.white : Color(colours.accent)).opacity(0.16), in: RoundedRectangle(cornerRadius: 8))
-                }
-                .buttonStyle(.plain)
-                .foregroundStyle(own ? .white : Color(colours.accent))
-                .accessibilityLabel("Transcribe")
-                .accessibilityIdentifier("voice.transcribe")
-            }
-            meta().padding(.leading, 4)
+            .foregroundStyle(own ? .white : Color(colours.accent))
+            .accessibilityLabel("Transcribe")
+            .accessibilityIdentifier("voice.transcribe")
         }
+        meta().padding(.leading, 4)
     }
 
     private func toggle() async {
