@@ -192,6 +192,10 @@ struct MessageColumn<Row: View, Epoch: Equatable>: UIViewRepresentable {
             sizer.traitOverrides.legibilityWeight = traits.legibilityWeight
             sizer.rootView = AnyView(Self.sized(row(item)))
             let size = sizer.sizeThatFits(in: CGSize(width: measuredWidth, height: .greatestFiniteMagnitude))
+            // The sizer keeps no row between measurements: a row left in it
+            // stays laid out at its own size inside the column, where the
+            // accessibility tree (and the UI tests) read it as a line.
+            sizer.rootView = AnyView(EmptyView())
             let measured = ceil(size.height)
             heights[id] = measured
             return measured
