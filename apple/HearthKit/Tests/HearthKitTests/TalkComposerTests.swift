@@ -121,6 +121,19 @@ final class WordsRecognizer: VoiceRecognizer, @unchecked Sendable {
     }
 }
 
+/// A recogniser that answers each note it is asked about with the next
+/// of its answers, so three notes get three different words.
+final class TurnsRecognizer: VoiceRecognizer, @unchecked Sendable {
+    let available = true
+    private var answers: [String]
+    private(set) var asked = 0
+    init(_ answers: [String]) { self.answers = answers }
+    func words(of file: URL) async throws -> String {
+        asked += 1
+        return answers.removeFirst()
+    }
+}
+
 @MainActor
 struct VoiceWordsTests {
     /// A FakeTalk whose sample voice note is a file of its own.
@@ -175,6 +188,33 @@ struct VoiceWordsTests {
         // Read again from the store, the line keeps its words.
         chat.reload()
         #expect(line()?.transcript == "see you at ten")
+    }
+
+    /// Three voice notes in one run (Tunde's sample): each is transcribed
+    /// on its own (one recognition per note, only the note asked), each
+    /// line holds its own words, and "no words heard" (empty, kept for
+    /// the last before) stays on its own note.
+    @Test func eachNoteOfARunHasItsOwnWords() async throws {
+        let talk = talk()
+        let chat = ChatModel(talk: talk, roomId: 25, time: talkTime, now: { talkNow })
+        func words() -> [String: String?] {
+            Dictionary(uniqueKeysWithValues: chat.items.compactMap { item -> (String, String?)? in
+                guard case .message(let m) = item, case .voice = m.message.body else { return nil }
+                return (m.message.key, m.transcript)
+            })
+        }
+        func note(_ key: String) throws -> ChatMessage {
+            try #require(chat.items.lazy.compactMap { if case .message(let m) = $0, m.message.key == key { m.message } else { nil } }.first)
+        }
+        #expect(words() == ["t2": nil, "t3": nil, "t4": ""], "only the last has its kept (empty) words")
+        let recognizer = TurnsRecognizer(["first note", "second note"])
+        chat.recognizer = recognizer
+        await chat.transcribe(try note("t3"))
+        #expect(words() == ["t2": nil, "t3": "first note", "t4": ""], "only the note asked")
+        await chat.transcribe(try note("t2"))
+        #expect(words() == ["t2": "second note", "t3": "first note", "t4": ""])
+        #expect(recognizer.asked == 2, "one recognition per note")
+        #expect(!chat.canTranscribe(try note("t4")), "no words heard is that note's answer")
     }
 
     @Test func theSettingTranscribesByItself() async throws {

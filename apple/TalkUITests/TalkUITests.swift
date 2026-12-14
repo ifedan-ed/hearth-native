@@ -673,6 +673,17 @@ final class TalkUITests: XCTestCase {
             _ = settledFrame(note)
             assertLinesApart()
         }
+        // Each note's words stand inside its own bubble, and no words heard
+        // is the last note's alone.
+        for key in ["t2", "t3"] {
+            let words = element("transcript.\(key)")
+            reveal(words, down: true)
+            XCTAssertTrue(element("message.\(key)").frame.contains(words.frame), "\(key)'s words are in its own bubble")
+            XCTAssertFalse(words.label.contains("No words heard"), "\(key) has words")
+        }
+        reveal(element("transcript.t4"), down: false)
+        XCTAssertTrue(element("message.t4").frame.contains(element("transcript.t4").frame), "t4's line is in its own bubble")
+        XCTAssertEqual(element("transcript.t4").label, "No words heard")
         reveal(element("message.t1"), down: true)
         assertLinesApart()
         shot("lines", "02-words")
