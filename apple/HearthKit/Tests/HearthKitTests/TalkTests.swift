@@ -294,6 +294,21 @@ struct ChatModelTests {
         #expect(tails == ["p1 name", "p2 tail", "p3 name tail"])
     }
 
+    /// A call's line stands alone: never in a run with the bubbles or the
+    /// calls around it, so it has the gap between runs above it and the
+    /// next line has it too (Tunde's sample: a call, three voice notes, a
+    /// day, two calls).
+    @Test func aCallLineStandsAlone() {
+        let chat = ChatModel(talk: samples(), roomId: 25, time: talkTime, now: { talkNow })
+        let lines = chat.items.map { item -> String in
+            switch item {
+            case .day: "day"
+            case .message(let m): "\(m.message.key)\(m.startsRun ? " starts" : "")\(m.hasTail ? " tail" : "")"
+            }
+        }
+        #expect(lines == ["day", "t1 starts tail", "t2 starts", "t3", "t4 tail", "day", "t5 starts tail", "t6 starts tail", "c25 starts tail"])
+    }
+
     /// A message's Markdown is the core's blocks (one reader for both
     /// apps), and where a message shows as one line it has no marks: the
     /// pinned bar, a preview.
