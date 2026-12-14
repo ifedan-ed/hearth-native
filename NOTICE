@@ -1,0 +1,17 @@
+Hearth apps
+Copyright (c) 2026 Hearth contributors. MIT License (LICENSE).
+
+The apps are built with libraries under their own licences, fetched at
+build time at the versions the lock files and build files name:
+
+- Hearth's PDF engine (a fork of PdfCraft, MIT OR Apache-2.0,
+  Copyright (c) 2026 ArtCraft Team and the PdfCraft contributors).
+- Readium's Swift and Kotlin toolkits (BSD-3-Clause), in Hearth's forks.
+  The Kotlin toolkit's reading styles bundle the Nimbus Roman and Nimbus
+  Sans fonts under their own GPL-2.0 licence, as upstream ships them.
+- LiveKit's SDKs (Apache-2.0), UniFFI (MPL-2.0), JNA (Apache-2.0 or
+  LGPL-2.1), and the crates and packages in core/Cargo.lock,
+  android/gradle/libs.versions.toml and apple/project.yml under their
+  own licences.
+- Google's Firebase Messaging and ML Kit document scanner (Android) are
+  used under Google's terms and are not included in this repository.

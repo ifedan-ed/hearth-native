@@ -545,3 +545,12 @@ the file. Quick capture is also in Notes' bar. New note did nothing because
 the shell watched the request Notes' place had already taken in the
 same update; the shells now count requests (NoteRequests.asked) instead.
 
+
+## The apps are MIT (Maintainer, 2026-12-12)
+
+The repository's own code is under the MIT License, "Hearth contributors"
+as the holder (LICENSE), as Hearth's server is. core/Cargo.toml and
+pdf-parity say MIT, and deny.toml no longer needs exceptions for the own
+crates (AGPL before). Others' code is unchanged: only permissive licences
+and MPL-2.0 (UniFFI), listed in NOTICE. The PDF engine stays a private
+repository; the public copy of these apps does not include its source.

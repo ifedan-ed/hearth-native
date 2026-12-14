@@ -53,4 +53,4 @@ release builds run through `fastlane/` on GitHub's runners.
 
 ## Licence
 
-AGPL-3.0-or-later.
+MIT (LICENSE). Third-party libraries keep their own licences (NOTICE).
