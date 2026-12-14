@@ -157,10 +157,11 @@ private struct ChatView: View {
     let list: (() -> Void)?
     let link: (String) -> Void
 
-    /// Where the chat is scrolled: at its end from the first draw; once the
-    /// person scrolls, the turn at the top of the view (the stack is the
-    /// scroll's targets), which SwiftUI keeps in place when what is above
-    /// it changes size, so a turn growing above never moves what is read.
+    /// Where the chat is scrolled: at its end from the first draw. The stack
+    /// is not made the scroll's targets (to keep the turn at the top in
+    /// place as what is above it changes size): with it, a flick up while
+    /// an answer was written with the keyboard up hung the app's main
+    /// thread for good (GitHub's iPhone, light, run 49185377204).
     @State private var position = ScrollPosition(edge: .bottom)
     /// Whether the chat follows its end as it grows, the web's rule
     /// (Thread.tsx): only while the person is at the end (within
@@ -197,7 +198,6 @@ private struct ChatView: View {
                     TurnView(model: model, aloud: aloud, turn: t, isLast: t.key == model.turns.last?.key, link: link)
                 }
             }
-            .scrollTargetLayout()
             .frame(maxWidth: 760)
             .padding(.horizontal, 16)
             .padding(.vertical, 8)
