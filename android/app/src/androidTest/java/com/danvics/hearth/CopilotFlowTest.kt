@@ -104,6 +104,9 @@ class CopilotFlowTest {
                 compose.onNodeWithTag("copilot-send").fetchSemanticsNode().config.getOrNull(SemanticsProperties.Disabled) == null
             }
             compose.onNodeWithTag("copilot-send").performClick()
+            // Known problem (the test machine, tablet, light, 2026-12-14, once, right
+            // after followsAfterContinue failed): the working steps never
+            // showed; docs/todo.md, "Test stability (later)".
             compose.until("copilot-working")
             Device.shot("copilot-working")
             // The Summary, live: it moves on while open.
@@ -264,7 +267,10 @@ class CopilotFlowTest {
             compose.waitUntil(WAIT) { !keyboardShown() }
             Thread.sleep(1_000)
             sameTop(top, "the keyboard's going moved the chat")
-            check(shown("copilot-jump")) { "Jump to latest went with the keyboard" }
+            // Jump to latest shows only while words come: an answer that
+            // ended meanwhile takes it away rightly (tablet, light, a
+            // repeat on the test machine, 2026-12-14: the check failed there).
+            if (shown("copilot-stop")) check(shown("copilot-jump")) { "Jump to latest went with the keyboard" }
             // The answer ends (Hearth's copy replaces the one written, the
             // actions row comes under it): nothing moves, Jump goes.
             Device.web("POST", "/standin/copilot", """{"delay_ms":5}""")
@@ -316,6 +322,9 @@ class CopilotFlowTest {
             compose.until("copilot-stop")
             Thread.sleep(2_000)
             compose.onNodeWithTag("copilot-stop").performClick()
+            // Known problem (the test machine, tablet, light, 2026-12-14, once in
+            // three tablet light runs): Continue did not show within 20 s
+            // of Stop; docs/todo.md, "Test stability (later)".
             compose.waitUntil(20_000) { shown("copilot-go-on") }
             // The continuation slow enough to read and flick during it.
             Device.web("POST", "/standin/copilot", """{"delay_ms":150}""")

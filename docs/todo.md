@@ -10,6 +10,14 @@ at its test in apple/HearthUITests/HearthUITests.swift). From runs
 48932309839 (Mac), 48978095801 and 48985829082 (iPad), 48992778004
 (iPhone).
 
+- Android CopilotFlowTest on the test machine's tablet in light (the first
+  mode after the tablet boots), 2026-12-14: once followsAfterContinue's
+  Continue did not show within 20 s of Stop and askWatchTheStepsAndRead-
+  TheAnswer then never saw the working steps; once (a repeat run)
+  followsOnlyAtTheEnd found Jump to latest gone after the keyboard, which
+  is right when the answer ended meanwhile (the check now asks that only
+  while the answer is written). Every other mode and the phone passed.
+  Marked "Known problem" at the tests.
 - HearthKit on Linux (GitHub's linux job, run 49185377204):
   PdfStandinTests lockedFormSignedInItsField found markId 500 on the web
   where the signature it added was 501 (suspected: another test's
