@@ -702,6 +702,8 @@ final class TalkUITests: XCTestCase {
             return read == previous
         }
         XCTAssertFalse(lines.isEmpty, "the chat's lines are on the screen", file: file, line: line)
+        // Every line's frame in the log, for a failure's story.
+        print("lines:", lines.map { "\($0.id) y \(Int($0.frame.minY))-\(Int($0.frame.maxY))" }.joined(separator: ", "))
         for (i, a) in lines.enumerated() {
             for b in lines[(i + 1)...] {
                 let shared = a.frame.intersection(b.frame)
