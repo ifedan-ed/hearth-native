@@ -168,19 +168,16 @@ private struct ChatView: View {
     /// come back to the end or tap Jump to latest (Maintainer, 2026-12-07 and
     /// 2026-12-13: the answer kept pulling him down while he read above).
     @State private var follows = true
-    /// What the rule measures a move up from (`ChatFollow.Mark`).
-    @State private var mark = ChatFollow.Mark()
-    /// The person's finger is on the chat or its fling is running: nothing
-    /// is scrolled for them meanwhile (a word's scroll to the end fought the
-    /// finger and stopped the fling).
-    @State private var moving = false
-    /// The person scrolls the chat: their finger, its fling, or a scroll
-    /// the system animates for them (VoiceOver's, the status bar's). Only
-    /// such a move up stops the following (ChatFollow.Mark).
+    /// The chat is being scrolled: the person's finger, its fling, or a
+    /// scroll the system animates (VoiceOver's, the status bar's). Only
+    /// such a move up stops the following (ChatFollow.Mark), and nothing
+    /// is scrolled to the end meanwhile (a word's scroll to the end fought
+    /// the finger and stopped the fling).
     @State private var scrolled = false
-    /// Where the chat's end lies, as last laid out (a box, read when
-    /// scrolling to it, so its every change draws nothing).
-    @State private var end = EndPlace()
+    /// What the following reads and writes at each change of the scroll's
+    /// geometry (a box: it changes every frame of a scroll, and a state
+    /// changed every frame drew the chat again every frame).
+    @State private var notes = FollowNotes()
     /// Each change of the following with the geometry that made it, kept
     /// only when a UI test asks (HEARTH_TEST_FOLLOW): its failures say why.
     @State private var trace: [String] = []
@@ -229,19 +226,23 @@ private struct ChatView: View {
         // also back from past the end (the keyboard put away leaves the
         // offset where it was, blank below the end).
         .onScrollGeometryChange(for: ChatGeometry.self) { ChatGeometry($0) } action: { was, now in
-            end.y = now.endY
-            let next = mark.follows(follows, was: was.place, now: now.place, scrolled: scrolled)
+            notes.endY = now.endY
+            let next = notes.mark.follows(follows, was: was.place, now: now.place, scrolled: scrolled)
             if Self.tracing, next != follows {
                 trace = Array((trace + ["\(next ? "on" : "off") top \(Int(now.place.top)) below \(Int(now.place.below)) scrolled \(scrolled)"]).suffix(12))
             }
             follows = next
-            if follows, !moving, abs(now.place.top - now.endY) > 1 { position.scrollTo(y: now.endY) }
+            // Only when the end itself moved since it was last scrolled to:
+            // the scroll's own changes of the geometry ask for nothing (asked
+            // again at every change, the chat scrolled on without end while
+            // words came with the keyboard up, and the app never went idle).
+            if follows, !scrolled, abs(now.endY - notes.asked) > 1 { scrollToEnd() }
         }
         .onScrollPhaseChange { _, phase in
-            moving = phase == .tracking || phase == .interacting || phase == .decelerating
-            scrolled = moving || phase == .animating
-            // Let go at the end: whatever came meanwhile, to its end.
-            if follows, !moving { position.scrollTo(y: end.y) }
+            scrolled = phase != .idle
+            // Let go (or a system scroll over) while following: whatever
+            // came meanwhile, to its end.
+            if follows, phase == .idle { scrollToEnd() }
         }
         // A new answer (a question sent, Answer again, Continue, a proposal
         // decided) and another chat opened: to the end once, following.
@@ -309,15 +310,27 @@ private struct ChatView: View {
     /// afresh from there (another chat's end can lie above this one's).
     private func toEnd() {
         follows = true
-        mark = ChatFollow.Mark()
+        notes.mark = ChatFollow.Mark()
         if Self.tracing { trace = Array((trace + ["to end"]).suffix(12)) }
-        position.scrollTo(y: end.y)
+        scrollToEnd()
+    }
+
+    /// To the end as last laid out, noted as asked for.
+    private func scrollToEnd() {
+        notes.asked = notes.endY
+        position.scrollTo(y: notes.endY)
     }
 }
 
-/// Where a chat's end lies, in its scroll's offset.
-private final class EndPlace {
-    var y: CGFloat = 0
+/// What the chat's following keeps between changes of its scroll's
+/// geometry. A class, so writing it draws nothing.
+private final class FollowNotes {
+    /// Where the chat's end lies, in its scroll's offset, as last laid out.
+    var endY: CGFloat = 0
+    /// The end last scrolled to (none yet: never equal to an end).
+    var asked: CGFloat = .infinity
+    /// What a move up is measured from (`ChatFollow.Mark`).
+    var mark = ChatFollow.Mark()
 }
 
 /// What the chat reads of its scroll's geometry: the rule's place, and
