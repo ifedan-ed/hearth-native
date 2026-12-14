@@ -364,6 +364,12 @@ final class ColumnCell: UICollectionViewCell {
         contentView.insetsLayoutMarginsFromSafeArea = false
     }
 
+    /// No safe area inside a cell: the column gives the bars their room
+    /// itself (ColumnView.room). A cell passing the home indicator's strip
+    /// had its row centred in what the strip left of it, drawn up to half
+    /// the strip higher than its place, over the line above.
+    override var safeAreaInsets: UIEdgeInsets { .zero }
+
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("not from a storyboard") }
 }
