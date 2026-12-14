@@ -72,7 +72,9 @@ object ServerCheck {
     // The answer's "signup": accounts can be created from the sign-in page.
     private val signup = Regex(""""signup"\s*:\s*true""")
 
-    internal fun signupInAnswer(body: String): Boolean = signup.containsMatchIn(body)
+    /** Whether Hearth's [body] says sign-ups are on. Public, not internal:
+     *  its tests are the app module's (this module has none of its own). */
+    fun signupInAnswer(body: String): Boolean = signup.containsMatchIn(body)
 
     /**
      * Whether the Hearth at [origin] lets people create accounts from its
