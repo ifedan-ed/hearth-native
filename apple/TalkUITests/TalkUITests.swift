@@ -687,18 +687,20 @@ final class TalkUITests: XCTestCase {
     }
 
     /// The chat's lines on the screen (its messages and days' pills) stand
-    /// apart: no two frames share more than half a point (rounding).
+    /// apart: no two frames share more than half a point (rounding). The
+    /// frames are read once they hold still (the same in two snapshots in
+    /// a row): a line spilling over its neighbours stays, while a column
+    /// still settling after a scroll or its first layout reads lines in
+    /// passing places.
     private func assertLinesApart(file: StaticString = #filePath, line: UInt = #line) {
-        guard let root = try? app.snapshot() else { return XCTFail("no snapshot of the app", file: file, line: line) }
         var lines: [(id: String, frame: CGRect)] = []
-        func walk(_ s: any XCUIElementSnapshot) {
-            if s.identifier.hasPrefix("message.") || s.identifier == "day" {
-                lines.append((s.identifier, s.frame))
-            } else {
-                s.children.forEach(walk)
-            }
+        var previous: [String] = []
+        _ = eventually(timeout: 5) {
+            lines = chatLines()
+            let read = lines.map { "\($0.id) \($0.frame)" }
+            defer { previous = read }
+            return read == previous
         }
-        walk(root)
         XCTAssertFalse(lines.isEmpty, "the chat's lines are on the screen", file: file, line: line)
         for (i, a) in lines.enumerated() {
             for b in lines[(i + 1)...] {
@@ -709,6 +711,21 @@ final class TalkUITests: XCTestCase {
                 }
             }
         }
+    }
+
+    /// The chat's messages and days' pills in one snapshot of the app.
+    private func chatLines() -> [(id: String, frame: CGRect)] {
+        guard let root = try? app.snapshot() else { return [] }
+        var lines: [(id: String, frame: CGRect)] = []
+        func walk(_ s: any XCUIElementSnapshot) {
+            if s.identifier.hasPrefix("message.") || s.identifier == "day" {
+                lines.append((s.identifier, s.frame))
+            } else {
+                s.children.forEach(walk)
+            }
+        }
+        walk(root)
+        return lines
     }
 
     /// A call started here rings until the other side answers: Calling,
