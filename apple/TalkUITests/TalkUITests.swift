@@ -707,6 +707,10 @@ final class TalkUITests: XCTestCase {
                 let shared = a.frame.intersection(b.frame)
                 if !shared.isNull && shared.height > 0.5 && shared.width > 0.5 {
                     shot("failed", "overlap")
+                    // The two in the clear band, to be seen (they may have
+                    // been under the bars).
+                    _ = inView(element(a.id))
+                    shot("failed", "overlap-shown")
                     XCTFail("\(a.id) \(a.frame) and \(b.id) \(b.frame) overlap", file: file, line: line)
                 }
             }
