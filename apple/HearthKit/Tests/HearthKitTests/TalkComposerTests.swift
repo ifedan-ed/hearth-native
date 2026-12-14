@@ -121,6 +121,19 @@ final class WordsRecognizer: VoiceRecognizer, @unchecked Sendable {
     }
 }
 
+/// A recogniser that answers each note it is asked about with the next
+/// of its answers, so three notes get three different words.
+final class TurnsRecognizer: VoiceRecognizer, @unchecked Sendable {
+    let available = true
+    private var answers: [String]
+    private(set) var asked = 0
+    init(_ answers: [String]) { self.answers = answers }
+    func words(of file: URL) async throws -> String {
+        asked += 1
+        return answers.removeFirst()
+    }
+}
+
 @MainActor
 struct VoiceWordsTests {
     /// A FakeTalk whose sample voice note is a file of its own.
@@ -153,6 +166,55 @@ struct VoiceWordsTests {
         // A new model reads the kept words without asking again.
         let again = ChatModel(talk: talk, roomId: 5, time: talkTime, now: { talkNow })
         #expect(again.words[note.key] == "see you at ten" && words.heard.count == 1)
+    }
+
+    /// The words recognised are part of the voice note's line (its item),
+    /// with "being recognised" while it is: the column measures a line by
+    /// its item, and a line whose words came later drew past its height.
+    @Test func theWordsAreInTheLineSoItIsMeasuredAgain() async throws {
+        let talk = talk()
+        let chat = ChatModel(talk: talk, roomId: 5, time: talkTime, now: { talkNow })
+        let note = try #require(voiceNote(chat))
+        func line() -> MessageItem? {
+            chat.items.lazy.compactMap { if case .message(let m) = $0, m.message.key == note.key { m } else { nil } }.first
+        }
+        #expect(line()?.transcript == nil && line()?.transcribing == false)
+        let before = chat.items
+        chat.recognizer = WordsRecognizer()
+        let run = Task { await chat.transcribe(note) }
+        await run.value
+        #expect(line()?.transcript == "see you at ten" && line()?.transcribing == false)
+        #expect(chat.items != before, "a changed line: measured again")
+        // Read again from the store, the line keeps its words.
+        chat.reload()
+        #expect(line()?.transcript == "see you at ten")
+    }
+
+    /// Three voice notes in one run (Tunde's sample): each is transcribed
+    /// on its own (one recognition per note, only the note asked), each
+    /// line holds its own words, and "no words heard" (empty, kept for
+    /// the last before) stays on its own note.
+    @Test func eachNoteOfARunHasItsOwnWords() async throws {
+        let talk = talk()
+        let chat = ChatModel(talk: talk, roomId: 25, time: talkTime, now: { talkNow })
+        func words() -> [String: String?] {
+            Dictionary(uniqueKeysWithValues: chat.items.compactMap { item -> (String, String?)? in
+                guard case .message(let m) = item, case .voice = m.message.body else { return nil }
+                return (m.message.key, m.transcript)
+            })
+        }
+        func note(_ key: String) throws -> ChatMessage {
+            try #require(chat.items.lazy.compactMap { if case .message(let m) = $0, m.message.key == key { m.message } else { nil } }.first)
+        }
+        #expect(words() == ["t2": nil, "t3": nil, "t4": ""], "only the last has its kept (empty) words")
+        let recognizer = TurnsRecognizer(["first note", "second note"])
+        chat.recognizer = recognizer
+        await chat.transcribe(try note("t3"))
+        #expect(words() == ["t2": nil, "t3": "first note", "t4": ""], "only the note asked")
+        await chat.transcribe(try note("t2"))
+        #expect(words() == ["t2": "second note", "t3": "first note", "t4": ""])
+        #expect(recognizer.asked == 2, "one recognition per note")
+        #expect(!chat.canTranscribe(try note("t4")), "no words heard is that note's answer")
     }
 
     @Test func theSettingTranscribesByItself() async throws {

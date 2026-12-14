@@ -401,7 +401,9 @@ Sides and width:
 Runs. Two neighbours are one run when one sender wrote both (the same
 id and the same name: the server writes for many bots under one id), on
 one day, no more than five minutes apart, and neither is a notice (a
-line about the room, which stands alone, centred and muted).
+line about the room, which stands alone, centred and muted) nor a call's
+line (a call is an event, not part of what was said: it stands alone,
+with the gap between runs above it and above the line after it).
 
 - A run's bubbles sit tight: 2 dp between them, 8 dp above a run's
   first.

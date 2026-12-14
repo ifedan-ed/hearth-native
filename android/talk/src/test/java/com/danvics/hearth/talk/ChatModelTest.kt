@@ -99,6 +99,24 @@ class ChatModelTest {
         assertEquals(listOf("p1 name", "p2 tail", "p3 name tail"), items.map { it.message.key + (if (it.showsName) " name" else "") + (if (it.last) " tail" else "") })
     }
 
+    /** A call's line stands alone: never in a run with the bubbles or the
+     *  calls around it, so the gap between runs stands above it and above
+     *  the line after it. */
+    @Test fun a_call_line_stands_alone() {
+        val mine = { key: String, minutes: Int, body: Body ->
+            Message(key, 1, 1, 1, "Me", true, false, Samples.now + minutes * 60_000L, body, null, emptyList(), Status.Read, false, false)
+        }
+        val items = ChatModel.fold(
+            listOf(mine("c1", 0, Body.Call(false)), mine("v1", 1, Body.Text("a")), mine("v2", 1, Body.Text("b")),
+                mine("c2", 2, Body.Call(false)), mine("c3", 3, Body.Call(true)), mine("t1", 4, Body.Text("c"))),
+            Samples.times, group = false,
+        ).filterIsInstance<ChatItem.Bubble>()
+        assertEquals(
+            listOf("c1 first last", "v1 first", "v2 last", "c2 first last", "c3 first last", "t1 first last"),
+            items.map { it.message.key + (if (it.first) " first" else "") + (if (it.last) " last" else "") },
+        )
+    }
+
     /** A message's Markdown is the core's blocks (one reader for both
      *  apps), and where a message shows as one line it has no marks. */
     @Test fun markdown_is_blocks_and_one_line_has_no_marks() {

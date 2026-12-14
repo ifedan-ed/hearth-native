@@ -639,6 +639,112 @@ final class TalkUITests: XCTestCase {
         shot("voice", "04-run-played")
     }
 
+    /// The chat's lines never draw over one another (a call over three
+    /// voice notes, a day's pill over their foot, two calls on each other,
+    /// as Talk 13 drew Maintainer's chat): Tunde's chat holds a call, three
+    /// voice notes back to back (the last with no words heard), a day's
+    /// pill and two calls. Two notes are transcribed while shown, so their
+    /// words come after their lines were measured; the lines' frames stay
+    /// apart, and at the chat's foot the newest stands clear of the
+    /// composer.
+    func testLinesNeverOverlap() throws {
+        launch(reset: true)
+        wait("signin.login")
+        type("signin.login", "demo")
+        type("signin.password", "demo")
+        tap("signin.submit")
+        wait("pinned.Ada")
+        let row = element("chat.Tunde Bakare")
+        reveal(row, in: app)
+        row.tap()
+        wait("composer.field")
+        assertLinesApart()
+        shot("lines", "01-opened")
+        reveal(element("message.t4"), down: true)
+        XCTAssertTrue(element("transcript.t4").exists, "no words heard, kept from before")
+        assertLinesApart()
+        for key in ["t3", "t2"] {
+            let note = element("message.\(key)")
+            reveal(note, down: true)
+            let transcribe = note.buttons["voice.transcribe"]
+            XCTAssertTrue(transcribe.waitForExistence(timeout: 10), "Transcribe on \(key)")
+            inView(transcribe).tap()
+            wait("transcript.\(key)")
+            _ = settledFrame(note)
+            assertLinesApart()
+        }
+        // Each note's words stand inside its own bubble, and no words heard
+        // is the last note's alone.
+        for key in ["t2", "t3"] {
+            let words = element("transcript.\(key)")
+            reveal(words, down: true)
+            XCTAssertTrue(element("message.\(key)").frame.contains(words.frame), "\(key)'s words are in its own bubble")
+            XCTAssertFalse(words.label.contains("No words heard"), "\(key) has words")
+        }
+        reveal(element("transcript.t4"), down: false)
+        XCTAssertTrue(element("message.t4").frame.contains(element("transcript.t4").frame), "t4's line is in its own bubble")
+        XCTAssertEqual(element("transcript.t4").label, "No words heard")
+        reveal(element("message.t1"), down: true)
+        assertLinesApart()
+        shot("lines", "02-words")
+        // Back to the foot: the newest line above the composer.
+        let column = app.collectionViews["chat.column"]
+        for _ in 0..<4 { column.swipeUp() }
+        let newest = element("message.c25")
+        let foot = settledFrame(newest)
+        assertLinesApart()
+        shot("lines", "03-foot")
+        XCTAssertLessThanOrEqual(foot.maxY, element("composer.attach").frame.minY, "the newest line stands above the composer")
+    }
+
+    /// The chat's lines on the screen (its messages and days' pills) stand
+    /// apart: no two frames share more than half a point (rounding). The
+    /// frames are read once they hold still (the same in two snapshots in
+    /// a row): a line spilling over its neighbours stays, while a column
+    /// still settling after a scroll or its first layout reads lines in
+    /// passing places.
+    private func assertLinesApart(file: StaticString = #filePath, line: UInt = #line) {
+        var lines: [(id: String, frame: CGRect)] = []
+        var previous: [String] = []
+        _ = eventually(timeout: 5) {
+            lines = chatLines()
+            let read = lines.map { "\($0.id) \($0.frame)" }
+            defer { previous = read }
+            return read == previous
+        }
+        XCTAssertFalse(lines.isEmpty, "the chat's lines are on the screen", file: file, line: line)
+        // Every line's frame in the log, for a failure's story.
+        print("lines:", lines.map { "\($0.id) y \(Int($0.frame.minY))-\(Int($0.frame.maxY))" }.joined(separator: ", "))
+        for (i, a) in lines.enumerated() {
+            for b in lines[(i + 1)...] {
+                let shared = a.frame.intersection(b.frame)
+                if !shared.isNull && shared.height > 0.5 && shared.width > 0.5 {
+                    shot("failed", "overlap")
+                    // The two in the clear band, to be seen (they may have
+                    // been under the bars).
+                    _ = inView(element(a.id))
+                    shot("failed", "overlap-shown")
+                    XCTFail("\(a.id) \(a.frame) and \(b.id) \(b.frame) overlap", file: file, line: line)
+                }
+            }
+        }
+    }
+
+    /// The chat's messages and days' pills in one snapshot of the app.
+    private func chatLines() -> [(id: String, frame: CGRect)] {
+        guard let root = try? app.snapshot() else { return [] }
+        var lines: [(id: String, frame: CGRect)] = []
+        func walk(_ s: any XCUIElementSnapshot) {
+            if s.identifier.hasPrefix("message.") || s.identifier == "day" {
+                lines.append((s.identifier, s.frame))
+            } else {
+                s.children.forEach(walk)
+            }
+        }
+        walk(root)
+        return lines
+    }
+
     /// A call started here rings until the other side answers: Calling,
     /// the ringback playing; once answered, the clock and no tone.
     func testRingback() throws {
