@@ -37,6 +37,12 @@ on:
       modes:
         description: The full job's modes, e.g. "light:default dark:xxxl"
         default: ""
+      # The app's threads sampled through each run (ci/apple/ui-tests.sh's
+      # HN_UI_SAMPLE), for a run whose app stops answering.
+      sample:
+        description: Sample the app's threads during the UI tests
+        type: boolean
+        default: false
 
 concurrency:
   group: apple-${{ github.ref }}
@@ -230,6 +236,7 @@ jobs:
         env:
           HN_UI_TESTS: ${{ inputs.tests }}
           HN_UI_MODES: ${{ inputs.modes }}
+          HN_UI_SAMPLE: ${{ inputs.sample && '1' || '' }}
         run: ci/apple/ui-tests.sh ${{ matrix.device }} ui
       - name: Speed budgets
         # Not in a run narrowed to some tests.

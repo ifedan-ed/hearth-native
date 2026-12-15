@@ -212,12 +212,31 @@ rc=0
 # after five minutes, so one stuck flow cannot hold the lane for hours); TEST_RUNNER_X reaches the test
 # process as X. $only limits the tests (xcodebuild -only-testing).
 only=()
+# sampler NAME: for a diagnosis (HN_UI_SAMPLE=1, a simulator; meant for a
+# run narrowed by HN_UI_TESTS), the app's threads sampled for two seconds
+# every 15 while the run lasts (macOS's sample tool on the simulator's
+# Hearth process, which runs on the host), as logs/sample-NAME-N.txt: an
+# app that stops answering (the UI queries time out) leaves where its
+# main thread was.
+sampler() {
+  local name=$1 i=0 pid
+  while :; do
+    sleep 15
+    pid=$(pgrep -x Hearth | head -1)
+    [ -n "$pid" ] || continue
+    i=$((i + 1))
+    sudo sample "$pid" 2 -file "$out/logs/sample-$name-$(printf %03d $i).txt" >/dev/null 2>&1
+  done
+}
 run() {
   local name=$1; shift
   step "UI tests $name"
+  local sampling=
+  if [ "${HN_UI_SAMPLE:-}" = 1 ] && [ -n "$sim" ]; then sampler "$name" & sampling=$!; fi
   env "$@" "${xcb[@]}" test-without-building -test-timeouts-enabled YES -default-test-execution-time-allowance 240 -maximum-test-execution-time-allowance 300 ${only[@]+"${only[@]}"} -resultBundlePath "$out/results/$name.xcresult" \
     >"$out/logs/$name.log" 2>&1
   local r=$?
+  [ -n "$sampling" ] && { kill "$sampling" 2>/dev/null; wait "$sampling" 2>/dev/null; }
   grep -E "Test Case .*(passed|failed|skipped)|error:|measured \[" "$out/logs/$name.log" | sed 's/^/  /'
   [ $r = 0 ] || { echo "  FAILED ($name)"; rc=1; }
 }
