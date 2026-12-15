@@ -15,7 +15,11 @@ use hearth_core_desktop::protocol::{
 fn the_services_lines_are_read() {
     let text = include_str!("fixtures/service-lines.jsonl");
     let replies: Vec<Reply> = text.lines().map(|l| serde_json::from_str(l).unwrap()).collect();
-    let Reply::Status(status) = &replies[0] else { panic!("{:?}", replies[0]) };
+    let Reply::Status(real) = &replies[0] else { panic!("{:?}", replies[0]) };
+    assert_eq!(real.state, State::UpToDate);
+    assert_eq!(real.conflicts.len(), 1);
+    assert!(real.activity.iter().any(|a| a.kind == ActivityKind::Downloaded));
+    let Reply::Status(status) = &replies[4] else { panic!("{:?}", replies[4]) };
     assert_eq!(status.state, State::Stopped);
     assert_eq!(status.stop_kind, Some(StopKind::InstanceChanged));
     assert_eq!((status.mass_change[0].count, status.mass_removed_before), (500, 20));
@@ -23,6 +27,8 @@ fn the_services_lines_are_read() {
     assert_eq!(status.transfers[0].direction, Direction::Down);
     assert_eq!((status.upload_kib, status.download_kib), (Some(512), None));
     let Reply::Folders { folders } = &replies[1] else { panic!() };
+    assert!(folders.iter().all(|f| f.choice() == Some(FolderChoice::Synced)), "{folders:?}");
+    let Reply::Folders { folders } = &replies[5] else { panic!() };
     let choices: Vec<_> = folders.iter().map(|f| f.choice()).collect();
     assert_eq!(choices, [Some(FolderChoice::Synced), Some(FolderChoice::NotSynced), Some(FolderChoice::Waiting)]);
     assert!(matches!(&replies[3], Reply::Refused { .. }));
