@@ -1,5 +1,14 @@
 Hearth apps
-Copyright (c) 2026 Hearth contributors. MIT License (LICENSE).
+Copyright (c) 2026 Hearth contributors.
+
+This program is free software: you can redistribute it and/or modify it
+under the terms of the GNU Affero General Public License as published by
+the Free Software Foundation, either version 3 of the License, or (at
+your option) any later version (LICENSE). It is distributed in the hope
+that it will be useful, but WITHOUT ANY WARRANTY; without even the
+implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+Copies published before 15 December 2026 were under the MIT License and
+stay under it.
 
 The apps are built with libraries under their own licences, fetched at
 build time at the versions the lock files and build files name:
