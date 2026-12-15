@@ -419,6 +419,11 @@ final class HearthUITests: XCTestCase {
     /// the web arriving live, the format sheet, a table, Done, a new note
     /// that reaches the list, a pin by swipe, a drawing.
     func testNotes() throws {
+        // The longest walk of the suite: 222 to 280 s on GitHub's iPhone
+        // simulators, and up to 511 s on slower runners (runs 49570280184
+        // and 49624991044; the app idle when sampled, XCTest's queries
+        // slow). Ten minutes, the most a test may ask (ui-tests.sh).
+        executionTimeAllowance = 600
         try requireStandin()
         // Every step's picture is wanted even when an earlier check fails.
         continueAfterFailure = true
@@ -1826,9 +1831,12 @@ final class HearthUITests: XCTestCase {
         launch(reset: true)
         signIn("demo", "demo")
         files()
-        wait("file.Welcome.txt")
+        // The list's first row: at the largest text Welcome.txt is below
+        // the screen and its row is never drawn (runs 49521495222, xxxl).
+        wait("file.Big")
         _ = standinCall("POST", "/api/v1/files/folder", #"{"path":"/Made elsewhere"}"#)
-        wait("file.Made elsewhere", timeout: 10)
+        // Scrolled to where needed (scrolling is not a pull to refresh).
+        find("file.Made elsewhere")
         shot("live", "01-folder-made-elsewhere")
     }
 

@@ -226,7 +226,11 @@ jobs:
           ci/apple/use-core.sh
           brew install xcodegen
           (cd apple && xcodegen generate)
+      # Each step ends well inside GitHub's six hours, so the uploads
+      # below always run and a hang leaves its logs (ui-tests.sh also
+      # stops a mode after HN_UI_MODE_MINUTES and names its test).
       - name: UI tests and screenshots
+        timeout-minutes: 280
         env:
           HN_UI_TESTS: ${{ inputs.tests }}
           HN_UI_MODES: ${{ inputs.modes }}
@@ -234,6 +238,7 @@ jobs:
       - name: Speed budgets
         # Not in a run narrowed to some tests.
         if: always() && !inputs.tests
+        timeout-minutes: 45
         run: ci/apple/ui-tests.sh ${{ matrix.device }} budgets
       - if: always()
         uses: actions/upload-artifact@v4

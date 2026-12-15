@@ -209,15 +209,76 @@ step "build for testing ($device)"
 
 rc=0
 # run NAME VAR=VALUE... : one test run (a test that hangs is stopped
-# after five minutes, so one stuck flow cannot hold the lane for hours); TEST_RUNNER_X reaches the test
+# after four minutes, or the longer allowance it asks for, ten at most,
+# so one stuck flow cannot hold the lane for hours); TEST_RUNNER_X reaches the test
 # process as X. $only limits the tests (xcodebuild -only-testing).
 only=()
+
+# A mode that hangs outside any one test (the per-test allowance stops a
+# test, not xcodebuild or the simulator) held the iPhone and iPad jobs to
+# GitHub's six-hour limit with no log or artifact kept (runs 49057911199,
+# 49160048855, 49483656818). Each mode now has a wall clock
+# (HN_UI_MODE_MINUTES, 90 by default: a whole iPad mode takes about 55),
+# after which xcodebuild is stopped and the test it was in is named; the
+# job log says every 10 minutes which test is running and the disk left;
+# and a log quiet for 60 s has the app sampled (at most three times a
+# mode: logs/stall-NAME-N.txt with every thread's stacks, and the screen
+# in shots/stall-NAME-N.png), as Talk's tests do (talk-tests.sh).
+mode_limit=$(( ${HN_UI_MODE_MINUTES:-90} * 60 ))
+
+# The test running in log $1: the last one started.
+current_test() {
+  grep -E "Test Case .* started" "$1" 2>/dev/null | tail -1 | sed -E "s/.*\[[^ ]+ (test[A-Za-z0-9_]+)\].*/\1/"
+}
+
+# watch_mode PID LOG NAME: the wall clock, the progress lines and the
+# stall samples of one xcodebuild run.
+watch_mode() {
+  local pid=$1 log=$2 name=$3 began=$SECONDS last=-1 quiet=0 n=0 size app said=$SECONDS
+  while kill -0 "$pid" 2>/dev/null; do
+    sleep 5
+    if [ $((SECONDS - said)) -ge 600 ]; then
+      said=$SECONDS
+      echo "  ($name, $(( (SECONDS - began) / 60 )) min) in $(current_test "$log"); disk free $(df -h . | awk 'NR==2 {print $4}')"
+    fi
+    if [ $((SECONDS - began)) -ge $mode_limit ]; then
+      echo "  TIMED OUT ($name) after $((mode_limit / 60)) min, in $(current_test "$log"); tail of its log:"
+      tail -15 "$log" | cut -c1-200 | sed 's/^/    /'
+      app=$(pgrep -f '/Hearth\.app/(Contents/MacOS/)?Hearth( |$)' | head -1)
+      [ -n "$app" ] && sample "$app" 3 -file "$out/logs/stall-$name-timeout-sample.txt" >/dev/null 2>&1
+      [ -n "$sim" ] && xcrun simctl io "$udid" screenshot "$out/shots/stall-$name-timeout.png" >/dev/null 2>&1
+      pkill -TERM -P "$pid" 2>/dev/null; kill -TERM "$pid" 2>/dev/null
+      sleep 20
+      pkill -KILL -P "$pid" 2>/dev/null; kill -KILL "$pid" 2>/dev/null
+      return
+    fi
+    size=$(stat -f %z "$log" 2>/dev/null || echo 0)
+    if [ "$size" = "$last" ]; then quiet=$((quiet + 5)); else quiet=0; last=$size; fi
+    [ $quiet -ge 60 ] && [ $n -lt 3 ] || continue
+    quiet=0
+    app=$(pgrep -f '/Hearth\.app/(Contents/MacOS/)?Hearth( |$)' | head -1)
+    [ -n "$app" ] || continue
+    n=$((n + 1))
+    echo "  ($name) quiet for 60 s in $(current_test "$log"): sampled, stall-$name-$n"
+    {
+      ps -o pid,stat,%cpu,command -p "$app"
+      sample "$app" 3 -file "$out/logs/stall-$name-$n-sample.txt"
+    } >"$out/logs/stall-$name-$n.txt" 2>&1
+    [ -n "$sim" ] && xcrun simctl io "$udid" screenshot "$out/shots/stall-$name-$n.png" >/dev/null 2>&1
+  done
+}
+
 run() {
   local name=$1; shift
   step "UI tests $name"
-  env "$@" "${xcb[@]}" test-without-building -test-timeouts-enabled YES -default-test-execution-time-allowance 240 -maximum-test-execution-time-allowance 300 ${only[@]+"${only[@]}"} -resultBundlePath "$out/results/$name.xcresult" \
-    >"$out/logs/$name.log" 2>&1
+  env "$@" "${xcb[@]}" test-without-building -test-timeouts-enabled YES -default-test-execution-time-allowance 240 -maximum-test-execution-time-allowance 600 ${only[@]+"${only[@]}"} -resultBundlePath "$out/results/$name.xcresult" \
+    >"$out/logs/$name.log" 2>&1 &
+  local tests=$!
+  watch_mode "$tests" "$out/logs/$name.log" "$name" &
+  local watcher=$!
+  wait "$tests"
   local r=$?
+  kill "$watcher" 2>/dev/null; wait "$watcher" 2>/dev/null
   grep -E "Test Case .*(passed|failed|skipped)|error:|measured \[" "$out/logs/$name.log" | sed 's/^/  /'
   [ $r = 0 ] || { echo "  FAILED ($name)"; rc=1; }
 }

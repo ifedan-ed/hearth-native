@@ -822,6 +822,10 @@ final class TalkUITests: XCTestCase {
     /// A call started here never rings here: Hearth tells the call's start
     /// to every member's live stream, the caller's own included (the
     /// stand-in does the same), and CallKit is told of no incoming call.
+    // Known problem (run 49483656818, iPhone and iPad once each, then
+    // passed on retry; run 49151083141 twice): launch() could not end the
+    // previous app ("Failed to terminate com.danvics.hearth.talk"), as in
+    // testLinks. XCTest and the simulator, not the app. docs/todo.md.
     func testOwnCallNeverRings() throws {
         launch(reset: true, samples: false)
         wait("signin.login")
