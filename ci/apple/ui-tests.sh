@@ -209,7 +209,8 @@ step "build for testing ($device)"
 
 rc=0
 # run NAME VAR=VALUE... : one test run (a test that hangs is stopped
-# after five minutes, so one stuck flow cannot hold the lane for hours); TEST_RUNNER_X reaches the test
+# after four minutes, or the longer allowance it asks for, ten at most,
+# so one stuck flow cannot hold the lane for hours); TEST_RUNNER_X reaches the test
 # process as X. $only limits the tests (xcodebuild -only-testing).
 only=()
 
@@ -270,7 +271,7 @@ watch_mode() {
 run() {
   local name=$1; shift
   step "UI tests $name"
-  env "$@" "${xcb[@]}" test-without-building -test-timeouts-enabled YES -default-test-execution-time-allowance 240 -maximum-test-execution-time-allowance 300 ${only[@]+"${only[@]}"} -resultBundlePath "$out/results/$name.xcresult" \
+  env "$@" "${xcb[@]}" test-without-building -test-timeouts-enabled YES -default-test-execution-time-allowance 240 -maximum-test-execution-time-allowance 600 ${only[@]+"${only[@]}"} -resultBundlePath "$out/results/$name.xcresult" \
     >"$out/logs/$name.log" 2>&1 &
   local tests=$!
   watch_mode "$tests" "$out/logs/$name.log" "$name" &

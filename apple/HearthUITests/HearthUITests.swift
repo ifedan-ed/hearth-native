@@ -419,6 +419,10 @@ final class HearthUITests: XCTestCase {
     /// the web arriving live, the format sheet, a table, Done, a new note
     /// that reaches the list, a pin by swipe, a drawing.
     func testNotes() throws {
+        // The longest walk of the suite: 222 to 280 s on GitHub's iPhone
+        // simulators, and past four minutes on a slower runner (run
+        // 49570280184, every step about a third slower).
+        executionTimeAllowance = 480
         try requireStandin()
         // Every step's picture is wanted even when an earlier check fails.
         continueAfterFailure = true
