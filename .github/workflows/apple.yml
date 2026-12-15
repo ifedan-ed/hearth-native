@@ -156,6 +156,8 @@ jobs:
   # process of its own (provider-probe), beside the other lanes.
   provider:
     needs: core
+    # Not in a run narrowed to some of the full job's tests.
+    if: ${{ !inputs.tests }}
     runs-on: macos-26
     steps:
       - uses: actions/checkout@v4
@@ -177,6 +179,8 @@ jobs:
   # against the stand-in (ci/apple/maestro.sh).
   maestro:
     needs: core
+    # Not in a run narrowed to some of the full job's tests.
+    if: ${{ !inputs.tests }}
     runs-on: macos-26
     steps:
       - uses: actions/checkout@v4
@@ -261,6 +265,8 @@ jobs:
 
   talk:
     needs: quick
+    # Not in a run narrowed to some of the full job's tests.
+    if: ${{ !inputs.tests }}
     runs-on: macos-26
     strategy:
       fail-fast: false

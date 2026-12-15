@@ -1319,11 +1319,13 @@ final class HearthUITests: XCTestCase {
         #endif
     }
 
-    /// Flicks up and back down while answers are written fast with the
-    /// keyboard up, in a chat taller than the screen: the app keeps
-    /// answering after each and the answers finish. A flick up here once
-    /// hung the app's main thread for good (GitHub's iPhone, default text
-    /// size; runs 49151083141, 49185377204, 49264201047).
+    /// Flicks up and back down while answers are written fast, in a chat
+    /// taller than the screen, the first answer with the keyboard up and
+    /// the second as sending leaves it: the app keeps answering after
+    /// each and the answers finish. A flick up while an answer was written
+    /// once hung the app's main thread for good (GitHub's iPhone, default
+    /// text size; runs 49151083141, 49185377204, 49264201047, 49588986937:
+    /// the lazy stack's placing never settled).
     func testCopilotFlickWhileWritingStaysResponsive() throws {
         try requireStandin()
         #if os(macOS)
@@ -1337,13 +1339,16 @@ final class HearthUITests: XCTestCase {
         tap("copilot.open")
         ask("Write a long note")
         let field = element("copilot.field")
-        for question in ["Write a longer note", "One more longer note"] {
+        for (question, keyboard) in [("Write a longer note", true), ("One more longer note", false)] {
             _ = standinCall("POST", "/standin/copilot", #"{"delay_ms":40}"#)
             field.tap()
             field.typeText(question)
             tap("copilot.send")
             wait("copilot.stop")
-            XCTAssertTrue(app.keyboards.firstMatch.exists, "the keyboard went with \(question)")
+            if keyboard {
+                field.tap()
+                XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5), "the keyboard did not show")
+            }
             for flick in 0..<6 {
                 Thread.sleep(forTimeInterval: 0.7)
                 // Up, then back down to the end, and again.

@@ -157,11 +157,9 @@ private struct ChatView: View {
     let list: (() -> Void)?
     let link: (String) -> Void
 
-    /// Where the chat is scrolled: at its end from the first draw. The stack
-    /// is not made the scroll's targets (to keep the turn at the top in
-    /// place as what is above it changes size): with it, a flick up while
-    /// an answer was written with the keyboard up hung the app's main
-    /// thread for good (GitHub's iPhone, light, run 49185377204).
+    /// Where the chat is scrolled: at its end from the first draw, then by
+    /// the person or the following (scrolled to an offset, never to a
+    /// turn, so the stack is not made the scroll's targets).
     @State private var position = ScrollPosition(edge: .bottom)
     /// Whether the chat follows its end as it grows, the web's rule
     /// (Thread.tsx): only while the person is at the end (within
@@ -190,7 +188,17 @@ private struct ChatView: View {
 
     var body: some View {
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: 20) {
+            // A plain stack, not a lazy one: a chat holds its newest ten
+            // turns and twenty more for each More, so every turn is laid
+            // out and the scroll's geometry is exact. In a lazy stack,
+            // turns above the screen had guessed heights, corrected as they
+            // came near; with a flick up while an answer was written (the
+            // iPhone, default text size) the stack's placing and its turns'
+            // appear phases fed each other for good, and the main thread
+            // never left SwiftUI's update (sampled: GraphHost.flushTransactions
+            // running LazyLayoutViewCache's AllItemsPhaseMutation again and
+            // again). Exact geometry is also what the following reads.
+            VStack(alignment: .leading, spacing: 20) {
                 if model.more {
                     Button("More") { Task { await model.older() } }.frame(maxWidth: .infinity)
                 }
