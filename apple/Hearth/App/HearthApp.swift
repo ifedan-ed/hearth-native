@@ -18,11 +18,19 @@ struct HearthApp: App {
                 RootView().environment(app)
                     // Another server chosen at sign-in: the app starts
                     // again over it (a new core, its own data folder).
-                    .environment(\.restart, Restart { startup = Startup.start() })
+                    .environment(\.restart, Restart {
+                        // The old core's connection closes with it.
+                        app.core.liveFront(front: false)
+                        startup = Startup.start()
+                    })
                     .onAppear(perform: LaunchSettings.applyTestAppearance)
                     // A link goes to the open window (on the Mac a window
                     // group would otherwise open a new window for each).
                     .handlesExternalEvents(preferring: ["*"], allowing: ["*"])
+                    // The account's one live connection to Hearth: open
+                    // while the app is not behind; each opening reads
+                    // again what is on screen (the core's live.rs).
+                    .onChange(of: phase, initial: true) { app.core.liveFront(front: phase != .background) }
                     // In front, the core sends the transfers; behind, the
                     // background session does.
                     .onChange(of: phase, initial: true) {

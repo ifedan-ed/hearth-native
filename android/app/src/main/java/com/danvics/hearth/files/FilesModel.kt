@@ -580,6 +580,11 @@ class FilesModel(
         }
     }
 
+    /** The folder on screen ([path], or none): while the app is in front,
+     *  the core lists it again whenever Hearth says files changed, and the
+     *  rows come back through folder_changed. */
+    fun watch(path: String?) = core.filesWatch(WATCH_OWNER, listOfNotNull(path))
+
     /** Lists [path] on Hearth; the core's observer redraws what changed. */
     fun refresh(path: String) {
         val rows = rows(path)
@@ -607,6 +612,10 @@ class FilesModel(
     }
 
     companion object {
+        /** The app's screens' name for their folders, to the core (the
+         *  documents provider names its own). */
+        const val WATCH_OWNER = "app"
+
         /** The person's top folder. */
         const val ROOT = "/"
         private const val FIND_PAGE = 500

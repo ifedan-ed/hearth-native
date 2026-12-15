@@ -127,6 +127,98 @@ async fn changes_made_offline_go_in_order_and_refusals_stay() {
     assert!(f.entry("/New").unwrap().unwrap().id > 0, "Hearth's id replaced the placeholder");
 }
 
+/// Hearth as it is after the web made `/Plans` while this device was
+/// offline: a folder there (`dir`) or a file. Folders are made where the
+/// name is free; a taken one answers 409 with nothing in its details, as
+/// Hearth's REST answer does.
+#[derive(Clone)]
+struct Taken {
+    dir: bool,
+    made: Arc<Mutex<Vec<String>>>,
+}
+impl Respond for Taken {
+    fn respond(&self, r: &Request) -> ResponseTemplate {
+        let body: serde_json::Value = serde_json::from_slice(&r.body).unwrap_or_default();
+        let taken = |p: &str| p == "/Plans" || p == "/Plans (2)";
+        match (r.method.as_str(), r.url.path()) {
+            ("GET", "/api/v1/files/stat") => {
+                let p = r.url.query_pairs().find(|(k, _)| k == "path").map(|(_, v)| v.to_string()).unwrap_or_default();
+                ResponseTemplate::new(200).set_body_json(item(&p, self.dir, "e"))
+            }
+            ("POST", "/api/v1/files/folder") => {
+                let p = body["path"].as_str().unwrap().to_string();
+                // With a file at /Plans, /Plans (2) is taken too (by a
+                // folder of another's): the next free number is used.
+                if taken(&p) && (p == "/Plans" || !self.dir) {
+                    return ResponseTemplate::new(409).set_body_json(
+                        serde_json::json!({"status": 409, "code": "exists", "message": "Plans already exists", "details": {}}),
+                    );
+                }
+                self.made.lock().unwrap().push(p.clone());
+                ResponseTemplate::new(201).set_body_json(item(&p, true, ""))
+            }
+            ("POST", "/api/v1/files/move") => {
+                self.made.lock().unwrap().push(format!("move {} {}", body["from"], body["to"]));
+                ResponseTemplate::new(200).set_body_json(item(body["to"].as_str().unwrap(), false, "e2"))
+            }
+            _ => ResponseTemplate::new(204),
+        }
+    }
+}
+
+/// The device's cache with `/a.txt`, then offline: `/Plans` made and
+/// `/a.txt` moved into it. Answers the files and what Hearth made.
+async fn offline_plans(
+    dir: &std::path::Path,
+    s: &MockServer,
+    there_is_a_folder: bool,
+) -> (Files, Arc<Mutex<Vec<String>>>) {
+    let f = files(dir);
+    let offline = Client::new("http://127.0.0.1:9", &AppId { platform: "ios".into(), build: 1 }).unwrap();
+    let made = Arc::new(Mutex::new(Vec::new()));
+    Mock::given(method("GET"))
+        .and(path("/api/v1/files/list"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(listing("/", &[item("/a.txt", false, "e1")])))
+        .up_to_n_times(1)
+        .mount(s)
+        .await;
+    f.refresh(&api(s), "/").await.unwrap();
+    assert!(f.mkdir(&offline, "/", "Plans").await.unwrap().id < 0);
+    f.move_to(&offline, "/a.txt", "/Plans/a.txt").await.unwrap();
+    Mock::given(wiremock::matchers::any())
+        .respond_with(Taken { dir: there_is_a_folder, made: made.clone() })
+        .mount(s)
+        .await;
+    (f, made)
+}
+
+#[tokio::test]
+async fn a_folder_made_offline_that_hearth_has_already_is_done() {
+    let s = MockServer::start().await;
+    let dir = tempfile::tempdir().unwrap();
+    let (f, made) = offline_plans(dir.path(), &s, true).await;
+    f.send_pending(&api(&s)).await.unwrap();
+    assert!(f.pending().unwrap().is_empty(), "no problem entry: {:?}", f.pending().unwrap());
+    let plans = f.entry("/Plans").unwrap().unwrap();
+    assert!(plans.id > 0 && plans.is_dir, "Hearth's folder took the placeholder's place");
+    assert_eq!(*made.lock().unwrap(), [r#"move "/a.txt" "/Plans/a.txt""#], "the move went into Hearth's folder");
+}
+
+#[tokio::test]
+async fn a_folder_made_offline_where_a_file_has_the_name_takes_the_next_number() {
+    let s = MockServer::start().await;
+    let dir = tempfile::tempdir().unwrap();
+    let (f, made) = offline_plans(dir.path(), &s, false).await;
+    let touched = f.send_pending(&api(&s)).await.unwrap();
+    assert!(f.pending().unwrap().is_empty(), "no problem entry: {:?}", f.pending().unwrap());
+    // "/Plans (2)" was taken as well: the next free number.
+    assert_eq!(*made.lock().unwrap(), ["/Plans (3)", r#"move "/a.txt" "/Plans (3)/a.txt""#]);
+    assert!(f.entry("/Plans (3)").unwrap().unwrap().id > 0);
+    assert!(f.entry("/Plans (3)/a.txt").unwrap().is_some(), "what was moved in offline followed the folder");
+    assert!(f.entry("/Plans").unwrap().is_none(), "the placeholder left the file's name");
+    assert!(touched.contains(&"/".to_string()), "the folder is listed again for the file's row");
+}
+
 #[test]
 fn roles_are_the_webs() {
     // People.

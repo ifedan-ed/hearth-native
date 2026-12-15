@@ -12,6 +12,8 @@ hearth-core-api.workspace = true
 hearth-core-store.workspace = true
 hearth-core-transfers.workspace = true
 thiserror.workspace = true
+# One sender of the queued changes at a time (changes.rs).
+tokio.workspace = true
 time = { version = "0.3", default-features = false, features = ["parsing", "std"] }
 
 [dev-dependencies]

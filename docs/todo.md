@@ -18,6 +18,15 @@ step is a run with the main thread's stack sampled at the hang.
 
 ## Test stability (later)
 
+- HearthKit on Linux (the test machine's swift lane, 2026-12-15, branch
+  live-events): SystemRouteTests theIndexHearsOfTheStartSignInChanges-
+  AndListsReadAgain (heard 1, not 2, after a fixed 50 ms) and
+  NotesIndexTests spotlightFollowsTheDevicesNotes (p1 still held after
+  its delete) failed in the whole suite in both runs and passed 10 of 10
+  alone (HN_SWIFT_TESTS, HN_SWIFT_REPEAT). Suspected: their fixed waits
+  on the main actor, with the stand-in suites' folders now redrawn by
+  the live connection beside them. Marked "Known problem" at the tests.
+
 Apple UI test failures left after Hearth 29 (Maintainer, 2026-12-13: note
 the test-only ones and fix them later; each is marked "Known problem"
 at its test in apple/HearthUITests/HearthUITests.swift). From runs
@@ -31,6 +40,10 @@ at its test in apple/HearthUITests/HearthUITests.swift). From runs
   followsOnlyAtTheEnd found Jump to latest gone after the keyboard, which
   is right when the answer ended meanwhile (the check now asks that only
   while the answer is written). Every other mode and the phone passed.
+  Again on branch live-events (2026-12-15): the whole lane's tablet in
+  large (askWatchTheStepsAndReadTheAnswer, followsOnlyAtTheEnd: the
+  answer finished before the check) and, the Copilot alone, the tablet's
+  light; the phone's three modes and the other tablet modes passed.
   Marked "Known problem" at the tests.
 - HearthKit on Linux (GitHub's linux job, run 49185377204):
   PdfStandinTests lockedFormSignedInItsField found markId 500 on the web

@@ -56,6 +56,10 @@ class HearthDocumentsProvider : DocumentsProvider() {
     private val refreshing = ConcurrentHashMap.newKeySet<String>()
     /** When each folder was last listed by the provider. */
     private val listedAt = ConcurrentHashMap<String, Long>()
+    /** The folders a picker asked for last, newest last: while Hearth is in
+     *  front (side by side with the picker), the core lists them again on
+     *  Hearth's changes and its folder_changed reaches notifyChange. */
+    private val asked = ArrayDeque<String>()
     private val writes by lazy { Handler(HandlerThread("hearth-documents-writes").apply { start() }.looper) }
 
     override fun onCreate(): Boolean = true
@@ -114,8 +118,21 @@ class HearthDocumentsProvider : DocumentsProvider() {
         // loading only while the folder was never listed (the rows of a
         // listed folder are good to show, and change notices follow).
         val started = refresh(parentDocumentId)
+        watch(parentDocumentId)
         c.extras = Bundle().apply { putBoolean(DocumentsContract.EXTRA_LOADING, started && !core.folderListed(parentDocumentId)) }
         return c
+    }
+
+    /** Tells the core the folders pickers asked for lately ([WATCHED] of
+     *  them), so they follow Hearth's changes. */
+    private fun watch(dir: String) {
+        val folders = synchronized(asked) {
+            asked.remove(dir)
+            asked.addLast(dir)
+            while (asked.size > WATCHED) asked.removeFirst()
+            asked.toList()
+        }
+        services()?.hearth?.filesWatch(WATCH_OWNER, folders)
     }
 
     /** Lists [dir] on Hearth in the background, unless it was in the last
@@ -279,6 +296,10 @@ class HearthDocumentsProvider : DocumentsProvider() {
         const val ROOT_ID = "hearth"
         /** A folder shown again within this is not listed again. */
         private const val AGAIN_MS = 15_000L
+        /** The provider's name for its folders, to the core. */
+        private const val WATCH_OWNER = "provider"
+        /** How many of the folders pickers asked for are kept current. */
+        private const val WATCHED = 4
         private val PAGE = 500uL
         private val ROOT_COLUMNS = arrayOf(Root.COLUMN_ROOT_ID, Root.COLUMN_DOCUMENT_ID, Root.COLUMN_TITLE, Root.COLUMN_SUMMARY, Root.COLUMN_ICON, Root.COLUMN_FLAGS)
         private val DOC_COLUMNS = arrayOf(Document.COLUMN_DOCUMENT_ID, Document.COLUMN_DISPLAY_NAME, Document.COLUMN_MIME_TYPE, Document.COLUMN_FLAGS, Document.COLUMN_SIZE, Document.COLUMN_LAST_MODIFIED)

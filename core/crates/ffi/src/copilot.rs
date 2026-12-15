@@ -1375,10 +1375,13 @@ impl Copilot {
         self.start(&t, cut, Ask::Send(question)).await
     }
 
-    /// A watch for turns made on the person's other devices (its stream
-    /// opens on the first call to changed).
-    pub fn watch(&self) -> Arc<CopilotWatch> {
-        Arc::new(CopilotWatch { inner: core_copilot::Watch::new(self.inner.clone(), self.api.clone()) })
+    /// A watch for turns made on the person's other devices, on the
+    /// account's live connection (it hears from now on). SignedOut once
+    /// the account is gone.
+    pub fn watch(&self) -> Result<Arc<CopilotWatch>, CoreError> {
+        let h = self.hearth.upgrade().ok_or(CoreError::SignedOut)?;
+        let sub = h.live_subscribe()?;
+        Ok(Arc::new(CopilotWatch { inner: core_copilot::Watch::new(self.inner.clone(), sub) }))
     }
 
     /// Answers the question of turn `key` again (with `model`; empty: the

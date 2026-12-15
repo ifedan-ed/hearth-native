@@ -13,11 +13,16 @@ use crate::doc::Node;
 use crate::ink::{self, Ink};
 use crate::session::PageSession;
 use crate::{Error, NotesSink, from_api_doc, millis, snippet_of, to_api_doc};
-use hearth_core_api::{Client, Error as ApiError, types};
+use hearth_core_api::{Client, Error as ApiError, Heard, Subscription, types};
 use hearth_core_store::{NoteBook, NoteListed, NotePageRow, NoteScope, NoteSection, Store};
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, Weak};
+
+/// How long a burst of file changes may run before the lists are read
+/// again: longer than Files' wait, as a Notes refresh reads every section
+/// and an open page's autosaves come every few seconds.
+pub const LIVE_SETTLE: std::time::Duration = std::time::Duration::from_secs(1);
 
 /// The inbox: the section Quick Notes and captures go into, made in the
 /// first notebook of one's own when it is missing.
@@ -133,6 +138,30 @@ impl Notes {
         Ok(out)
     }
 
+    /// Follows the account's connection (`live`) for as long as the
+    /// account is open: while `shown` says the lists are on screen, a
+    /// change in files (pages are files) or the connection opened again
+    /// brings Notes up to date ([`Notes::refresh`]), once per burst after
+    /// [`LIVE_SETTLE`]; the lists redraw on the sink's word. A refresh
+    /// that fails is left for the next change; the screen's own refresh
+    /// reports errors.
+    pub async fn follow(&self, api: &Client, mut live: Subscription, shown: impl Fn() -> bool) {
+        loop {
+            let h = live.next().await;
+            let concerns = match &h {
+                Heard::Resumed => true,
+                Heard::Event(e) => e.kind == "files",
+            };
+            if !concerns || !shown() {
+                continue;
+            }
+            live.settle(LIVE_SETTLE, |_| false).await;
+            if shown() {
+                let _ = self.refresh(api).await;
+            }
+        }
+    }
+
     /// Brings everything up to date with Hearth: queued changes, unsaved
     /// pages and drawings first, then the notebooks and every section's
     /// pages.
@@ -208,7 +237,7 @@ impl Notes {
             let Some(row) = self.store.note_page(&id)? else { continue };
             let s = PageSession::open(self.store.clone(), self.sink.clone(), &row.page)?;
             s.close()?;
-            match s.clone().run(api.clone()).await {
+            match s.clone().run(api.clone(), None).await {
                 Ok(()) => {}
                 Err(Error::Api(ApiError::Api { status, .. }))
                     if (400..500).contains(&status) && status != 408 && status != 429 =>

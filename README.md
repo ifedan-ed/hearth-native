@@ -25,6 +25,10 @@ Self-hosters: full documentation at https://docs.hearthsuite.cloud
   messages that lock while recording, play in a row and can be
   transcribed on the device; calls shown as the phone's own calls, group
   calls, breakout rooms and the call's whiteboard; meetings by their link.
+- Live: folders, the notes lists, the bell, tasks and the Copilot follow
+  changes made on the web or another device within a moment, over one
+  connection per signed-in account; what changed while the app was
+  behind or offline is read at its return.
 - One Rust core under every app: each platform draws natively, and
   sign-in, sync, the offline store and encryption behave the same
   everywhere.

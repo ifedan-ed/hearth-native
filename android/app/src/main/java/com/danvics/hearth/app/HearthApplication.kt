@@ -65,7 +65,11 @@ class HearthApplication : Application() {
      *  the activity), the previous one let go. */
     @Synchronized
     fun services(origin: String): CoreServices {
-        services?.let { if (it.origin == origin) return it }
+        services?.let {
+            if (it.origin == origin) return it
+            // The core let go keeps no live connection open.
+            it.hearth.liveFront(false)
+        }
         return create(origin).also { services = it }
     }
 
@@ -107,6 +111,15 @@ class HearthApplication : Application() {
             // Only on Wi-Fi: the core hears whether the network is metered;
             // kept files held back go once it is not.
             com.danvics.hearth.platform.Metered.watch(this, hearth) { com.danvics.hearth.transfers.Work.transfers(this) }
+            // Contacts and calendars: a change on Hearth heard while the app
+            // is in front has the system's adapters sync now (otherwise they
+            // sync every hour).
+            hearth.liveObserve(object : com.danvics.hearth.core.LiveObserver {
+                override fun pimChanged() {
+                    val app = this@HearthApplication
+                    com.danvics.hearth.accounts.SystemAccount.find(app)?.let { com.danvics.hearth.accounts.SystemAccount.syncChanged(app, it) }
+                }
+            })
             return services
         } finally {
             Trace.endSection()

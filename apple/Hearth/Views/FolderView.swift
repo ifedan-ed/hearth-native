@@ -85,7 +85,10 @@ struct FolderView: View {
         .onAppear {
             folder.viewAppeared()
             app.budgets.step("folder")
+            // On screen: Hearth's changes to it show by themselves.
+            files.folderShown(folder.path)
         }
+        .onDisappear { files.folderHidden(folder.path) }
         .refreshable { await folder.refresh() }
         .task { await folder.refresh() }
     }

@@ -198,6 +198,17 @@ final class FakeCore: HearthProtocol, @unchecked Sendable {
     func offlineWifiOnly() throws -> Bool { wifiOnly }
     func setOfflineWifiOnly(on: Bool) throws { wifiOnly = on }
     func setMetered(metered: Bool) { calls.append("metered \(metered)") }
+    /// The live connection: what the app said, and the folders each part
+    /// shows (the core's own following is tested in the core).
+    @Locked private(set) var watched: [String: [String]] = [:]
+    @Locked private(set) var notesWatched = false
+    func liveFront(front: Bool) { calls.append("live front \(front)") }
+    func liveNetworkBack() { calls.append("live network back") }
+    func liveObserve(observer: any LiveObserver) {}
+    func liveOpen() -> Bool { false }
+    func liveOpened() -> UInt64 { 0 }
+    func filesWatch(owner: String, paths: [String]) { watched[owner] = paths.isEmpty ? nil : paths }
+    func notesWatch(shown: Bool) { notesWatched = shown }
     func removeAllDownloads() throws { calls.append("remove downloads"); copies = [0, 0] }
     func delete(path: String) async throws { calls.append("delete \(path)"); try changeAnswer.get() }
     func downloadTo(path: String, dest: String) throws -> Int64 { 1 }

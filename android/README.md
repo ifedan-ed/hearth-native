@@ -27,7 +27,12 @@ Files:
   folder each was in); Restore puts one back where it was, Delete forever
   and Empty trash are asked once.
 - Folders and lists drawn from the core's offline store, then read again
-  from Hearth (a 304 when unchanged); thumbnails; marks for favourites and
+  from Hearth (a 304 when unchanged). While the app is in front the
+  folder on screen follows Hearth live (made, renamed or deleted on the
+  web or another device: within a moment), and what changed while the
+  app was behind or offline shows at its return. A folder made offline
+  whose name Hearth has by then is that folder when Hearth's is one, or
+  "Name (2)" when a file has the name; thumbnails; marks for favourites and
   for files kept offline, downloading (a ring with its progress) or on the
   device.
 - Sort: name, date modified, size or kind, ascending or descending,
@@ -115,7 +120,8 @@ Files:
   browse, search, thumbnails, open (files kept offline also with no
   network), write (saved over Hearth's file only if it is still the
   version it started from, a conflict otherwise), create, rename, move,
-  delete.
+  delete. The folders a picker opened last are told of Hearth's changes
+  (notifyChange) while the Hearth app is in front.
 
 PDF screen (native, over hearth-core-pdf; pages drawn by PdfRenderer):
 - Reading: the pages in a column (pinch to zoom), "3 of 12" with a tap
@@ -304,7 +310,9 @@ Contacts and Calendar, with no other app needed:
   stores, so Google Contacts, the Samsung or Google calendar and any
   contacts or calendar app show them and edit them. Changes go both ways:
   an edit on the phone is sent at once (Android starts the upload sync),
-  Hearth's changes arrive at the next sync (every hour, and on Sync now);
+  Hearth's changes arrive at once while the app is in front (a change
+  heard on its live connection starts a sync), otherwise at the next
+  sync (every hour, and on Sync now);
   only what changed is fetched (sync tokens, a ctag check when nothing
   did). An edit that meets a change made on Hearth meanwhile is merged
   field by field; what Android has no field for (groups, custom kinds,

@@ -196,8 +196,8 @@ public final class CopilotModel {
     /// another device in the chat shown (or events missed while the stream
     /// was down: 0) reads the chat again, unless this device is writing.
     private func watch() {
-        guard watching == nil else { return }
-        let w = core.watch()
+        // No watch once the account is gone (the app is signing out).
+        guard watching == nil, let w = try? core.watch() else { return }
         watching = Task { [weak self, core] in
             while !Task.isCancelled {
                 do {

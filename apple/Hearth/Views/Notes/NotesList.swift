@@ -47,7 +47,11 @@ struct NotesList: View {
             .toolbar { bar }
             .overlay { if notes.count == 0 && searching == false { empty } }
             .refreshable { await notes.refresh() }
-            .onAppear { notes.show(scope) }
+            .onAppear {
+                notes.show(scope)
+                notes.listShown()
+            }
+            .onDisappear { notes.listHidden() }
             .task(id: scope) { await notes.refreshIfStale() }
             .sheet(item: movingItem) { item in
                 MoveNoteSheet(notes: notes) { section in Task { await notes.move(item.id, to: section) } }
@@ -291,6 +295,8 @@ struct NotesFolders: View {
             #endif
         }
         .task { await notes.refreshIfStale() }
+        .onAppear { notes.listShown() }
+        .onDisappear { notes.listHidden() }
         .accessibilityIdentifier("notes.folders")
     }
 

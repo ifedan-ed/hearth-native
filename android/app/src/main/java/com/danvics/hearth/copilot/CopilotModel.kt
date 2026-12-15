@@ -276,7 +276,12 @@ class CopilotModel(
      *  writing. */
     private fun watch() {
         if (watching != null) return
-        val w = core.watch()
+        // No watch once the account is gone (the app is signing out).
+        val w = try {
+            core.watch()
+        } catch (e: CoreException) {
+            return
+        }
         watching = viewModelScope.launch {
             while (true) {
                 try {

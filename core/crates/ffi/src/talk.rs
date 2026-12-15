@@ -5,24 +5,9 @@
 //! their first frame), everything on the network is async, and the core
 //! tells the app what changed through its [`TalkObserver`].
 
-use super::{CoreError, Hearth, PasskeyRequest};
+use super::{CoreError, Hearth, PasskeyRequest, runtime};
 use hearth_core_talk::{self as core_talk, payload};
-use std::sync::{Arc, OnceLock, Weak};
-
-/// The runtime Talk's background work runs on (sends after the bubble
-/// shows, the live stream): two threads of the core's own, so it runs
-/// whatever thread the app called from.
-fn runtime() -> &'static tokio::runtime::Runtime {
-    static RT: OnceLock<tokio::runtime::Runtime> = OnceLock::new();
-    RT.get_or_init(|| {
-        tokio::runtime::Builder::new_multi_thread()
-            .worker_threads(2)
-            .thread_name("hearth-talk")
-            .enable_all()
-            .build()
-            .expect("Talk's runtime starts")
-    })
-}
+use std::sync::{Arc, Weak};
 
 impl From<core_talk::Error> for CoreError {
     fn from(e: core_talk::Error) -> Self {

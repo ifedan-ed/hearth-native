@@ -69,7 +69,8 @@ iOS 26 and macOS 26, Swift 6 with strict concurrency.
   Copilot as the web's. On iPhone and iPad a finished
   answer and each question are selectable in place with the system's
   handles and menu (Copy, Select All, Look Up, Translate, Share).
-- Notes (native): the list as Apple Notes shows it (the folder's name
+- Notes (native): the lists follow Hearth live while on screen with the
+  app in front. The list as Apple Notes shows it (the folder's name
   as the large title with its count, notes in rounded cards by Pinned,
   Today, Previous 7 Days, Previous 30 Days, months and years, each with
   its title, time, first words and folder), search on the device as you
@@ -163,7 +164,10 @@ iOS 26 and macOS 26, Swift 6 with strict concurrency.
 - Files: with thumbnails, size and date, and marks for favourites,
   shared, kept offline and downloading (a ring with its progress); drawn
   from the device's cache at once (also offline), then refreshed from
-  Hearth; pull to refresh.
+  Hearth; pull to refresh. While the app is in front a folder on screen
+  follows Hearth live: a folder or file made, renamed or deleted on the
+  web or another device shows within a moment, and what changed while
+  the app was behind or offline shows at its return.
 - Sort (the toolbar's menu): name, date modified, size or kind,
   ascending or descending, folders first (on by default) or mixed; kept
   on the device, Recent with its own (newest first). Search and the
@@ -205,8 +209,12 @@ iOS 26 and macOS 26, Swift 6 with strict concurrency.
   wait), also when the app is closed, and a background refresh catches up
   kept files.
 - Changes made offline are applied at once and sent when Hearth answers.
+  A folder made offline whose name Hearth has by then is the same folder
+  when Hearth's is a folder; when a file has the name, it is made as
+  "Name (2)" (or the next number free), with what was put in it.
 - The Files app (iPhone and iPad): Hearth is a location there, read from
-  the app's store and kept current; opening, adding, editing, renaming,
+  the app's store and kept current (a folder Hearth changed while the
+  Hearth app shows it is signalled to the Files app at once); opening, adding, editing, renaming,
   moving and deleting go through the same core (an edit of a file that
   changed on Hearth meanwhile becomes a conflict in the app). Files kept
   offline in the app open there with no network. Hearth's favourite

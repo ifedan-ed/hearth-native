@@ -55,6 +55,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.foundation.background
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -328,6 +329,11 @@ private fun ListPane(
     val searching = model.query != null
     // Refresh on open: the cache is drawn already, Hearth's answer follows.
     LaunchedEffect(path, place) { model.refreshPlace() }
+    // The folder on screen: Hearth's changes to it show by themselves.
+    DisposableEffect(path, place) {
+        model.watch(path.takeIf { place == Place.MyFiles })
+        onDispose { model.watch(null) }
+    }
     val atTop = place != Place.MyFiles || model.stack.size == 1
     Scaffold(
         topBar = {

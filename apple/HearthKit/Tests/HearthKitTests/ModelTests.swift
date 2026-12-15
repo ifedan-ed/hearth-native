@@ -90,6 +90,42 @@ struct AppModelTests {
     }
 }
 
+/// What the core keeps current while the app is in front: the folders
+/// and Notes lists on screen, counted per view (a folder in two columns
+/// stays watched until both leave).
+@MainActor
+struct LiveWatchTests {
+    @Test func foldersOnScreenAreTheCoresToFollow() {
+        let core = FakeCore()
+        core.kept = account()
+        let app = AppModel(core: core, events: CoreEvents().stream, budgets: budgets(), links: links, store: MemoryStore())
+        let files = app.files!
+        files.folderShown("/")
+        files.folderShown("/Docs")
+        files.folderShown("/Docs")
+        #expect(core.watched["app"] == ["/", "/Docs"])
+        files.folderHidden("/Docs")
+        #expect(core.watched["app"] == ["/", "/Docs"], "still in one column")
+        files.folderHidden("/Docs")
+        files.folderHidden("/")
+        #expect(core.watched["app"] == nil, "nothing on screen")
+        files.folderHidden("/")
+        #expect(core.watched["app"] == nil)
+    }
+
+    @Test func notesListsOnScreenAreTheCoresToFollow() {
+        let core = FakeCore()
+        let notes = NotesModel(core: core)
+        notes.listShown()
+        notes.listShown()
+        #expect(core.notesWatched)
+        notes.listHidden()
+        #expect(core.notesWatched, "the folders still show")
+        notes.listHidden()
+        #expect(!core.notesWatched)
+    }
+}
+
 @MainActor
 struct LinkOpeningTests {
     @Test func aLinkWaitsUntilOpened() {
