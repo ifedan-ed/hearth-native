@@ -1826,9 +1826,12 @@ final class HearthUITests: XCTestCase {
         launch(reset: true)
         signIn("demo", "demo")
         files()
-        wait("file.Welcome.txt")
+        // The list's first row: at the largest text Welcome.txt is below
+        // the screen and its row is never drawn (runs 49521495222, xxxl).
+        wait("file.Big")
         _ = standinCall("POST", "/api/v1/files/folder", #"{"path":"/Made elsewhere"}"#)
-        wait("file.Made elsewhere", timeout: 10)
+        // Scrolled to where needed (scrolling is not a pull to refresh).
+        find("file.Made elsewhere")
         shot("live", "01-folder-made-elsewhere")
     }
 
