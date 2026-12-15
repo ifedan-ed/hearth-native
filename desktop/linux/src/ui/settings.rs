@@ -312,10 +312,7 @@ impl Settings {
                     set.start_at_login = on;
                     s.hub.save_settings(&set).map_err(|e| said(&e))
                 })
-                .and_then(|()| {
-                    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-                    autostart::set(&glib::user_config_dir(), &exe, on).map_err(|e| e.to_string())
-                });
+                .and_then(|()| autostart::apply(on));
             if let Err(e) = r {
                 s.toast(&e);
             }

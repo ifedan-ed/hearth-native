@@ -97,7 +97,6 @@ impl Limit {
     }
 }
 
-/// The running service's answer.
 /// One rate in a `limits` request, as the service reads it: left as it
 /// is, no limit, or this many KiB a second.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -120,6 +119,7 @@ impl From<Limit> for LimitChange {
     }
 }
 
+/// The running service's answer.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "reply", rename_all = "snake_case")]
 pub enum Reply {

@@ -1,0 +1,64 @@
+# Hearth Desktop for Linux as a Flatpak, for Hearth's own Flatpak
+# repository (never Flathub: docs/plans/native-apps.md, section 8).
+#
+# Two programs, as the plan's section 1 has them: the app (hearth-desktop)
+# and the sync service it starts per account (hearth-sync), both in
+# /app/bin, so the app finds the service beside itself as in every other
+# package. The service is hearth-sync at the commit desktop/HEARTH_SYNC_REV
+# pins, checked out by the workflow into ./hearth-sync (its public mirror,
+# at the mirror's commit for that pin: desktop/HEARTH_SYNC_PUBLIC_REV).
+#
+# Built by .github/workflows/desktop-linux.yml (flatpak-builder with the
+# network shared while building: cargo fetches the crates; our own
+# repository allows that). Start at login is the background portal's
+# (src/autostart.rs); the folder may be anywhere in the home.
+id: com.danvics.hearth.desktop
+runtime: org.gnome.Platform
+runtime-version: '49'
+sdk: org.gnome.Sdk
+sdk-extensions:
+  - org.freedesktop.Sdk.Extension.rust-stable
+command: hearth-desktop
+finish-args:
+  - --share=network
+  - --share=ipc
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --device=dri
+  # The synced folder, chosen by the person anywhere in their home.
+  - --filesystem=home
+  # The tray icon, where the desktop has a StatusNotifierItem host.
+  - --talk-name=org.kde.StatusNotifierWatcher
+build-options:
+  append-path: /usr/lib/sdk/rust-stable/bin
+  build-args:
+    - --share=network
+  env:
+    CARGO_HOME: /run/build/cargo-home
+    CARGO_NET_GIT_FETCH_WITH_CLI: 'false'
+modules:
+  - name: hearth-sync
+    buildsystem: simple
+    build-commands:
+      - cargo build --release --locked -p hearth-sync-cli
+      - install -Dm755 target/release/hearth-sync /app/bin/hearth-sync
+    sources:
+      - type: dir
+        path: ../../../hearth-sync
+  - name: hearth-desktop
+    buildsystem: simple
+    build-commands:
+      - cd desktop/linux && cargo build --release --locked
+      - install -Dm755 desktop/linux/target/release/hearth-desktop /app/bin/hearth-desktop
+      - install -Dm644 desktop/linux/data/com.danvics.hearth.desktop.desktop /app/share/applications/com.danvics.hearth.desktop.desktop
+      - install -Dm644 desktop/linux/data/com.danvics.hearth.desktop.metainfo.xml /app/share/metainfo/com.danvics.hearth.desktop.metainfo.xml
+      - install -Dm644 desktop/linux/data/icons/hicolor/scalable/apps/com.danvics.hearth.desktop.svg /app/share/icons/hicolor/scalable/apps/com.danvics.hearth.desktop.svg
+      - install -Dm644 desktop/linux/data/icons/hicolor/symbolic/apps/com.danvics.hearth.desktop-symbolic.svg /app/share/icons/hicolor/symbolic/apps/com.danvics.hearth.desktop-symbolic.svg
+    sources:
+      # The checkout itself: the app and the core's desktop crate it links.
+      - type: dir
+        path: ../../..
+        skip:
+          - hearth-sync
+          - .work
+          - .flatpak-builder

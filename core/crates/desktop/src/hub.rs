@@ -184,6 +184,11 @@ impl Hub {
             Ok(_) | Err(HubError::NotRunning) => {}
             Err(e) => return Err(e),
         }
+        // The service stops between two steps and holds its home's lock
+        // until it has ended; `disconnect` takes the same lock, so it
+        // waits for that (the end-to-end run's sign-out was refused
+        // "running" while the service was still ending).
+        wait_until_ended(&home, SERVICE_END)?;
         let out = self.program.disconnect(&home).output()?;
         if !out.status.success() {
             return Err(HubError::Refused(String::from_utf8_lossy(&out.stderr).trim().to_string()));
@@ -250,6 +255,37 @@ fn unexpected(reply: &Reply) -> HubError {
     HubError::Failed(format!("the sync service answered something else: {reply:?}"))
 }
 
+/// How long a sign-out waits for the service to end once told to stop:
+/// the service finishes the step it is in, and one step can be a large
+/// chunk on a slow line.
+const SERVICE_END: std::time::Duration = std::time::Duration::from_secs(120);
+
+/// Waits until no service holds the lock of `home` (the file `lock` the
+/// service takes for as long as it runs), at most `limit`.
+fn wait_until_ended(home: &Path, limit: std::time::Duration) -> Result<(), HubError> {
+    let path = home.join("lock");
+    let deadline = std::time::Instant::now() + limit;
+    loop {
+        let file = match std::fs::OpenOptions::new().write(true).open(&path) {
+            Ok(f) => f,
+            // No lock file: no service ever ran in this home.
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            Err(e) => return Err(e.into()),
+        };
+        match file.try_lock() {
+            // Taken and let go at once (dropped): nobody holds it.
+            Ok(()) => return Ok(()),
+            Err(std::fs::TryLockError::WouldBlock) if std::time::Instant::now() < deadline => {
+                std::thread::sleep(std::time::Duration::from_millis(100));
+            }
+            Err(std::fs::TryLockError::WouldBlock) => {
+                return Err(HubError::Failed("the sync service did not stop in time".into()));
+            }
+            Err(std::fs::TryLockError::Error(e)) => return Err(e.into()),
+        }
+    }
+}
+
 /// A sign-in in progress. Its events are read on a worker thread
 /// ([`SigningIn::next_event`] blocks); Cancel comes from the UI through
 /// [`SigningIn::canceller`].
@@ -293,5 +329,31 @@ impl SigningIn {
     /// The account id this sign-in will be kept under.
     pub fn id(&self) -> &str {
         &self.id
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use super::*;
+
+    /// The end-to-end run's sign-out: `disconnect` was refused while the
+    /// stopped service still held its home. The wait ends when the lock
+    /// is let go, and only then.
+    #[test]
+    fn a_sign_out_waits_for_the_service_to_let_its_home_go() {
+        let home = tempfile::tempdir().unwrap();
+        // A home where no service ever ran: nothing to wait for.
+        wait_until_ended(home.path(), Duration::ZERO).unwrap();
+        let held = std::fs::File::create(home.path().join("lock")).unwrap();
+        held.lock().unwrap();
+        assert!(wait_until_ended(home.path(), Duration::from_millis(200)).is_err());
+        let release = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(300));
+            drop(held);
+        });
+        wait_until_ended(home.path(), Duration::from_secs(10)).unwrap();
+        release.join().unwrap();
     }
 }

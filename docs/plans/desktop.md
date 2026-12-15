@@ -1,5 +1,15 @@
 # Hearth Desktop
 
+State (2026-12-15): N5 under way. The real service is in: hearth-sync's
+branch desktop-host (pinned in desktop/HEARTH_SYNC_REV, waiting for its
+second reader before it merges there) gives asks 1, 3, 4 and 7; the
+shared crate reads its lines field for field; the end-to-end run
+(ci/desktop-e2e, core/crates/desktop/tests/live.rs) passes on the test machine
+against a throwaway Hearth. Linux is complete on the real service;
+Windows and the Mac still draw against the stand-in, since the engine
+has a file system for Linux only (ask 5). No public release before the
+sync engine's 7-day soak passes.
+
 Hearth's own desktop app for Windows, macOS and Linux (Maintainer,
 2026-12-04: "I need hearth desktop"; no fork of the Nextcloud client).
 It keeps a folder on the computer and the person's Hearth files the same,
@@ -90,9 +100,10 @@ control only; no sentences telling the person what to do.
    then kept and offered again), the folder (default `Hearth` in the
    home folder, Change...), Continue. Then the grant: Hearth's page opens
    in the system browser (passwords, second factors and passkeys stay
-   there, as on the phones); the window shows the page's QR code for the
-   phone (a person signed in on the phone approves there), the code when
-   the server gives one, Cancel. Allowed: the first sync starts and the
+   there, as on the phones); for a code grant only, the window shows the
+   page's QR code for a phone that is signed in and the code (a browser
+   grant's page is opened on this computer and never shown to carry
+   elsewhere: sync-api.md 3.1); Cancel. Allowed: the first sync starts and the
    window shows the tray's panel. Denied or expired: back, with the
    reason.
 2. The tray panel (Windows' flyout, the Mac's menu bar window, Linux's
@@ -152,8 +163,16 @@ the attention badge.
 
 ## 5. What the service must add (asks to hearth-sync)
 
-The app needs these from the service; until they exist the stand-in has
-them and the app shows nothing for the parts that are missing.
+The app needs these from the service. Done on hearth-sync's branch
+desktop-host (2026-12-15): 1 (`connect --events`), 3 (`activity` and
+`transfers`), 4 (the limits in force in the status; the `limits`
+request was already there, with `keep`, `off` and `to`), 7
+(`stop_kind`, with the engine's own kinds: `mass_change`,
+`temp_folder_unreadable` and `volume_changed` beside the ones below; the
+engine has no "disk full" stop: a full disk lists the downloads that do
+not fit and goes on). Open: 2 (the token is kept in its file,
+`--token-store file`, the one store the service has), 5, 6, 8 and 9 (the
+service refuses `release_latest` and the updater shows that).
 
 1. `connect --events`: the grant as JSON lines on stdout (`grant`
    with the page, the code and the expiry; then `connected` with the
@@ -244,7 +263,11 @@ idle service; the app idles under 60 MB of memory with its window closed
 3. CI on the public mirror for all three.
 4. The engine lands: the real service in place of the stand-in, the
    end-to-end runs on Linux first (Maintainer's order), then Windows, then
-   macOS.
+   macOS. Linux done 2026-12-15 (ci/desktop-e2e/run.sh on the test machine: two
+   computers sign in through the browser grant, sync both ways, a
+   conflict kept on both, pause and resume, a cut line and its return,
+   sign out; a refused sign-in ends as denied). Windows and macOS wait
+   for the engine's file system on those systems (ask 5).
 5. Installers and the updater; the Store listing (Maintainer reserves the
    name in Partner Center) and the Developer ID certificate (Maintainer).
    Hearth's Administration > Get the apps lists the Windows, macOS and
