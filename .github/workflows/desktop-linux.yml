@@ -59,9 +59,6 @@ jobs:
   # published the file is empty, and the job says so and builds nothing.
   flatpak:
     runs-on: ubuntu-24.04
-    container:
-      image: ghcr.io/flathub-infra/flatpak-github-actions:gnome-49
-      options: --privileged
     steps:
       - uses: actions/checkout@v4
       - id: pin
@@ -77,9 +74,20 @@ jobs:
           path: hearth-sync
       - if: steps.pin.outputs.rev != ''
         uses: ./.github/actions/pdf-engine
+      # flatpak-builder on the runner itself, for the person running it
+      # (--user): the action's container failed to update its GNOME SDK
+      # ("Invalid cross-device link" on its overlay).
       - if: steps.pin.outputs.rev != ''
-        uses: flatpak/flatpak-github-actions/flatpak-builder@v6
+        name: Build
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q flatpak flatpak-builder
+          flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+          flatpak-builder --user --install-deps-from=flathub --force-clean --repo=.work/flatpak-repo \
+            .work/flatpak-build desktop/linux/flatpak/com.danvics.hearth.desktop.yml
+          flatpak build-bundle .work/flatpak-repo hearth-desktop.flatpak com.danvics.hearth.desktop
+      - if: steps.pin.outputs.rev != ''
+        uses: actions/upload-artifact@v4
         with:
-          bundle: hearth-desktop.flatpak
-          manifest-path: desktop/linux/flatpak/com.danvics.hearth.desktop.yml
-          cache-key: flatpak-${{ hashFiles('desktop/linux/Cargo.lock', 'core/Cargo.lock') }}
+          name: hearth-desktop-flatpak
+          path: hearth-desktop.flatpak
+          retention-days: 14
