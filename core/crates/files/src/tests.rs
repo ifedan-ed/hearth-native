@@ -168,7 +168,11 @@ impl Respond for Taken {
 
 /// The device's cache with `/a.txt`, then offline: `/Plans` made and
 /// `/a.txt` moved into it. Answers the files and what Hearth made.
-async fn offline_plans(dir: &std::path::Path, s: &MockServer, there_is_a_folder: bool) -> (Files, Arc<Mutex<Vec<String>>>) {
+async fn offline_plans(
+    dir: &std::path::Path,
+    s: &MockServer,
+    there_is_a_folder: bool,
+) -> (Files, Arc<Mutex<Vec<String>>>) {
     let f = files(dir);
     let offline = Client::new("http://127.0.0.1:9", &AppId { platform: "ios".into(), build: 1 }).unwrap();
     let made = Arc::new(Mutex::new(Vec::new()));

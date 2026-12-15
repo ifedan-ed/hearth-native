@@ -29,9 +29,9 @@ use crate::{Client, Event};
 
 /// The first wait before opening the stream again after it failed (the
 /// web's own first wait).
-pub const RETRY_FIRST: Duration = Duration::from_secs(1);
+const RETRY_FIRST: Duration = Duration::from_secs(1);
 /// The longest wait between tries (the web's).
-pub const RETRY_MOST: Duration = Duration::from_secs(30);
+const RETRY_MOST: Duration = Duration::from_secs(30);
 /// A stream that stayed open this long was healthy: its end starts the
 /// waits over instead of doubling them (a stream that Hearth ends at once,
 /// again and again, must not be opened in a tight loop).
@@ -201,43 +201,41 @@ async fn run(shared: Arc<Shared>, api: Client) {
         }
         // A change of what is wanted while Hearth is slow to answer ends
         // the ask (behind, or signed out, the stream is not wanted).
+        let req = api.events_request();
         let asked = tokio::select! {
-            r = api.open_events(&api.events_request()) => Some(r),
+            r = api.open_events(&req) => Some(r),
             _ = want.changed() => None,
         };
         let Some(asked) = asked else { continue };
-        match asked {
-            Ok(mut stream) => {
-                let since = Instant::now();
-                shared.open.store(true, Ordering::SeqCst);
-                shared.opened.fetch_add(1, Ordering::SeqCst);
-                let _ = shared.heard.send(Heard::Resumed);
-                let behind = loop {
-                    tokio::select! {
-                        ev = stream.next() => match ev {
-                            Ok(ev) => { let _ = shared.heard.send(Heard::Event(ev)); }
-                            Err(_) => break false,
-                        },
-                        changed = want.changed() => {
-                            let w = *want.borrow();
-                            if changed.is_err() || w.stopped || !w.front { break true; }
-                        }
+        // Refused or unreachable alike: tried again after the wait. A
+        // session that is gone is found by the account's own calls, which
+        // sign the app out and drop this connection.
+        if let Ok(mut stream) = asked {
+            let since = Instant::now();
+            shared.open.store(true, Ordering::SeqCst);
+            shared.opened.fetch_add(1, Ordering::SeqCst);
+            let _ = shared.heard.send(Heard::Resumed);
+            let behind = loop {
+                tokio::select! {
+                    ev = stream.next() => match ev {
+                        Ok(ev) => { let _ = shared.heard.send(Heard::Event(ev)); }
+                        Err(_) => break false,
+                    },
+                    changed = want.changed() => {
+                        let w = *want.borrow();
+                        if changed.is_err() || w.stopped || !w.front { break true; }
                     }
-                };
-                shared.open.store(false, Ordering::SeqCst);
-                if behind {
-                    // Closed on purpose: no wait, the top decides.
-                    retry = RETRY_FIRST;
-                    continue;
                 }
-                if since.elapsed() >= HEALTHY {
-                    retry = RETRY_FIRST;
-                }
+            };
+            shared.open.store(false, Ordering::SeqCst);
+            if behind {
+                // Closed on purpose: no wait, the top decides.
+                retry = RETRY_FIRST;
+                continue;
             }
-            // Refused or unreachable alike: tried again after the wait. A
-            // session that is gone is found by the account's own calls,
-            // which sign the app out and drop this connection.
-            Err(_) => {}
+            if since.elapsed() >= HEALTHY {
+                retry = RETRY_FIRST;
+            }
         }
         tokio::select! {
             _ = tokio::time::sleep(retry) => {}
@@ -340,11 +338,7 @@ mod tests {
     async fn the_network_back_ends_the_wait_and_a_lagging_subscriber_rereads() {
         let s = MockServer::start().await;
         // Unreachable at first: Hearth answers 503.
-        Mock::given(path("/api/v1/events"))
-            .respond_with(ResponseTemplate::new(503))
-            .up_to_n_times(3)
-            .mount(&s)
-            .await;
+        Mock::given(path("/api/v1/events")).respond_with(ResponseTemplate::new(503)).up_to_n_times(3).mount(&s).await;
         // Then a burst bigger than a subscriber's backlog.
         let burst: String = (0..BACKLOG + 10).map(|_| "event: files\ndata: {}\n\n").collect();
         Mock::given(path("/api/v1/events")).respond_with(stream(&burst)).mount(&s).await;

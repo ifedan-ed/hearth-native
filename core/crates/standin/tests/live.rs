@@ -145,7 +145,7 @@ async fn every_part_hears_one_stream() {
     let (b, t) = (h.clone(), h.clone());
     let bell = tokio::spawn(async move { b.bell_run().await });
     let tasks = tokio::spawn(async move { t.tasks_run().await });
-    let watch = h.copilot().unwrap().watch().unwrap();
+    let watch = h.clone().copilot().unwrap().watch().unwrap();
     let watching = tokio::spawn(async move { watch.changed().await });
     h.notes_refresh().await.unwrap();
     let page = h.notes_list(NoteScopeArg::All, 1, 0, 0, 0).unwrap().remove(0).id;

@@ -111,7 +111,9 @@ impl Files {
                             touched.push(parent_of(&at));
                         }
                         Err(Error::Api(ApiError::Offline)) => break,
-                        Err(Error::Api(e)) if !matches!(e, ApiError::SignedOut | ApiError::Wiped | ApiError::UpdateRequired) => {
+                        Err(Error::Api(e))
+                            if !matches!(e, ApiError::SignedOut | ApiError::Wiped | ApiError::UpdateRequired) =>
+                        {
                             self.store.refuse_pending(p.n, &words_of(&e))?
                         }
                         Err(e) => return Err(e),
@@ -229,4 +231,3 @@ fn words_of(e: &ApiError) -> String {
         other => other.to_string(),
     }
 }
-
