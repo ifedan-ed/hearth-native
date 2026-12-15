@@ -949,7 +949,8 @@ mod tests {
         assert_eq!(w["more"], true);
         assert_eq!(w["items"][1]["text"], LONG_ANSWER);
         let first = w["turns"][0]["message"].to_string();
-        let older = window(chat, &HashMap::from([("turns".to_string(), "20".to_string()), ("before".to_string(), first)]));
+        let older =
+            window(chat, &HashMap::from([("turns".to_string(), "20".to_string()), ("before".to_string(), first)]));
         assert_eq!(older["turns"].as_array().unwrap().len(), 20);
         let all = window(chat, &HashMap::new());
         assert_eq!(all["turns"].as_array().unwrap().len(), 45);
