@@ -72,11 +72,14 @@ export HEARTH_DESKTOP_E2E_URL="http://localhost:$public" HEARTH_DESKTOP_E2E_BACK
 export HEARTH_DESKTOP_E2E_USER=deske2e HEARTH_DESKTOP_E2E_PASSWORD_FILE="$work/password"
 export HEARTH_DESKTOP_E2E_WEB="$here/web.py" HEARTH_SYNC_PROGRAM="$sync"
 export HEARTH_DESKTOP_E2E_WORK="$work/devices" HEARTH_DESKTOP_E2E_OUT="$out"
+# HEARTH_DESKTOP_E2E_SHOTS (ci/desktop-e2e/shots.sh, or empty) is the
+# caller's: the Linux app's screens on the real service need its image.
+export HEARTH_DESKTOP_E2E_SHOTS=${HEARTH_DESKTOP_E2E_SHOTS?set it to ci/desktop-e2e/shots.sh or to nothing}
 status=0
 "$test" --ignored --nocapture --test-threads 1 || status=$?
 # Each device's service log, for a failed run's story.
-for log in "$work"/devices/*-config/accounts/*/service.log; do
-  [ -f "$log" ] && cp "$log" "$out/$(basename "$(dirname "$(dirname "$(dirname "$log")")")")-service.log"
+for log in "$work"/devices/*/hearth-desktop/accounts/*/service.log; do
+  [ -f "$log" ] && cp "$log" "$out/$(basename "$(dirname "$(dirname "$(dirname "$(dirname "$log")")")")")-service.log"
 done
 if [ "$status" != 0 ]; then
   echo "--- the server's log (last lines) ---" >&2

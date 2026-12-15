@@ -23,6 +23,10 @@
 //! - `HEARTH_DESKTOP_E2E_WORK`: a folder on a disk for the run.
 //! - `HEARTH_DESKTOP_E2E_OUT`: where the service's own lines are kept
 //!   (`service-lines.jsonl`: the protocol's fixture, as written).
+//! - `HEARTH_DESKTOP_E2E_SHOTS` (may be empty: no pictures): a program run
+//!   before the sign-out with the first computer's XDG_CONFIG_HOME, which
+//!   draws the Linux app's screens on the real service
+//!   (ci/desktop-e2e/shots.sh).
 //!
 //! Unix only: the control socket is read raw once, for the fixture.
 
@@ -137,7 +141,9 @@ impl Computer {
     /// Signs in as the person does: Continue, Hearth's page opened, Allow.
     fn sign_in(work: &Path, name: &'static str) -> Computer {
         let program = Program { path: PathBuf::from(setting("HEARTH_SYNC_PROGRAM")) };
-        let config = work.join(format!("{name}-config"));
+        // `<name>/hearth-desktop`: the folder the Linux app keeps under
+        // XDG_CONFIG_HOME, so its screens can be drawn on this state.
+        let config = work.join(name).join("hearth-desktop");
         let hub = Hub::open(&config, program).unwrap();
         let folder = work.join(format!("{name}-Hearth"));
         std::fs::create_dir_all(&folder).unwrap();
@@ -236,7 +242,7 @@ fn two_computers_sign_in_sync_both_ways_and_survive_a_conflict_a_pause_and_a_los
     step("a sign-in refused on Hearth's page ends as denied, and keeps nothing");
     {
         let program = Program { path: PathBuf::from(setting("HEARTH_SYNC_PROGRAM")) };
-        let hub = Hub::open(&work.join("refused-config"), program).unwrap();
+        let hub = Hub::open(&work.join("refused").join("hearth-desktop"), program).unwrap();
         let folder = work.join("refused-Hearth");
         std::fs::create_dir_all(&folder).unwrap();
         let mut signing = hub.sign_in(&setting("HEARTH_DESKTOP_E2E_URL"), &folder, "refused").unwrap();
@@ -320,6 +326,13 @@ fn two_computers_sign_in_sync_both_ways_and_survive_a_conflict_a_pause_and_a_los
     a.until(State::UpToDate, SETTLE);
     b.until(State::UpToDate, SETTLE);
     keep_lines(&a, &out);
+
+    let shots = setting("HEARTH_DESKTOP_E2E_SHOTS");
+    if !shots.is_empty() {
+        step("the Linux app's screens, drawn on the real service");
+        let ok = std::process::Command::new(&shots).arg(work.join(a.name)).status().unwrap().success();
+        assert!(ok, "{shots} failed");
+    }
 
     step("sign out: the service stops, the device is removed, the folder stays");
     let kept = std::fs::read(a.path("Docs/from-laptop.txt")).unwrap();
