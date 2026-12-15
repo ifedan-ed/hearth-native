@@ -40,6 +40,10 @@ at its test in apple/HearthUITests/HearthUITests.swift). From runs
   followsOnlyAtTheEnd found Jump to latest gone after the keyboard, which
   is right when the answer ended meanwhile (the check now asks that only
   while the answer is written). Every other mode and the phone passed.
+  Again on branch live-events (2026-12-15): the whole lane's tablet in
+  large (askWatchTheStepsAndReadTheAnswer, followsOnlyAtTheEnd: the
+  answer finished before the check) and, the Copilot alone, the tablet's
+  light; the phone's three modes and the other tablet modes passed.
   Marked "Known problem" at the tests.
 - HearthKit on Linux (GitHub's linux job, run 49185377204):
   PdfStandinTests lockedFormSignedInItsField found markId 500 on the web
