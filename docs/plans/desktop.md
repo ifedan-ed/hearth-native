@@ -1,8 +1,8 @@
 # Hearth Desktop
 
 State (2026-12-15): N5 under way. The real service is in: hearth-sync's
-branch desktop-host (pinned in desktop/HEARTH_SYNC_REV, waiting for its
-second reader before it merges there) gives asks 1, 3, 4 and 7; the
+desktop host (merged there as e6c654e, pinned in desktop/HEARTH_SYNC_REV
+and its public mirror's commit) gives asks 1, 3, 4 and 7; the
 shared crate reads its lines field for field; the end-to-end run
 (ci/desktop-e2e, core/crates/desktop/tests/live.rs) passes on the test machine
 against a throwaway Hearth. Linux is complete on the real service;
@@ -163,8 +163,8 @@ the attention badge.
 
 ## 5. What the service must add (asks to hearth-sync)
 
-The app needs these from the service. Done on hearth-sync's branch
-desktop-host (2026-12-15): 1 (`connect --events`), 3 (`activity` and
+The app needs these from the service. Done in hearth-sync (the desktop
+host, merged 2026-12-15 as e6c654e): 1 (`connect --events`), 3 (`activity` and
 `transfers`), 4 (the limits in force in the status; the `limits`
 request was already there, with `keep`, `off` and `to`), 7
 (`stop_kind`, with the engine's own kinds: `mass_change`,
