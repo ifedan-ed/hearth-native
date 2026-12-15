@@ -18,6 +18,15 @@ step is a run with the main thread's stack sampled at the hang.
 
 ## Test stability (later)
 
+- HearthKit on Linux (the test machine's swift lane, 2026-12-15, branch
+  live-events): SystemRouteTests theIndexHearsOfTheStartSignInChanges-
+  AndListsReadAgain (heard 1, not 2, after a fixed 50 ms) and
+  NotesIndexTests spotlightFollowsTheDevicesNotes (p1 still held after
+  its delete) failed in the whole suite in both runs and passed 10 of 10
+  alone (HN_SWIFT_TESTS, HN_SWIFT_REPEAT). Suspected: their fixed waits
+  on the main actor, with the stand-in suites' folders now redrawn by
+  the live connection beside them. Marked "Known problem" at the tests.
+
 Apple UI test failures left after Hearth 29 (Maintainer, 2026-12-13: note
 the test-only ones and fix them later; each is marked "Known problem"
 at its test in apple/HearthUITests/HearthUITests.swift). From runs

@@ -304,6 +304,11 @@ struct SystemRouteTests {
         #expect(heard.value == 1)
         events.folderChanged(path: "/")
         try? await Task.sleep(for: .milliseconds(50))
+        // Known problem (the test machine's swift lane, 2026-12-15, live-events):
+        // 1, not 2, in the whole suite twice, while it passes 10 of 10 run
+        // alone (suspected: the fixed 50 ms wait, with the stand-in suites'
+        // live folders now redrawing on the main actor beside it);
+        // docs/todo.md, "Test stability (later)".
         #expect(heard.value == 2)
         await app.files!.homePlace(.recent).refresh()
         #expect(heard.value == 3)

@@ -241,6 +241,11 @@ struct NotesIndexTests {
         #expect(index.held["p0"] == "Renamed")
         // Deleted here: out at once; signed out: all out.
         await model.delete("p1")
+        // Known problem (the test machine's swift lane, 2026-12-15, live-events):
+        // p1 still held, in the whole suite twice, while it passes 10 of 10
+        // run alone (suspected: the pass begun by the rename, waited for
+        // with a fixed time, ending after the delete and handing p1 over
+        // again); docs/todo.md, "Test stability (later)".
         #expect(index.held["p1"] == nil)
         model.stop()
         #expect(index.held.isEmpty)
