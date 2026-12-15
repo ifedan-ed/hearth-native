@@ -1,21 +1,27 @@
 //! The contract with hearth-sync's control socket: lines in the form its
 //! host writes (crates/cli control.rs and status.rs: serde, tagged by
 //! `reply`, snake_case) are read by this crate's types, and requests are
-//! written as the host reads them. The fixture is the service's form
-//! without the desktop's asks (no `activity`, no `transfers`), so an
-//! engine without them is proved readable. Replace the fixture with lines
-//! the real service wrote once it runs on CI (docs/plans/desktop.md).
+//! written as the host reads them. The fixture's status line has every
+//! field the host writes, in its order (hearth-sync's
+//! crates/cli/src/status.rs at the commit ci/hearth-sync.sh pins); the
+//! end-to-end run (ci/lanes/desktop-e2e.sh) reads the real service's
+//! lines with the same types.
 
-use hearth_core_desktop::protocol::{FolderChoice, Limit, Reply, Request, State, StopKind};
+use hearth_core_desktop::protocol::{
+    ActivityKind, Direction, FolderChoice, Limit, LimitChange, Reply, Request, State, StopKind,
+};
 
 #[test]
 fn the_services_lines_are_read() {
     let text = include_str!("fixtures/service-lines.jsonl");
     let replies: Vec<Reply> = text.lines().map(|l| serde_json::from_str(l).unwrap()).collect();
     let Reply::Status(status) = &replies[0] else { panic!("{:?}", replies[0]) };
-    assert_eq!(status.state, State::UpToDate);
-    assert_eq!(status.mass_change[0].count, 500);
-    assert!(status.activity.is_empty() && status.transfers.is_empty() && status.stop_kind.is_none());
+    assert_eq!(status.state, State::Stopped);
+    assert_eq!(status.stop_kind, Some(StopKind::InstanceChanged));
+    assert_eq!((status.mass_change[0].count, status.mass_removed_before), (500, 20));
+    assert_eq!(status.activity[0].kind, ActivityKind::Uploaded);
+    assert_eq!(status.transfers[0].direction, Direction::Down);
+    assert_eq!((status.upload_kib, status.download_kib), (Some(512), None));
     let Reply::Folders { folders } = &replies[1] else { panic!() };
     let choices: Vec<_> = folders.iter().map(|f| f.choice()).collect();
     assert_eq!(choices, [Some(FolderChoice::Synced), Some(FolderChoice::NotSynced), Some(FolderChoice::Waiting)]);
@@ -43,8 +49,15 @@ fn requests_are_written_as_the_service_reads_them() {
     assert_eq!(line(&Request::ApproveMassChange), r#"{"ask":"approve_mass_change"}"#);
     assert_eq!(line(&Request::Exclude { path: "Photos/Raw".into() }), r#"{"ask":"exclude","path":"Photos/Raw"}"#);
     assert_eq!(
-        line(&Request::Limits { up: Limit::rate(256).unwrap(), down: Limit::None }),
-        r#"{"ask":"limits","up":{"kind":"rate","kib_per_second":256},"down":{"kind":"none"}}"#
+        line(&Request::Limits {
+            upload: Limit::rate(256).unwrap().into(),
+            download: LimitChange::from(Limit::None)
+        }),
+        r#"{"ask":"limits","upload":{"to":256},"download":"off"}"#
+    );
+    assert_eq!(
+        line(&Request::Limits { upload: LimitChange::Keep, download: LimitChange::Keep }),
+        r#"{"ask":"limits","upload":"keep","download":"keep"}"#
     );
 }
 
@@ -57,8 +70,10 @@ fn each_stop_kind_is_read_by_its_wire_name() {
     assert_eq!(kind("signed_out"), StopKind::SignedOut);
     assert_eq!(kind("client_refused"), StopKind::ClientRefused);
     assert_eq!(kind("api_version"), StopKind::ApiVersion);
-    assert_eq!(kind("disk_full"), StopKind::DiskFull);
+    assert_eq!(kind("mass_change"), StopKind::MassChange);
     assert_eq!(kind("forbidden"), StopKind::Forbidden);
+    assert_eq!(kind("temp_folder_unreadable"), StopKind::TempFolderUnreadable);
+    assert_eq!(kind("volume_changed"), StopKind::VolumeChanged);
     // A newer service's kind still reads; the report is never lost.
     assert_eq!(kind("a_kind_from_later"), StopKind::Other);
 }

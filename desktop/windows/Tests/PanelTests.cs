@@ -99,7 +99,7 @@ public class PanelTests
         Assert.Equal("2 items not synced", panel.Attention);
         Assert.Equal("1 conflict", panel.Conflicts);
         Assert.Equal("Syncing stopped", PanelViewModel.AttentionTitle(Reports.Make(State.Stopped)));
-        Assert.Equal("Large removal on Hearth", PanelViewModel.AttentionTitle(Reports.Make(massChange: [new MassChangeLine("m_own", "Hearth", 1204, 4812, [])], problems: problems)));
+        Assert.Equal("Large removal on Hearth", PanelViewModel.AttentionTitle(Reports.Make(massChange: [new MassChangeLine("m_own", "Hearth", 1204, [])], problems: problems)));
         Assert.Null(PanelViewModel.AttentionTitle(Reports.Make()));
     }
 

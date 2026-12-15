@@ -127,10 +127,15 @@ pub fn stop_action(r: &StatusReport) -> Option<StopAction> {
     }
     Some(match r.stop_kind {
         Some(StopKind::InstanceChanged) => StopAction::ConfirmServer,
-        Some(StopKind::RootUnavailable) => StopAction::ConfirmFolder,
+        Some(StopKind::RootUnavailable | StopKind::VolumeChanged) => StopAction::ConfirmFolder,
         Some(StopKind::SignedOut) => StopAction::SignInAgain,
         Some(
-            StopKind::ClientRefused | StopKind::ApiVersion | StopKind::DiskFull | StopKind::Forbidden | StopKind::Other,
+            StopKind::ClientRefused
+            | StopKind::ApiVersion
+            | StopKind::Forbidden
+            | StopKind::TempFolderUnreadable
+            | StopKind::MassChange
+            | StopKind::Other,
         )
         | None => StopAction::TryAgain,
     })
@@ -162,12 +167,15 @@ mod tests {
             mounts: vec![],
             problems: vec![],
             conflicts: vec![],
-            held: 0,
+            recovered: 0,
             ignored: 0,
             mass_change: vec![],
+            mass_removed_before: 0,
             exclude_pending: vec![],
             activity: vec![],
             transfers: vec![],
+            upload_kib: None,
+            download_kib: None,
         }
     }
 
@@ -223,7 +231,6 @@ mod tests {
             mount: "m".into(),
             side: "Hearth".into(),
             count: 500,
-            total: 600,
             examples: vec![],
         });
         assert_eq!(state_of(&r).state, TrayState::Attention);
@@ -239,7 +246,8 @@ mod tests {
             (StopKind::InstanceChanged, StopAction::ConfirmServer),
             (StopKind::RootUnavailable, StopAction::ConfirmFolder),
             (StopKind::SignedOut, StopAction::SignInAgain),
-            (StopKind::DiskFull, StopAction::TryAgain),
+            (StopKind::VolumeChanged, StopAction::ConfirmFolder),
+            (StopKind::TempFolderUnreadable, StopAction::TryAgain),
             (StopKind::ApiVersion, StopAction::TryAgain),
             (StopKind::ClientRefused, StopAction::TryAgain),
         ];

@@ -10,7 +10,7 @@ use std::collections::BTreeSet;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use hearth_core_desktop::protocol::{
-    ActivityKind, ActivityLine, Direction, FolderLine, Limit, MassChangeLine, MountLine, ProblemLine, Reply, Request,
+    ActivityKind, ActivityLine, Direction, FolderLine, LimitChange, MassChangeLine, MountLine, ProblemLine, Reply, Request,
     State, StatusReport, StopKind, TransferLine,
 };
 
@@ -74,7 +74,7 @@ pub(crate) struct Service {
     approved: bool,
     stop_cleared: bool,
     excluded: BTreeSet<String>,
-    limits: (Limit, Limit),
+    limits: (Option<u64>, Option<u64>),
     started: Instant,
 }
 
@@ -87,7 +87,7 @@ impl Service {
             approved: false,
             stop_cleared: false,
             excluded: BTreeSet::from(["Photos/Raw".to_string()]),
-            limits: (Limit::None, Limit::None),
+            limits: (None, None),
             started: Instant::now(),
         }
     }
@@ -124,8 +124,14 @@ impl Service {
                 self.stop_cleared = true;
                 done("Confirmed")
             }
-            Request::Limits { up, down } => {
-                self.limits = (up, down);
+            Request::Limits { upload, download } => {
+                let set = |limit: &mut Option<u64>, change: LimitChange| match change {
+                    LimitChange::Keep => {}
+                    LimitChange::Off => *limit = None,
+                    LimitChange::To(kib) => *limit = Some(kib),
+                };
+                set(&mut self.limits.0, upload);
+                set(&mut self.limits.1, download);
                 done("Limits set")
             }
             // The stand-in's Hearth publishes no desktop build.
@@ -176,12 +182,15 @@ impl Service {
             mounts: vec![MountLine { id: "m_own".into(), path: String::new(), selected: true, settled: true }],
             problems: self.problems(),
             conflicts: self.conflicts(),
-            held: 0,
+            recovered: 0,
             ignored: 12,
             mass_change: self.mass_change(),
+            mass_removed_before: 0,
             exclude_pending: vec![],
             activity: activity(now),
             transfers: if state == State::Syncing { self.transfers() } else { vec![] },
+            upload_kib: self.limits.0,
+            download_kib: self.limits.1,
         }
     }
 
@@ -222,7 +231,6 @@ impl Service {
             mount: "m_own".into(),
             side: "Hearth".into(),
             count: 1_204,
-            total: 4_812,
             examples: vec!["Photos/2024/IMG_2041.jpg".into(), "Photos/2024/IMG_2042.jpg".into()],
         }]
     }

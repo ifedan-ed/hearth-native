@@ -42,7 +42,7 @@ public class AttentionTests
     [Fact]
     public async Task A_large_removal_waits_for_allow()
     {
-        var change = new MassChangeLine("m_own", "Hearth", 1204, 4812, ["Photos/IMG_2041.jpg"]);
+        var change = new MassChangeLine("m_own", "Hearth", 1204, ["Photos/IMG_2041.jpg"]);
         hearth.Status.Add(Reports.Status(Reports.Make(massChange: [change]), TrayState.Attention));
         await hub.RefreshAsync();
         var item = Assert.Single(vm.MassChanges);

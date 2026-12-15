@@ -79,7 +79,7 @@ fn removal_rows(m: &MassChangeLine, shared: &Weak<Shared>, id: &str) -> gtk::Wid
     let list = gtk::Box::builder().orientation(gtk::Orientation::Vertical).build();
     let side = if m.side == "Hearth" { "On Hearth" } else { "On this computer" };
     let head = adw::ActionRow::builder()
-        .title(format!("{} of {}", format::count(m.count, "item", "items"), format::grouped(m.total)))
+        .title(format::count(m.count, "item", "items"))
         .subtitle(side)
         .activatable(false)
         .build();

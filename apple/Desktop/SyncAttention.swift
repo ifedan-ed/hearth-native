@@ -101,7 +101,7 @@ struct SyncAttentionPage: View {
             ForEach(model.attention, id: \.account.id) { attention in
                 ForEach(Array(attention.massChanges.enumerated()), id: \.offset) { _, change in
                     Section("Large removal") {
-                        LabeledContent("Items", value: "\(change.count.formatted()) of \(change.total.formatted())")
+                        LabeledContent("Items", value: change.count.formatted())
                         LabeledContent("Where", value: SyncWordsMac.side(change.side))
                         ForEach(change.examples, id: \.self) { path in
                             Label(SyncPaths.name(path), image: "sync_file").help(path)
@@ -229,7 +229,7 @@ enum SyncWordsMac {
     }
 
     static func massChange(_ change: SyncMassChange) -> String {
-        "\(change.count.formatted()) of \(change.total.formatted()) · \(side(change.side))"
+        "\(change.count.formatted()) · \(side(change.side))"
     }
 
     static func action(_ action: SyncStopAction) -> String {

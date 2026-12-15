@@ -343,9 +343,10 @@ mod tests {
 
     fn report() -> StatusReport {
         serde_json::from_str::<StatusReport>(
-            r#"{"state":"up_to_date","stopped":null,"watching":true,"server":"s","root":"/h","device":"d","user":"u",
-            "files":0,"folders":0,"in_flight":0,"mounts":[],"problems":[],"conflicts":[],"held":0,"ignored":0,
-            "mass_change":[],"exclude_pending":[]}"#,
+            r#"{"state":"up_to_date","stopped":null,"stop_kind":null,"watching":true,"server":"s","root":"/h",
+            "device":"d","user":"u","files":0,"folders":0,"in_flight":0,"mounts":[],"problems":[],"conflicts":[],
+            "recovered":0,"ignored":0,"mass_change":[],"mass_removed_before":0,"exclude_pending":[],
+            "activity":[],"transfers":[],"upload_kib":null,"download_kib":null}"#,
         )
         .unwrap()
     }
@@ -363,7 +364,6 @@ mod tests {
             mount: "m".into(),
             side: "Hearth".into(),
             count: 1204,
-            total: 4812,
             examples: vec![],
         });
         assert_eq!(attention_summary(&r).as_deref(), Some("1,204 items to remove"));

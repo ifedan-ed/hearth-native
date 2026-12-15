@@ -37,7 +37,7 @@ public class SignInTests
                 seenWaiting = vm.QrCode is { Size: > 20 } && vm.VerifyUrl.EndsWith("g_1", StringComparison.Ordinal);
             }
         };
-        hearth.Events.Enqueue(new ConnectEvent.Grant("https://hearth.example.org/connect?grant=g_1", "", 600));
+        hearth.Events.Enqueue(new ConnectEvent.Grant("https://hearth.example.org/connect?grant=g_1", "KXTR-4492", 600));
         hearth.Events.Enqueue(new ConnectEvent.Connected("ada", "d_1"));
         await vm.ContinueAsync();
         Assert.True(seenWaiting);
@@ -53,7 +53,7 @@ public class SignInTests
     public async Task An_ending_other_than_allowed_comes_back_with_its_reason(string how, string title, string detail)
     {
         vm.Server = "hearth.example.org";
-        hearth.Events.Enqueue(new ConnectEvent.Grant("https://hearth.example.org/connect?grant=g_1", "", 600));
+        hearth.Events.Enqueue(new ConnectEvent.Grant("https://hearth.example.org/connect?grant=g_1", "KXTR-4492", 600));
         hearth.Events.Enqueue(how switch
         {
             "denied" => new ConnectEvent.Denied(),

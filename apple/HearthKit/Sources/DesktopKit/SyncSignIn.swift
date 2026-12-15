@@ -115,7 +115,10 @@ public final class SyncSignInModel {
             switch event {
             case .grant(let page, let code, _):
                 step = .waiting(page: page, code: code)
-                qr = qrCode(text: page)
+                // A code grant's page is for another device, so it is a QR
+                // code; a browser grant's page is opened on this Mac only,
+                // never handed on (sync-api.md 3.1).
+                qr = code.isEmpty ? nil : qrCode(text: page)
                 if let url = URL(string: page) { openPage(url) }
             case .connected:
                 step = .connected

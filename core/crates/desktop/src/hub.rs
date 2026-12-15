@@ -123,7 +123,7 @@ impl Hub {
         s.download = download;
         settings::save(&self.config, &s)?;
         for a in self.accounts() {
-            match self.ask(&a.id, &Request::Limits { up: upload, down: download }) {
+            match self.ask(&a.id, &Request::Limits { upload: upload.into(), download: download.into() }) {
                 Ok(_) | Err(HubError::NotRunning) => {}
                 Err(e) => return Err(e),
             }

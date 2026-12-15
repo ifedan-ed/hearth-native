@@ -205,7 +205,10 @@ public sealed class SignInViewModel : Observable
             case ConnectEvent.Grant g:
                 VerifyUrl = g.VerifyUrl;
                 Code = g.Code;
-                QrCode = HearthDesktopMethods.QrCode(g.VerifyUrl);
+                // A code grant's page is for another device, so it is shown
+                // as a QR code; a browser grant's page is opened on this
+                // computer only, never handed on (sync-api.md 3.1).
+                QrCode = g.Code.Length > 0 ? HearthDesktopMethods.QrCode(g.VerifyUrl) : null;
                 Stage = SignInStage.Waiting;
                 shell.OpenUri(g.VerifyUrl);
                 return false;

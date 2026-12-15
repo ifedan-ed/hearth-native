@@ -89,7 +89,7 @@ internal static class Reports
         TransferLine[]? transfers = null,
         ulong inFlight = 0) =>
         new(state, stopped, stopKind, true, "https://hearth.example", Root, "laptop", "ada", 4812, 236, inFlight, [],
-            problems ?? [], conflicts ?? [], 0, 12, massChange ?? [], [], activity ?? [], transfers ?? []);
+            problems ?? [], conflicts ?? [], 0, 12, massChange ?? [], 0, [], activity ?? [], transfers ?? [], null, null);
 
     public static AccountStatus Status(StatusReport? report, TrayState tray = TrayState.UpToDate, string label = "Up to date") =>
         new(new Account("a1", "https://hearth.example", "ada", "d_1", Root), new TrayView(tray, label), report);

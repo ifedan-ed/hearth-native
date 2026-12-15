@@ -1,0 +1,361 @@
+//! The desktop apps' whole path against the real sync service and a real,
+//! throwaway Hearth: two computers (two hubs, as two installed apps) sign
+//! in through `connect --events` and the person's Allow on Hearth's page,
+//! then sync a folder both ways, meet a conflict, are paused and resumed,
+//! and lose their line to Hearth and get it back. Everything goes through
+//! the hub the Linux app uses (and the Windows and Mac apps through the
+//! ffi), so what passes here is what the apps do.
+//!
+//! Ignored in the ordinary run: it needs a Hearth, the real `hearth-sync`
+//! and the browser half of the sign-in. ci/desktop-e2e/run.sh starts a
+//! throwaway Hearth and runs it with `--ignored`; the settings are
+//! required, none is guessed:
+//!
+//! - `HEARTH_DESKTOP_E2E_URL`: Hearth's public address, where this test's
+//!   relay listens (`http://localhost:PORT`; the server's own PUBLIC_URL,
+//!   so a browser grant's page is at the address signed in to).
+//! - `HEARTH_DESKTOP_E2E_BACKEND`: where the server itself listens
+//!   (`127.0.0.1:PORT`): the relay's other end.
+//! - `HEARTH_DESKTOP_E2E_USER`, `HEARTH_DESKTOP_E2E_PASSWORD_FILE`: the
+//!   temporary account made for the run.
+//! - `HEARTH_DESKTOP_E2E_WEB`: ci/desktop-e2e/web.py, the person's browser.
+//! - `HEARTH_SYNC_PROGRAM`: the real service's program.
+//! - `HEARTH_DESKTOP_E2E_WORK`: a folder on a disk for the run.
+//! - `HEARTH_DESKTOP_E2E_OUT`: where the service's own lines are kept
+//!   (`service-lines.jsonl`: the protocol's fixture, as written).
+//!
+//! Unix only: the control socket is read raw once, for the fixture.
+
+#![cfg(unix)]
+
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::{Shutdown, TcpListener, TcpStream};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use hearth_core_desktop::hub::{Hub, HubError};
+use hearth_core_desktop::protocol::{ActivityKind, ConnectEvent, Request, State, StatusReport};
+use hearth_core_desktop::service::Program;
+
+/// A required setting.
+fn setting(name: &str) -> String {
+    std::env::var(name).unwrap_or_else(|_| panic!("{name} is not set (ci/desktop-e2e/run.sh sets it)"))
+}
+
+/// A TCP relay in front of Hearth that can be cut: while cut, every open
+/// connection is closed and new ones are closed as they come, as a
+/// network that is gone looks to the service.
+struct Relay {
+    up: Arc<AtomicBool>,
+    open: Arc<Mutex<Vec<TcpStream>>>,
+}
+
+impl Relay {
+    /// Listens at the public address and forwards to `backend`.
+    fn start(public: &str, backend: &str) -> Relay {
+        let port = public.rsplit(':').next().unwrap().trim_end_matches('/');
+        let listener = TcpListener::bind(format!("127.0.0.1:{port}")).unwrap();
+        let up = Arc::new(AtomicBool::new(true));
+        let open = Arc::new(Mutex::new(Vec::new()));
+        let (u, o, backend) = (Arc::clone(&up), Arc::clone(&open), backend.to_string());
+        std::thread::spawn(move || {
+            for client in listener.incoming().flatten() {
+                if !u.load(Ordering::SeqCst) {
+                    let _ = client.shutdown(Shutdown::Both);
+                    continue;
+                }
+                let Ok(server) = TcpStream::connect(&backend) else { continue };
+                {
+                    let mut o = o.lock().unwrap();
+                    o.push(client.try_clone().unwrap());
+                    o.push(server.try_clone().unwrap());
+                }
+                pipe(client.try_clone().unwrap(), server.try_clone().unwrap());
+                pipe(server, client);
+            }
+        });
+        Relay { up, open }
+    }
+
+    /// The line is gone.
+    fn cut(&self) {
+        self.up.store(false, Ordering::SeqCst);
+        for s in self.open.lock().unwrap().drain(..) {
+            let _ = s.shutdown(Shutdown::Both);
+        }
+    }
+
+    /// The line is back.
+    fn restore(&self) {
+        self.up.store(true, Ordering::SeqCst);
+    }
+}
+
+/// Copies one direction of a connection until either end closes.
+fn pipe(mut from: TcpStream, mut to: TcpStream) {
+    std::thread::spawn(move || {
+        let mut buf = [0u8; 64 * 1024];
+        loop {
+            match from.read(&mut buf) {
+                Ok(0) | Err(_) => break,
+                Ok(n) => {
+                    if to.write_all(&buf[..n]).is_err() {
+                        break;
+                    }
+                }
+            }
+        }
+        let _ = to.shutdown(Shutdown::Write);
+    });
+}
+
+/// The person's browser: Allow or Cancel on Hearth's page of a grant.
+fn browser(decision: &str, verify_url: &str) {
+    let out = std::process::Command::new("python3")
+        .arg("-I")
+        .arg(setting("HEARTH_DESKTOP_E2E_WEB"))
+        .args([&setting("HEARTH_DESKTOP_E2E_URL"), &setting("HEARTH_DESKTOP_E2E_USER")])
+        .arg(setting("HEARTH_DESKTOP_E2E_PASSWORD_FILE"))
+        .args([decision, verify_url])
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "the browser's {decision} failed: {}", String::from_utf8_lossy(&out.stderr));
+}
+
+/// One computer: an installed app's state and its synced folder.
+struct Computer {
+    name: &'static str,
+    hub: Arc<Hub>,
+    config: PathBuf,
+    folder: PathBuf,
+    id: String,
+}
+
+impl Computer {
+    /// Signs in as the person does: Continue, Hearth's page opened, Allow.
+    fn sign_in(work: &Path, name: &'static str) -> Computer {
+        let program = Program { path: PathBuf::from(setting("HEARTH_SYNC_PROGRAM")) };
+        let config = work.join(format!("{name}-config"));
+        let hub = Hub::open(&config, program).unwrap();
+        let folder = work.join(format!("{name}-Hearth"));
+        std::fs::create_dir_all(&folder).unwrap();
+        let mut signing = hub.sign_in(&setting("HEARTH_DESKTOP_E2E_URL"), &folder, name).unwrap();
+        let ConnectEvent::Grant { verify_url, code, .. } = signing.next_event().unwrap() else {
+            panic!("no grant");
+        };
+        // This Hearth offers the approval in the browser: no code, and
+        // the page is at the address signed in to.
+        assert_eq!(code, "", "a browser grant has no code");
+        assert!(verify_url.starts_with(&setting("HEARTH_DESKTOP_E2E_URL")), "{verify_url}");
+        browser("allow", &verify_url);
+        match signing.next_event().unwrap() {
+            ConnectEvent::Connected { user, .. } => assert_eq!(user, setting("HEARTH_DESKTOP_E2E_USER")),
+            other => panic!("{name}: {other:?}"),
+        }
+        let id = signing.id().to_string();
+        Computer { name, hub, config, folder, id }
+    }
+
+    /// The service's report; none while it is not running.
+    fn report(&self) -> Option<StatusReport> {
+        self.hub.statuses().into_iter().find(|s| s.account.id == self.id).and_then(|s| s.report)
+    }
+
+    /// Waits until the report says `want`, failing with the last report.
+    fn until(&self, want: State, within: Duration) -> StatusReport {
+        let deadline = Instant::now() + within;
+        let mut last = None;
+        while Instant::now() < deadline {
+            if let Some(r) = self.report() {
+                if r.state == want {
+                    return r;
+                }
+                last = Some(r);
+            }
+            std::thread::sleep(Duration::from_millis(300));
+        }
+        panic!("{}: never {want:?} in {within:?}; last {last:#?}", self.name);
+    }
+
+    fn ask(&self, request: &Request) -> String {
+        self.hub.done(&self.id, request).unwrap()
+    }
+
+    fn path(&self, rel: &str) -> PathBuf {
+        self.folder.join(rel)
+    }
+
+    fn write(&self, rel: &str, bytes: &[u8]) {
+        let p = self.path(rel);
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(p, bytes).unwrap();
+    }
+
+    /// Waits until the file at `rel` holds `bytes`.
+    fn until_holds(&self, rel: &str, bytes: &[u8], within: Duration) {
+        let deadline = Instant::now() + within;
+        while Instant::now() < deadline {
+            if std::fs::read(self.path(rel)).is_ok_and(|b| b == bytes) {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(300));
+        }
+        panic!("{}: {rel} never arrived in {within:?}; report {:#?}", self.name, self.report());
+    }
+
+    /// The files whose names start with `stem` in the folder's top level.
+    fn named_like(&self, stem: &str) -> Vec<String> {
+        let mut names: Vec<String> = std::fs::read_dir(&self.folder)
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .filter(|n| n.starts_with(stem))
+            .collect();
+        names.sort();
+        names
+    }
+}
+
+/// Some bytes no other file of the run has.
+fn bytes(seed: u8, len: usize) -> Vec<u8> {
+    (0..len).map(|i| (i as u8).wrapping_mul(31).wrapping_add(seed)).collect()
+}
+
+const SETTLE: Duration = Duration::from_secs(120);
+
+#[test]
+#[ignore = "needs a throwaway Hearth and the real service: ci/desktop-e2e/run.sh"]
+fn two_computers_sign_in_sync_both_ways_and_survive_a_conflict_a_pause_and_a_lost_line() {
+    let work = PathBuf::from(setting("HEARTH_DESKTOP_E2E_WORK"));
+    let out = PathBuf::from(setting("HEARTH_DESKTOP_E2E_OUT"));
+    std::fs::create_dir_all(&out).unwrap();
+    let relay = Relay::start(&setting("HEARTH_DESKTOP_E2E_URL"), &setting("HEARTH_DESKTOP_E2E_BACKEND"));
+
+    step("a sign-in refused on Hearth's page ends as denied, and keeps nothing");
+    {
+        let program = Program { path: PathBuf::from(setting("HEARTH_SYNC_PROGRAM")) };
+        let hub = Hub::open(&work.join("refused-config"), program).unwrap();
+        let folder = work.join("refused-Hearth");
+        std::fs::create_dir_all(&folder).unwrap();
+        let mut signing = hub.sign_in(&setting("HEARTH_DESKTOP_E2E_URL"), &folder, "refused").unwrap();
+        let ConnectEvent::Grant { verify_url, .. } = signing.next_event().unwrap() else { panic!("no grant") };
+        browser("cancel", &verify_url);
+        assert_eq!(signing.next_event().unwrap(), ConnectEvent::Denied);
+        assert!(hub.accounts().is_empty());
+    }
+
+    step("two computers sign in; each service starts and is up to date");
+    let a = Computer::sign_in(&work, "laptop");
+    let b = Computer::sign_in(&work, "desktop");
+    a.until(State::UpToDate, SETTLE);
+    b.until(State::UpToDate, SETTLE);
+
+    step("both ways: a file from each computer reaches the other");
+    let from_a = bytes(1, 4_000);
+    let from_b = bytes(2, 3 << 20);
+    a.write("Docs/from-laptop.txt", &from_a);
+    b.write("Photos/from-desktop.bin", &from_b);
+    b.until_holds("Docs/from-laptop.txt", &from_a, SETTLE);
+    a.until_holds("Photos/from-desktop.bin", &from_b, SETTLE);
+    let r = a.until(State::UpToDate, SETTLE);
+    let seen = |r: &StatusReport, path: &str, kind: ActivityKind| r.activity.iter().any(|l| l.path == path && l.kind == kind);
+    assert!(seen(&r, "Docs/from-laptop.txt", ActivityKind::Uploaded), "{:#?}", r.activity);
+    assert!(seen(&r, "Photos/from-desktop.bin", ActivityKind::Downloaded), "{:#?}", r.activity);
+    keep_lines(&a, &out);
+
+    step("a conflict: both change one file while paused; both versions are kept on both");
+    a.write("shared.txt", b"the first version");
+    b.until_holds("shared.txt", b"the first version", SETTLE);
+    a.until(State::UpToDate, SETTLE);
+    b.until(State::UpToDate, SETTLE);
+    a.ask(&Request::Pause);
+    b.ask(&Request::Pause);
+    a.until(State::PausedByYou, SETTLE);
+    b.until(State::PausedByYou, SETTLE);
+    a.write("shared.txt", b"the laptop's version");
+    b.write("shared.txt", b"the desktop's version");
+    a.ask(&Request::Resume);
+    a.until(State::UpToDate, SETTLE);
+    b.ask(&Request::Resume);
+    b.until(State::UpToDate, SETTLE);
+    let deadline = Instant::now() + SETTLE;
+    while (a.named_like("shared").len() < 2 || b.named_like("shared").len() < 2) && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(500));
+    }
+    a.until(State::UpToDate, SETTLE);
+    b.until(State::UpToDate, SETTLE);
+    assert_eq!(a.named_like("shared"), b.named_like("shared"), "the same names on both");
+    assert_eq!(a.named_like("shared").len(), 2, "{:?}", a.named_like("shared"));
+    let contents = |c: &Computer| {
+        let mut v: Vec<Vec<u8>> = c.named_like("shared").iter().map(|n| std::fs::read(c.folder.join(n)).unwrap()).collect();
+        v.sort();
+        v
+    };
+    let mut both = vec![b"the desktop's version".to_vec(), b"the laptop's version".to_vec()];
+    both.sort();
+    assert_eq!(contents(&a), both, "both versions on the laptop");
+    assert_eq!(contents(&b), both, "both versions on the desktop");
+    let conflicts: usize = [&a, &b].iter().map(|c| c.report().map_or(0, |r| r.conflicts.len())).sum();
+    assert!(conflicts >= 1, "a service lists the conflict copy it made");
+
+    step("paused: nothing leaves the computer until it is resumed");
+    a.ask(&Request::Pause);
+    a.until(State::PausedByYou, SETTLE);
+    a.write("while-paused.txt", b"held back");
+    std::thread::sleep(Duration::from_secs(8));
+    assert!(!b.path("while-paused.txt").exists(), "a paused computer sent a file");
+    a.ask(&Request::Resume);
+    b.until_holds("while-paused.txt", b"held back", SETTLE);
+
+    step("the line to Hearth is cut: offline, and the change made meanwhile goes once it is back");
+    a.until(State::UpToDate, SETTLE);
+    relay.cut();
+    a.until(State::Offline, SETTLE);
+    a.write("while-offline.txt", b"made without a line");
+    std::thread::sleep(Duration::from_secs(5));
+    relay.restore();
+    b.until_holds("while-offline.txt", b"made without a line", SETTLE);
+    a.until(State::UpToDate, SETTLE);
+    b.until(State::UpToDate, SETTLE);
+    keep_lines(&a, &out);
+
+    step("sign out: the service stops, the device is removed, the folder stays");
+    let kept = std::fs::read(a.path("Docs/from-laptop.txt")).unwrap();
+    a.hub.sign_out(&a.id).unwrap();
+    assert!(a.hub.accounts().is_empty());
+    assert_eq!(std::fs::read(a.path("Docs/from-laptop.txt")).unwrap(), kept);
+    b.hub.sign_out(&b.id).unwrap();
+    match a.hub.done(&a.id, &Request::Status) {
+        Err(HubError::NoAccount) => {}
+        other => panic!("{other:?}"),
+    }
+}
+
+/// Prints a step, so the run's log reads as the story.
+fn step(what: &str) {
+    eprintln!("== {what}");
+}
+
+/// Keeps the service's own status and folders lines, as it wrote them on
+/// its socket, for the protocol's fixture.
+fn keep_lines(c: &Computer, out: &Path) {
+    let home = c.hub_home();
+    let mut lines = String::new();
+    for ask in [r#"{"ask":"status"}"#, r#"{"ask":"folders"}"#] {
+        let mut s = std::os::unix::net::UnixStream::connect(home.join("control.sock")).unwrap();
+        s.write_all(format!("{ask}\n").as_bytes()).unwrap();
+        let mut line = String::new();
+        BufReader::new(&s).read_line(&mut line).unwrap();
+        lines.push_str(&line);
+    }
+    std::fs::write(out.join("service-lines.jsonl"), lines).unwrap();
+}
+
+impl Computer {
+    /// The account's service home, as the hub keeps it.
+    fn hub_home(&self) -> PathBuf {
+        hearth_core_desktop::accounts::Accounts::load(&self.config).unwrap().home(&self.id)
+    }
+}

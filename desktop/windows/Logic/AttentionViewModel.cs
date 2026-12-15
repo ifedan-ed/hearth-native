@@ -140,7 +140,7 @@ public sealed record MassChangeItem(string Key, string Title, string Detail, IRe
 {
     /// <summary>The item for the service's line.</summary>
     public static MassChangeItem Of(MassChangeLine line) =>
-        new($"{line.Mount}\n{line.Side}", $"Large removal on {line.Side}", $"{Format.Number(line.Count)} of {Format.Count(line.Total, "item", "items")}", line.Examples);
+        new($"{line.Mount}\n{line.Side}", $"Large removal on {line.Side}", Format.Count(line.Count, "item", "items"), line.Examples);
 }
 
 /// <summary>An item not synced, with the reason.</summary>

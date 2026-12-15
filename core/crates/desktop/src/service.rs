@@ -11,6 +11,14 @@ use std::process::{Child, Command, Stdio};
 
 use crate::protocol::Request;
 
+/// Where the service keeps the device's token: the one place this
+/// version of hearth-sync offers, a file in the account's home that only
+/// the person can read (mode 0600, in a home of mode 0700). The system's
+/// secret store (Secret Service, Keychain, Credential Manager) is the
+/// plan's ask 2 to hearth-sync; this setting changes to `system` when the
+/// pinned service has it.
+pub const TOKEN_STORE: &str = "file";
+
 /// The service's program.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Program {
@@ -21,13 +29,13 @@ pub struct Program {
 impl Program {
     /// The command that connects a device: the service's own device
     /// grant in its machine mode (`--events`: JSON lines on stdout, no
-    /// browser opened by it), the token kept in the system's store.
+    /// browser opened by it), the token kept where [`TOKEN_STORE`] says.
     pub fn connect(&self, home: &Path, server: &str, folder: &Path, device_name: &str) -> Command {
         let mut c = self.base(home);
         c.arg("connect")
             .arg(server)
             .arg(folder)
-            .args(["--name", device_name, "--token-store", "system", "--events"])
+            .args(["--name", device_name, "--token-store", TOKEN_STORE, "--events"])
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
@@ -37,9 +45,12 @@ impl Program {
     /// Starts the service in the background for `home` (the app's own
     /// start, as the OS's login entry would). The OS's entry is the
     /// normal way; this one is for the first start after sign-in and
-    /// for starting it again from "Not running".
+    /// for starting it again from "Not running". What the service says
+    /// of itself (its stops, pauses and failures, a few lines a day) goes
+    /// to [`log_path`] in the home, written anew at each start.
     pub fn start(&self, home: &Path) -> std::io::Result<Child> {
-        self.base(home).arg("run").stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn()
+        let log = std::fs::File::create(log_path(home))?;
+        self.base(home).arg("run").stdin(Stdio::null()).stdout(Stdio::null()).stderr(log).spawn()
     }
 
     /// The command that disconnects the device (the synced folder stays).
@@ -70,6 +81,11 @@ fn no_console(c: &mut Command) {
 #[cfg(not(windows))]
 fn no_console(_c: &mut Command) {}
 
+/// The service's log in an account's home: its last run's own lines.
+pub fn log_path(home: &Path) -> PathBuf {
+    home.join("service.log")
+}
+
 /// Whether a request changes something (the app refreshes the status
 /// after one).
 pub fn changes(request: &Request) -> bool {
@@ -87,6 +103,6 @@ mod tests {
         let args = |c: Command| c.get_args().map(|a| a.to_string_lossy().into_owned()).collect::<Vec<_>>();
         assert_eq!(args(p.disconnect(home)), ["--home", "h", "disconnect"]);
         let connect = args(p.connect(home, "https://hearth.example", Path::new("F"), "laptop")).join(" ");
-        assert_eq!(connect, "--home h connect https://hearth.example F --name laptop --token-store system --events");
+        assert_eq!(connect, "--home h connect https://hearth.example F --name laptop --token-store file --events");
     }
 }

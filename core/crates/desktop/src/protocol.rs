@@ -8,12 +8,12 @@
 //! publishes the protocol as a crate of its own (docs/plans/desktop.md,
 //! section 5, ask 6), this module becomes a re-export of it.
 //!
-//! Three parts are the desktop's asks and not in the service yet: the
-//! `activity` and `transfers` of a status report, its `stop_kind`, and
-//! the `limits` request. A service that does not send the lists is read
-//! as having none to show, and one without `stop_kind` as a stop of no
-//! known kind (`#[serde(default)]` on exactly those fields); a service
-//! that does not know `limits` refuses it, and the app shows that.
+//! The service the apps run is the hearth-sync build pinned with them
+//! (ci/hearth-sync.sh), which writes every field here; nothing is read
+//! as absent. Two requests are the desktop's asks and not in the service
+//! yet: `release_latest` and `release_fetch` (docs/plans/desktop.md,
+//! ask 9). The service refuses them ("not a request"), and the updater
+//! shows that; the stand-in answers them.
 
 use serde::{Deserialize, Serialize};
 
@@ -47,12 +47,12 @@ pub enum Request {
     ConfirmRoot,
     /// End the running service.
     Stop,
-    /// The transfer rates (the desktop's ask 4; not in the service yet).
+    /// Set the transfer rates; the service answers what is in force.
     Limits {
         /// Upload rate.
-        up: Limit,
+        upload: LimitChange,
         /// Download rate.
-        down: Limit,
+        download: LimitChange,
     },
     /// The newest signed manifest of the desktop app for `platform`, as
     /// Hearth's `releases/{platform}/latest` answers it with the device's
@@ -98,6 +98,28 @@ impl Limit {
 }
 
 /// The running service's answer.
+/// One rate in a `limits` request, as the service reads it: left as it
+/// is, no limit, or this many KiB a second.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LimitChange {
+    /// Left as it is.
+    Keep,
+    /// No limit.
+    Off,
+    /// This many KiB a second (above 0).
+    To(u64),
+}
+
+impl From<Limit> for LimitChange {
+    fn from(limit: Limit) -> LimitChange {
+        match limit {
+            Limit::None => LimitChange::Off,
+            Limit::Rate { kib_per_second } => LimitChange::To(u64::from(kib_per_second)),
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "reply", rename_all = "snake_case")]
 pub enum Reply {
@@ -172,11 +194,17 @@ pub enum StopKind {
     InstanceChanged,
     /// The synced folder is missing or was replaced.
     RootUnavailable,
-    /// The disk is full.
-    DiskFull,
+    /// A large removal waits for the person (the report's `mass_change`).
+    MassChange,
     /// Hearth refuses the device's rights on the folder (403 `forbidden`
     /// on the feed).
     Forbidden,
+    /// The engine's own temporary folder in the synced folder cannot be
+    /// read.
+    TempFolderUnreadable,
+    /// The synced folder is on another kind of volume than when it was
+    /// set up.
+    VolumeChanged,
     /// A kind this app does not know (a newer service): shown with the
     /// service's own words and Try Again, never a report that cannot be
     /// read.
@@ -258,8 +286,6 @@ pub struct MassChangeLine {
     pub side: String,
     /// How many items.
     pub count: u64,
-    /// Out of how many in the mount.
-    pub total: u64,
     /// A few of their paths.
     pub examples: Vec<String>,
 }
@@ -326,9 +352,7 @@ pub struct StatusReport {
     pub state: State,
     /// Why it stopped and what to do, when `state` is `stopped`.
     pub stopped: Option<String>,
-    /// Which guard stopped it (ask 7: absent from a service without it,
-    /// read as not known, whose action is Try again).
-    #[serde(default)]
+    /// Which guard stopped it, with `stopped`.
     pub stop_kind: Option<StopKind>,
     /// Whether the synced folder is watched (else the periodic scan finds
     /// changes).
@@ -353,22 +377,26 @@ pub struct StatusReport {
     pub problems: Vec<ProblemLine>,
     /// Conflict copies made so far, from the synced folder.
     pub conflicts: Vec<String>,
-    /// Entries in the holding area ("removed by sync").
-    pub held: u64,
+    /// Files a crash left whose record was lost, kept in the synced
+    /// folder's `.hearthsync/recovered/`.
+    pub recovered: u64,
     /// Items the ignore rules keep out.
     pub ignored: u64,
     /// Large changes that wait for the person.
     pub mass_change: Vec<MassChangeLine>,
+    /// With a waiting large removal: the files removed already since sync
+    /// last rested, counted with those above.
+    pub mass_removed_before: u64,
     /// Folders chosen as not synced that neither side has yet.
     pub exclude_pending: Vec<String>,
-    /// Finished operations, newest first (ask 3: absent from a service
-    /// without it, read as none).
-    #[serde(default)]
+    /// Finished operations since the service started, newest first.
     pub activity: Vec<ActivityLine>,
-    /// Transfers in progress (ask 3: absent from a service without it,
-    /// read as none).
-    #[serde(default)]
+    /// Transfers in progress, with the bytes the engine recorded.
     pub transfers: Vec<TransferLine>,
+    /// The upload limit in force, KiB a second; none: no limit.
+    pub upload_kib: Option<u64>,
+    /// The download limit in force.
+    pub download_kib: Option<u64>,
 }
 
 /// One line of the service's `connect --events` output (the desktop's

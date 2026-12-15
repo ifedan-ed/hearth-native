@@ -257,7 +257,14 @@ impl SignIn {
         }
         match e {
             Ok(ConnectEvent::Grant { verify_url, code, .. }) => {
-                qr::show(&self.qr, hearth_core_desktop::qr::encode(&verify_url));
+                // A code grant's page is for another device (a phone that
+                // is signed in), so it is shown as a QR code; a browser
+                // grant's page is opened here only, never handed on
+                // (sync-api.md 3.1).
+                self.qr.set_visible(!code.is_empty());
+                if !code.is_empty() {
+                    qr::show(&self.qr, hearth_core_desktop::qr::encode(&verify_url));
+                }
                 self.code.set_label(&code);
                 self.code.set_visible(!code.is_empty());
                 self.host.set_label(server::shown(origin));

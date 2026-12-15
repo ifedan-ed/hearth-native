@@ -59,7 +59,7 @@ fn required(name: &str) -> Result<String, String> {
     std::env::var(name).map_err(|_| format!("{name} is not set"))
 }
 
-/// `connect SERVER FOLDER --name N --token-store system --events`.
+/// `connect SERVER FOLDER --name N --token-store file --events`.
 fn connect(home: &Path, server: &str, folder: &str, opts: &[String]) -> Result<(), String> {
     if !opts.iter().any(|o| o == "--events") {
         return Err("the stand-in has the machine mode only (--events)".into());
@@ -73,7 +73,8 @@ fn connect(home: &Path, server: &str, folder: &str, opts: &[String]) -> Result<(
     }
     say(&ConnectEvent::Grant {
         verify_url: format!("{server}/connect?grant=g_standin0001"),
-        code: String::new(),
+        // A code grant: the screens' QR code and code are drawn.
+        code: "KXTR-4492".into(),
         expires_in: 600,
     })?;
     std::thread::sleep(Duration::from_millis(ms));
