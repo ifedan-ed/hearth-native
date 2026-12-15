@@ -1319,6 +1319,57 @@ final class HearthUITests: XCTestCase {
         #endif
     }
 
+    /// Flicks up and back down while answers are written fast with the
+    /// keyboard up, in a chat taller than the screen: the app keeps
+    /// answering after each and the answers finish. A flick up here once
+    /// hung the app's main thread for good (GitHub's iPhone, default text
+    /// size; runs 49151083141, 49185377204, 49264201047).
+    func testCopilotFlickWhileWritingStaysResponsive() throws {
+        try requireStandin()
+        #if os(macOS)
+        throw XCTSkip("the flick is the phone's and the tablet's")
+        #else
+        executionTimeAllowance = 400
+        launchFollowing()
+        signIn("demo", "demo")
+        wait("home")
+        _ = standinCall("POST", "/standin/copilot", #"{"delay_ms":5}"#)
+        tap("copilot.open")
+        ask("Write a long note")
+        let field = element("copilot.field")
+        for question in ["Write a longer note", "One more longer note"] {
+            _ = standinCall("POST", "/standin/copilot", #"{"delay_ms":40}"#)
+            field.tap()
+            field.typeText(question)
+            tap("copilot.send")
+            wait("copilot.stop")
+            XCTAssertTrue(app.keyboards.firstMatch.exists, "the keyboard went with \(question)")
+            for flick in 0..<6 {
+                Thread.sleep(forTimeInterval: 0.7)
+                // Up, then back down to the end, and again.
+                self.flick(by: flick.isMultiple(of: 2) ? 150 : -400)
+                assertAnswering("after flick \(flick) of \(question)")
+            }
+            _ = standinCall("POST", "/standin/copilot", #"{"delay_ms":5}"#)
+            XCTAssertTrue(poll(seconds: 90) { !self.element("copilot.stop").exists }, "the answer to \(question) did not finish")
+            assertAnswering("after \(question)")
+        }
+        shot("copilot", "13-flicked")
+        _ = standinCall("POST", "/standin/copilot", #"{"delay_ms":25}"#)
+        #endif
+    }
+
+    #if os(iOS)
+    /// The app answers a query within five seconds: its main thread is not
+    /// stuck (a stuck one times the query out).
+    private func assertAnswering(_ when: String, file: StaticString = #filePath, line: UInt = #line) {
+        let start = Date()
+        let found = element("copilot.field").waitForExistence(timeout: 5)
+        let took = Date().timeIntervalSince(start)
+        XCTAssertTrue(found && took < 5, "the app did not answer \(when) (\(took) s); \(followTrace())", file: file, line: line)
+    }
+    #endif
+
     /// The answer after Continue follows the same rule: it is followed
     /// while the person stays at the end (no Jump to latest), and a drag
     /// up holds the chat where they put it to the end of the answer.
