@@ -65,6 +65,9 @@ until curl -fsS "http://127.0.0.1:$backend/healthz" >/dev/null 2>&1; do
   kill -0 "$pid" 2>/dev/null || { cat "$work/server.log" >&2; exit 1; }
   sleep 0.2
 done
+# Hearth's starter folders for new accounts: none, so what the devices
+# hold is the test's alone.
+"$server" new-account-folders set --none >/dev/null
 head -c 18 /dev/urandom | base64 | tr -d '/+=' > "$work/password"
 "$server" user create --username deske2e --display-name "Desktop end to end" < "$work/password" >/dev/null
 
