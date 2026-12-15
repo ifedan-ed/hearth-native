@@ -266,7 +266,8 @@ fn two_computers_sign_in_sync_both_ways_and_survive_a_conflict_a_pause_and_a_los
     b.until_holds("Docs/from-laptop.txt", &from_a, SETTLE);
     a.until_holds("Photos/from-desktop.bin", &from_b, SETTLE);
     let r = a.until(State::UpToDate, SETTLE);
-    let seen = |r: &StatusReport, path: &str, kind: ActivityKind| r.activity.iter().any(|l| l.path == path && l.kind == kind);
+    let seen =
+        |r: &StatusReport, path: &str, kind: ActivityKind| r.activity.iter().any(|l| l.path == path && l.kind == kind);
     assert!(seen(&r, "Docs/from-laptop.txt", ActivityKind::Uploaded), "{:#?}", r.activity);
     assert!(seen(&r, "Photos/from-desktop.bin", ActivityKind::Downloaded), "{:#?}", r.activity);
     keep_lines(&a, &out);
@@ -295,7 +296,8 @@ fn two_computers_sign_in_sync_both_ways_and_survive_a_conflict_a_pause_and_a_los
     assert_eq!(a.named_like("shared"), b.named_like("shared"), "the same names on both");
     assert_eq!(a.named_like("shared").len(), 2, "{:?}", a.named_like("shared"));
     let contents = |c: &Computer| {
-        let mut v: Vec<Vec<u8>> = c.named_like("shared").iter().map(|n| std::fs::read(c.folder.join(n)).unwrap()).collect();
+        let mut v: Vec<Vec<u8>> =
+            c.named_like("shared").iter().map(|n| std::fs::read(c.folder.join(n)).unwrap()).collect();
         v.sort();
         v
     };

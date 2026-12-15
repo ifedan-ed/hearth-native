@@ -227,12 +227,7 @@ mod tests {
     #[test]
     fn a_waiting_large_change_needs_attention_even_when_paused() {
         let mut r = report(State::PausedByYou);
-        r.mass_change.push(MassChangeLine {
-            mount: "m".into(),
-            side: "Hearth".into(),
-            count: 500,
-            examples: vec![],
-        });
+        r.mass_change.push(MassChangeLine { mount: "m".into(), side: "Hearth".into(), count: 500, examples: vec![] });
         assert_eq!(state_of(&r).state, TrayState::Attention);
     }
 

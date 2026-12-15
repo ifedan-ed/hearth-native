@@ -10,8 +10,8 @@ use std::collections::BTreeSet;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use hearth_core_desktop::protocol::{
-    ActivityKind, ActivityLine, Direction, FolderLine, LimitChange, MassChangeLine, MountLine, ProblemLine, Reply, Request,
-    State, StatusReport, StopKind, TransferLine,
+    ActivityKind, ActivityLine, Direction, FolderLine, LimitChange, MassChangeLine, MountLine, ProblemLine, Reply,
+    Request, State, StatusReport, StopKind, TransferLine,
 };
 
 /// One state of the service to draw.
