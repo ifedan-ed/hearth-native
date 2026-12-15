@@ -5,14 +5,15 @@
 //! without waiting for the person to reopen it.
 //!
 //! The app holds one [`Watch`] while a chat is open and asks it, in a
-//! loop, which chat changed. A stream that ended (the phone slept, the
-//! network changed, Hearth restarted) is opened again on the next call,
-//! and that call answers "anything may have changed" (0), since what was
-//! sent meanwhile was never heard: the app reads the chat it shows.
+//! loop, which chat changed. It hears the account's one live connection
+//! (hearth_core_api::Live); when that was opened again (the phone slept,
+//! the network changed, Hearth restarted) the call answers "anything may
+//! have changed" (0), since what was sent meanwhile was never heard: the
+//! app reads the chat it shows.
 
 use std::sync::Arc;
 
-use hearth_core_api::{Client, EventStream};
+use hearth_core_api::{Heard, Subscription};
 use serde::Deserialize;
 use tokio::sync::Mutex;
 
@@ -32,42 +33,33 @@ struct ChatEvent {
 /// One device's watch on the live event stream.
 pub struct Watch {
     copilot: Arc<Copilot>,
-    api: Client,
-    /// The stream open (None: not yet, or it ended) and whether events
-    /// may have been missed since the last answer.
-    state: Mutex<(Option<EventStream>, bool)>,
+    /// The account's connection, heard from the watch's making on.
+    sub: Mutex<Subscription>,
 }
 
 impl Watch {
-    /// A watch whose stream opens on the first [`Watch::changed`].
-    pub fn new(copilot: Arc<Copilot>, api: Client) -> Self {
-        Watch { copilot, api, state: Mutex::new((None, false)) }
+    /// A watch hearing `sub`, the account's connection, from now on.
+    pub fn new(copilot: Arc<Copilot>, sub: Subscription) -> Self {
+        Watch { copilot, sub: Mutex::new(sub) }
     }
 
     /// Waits for a chat's turn made elsewhere: its chat's id, or 0 when
-    /// the stream was opened again after it ended (events may have been
-    /// missed: read the chat shown). Turns this device streamed itself are
-    /// passed over. Offline (the stream cannot be opened) is the error;
-    /// the caller waits a little and asks again.
+    /// the connection was opened again (events may have been missed: read
+    /// the chat shown). Turns this device streamed itself are passed over.
+    /// The connection being down is no error: the wait goes on until it
+    /// is up again (and then answers 0).
     pub async fn changed(&self) -> Result<i64, Error> {
-        let mut st = self.state.lock().await;
+        let mut sub = self.sub.lock().await;
         loop {
-            if st.0.is_none() {
-                st.0 = Some(self.api.open_events(&self.api.events_request()).await?);
-                if std::mem::take(&mut st.1) {
-                    return Ok(0);
-                }
-            }
-            let Some(stream) = st.0.as_mut() else { continue };
-            match stream.next().await {
-                Ok(ev) if ev.kind == EVENT => {
+            match sub.next().await {
+                Heard::Resumed => return Ok(0),
+                Heard::Event(ev) if ev.kind == EVENT => {
                     let Ok(d) = serde_json::from_str::<ChatEvent>(&ev.data) else { continue };
                     if d.run == 0 || !self.copilot.is_own(d.run) {
                         return Ok(d.chat);
                     }
                 }
-                Ok(_) => {}
-                Err(_) => *st = (None, true),
+                Heard::Event(_) => {}
             }
         }
     }

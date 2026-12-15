@@ -181,6 +181,29 @@ public final class FilesModel {
         search.sort = { [weak self] in self?.filesSort ?? .byName }
     }
 
+    /// The folders on screen, each counted once per view showing it (a
+    /// folder can show in two columns at once).
+    @ObservationIgnored private var onScreen: [String: Int] = [:]
+
+    /// A folder's view came on screen: while the app is in front, the core
+    /// lists it again whenever Hearth says files changed, and the rows
+    /// come back through `folder_changed`.
+    public func folderShown(_ path: String) {
+        onScreen[path, default: 0] += 1
+        core.filesWatch(owner: Self.watchOwner, paths: onScreen.keys.sorted())
+    }
+
+    /// A folder's view left the screen.
+    public func folderHidden(_ path: String) {
+        guard let n = onScreen[path] else { return }
+        onScreen[path] = n > 1 ? n - 1 : nil
+        core.filesWatch(owner: Self.watchOwner, paths: onScreen.keys.sorted())
+    }
+
+    /// The app's name for its folders on screen, to the core (the File
+    /// Provider extension shows its own and is a process of its own).
+    static let watchOwner = "app"
+
     /// The folder at `path`, made on first use.
     public func folder(_ path: String) -> FolderModel {
         if let folder = folders[path] { return folder }

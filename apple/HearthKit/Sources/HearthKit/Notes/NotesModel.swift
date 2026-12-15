@@ -188,6 +188,23 @@ public final class NotesModel {
         refreshing = nil
     }
 
+    /// The lists and the folders on screen, counted per view.
+    @ObservationIgnored private var listsOnScreen = 0
+
+    /// A list or the folders came on screen: while the app is in front,
+    /// the core brings Notes up to date whenever Hearth says files changed
+    /// (pages are files), and the lists redraw on its word.
+    public func listShown() {
+        listsOnScreen += 1
+        core.notesWatch(shown: true)
+    }
+
+    /// A list or the folders left the screen.
+    public func listHidden() {
+        listsOnScreen = max(0, listsOnScreen - 1)
+        if listsOnScreen == 0 { core.notesWatch(shown: false) }
+    }
+
     /// A list or the folders came into view: Hearth is asked unless its
     /// answer is newer than ``fresh`` (pulling the list down always asks).
     public func refreshIfStale() async {

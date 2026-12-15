@@ -50,6 +50,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.LifecycleStartEffect
 import com.danvics.hearth.core.TaskViewArg
 import com.danvics.hearth.tasks.TasksEntry
 import com.danvics.hearth.tasks.TasksModel
@@ -143,6 +144,14 @@ fun HearthRoot(services: CoreServices, passkeys: PasskeyPrompt, links: LinkModel
     val state by session.session.collectAsState()
     val link by links.route.collectAsState()
     val signedIn = state as? SessionState.SignedIn
+    // The account's one live connection to Hearth: open while the app is
+    // started (on screen), closed behind; each opening reads again what is
+    // on screen (the core's live.rs). Said signed in or not: the core
+    // opens it for the account that signs in.
+    LifecycleStartEffect(services) {
+        services.hearth.liveFront(true)
+        onStopOrDispose { services.hearth.liveFront(false) }
+    }
     HearthTheme(primary = signedIn?.account?.primary.orEmpty()) {
         // A share's page needs no account: it opens over whatever is shown.
         (link as? LinkRoute.Share)?.let { share ->

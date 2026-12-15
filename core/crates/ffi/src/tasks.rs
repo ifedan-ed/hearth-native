@@ -608,7 +608,8 @@ impl Hearth {
     /// in front): changes sent as they are made, others' brought in live.
     pub async fn tasks_run(&self) -> Result<(), CoreError> {
         let t = self.tasks()?;
-        let r = t.run(self.session.api().clone()).await;
+        let live = self.live_subscribe()?;
+        let r = t.run(self.session.api().clone(), live).await;
         self.signed_out_check(r)
     }
 

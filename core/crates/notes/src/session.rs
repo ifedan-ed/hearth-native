@@ -16,7 +16,7 @@ use crate::history::History;
 use crate::merge::merge3;
 use crate::ycodec::YPage;
 use crate::{Error, NotesSink, b64, from_api_doc, millis, passing, snippet_of, to_api_doc};
-use hearth_core_api::{Client, Error as ApiError, types};
+use hearth_core_api::{Client, Error as ApiError, Heard, Subscription, types};
 use hearth_core_store::{NoteBody, NotePageRow, Store};
 use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -49,8 +49,13 @@ pub(crate) struct Held {
 
 /// What a run holds of Hearth's live side between its turns.
 struct Live {
-    /// Hearth's event stream, while one is open.
-    events: Option<hearth_core_api::EventStream>,
+    /// The account's live connection (none for a closed page's run, which
+    /// only sends and saves).
+    sub: Option<Subscription>,
+    /// The updates sent before this device joined the page (or while it
+    /// could not hear them) were read: false at first, after Hearth could
+    /// not be reached, and when the connection opens again.
+    caught_up: bool,
     /// When presence was last told.
     last_presence: Option<Instant>,
 }
@@ -459,7 +464,11 @@ impl PageSession {
     /// One run at a time: a second `run` while one is going answers at
     /// once (a screen's task restarted by the platform must not start a
     /// second loop: two loops made a new note on Hearth twice).
-    pub async fn run(self: Arc<Self>, api: Client) -> Result<(), Error> {
+    ///
+    /// `live` is the account's live connection, for others' updates while
+    /// the page is open; a page closed already (sent and saved, then done)
+    /// needs none.
+    pub async fn run(self: Arc<Self>, api: Client, live: Option<Subscription>) -> Result<(), Error> {
         if self.running.swap(true, Ordering::SeqCst) {
             return Ok(());
         }
@@ -471,7 +480,7 @@ impl PageSession {
         }
         let _done = Done(&self.running);
         let mut retry = RETRY_FIRST;
-        let mut live = Live { events: None, last_presence: None };
+        let mut live = Live { sub: live, caught_up: false, last_presence: None };
         loop {
             let closing = self.closed.load(Ordering::SeqCst);
             match self.round(&api, closing, &mut live).await {
@@ -486,7 +495,7 @@ impl PageSession {
                 // only.
                 Err(e) if passing(&e) => {
                     self.persist()?;
-                    live.events = None;
+                    live.caught_up = false;
                     if closing {
                         return Err(e);
                     }
@@ -534,20 +543,20 @@ impl PageSession {
             let _ = api.notes_page_join(&id).await;
             live.last_presence = Some(Instant::now());
         }
-        if live.events.is_none() {
-            // A stream that cannot be opened is tried again next turn; the
-            // catch-up below is what says whether Hearth is there.
-            live.events = api.open_events(&api.events_request()).await.ok();
-            // Updates sent while no stream was open.
+        if !live.caught_up {
+            // Updates sent before the join, or while this device could not
+            // hear them.
             self.catch_up(api).await?;
+            live.caught_up = true;
         }
         let wait = self.next_wake();
         tokio::select! {
             _ = self.edited.notified() => {}
             _ = tokio::time::sleep(wait) => {}
-            ev = next_event(&mut live.events) => match ev {
-                Some(ev) => self.event(api, &ev.kind, &ev.data).await?,
-                None => live.events = None,
+            h = heard(&mut live.sub) => match h {
+                Heard::Event(ev) => self.event(api, &ev.kind, &ev.data).await?,
+                // The connection opened again: what was sent meanwhile.
+                Heard::Resumed => live.caught_up = false,
             },
         }
         Ok(false)
@@ -1006,12 +1015,11 @@ fn millis_now() -> i64 {
     hearth_core_store::now_ms()
 }
 
-/// The next event of an open stream, or None when it ended (or none is
-/// open: then this waits for ever, and the other branches of the loop
-/// decide).
-async fn next_event(s: &mut Option<hearth_core_api::EventStream>) -> Option<hearth_core_api::Event> {
+/// The next thing heard on the account's connection; without one, never
+/// (the loop's other branches decide).
+async fn heard(s: &mut Option<Subscription>) -> Heard {
     match s {
-        Some(st) => st.next().await.ok(),
+        Some(sub) => sub.next().await,
         None => std::future::pending().await,
     }
 }

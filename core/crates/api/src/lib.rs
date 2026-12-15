@@ -32,7 +32,9 @@ use std::time::Duration;
 
 include!(concat!(env!("OUT_DIR"), "/generated.rs"));
 
+mod live;
 mod sse;
+pub use live::{Heard, Live, Subscription, Tap};
 pub use sse::{Event, EventStream, IDLE};
 
 /// The API version this core is built against (Hearth's `X-Hearth-API`).

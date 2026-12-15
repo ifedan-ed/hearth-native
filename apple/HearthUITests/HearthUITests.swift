@@ -1818,6 +1818,20 @@ final class HearthUITests: XCTestCase {
         shot("changes", "07-deleted")
     }
 
+    /// A folder made elsewhere (through Hearth's API, as the web or
+    /// another device makes it) appears in the folder on screen by
+    /// itself: no pull, no reopening.
+    func testFilesLive() throws {
+        try requireStandin()
+        launch(reset: true)
+        signIn("demo", "demo")
+        files()
+        wait("file.Welcome.txt")
+        _ = standinCall("POST", "/api/v1/files/folder", #"{"path":"/Made elsewhere"}"#)
+        wait("file.Made elsewhere", timeout: 10)
+        shot("live", "01-folder-made-elsewhere")
+    }
+
     /// Copy and the trash: a copy made beside its original (the picker
     /// opens in the item's folder, and Hearth names the copy); deleted, it
     /// is in the Trash, comes back where it was, and deleted again is

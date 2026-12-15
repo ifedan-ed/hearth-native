@@ -13,6 +13,8 @@
 //!   - changes: make, rename, move, delete, favourite; while Hearth cannot
 //!     be reached they are applied to the cache at once and queued, then
 //!     sent in order (refused ones stay until the person drops them);
+//!   - live: the folders on screen listed again when the account's live
+//!     connection hears of a change in files (or opens again);
 //!   - lists: favourites, recent, shared with one and by one, a search on
 //!     Hearth;
 //!   - sharing: links and people with Hearth's roles (as the web's);
@@ -41,6 +43,7 @@ use std::sync::Arc;
 mod browse;
 mod changes;
 mod lists;
+mod live;
 mod office;
 mod offline;
 mod settings;

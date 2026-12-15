@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -54,6 +55,13 @@ fun NotesPlace(
 ) {
     var folders by rememberSaveable { mutableStateOf(false) }
     val open = model.open
+    // The lists on screen (a phone's note covers them): Hearth's changes
+    // show in them by themselves.
+    val listsShown = wide || open == null
+    DisposableEffect(listsShown) {
+        model.watchLists(listsShown)
+        onDispose { model.watchLists(false) }
+    }
     if (!wide) {
         // As Apple Notes: the folders first; a folder's list over them,
         // with the up arrow and the system's back to return; a note over

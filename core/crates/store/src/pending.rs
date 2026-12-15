@@ -92,6 +92,31 @@ impl Store {
         self.conn().execute("DELETE FROM pending WHERE n = ?1", [n])?;
         Ok(())
     }
+
+    /// A folder made offline ended up at `to` on Hearth instead of `from`
+    /// (a file had the name): the changes still waiting and the uploads
+    /// not sent yet that name `from` or anything below it name `to`.
+    pub fn rebase_waiting(&self, from: &str, to: &str) -> Result<(), Error> {
+        let mut conn = self.conn();
+        let tx = conn.transaction()?;
+        for col in ["path", "target"] {
+            tx.execute(
+                &format!(
+                    "UPDATE pending SET {col} = ?3 || substr({col}, length(?1) + 1)
+                     WHERE state = 'waiting' AND ({col} = ?1 OR {col} LIKE ?2 ESCAPE '\\')"
+                ),
+                params![from, super::below(from), to],
+            )?;
+        }
+        tx.execute(
+            "UPDATE transfers SET remote = ?3 || substr(remote, length(?1) + 1)
+             WHERE kind = 'upload' AND state IN ('queued', 'failed', 'conflict')
+               AND remote LIKE ?2 ESCAPE '\\'",
+            params![from, super::below(from), to],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
 }
 
 fn pending_of(r: &rusqlite::Row<'_>) -> rusqlite::Result<Pending> {

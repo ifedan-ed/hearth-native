@@ -304,7 +304,7 @@ impl Notes {
             // Closing keeps the page; a failed keep is the change's error,
             // not one to drop on the floor.
             s.close()?;
-            s.run(api.clone()).await?;
+            s.run(api.clone(), None).await?;
         }
         Ok(())
     }

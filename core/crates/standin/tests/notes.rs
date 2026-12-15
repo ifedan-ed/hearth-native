@@ -104,6 +104,8 @@ async fn device(origin: &str, dir: &std::path::Path, second: bool) -> (Arc<Heart
     } else {
         let SignInStep::SignedIn { .. } = h.sign_in("demo".into(), "demo".into()).await.unwrap() else { panic!() };
     }
+    // The app in front: the account's live connection opens.
+    h.live_front(true);
     let told = Arc::new(Told::default());
     h.notes_observe(told.clone());
     h.notes_refresh().await.unwrap();

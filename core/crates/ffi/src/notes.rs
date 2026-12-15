@@ -772,7 +772,8 @@ impl NoteEditor {
     /// never ends it. A run while one is going answers at once.
     pub async fn run(&self) -> Result<(), CoreError> {
         let api = self.hearth.session.api().clone();
-        let r = self.session.clone().run(api).await;
+        let live = self.hearth.live_subscribe()?;
+        let r = self.session.clone().run(api, Some(live)).await;
         match r {
             Err(notes::Error::Api(hearth_core_api::Error::Offline)) => Ok(()),
             other => self.hearth.signed_out_check(other),

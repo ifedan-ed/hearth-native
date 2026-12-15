@@ -200,6 +200,11 @@ class NotesModel(
         if (next.isNotEmpty()) rows = rows + next
     }
 
+    /** The lists are on screen or not: while they are and the app is in
+     *  front, the core brings Notes up to date whenever Hearth says files
+     *  changed (pages are files), and the lists redraw on its word. */
+    fun watchLists(shown: Boolean) = core.notesWatch(shown)
+
     /** Hearth's notes brought to the device (the lists redraw on the
      *  core's word). */
     fun refresh() {
