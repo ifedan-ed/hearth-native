@@ -25,6 +25,10 @@ Self-hosters: full documentation at https://docs.hearthsuite.cloud
   messages that lock while recording, play in a row and can be
   transcribed on the device; calls shown as the phone's own calls, group
   calls, breakout rooms and the call's whiteboard; meetings by their link.
+- Hearth Desktop for Linux, Windows and the Mac (in development): a
+  folder kept in sync with Hearth, with a tray icon, recent activity,
+  conflicts, pause and resume, chosen folders, bandwidth limits and
+  start at login.
 - One Rust core under every app: each platform draws natively, and
   sign-in, sync, the offline store and encryption behave the same
   everywhere.
@@ -38,6 +42,7 @@ The apps sign in to any Hearth server by its address. The lanes in
     ci/lanes/core.sh          # the core: formatting, lints, tests, bindings
     ci/lanes/android.sh       # the Android apps
     ci/lanes/swift.sh         # the Apple app's logic on Linux
+    ci/lanes/desktop-linux.sh # Hearth Desktop for Linux (desktop/linux)
 
 The Apple apps build in Xcode from `apple/project.yml` (XcodeGen), and
 release builds run through `fastlane/` on GitHub's runners.

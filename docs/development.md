@@ -10,6 +10,10 @@ and testing, and the live walk. Moved here from the README on
     apple/      the Apple app (iPhone, iPad, Mac)
     android/    the Android apps: Hearth (app/), Hearth Talk (talk/) and
                 the library both use (shared/: the core, sign-in, theme)
+    desktop/    Hearth Desktop: linux/ (GTK 4 and libadwaita, with its
+                Flatpak in linux/flatpak), windows/ (WinUI 3, MSIX);
+                the Mac's is in apple/ (apple/Desktop). HEARTH_SYNC_REV
+                pins the sync service (hearth-sync) the apps run
     ci/         the scripts every build machine runs
     fastlane/   the release lanes (fastlane)
     flows/      UI flows shared by the phone apps (Maestro)
@@ -144,6 +148,25 @@ rig), the core's own sender up and down, once per transport:
     HN_BENCH_ORIGIN=https://host:port HN_BENCH_USER=... HN_BENCH_PASSWORD=... \
       HN_BENCH_CA=root.crt HN_BENCH_MB=300 HN_BENCH_TRANSPORTS="h1 h2-default h2-big" \
       cargo test -p hearth-core-transfers --release -- --ignored --nocapture measure_against_a_real_hearth
+
+## Hearth Desktop end to end
+
+The desktop apps' shared crate against the real sync service and a
+throwaway Hearth (core/crates/desktop/tests/live.rs): two computers sign
+in through the browser grant (one refused first), sync both ways, keep
+both versions of a conflict, pause and resume, lose their line to Hearth
+and get it back, and sign out. A lane's container has no Docker, so the
+programs are built by a lane and run on a machine that has it:
+
+    testrun native <checkout> desktop-e2e-build     # e2e/live, e2e/hearth-desktop
+    # beside them: Hearth's server built from its main (go build ./cmd/hearth)
+    # and hearth-sync at desktop/HEARTH_SYNC_REV (cargo build --release -p hearth-sync-cli)
+    ci/desktop-e2e/run.sh HEARTH POSTGRES_CONF HEARTH_SYNC LIVE WORK OUT
+
+run.sh starts Postgres and Valkey containers, the server behind the
+test's relay (its PUBLIC_URL), one temporary account, and removes all of
+it after; OUT gets the service's own lines (service-lines.jsonl) and each
+device's service log.
 
 ## The live walk
 
