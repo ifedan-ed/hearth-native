@@ -43,6 +43,11 @@ build-options:
 modules:
   - name: rust
     buildsystem: simple
+    # Left as installed: flatpak-builder's stripping of /app after a
+    # module broke the toolchain's own libLLVM ("no loadable segments").
+    build-options:
+      strip: false
+      no-debuginfo: true
     build-commands:
       - curl -sSf https://sh.rustup.rs -o rustup-init.sh
       - sh rustup-init.sh -y --no-modify-path --profile minimal --default-toolchain 1.100.0
