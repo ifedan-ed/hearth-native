@@ -20,19 +20,24 @@ image=${HEARTH_DESKTOP_IMAGE:?the desktop-linux lane image}
 shots=${HEARTH_DESKTOP_E2E_OUT:?}/shots
 mkdir -p "$shots"
 home=$(dirname "$config")
+# Each folder the app reads, once (docker refuses a mount point twice:
+# the app and the service are usually in one folder).
+mounts=()
+for dir in "$home" "$(dirname "$app")" "$(dirname "$HEARTH_SYNC_PROGRAM")" "$shots"; do
+  case " ${mounts[*]} " in *" -v $dir:$dir "*) ;; *) mounts+=(-v "$dir:$dir");; esac
+done
 for look in light dark; do
   for screen in panel conflicts settings-account settings-folders settings-general; do
     # Values, not names: docker is reached through sudo on the test machine, which
-    # does not pass the environment on. A screen that never draws ends
-    # the run after a minute instead of holding it.
-    timeout 60 docker run --rm --network none --user "$(id -u):$(id -g)" \
-      -v /etc/passwd:/etc/passwd:ro -v /etc/group:/etc/group:ro \
-      -v "$home:$home" -v "$(dirname "$app"):$(dirname "$app"):ro" \
-      -v "$(dirname "$HEARTH_SYNC_PROGRAM"):$(dirname "$HEARTH_SYNC_PROGRAM"):ro" -v "$shots:$shots" \
+    # does not pass the environment on. The app is ended after 40 s inside
+    # the container if it never draws (a timeout outside would end only
+    # the docker client).
+    docker run --rm --network none --user "$(id -u):$(id -g)" \
+      -v /etc/passwd:/etc/passwd:ro -v /etc/group:/etc/group:ro "${mounts[@]}" \
       -e HOME="$home" -e XDG_CONFIG_HOME="$config" -e XDG_CACHE_HOME="$home/cache" \
       -e XDG_DATA_HOME="$home/data" -e HEARTH_SYNC_PROGRAM="$HEARTH_SYNC_PROGRAM" -e GTK_A11Y=none \
       -e HEARTH_TEST_SHOT="$screen" -e HEARTH_TEST_LOOK="$look" -e HEARTH_TEST_OUT="$shots/$look-$screen.png" \
-      "$image" xvfb-run -a -s "-screen 0 1600x1200x24 -nolisten tcp" dbus-run-session -- "$app"
+      "$image" timeout -s INT 40 xvfb-run -a -s "-screen 0 1600x1200x24 -nolisten tcp" dbus-run-session -- "$app"
   done
 done
 ls "$shots"
