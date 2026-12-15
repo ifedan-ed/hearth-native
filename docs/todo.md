@@ -72,6 +72,11 @@ at its test in apple/HearthUITests/HearthUITests.swift). From runs
   stall sample shows) and every test then passed, but the mode counts as
   failed. Marked "Known problem" at the tests in
   apple/TalkUITests/TalkUITests.swift.
+- HearthKit on Linux (GitHub's linux job, run 49624991044):
+  TalkStandinTests demoTalksWithBen found Ben's chat with no unread
+  message (0, not 1) once; the same code passed the lane before and on
+  the rerun. Suspected: another suite on the shared stand-in read the
+  chat first. Marked "Known problem" at the test.
 - Talk, testOwnCallNeverRings (run 49483656818, iPhone and iPad once
   each, passed on retry; run 49151083141 twice): "Failed to terminate
   com.danvics.hearth.talk" at launch(), as testLinks' launch in run

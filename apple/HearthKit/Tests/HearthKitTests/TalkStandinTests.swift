@@ -31,6 +31,10 @@ struct TalkStandinTests {
         await app.list?.refresh()
         let list = try #require(app.list)
         let ben = try #require((list.pinned + list.rows).first { $0.chat.name == "Ben Okafor" }?.chat)
+        // Known problem (GitHub's linux job, run 49624991044, passed in the
+        // runs before and after on the same code): unread 0 once. Suspected:
+        // another suite on the shared stand-in read Ben's chat first.
+        // docs/todo.md, "Test stability (later)".
         #expect(ben.unread == 1)
         let chat = try #require(app.open(chat: ben.id))
         await chat.opened()
