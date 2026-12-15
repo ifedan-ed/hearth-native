@@ -80,11 +80,6 @@ public final class CopilotModel {
 
     @ObservationIgnored public let core: any CopilotProtocol
     @ObservationIgnored let budgets: Budgets?
-    /// The updates of a turn taken so far: a view that does not follow the
-    /// end learns from it that words came below, which the end's own
-    /// layout does not say when it is out of view (a lazy list lays out
-    /// only what is near the screen).
-    public private(set) var updates = 0
     /// Told when an update has been taken (the view's frame ends its span).
     @ObservationIgnored public var onTaken: () -> Void = {}
     /// The turn being followed; another start or chat ends it.
@@ -377,7 +372,6 @@ public final class CopilotModel {
             turns = Array(turns.prefix(Int(u.cut))) + [u.turn]
         }
         if u.finished { writing = false }
-        updates += 1
         budgets?.copilotUpdated(in: ContinuousClock.now - began)
         onTaken()
     }

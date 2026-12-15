@@ -5,8 +5,8 @@ import androidx.compose.foundation.lazy.LazyListState
 
 /**
  * The web's rule for following a chat's end as an answer is written
- * (Thread.tsx), with its numbers (the Apple app's port is not in yet:
- * docs/todo.md, "Copilot follow on Apple"): the chat follows only while the person
+ * (Thread.tsx), with its numbers, so the three platforms behave alike
+ * (Apple: HearthKit's ChatFollow): the chat follows only while the person
  * is at the end, within [NEAR_DP]; any move up stops it until they come
  * back near the end or tap Jump to latest. It reads the list's position
  * after each layout, so every way of scrolling counts the same: a drag, a

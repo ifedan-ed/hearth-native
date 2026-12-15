@@ -59,7 +59,9 @@ iOS 26 and macOS 26, Swift 6 with strict concurrency.
   of Home, Files, Notes and the Library; it opens over the app (iPad and
   Mac: the chats beside the chat). The answer drawn as it streams, one
   live line of dots and the running step until it is written, the
-  Summary as a sheet (a dialog on iPad and the Mac), sources as chips
+  Summary as a sheet (a dialog on iPad and the Mac), the chat following
+  the answer only while the person is at its end (within 40 points, the
+  web's rule; any move up stops it until Jump to latest or the end), sources as chips
   that open the file, result cards (pages in a web view with no network
   and nothing kept), proposals, attach from Files, Photos, the camera
   (Take photo), a scan (Scan document: its pages as pictures) or the
