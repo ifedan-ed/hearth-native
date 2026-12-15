@@ -305,8 +305,13 @@ fn two_computers_sign_in_sync_both_ways_and_survive_a_conflict_a_pause_and_a_los
     both.sort();
     assert_eq!(contents(&a), both, "both versions on the laptop");
     assert_eq!(contents(&b), both, "both versions on the desktop");
-    let conflicts: usize = [&a, &b].iter().map(|c| c.report().map_or(0, |r| r.conflicts.len())).sum();
-    assert!(conflicts >= 1, "a service lists the conflict copy it made");
+    // Each computer lists the copy: the one that made it, and the one it
+    // reached (the service notes a received copy by its name).
+    for c in [&a, &b] {
+        let listed = c.report().map(|r| r.conflicts).unwrap_or_default();
+        assert_eq!(listed.len(), 1, "{}: {listed:?}", c.name);
+        assert!(listed[0].starts_with("shared (conflict "), "{}: {listed:?}", c.name);
+    }
 
     step("paused: nothing leaves the computer until it is resumed");
     a.ask(&Request::Pause);
