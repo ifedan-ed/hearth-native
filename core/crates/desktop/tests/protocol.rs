@@ -80,3 +80,16 @@ fn each_stop_kind_is_read_by_its_wire_name() {
     // A newer service's kind still reads; the report is never lost.
     assert_eq!(kind("a_kind_from_later"), StopKind::Other);
 }
+
+/// hearth-sync's review of 2026-12-15, finding 1: a service from before
+/// the desktop fields answers without them, and the app still reads it.
+#[test]
+fn a_status_from_before_the_desktop_fields_is_read() {
+    let text = include_str!("fixtures/service-lines.jsonl");
+    let mut line: serde_json::Value = serde_json::from_str(text.lines().next().unwrap()).unwrap();
+    for key in ["stop_kind", "activity", "transfers", "upload_kib", "download_kib"] {
+        assert!(line.as_object_mut().unwrap().remove(key).is_some(), "{key}");
+    }
+    let Reply::Status(status) = serde_json::from_value::<Reply>(line).unwrap() else { panic!() };
+    assert!(status.activity.is_empty() && status.transfers.is_empty() && status.stop_kind.is_none());
+}

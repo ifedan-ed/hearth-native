@@ -9,8 +9,11 @@
 //! section 5, ask 6), this module becomes a re-export of it.
 //!
 //! The service the apps run is the hearth-sync build pinned with them
-//! (ci/hearth-sync.sh), which writes every field here; nothing is read
-//! as absent. Two requests are the desktop's asks and not in the service
+//! (desktop/HEARTH_SYNC_REV), which writes every field here. Two lists of
+//! the status, `activity` and `transfers`, are read as empty when a
+//! service from before them answers (an app updated while its service
+//! still runs the older program), as the service's own `status` reads
+//! them; the `Option` fields read as none the same way. Two requests are the desktop's asks and not in the service
 //! yet: `release_latest` and `release_fetch` (docs/plans/desktop.md,
 //! ask 9). The service refuses them ("not a request"), and the updater
 //! shows that; the stand-in answers them.
@@ -389,9 +392,16 @@ pub struct StatusReport {
     pub mass_removed_before: u64,
     /// Folders chosen as not synced that neither side has yet.
     pub exclude_pending: Vec<String>,
-    /// Finished operations since the service started, newest first.
+    /// Finished operations since the service started, newest first. A
+    /// service from before these lists sends neither; read as none, as
+    /// the service's own `status` reads it (hearth-sync's review of
+    /// 2026-12-15, finding 1): an app updated before its running service
+    /// restarts still reads it.
+    #[serde(default)]
     pub activity: Vec<ActivityLine>,
-    /// Transfers in progress, with the bytes the engine recorded.
+    /// Transfers in progress, with the bytes the engine recorded (none
+    /// from an older service, as above).
+    #[serde(default)]
     pub transfers: Vec<TransferLine>,
     /// The upload limit in force, KiB a second; none: no limit.
     pub upload_kib: Option<u64>,
@@ -419,7 +429,7 @@ pub enum ConnectEvent {
     Connected {
         /// The username the device was connected as.
         user: String,
-        /// The device's id.
+        /// The device's name as Hearth keeps it (shown in its device list and in conflict copies' names).
         device: String,
     },
     /// The person pressed Cancel on Hearth's page.

@@ -24,7 +24,7 @@ pub struct Account {
     pub server: String,
     /// The username the device was connected as.
     pub user: String,
-    /// The device's id on Hearth.
+    /// The device's name as Hearth keeps it.
     pub device: String,
     /// The synced folder (a string: UniFFI has no path type, and the
     /// apps hold folders as their OS's strings).

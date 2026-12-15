@@ -5,9 +5,11 @@
 #
 # The app (its test-seams build, HEARTH_DESKTOP_APP) runs in the Linux
 # lane's image (HEARTH_DESKTOP_IMAGE: ci/images/desktop-linux.Dockerfile,
-# as the machine built it) under Xvfb, on the host's network and with the
-# run's folders at the same paths, so it reaches the running service's
-# socket and Hearth as the installed app would. Each picture is the app's
+# as the machine built it) under Xvfb, with the run's folders at the same
+# paths, so it reaches the running service's socket as the installed app
+# does. No network: the app needs none for these screens, and on the
+# host's network its X server and session bus (abstract sockets) would
+# meet other jobs' that share it. Each picture is the app's
 # own rendering of its window (src/seams.rs), light and dark, into
 # HEARTH_DESKTOP_E2E_OUT/shots.
 set -euo pipefail
@@ -20,12 +22,15 @@ mkdir -p "$shots"
 home=$(dirname "$config")
 for look in light dark; do
   for screen in panel conflicts settings-account settings-folders settings-general; do
-    docker run --rm --network host --user "$(id -u):$(id -g)" \
+    # Values, not names: docker is reached through sudo on the test machine, which
+    # does not pass the environment on. A screen that never draws ends
+    # the run after a minute instead of holding it.
+    timeout 60 docker run --rm --network none --user "$(id -u):$(id -g)" \
       -v /etc/passwd:/etc/passwd:ro -v /etc/group:/etc/group:ro \
       -v "$home:$home" -v "$(dirname "$app"):$(dirname "$app"):ro" \
       -v "$(dirname "$HEARTH_SYNC_PROGRAM"):$(dirname "$HEARTH_SYNC_PROGRAM"):ro" -v "$shots:$shots" \
       -e HOME="$home" -e XDG_CONFIG_HOME="$config" -e XDG_CACHE_HOME="$home/cache" \
-      -e XDG_DATA_HOME="$home/data" -e HEARTH_SYNC_PROGRAM -e GTK_A11Y=none \
+      -e XDG_DATA_HOME="$home/data" -e HEARTH_SYNC_PROGRAM="$HEARTH_SYNC_PROGRAM" -e GTK_A11Y=none \
       -e HEARTH_TEST_SHOT="$screen" -e HEARTH_TEST_LOOK="$look" -e HEARTH_TEST_OUT="$shots/$look-$screen.png" \
       "$image" xvfb-run -a -s "-screen 0 1600x1200x24 -nolisten tcp" dbus-run-session -- "$app"
   done
