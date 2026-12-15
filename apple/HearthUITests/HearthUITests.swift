@@ -420,9 +420,10 @@ final class HearthUITests: XCTestCase {
     /// that reaches the list, a pin by swipe, a drawing.
     func testNotes() throws {
         // The longest walk of the suite: 222 to 280 s on GitHub's iPhone
-        // simulators, and past four minutes on a slower runner (run
-        // 49570280184, every step about a third slower).
-        executionTimeAllowance = 480
+        // simulators, and up to 511 s on slower runners (runs 49570280184
+        // and 49624991044; the app idle when sampled, XCTest's queries
+        // slow). Ten minutes, the most a test may ask (ui-tests.sh).
+        executionTimeAllowance = 600
         try requireStandin()
         // Every step's picture is wanted even when an earlier check fails.
         continueAfterFailure = true
