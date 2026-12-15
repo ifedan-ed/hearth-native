@@ -554,3 +554,20 @@ pdf-parity say MIT, and deny.toml no longer needs exceptions for the own
 crates (AGPL before). Others' code is unchanged: only permissive licences
 and MPL-2.0 (UniFFI), listed in NOTICE. The PDF engine stays a private
 repository; the public copy of these apps does not include its source.
+
+## The apps are AGPL-3.0-or-later (Maintainer, 2026-12-15)
+
+Supersedes "The apps are MIT". The repository's own code is under the
+GNU Affero General Public License, version 3 or later, "Hearth
+contributors" as the holder, as Hearth's server now is: MIT let a closed
+fork be run or shipped without its source, and the AGPL matches
+Nextcloud, Hearth Office's AGPL engine, the sync engine and Hearth Mail.
+LICENSE is the FSF's text; NOTICE carries the notice; core/Cargo.toml and
+pdf-parity say AGPL-3.0-or-later, and deny.toml names the own crates as
+exceptions again (others' code is still permissive or MPL-2.0 only). The
+App Store builds are the owner's to publish because he holds the
+copyright of every line; code from anyone else needs his licence to do
+the same before it is merged. The PDF engine stays MIT OR Apache-2.0 (a
+private fork of PdfCraft). Copies published before today stay MIT; the
+apps carry the change in their next normal build. No screen named a
+licence, so none changed.

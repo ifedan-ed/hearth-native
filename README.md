@@ -54,4 +54,5 @@ release builds run through `fastlane/` on GitHub's runners.
 
 ## Licence
 
-MIT (LICENSE). Third-party libraries keep their own licences (NOTICE).
+GNU Affero General Public License, version 3 or later (LICENSE).
+Third-party libraries keep their own licences (NOTICE).
