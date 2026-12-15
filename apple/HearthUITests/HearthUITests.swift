@@ -1364,6 +1364,48 @@ final class HearthUITests: XCTestCase {
         #endif
     }
 
+    /// A long chat loaded with More twice (its 45 long answers all held:
+    /// the turns are a plain stack) scrolls as the short one did: its
+    /// scrolling measured as testCopilotLinkAndScroll's, and the app
+    /// answering after.
+    func testCopilotLongChatScrolls() throws {
+        try requireStandin()
+        #if os(macOS)
+        throw XCTSkip("the Mac's answers are SwiftUI's own text")
+        #else
+        continueAfterFailure = true
+        executionTimeAllowance = 400
+        _ = standinCall("POST", "/standin/copilot", #"{"long_chat":45}"#)
+        launchFollowing()
+        signIn("demo", "demo")
+        wait("home")
+        tap("copilot.open")
+        if element("copilot.list").waitForExistence(timeout: 3) { tap("copilot.list") }
+        tap("copilot.chat.Long chat")
+        let turns = element("copilot.turns")
+        XCTAssertTrue(poll(seconds: 15) { self.turnFrames().count == 10 }, "the chat did not open with ten turns: \(turnFrames().count)")
+        // Up to the top and More, twice: 10, then 30, then all 45.
+        for want in [30, 45] {
+            let more = element("copilot.more")
+            for _ in 0..<80 where !(more.exists && more.isHittable) { turns.swipeDown(velocity: .fast) }
+            XCTAssertTrue(more.isHittable, "More did not come into view")
+            more.tap()
+            XCTAssertTrue(poll(seconds: 15) { self.turnFrames().count == want }, "More did not load \(want) turns: \(turnFrames().count)")
+            assertAnswering("after More (\(want) turns)")
+        }
+        XCTAssertFalse(element("copilot.more").exists, "More stayed with every turn loaded")
+        shot("copilot", "14-long-chat")
+        let options = XCTMeasureOptions()
+        options.iterationCount = 5
+        measure(metrics: [XCTOSSignpostMetric.scrollingAndDecelerationMetric], options: options) {
+            turns.swipeUp(velocity: .fast)
+            turns.swipeDown(velocity: .fast)
+            Thread.sleep(forTimeInterval: 2)
+        }
+        assertAnswering("after scrolling the long chat")
+        #endif
+    }
+
     #if os(iOS)
     /// The app answers a query within five seconds: its main thread is not
     /// stuck (a stuck one times the query out).

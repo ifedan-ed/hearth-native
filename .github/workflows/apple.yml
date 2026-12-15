@@ -43,6 +43,11 @@ on:
         description: Sample the app's threads during the UI tests
         type: boolean
         default: false
+      # The speed budgets in a run narrowed to some tests too.
+      budgets:
+        description: Run the speed budgets in a narrowed run
+        type: boolean
+        default: false
 
 concurrency:
   group: apple-${{ github.ref }}
@@ -243,8 +248,8 @@ jobs:
           HN_UI_SAMPLE: ${{ inputs.sample && '1' || '' }}
         run: ci/apple/ui-tests.sh ${{ matrix.device }} ui
       - name: Speed budgets
-        # Not in a run narrowed to some tests.
-        if: always() && !inputs.tests
+        # Not in a run narrowed to some tests, unless it asks for them.
+        if: always() && (!inputs.tests || inputs.budgets)
         run: ci/apple/ui-tests.sh ${{ matrix.device }} budgets
       - if: always()
         uses: actions/upload-artifact@v4

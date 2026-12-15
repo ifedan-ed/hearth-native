@@ -87,7 +87,8 @@
 //!     answer streamed as Hearth streams one (steps, a failed one, a
 //!     source, a page, Markdown with a citation), stop, Show steps, models,
 //!     attachments and a page's HTML; `POST /standin/copilot`
-//!     `{"delay_ms": N}` slows the stream;
+//!     `{"delay_ms": N}` slows the stream, `{"long_chat": N}` adds a chat
+//!     of N long answers (several windows of turns);
 //!   - the Library and reader (reader.rs): a small EPUB and PDF in
 //!     /Documents/Books, the shelf with the book half read and on a
 //!     shelf, opening, chapters as clean HTML, places, shelves;
@@ -635,6 +636,9 @@ impl State {
             }
             if let Some(n) = v["unavailable"].as_u64() {
                 self.copilot.unavailable = n;
+            }
+            if let Some(n) = v["long_chat"].as_u64() {
+                self.copilot.add_long_chat(n as usize);
             }
             return json_answer(204, &Value::Null);
         }
