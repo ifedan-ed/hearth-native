@@ -170,7 +170,17 @@ request was already there, with `keep`, `off` and `to`), 7
 (`stop_kind`, with the engine's own kinds: `mass_change`,
 `temp_folder_unreadable` and `volume_changed` beside the ones below; the
 engine has no "disk full" stop: a full disk lists the downloads that do
-not fit and goes on). Open: 2 (the token is kept in its file,
+not fit and goes on). Ask 5 on Windows starts with one engine decision: Windows has no atomic
+swap of two names, and the engine's replace of a file by a download
+rests on one (hearth-sync docs/core-design.md, the volume probe's open
+Windows item: the layer chooses the call, proves on NTFS that the
+replaced file ends whole under the temporary name with nothing half
+done, and the probe measures it). Then the Windows `Fs` (names held to
+NTFS's rules, long paths, sharing violations as "in use"), its watcher
+(ReadDirectoryChangesW), the host on Windows (the home's rights, the
+named pipe of ask 8, the stop), each through hearth-sync's second
+reading, and a GitHub Windows run that installs the MSIX and syncs with
+a throwaway Hearth. Open: 2 (the token is kept in its file,
 `--token-store file`, the one store the service has), 5, 6, 8 and 9 (the
 service refuses `release_latest` and the updater shows that).
 
