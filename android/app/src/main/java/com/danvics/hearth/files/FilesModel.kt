@@ -11,6 +11,7 @@ import com.danvics.hearth.app.Timings
 import com.danvics.hearth.app.words
 import com.danvics.hearth.core.CoreException
 import com.danvics.hearth.core.FileEntry
+import com.danvics.hearth.core.TrashEntry
 import com.danvics.hearth.core.FileList
 import com.danvics.hearth.core.FileSort
 import com.danvics.hearth.core.HearthInterface
@@ -19,6 +20,7 @@ import com.danvics.hearth.core.TransferKind
 import com.danvics.hearth.core.TransferState
 import kotlinx.coroutines.flow.StateFlow
 import com.danvics.hearth.platform.CoreEvents
+import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
@@ -55,6 +57,7 @@ class FilesModel(
     private val homeLists = HashMap<FileList, ListRows>()
     private val problems = MutableSharedFlow<String>(extraBufferCapacity = 4)
     private val opening = MutableSharedFlow<Opening>(extraBufferCapacity = 4)
+    private val recent = MutableSharedFlow<Unit>(replay = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST).apply { tryEmit(Unit) }
     private var searching: Job? = null
 
     /** The place shown. */
@@ -116,6 +119,12 @@ class FilesModel(
 
     /** Hearth's refusals, for a snackbar. */
     val messages: SharedFlow<String> = problems.asSharedFlow()
+
+    /** Recent as the device holds it may have changed: once for what the
+     *  store has at the start, then each time it was read again from
+     *  Hearth (the launcher's shortcuts to the recent files follow). A
+     *  late or slow collector gets the latest only. */
+    val recentRead: SharedFlow<Unit> = recent.asSharedFlow()
 
     /** The folder shown. */
     val current: String get() = stack.last()
@@ -209,6 +218,7 @@ class FilesModel(
         when {
             place == Place.MyFiles -> refresh(current)
             place == Place.Offline -> readKept()
+            place == Place.Trash -> readTrash()
             else -> refreshList(place.list!!)
         }
     }
@@ -222,6 +232,7 @@ class FilesModel(
             rows.reload()
             homeLists[list]?.reload()
             rows.refreshing = false
+            if (list == FileList.RECENT) recent.tryEmit(Unit)
         }
     }
 
@@ -261,14 +272,50 @@ class FilesModel(
         }
     }
 
-    /** Opens a file: a PDF or a book as Hearth's web screen, anything else
-     *  from its copy on the device (fetched first when it has none). */
+    /** Opens a file: a PDF on the PDF screen, a book in the native
+     *  reader, an office or Typst document as Hearth's web screen,
+     *  anything else from its copy on the device (fetched first when it
+     *  has none). */
     fun openFile(e: FileEntry) {
         when (WebKind.of(e)) {
-            WebKind.Office -> opening.tryEmit(Opening.Web("/office/${e.id}", e.name))
-            WebKind.Pdf -> opening.tryEmit(Opening.Web("/pdf/${e.id}", e.name))
-            WebKind.Book -> opening.tryEmit(Opening.Web("/reader/${e.id}", e.name))
-            null -> fetch(e) { Opening.View(e, it) }
+            WebKind.Pdf -> opening.tryEmit(Opening.Pdf(e))
+            WebKind.Book -> opening.tryEmit(Opening.Book(e))
+            WebKind.Office, WebKind.Typst -> WebKind.path(e)?.let { opening.tryEmit(Opening.Web(it, e.name)) }
+            null -> when {
+                Opening.isSvg(e) -> fetch(e) { Opening.Svg(e, it) }
+                Opening.isText(e) -> fetch(e) { Opening.Text(e, it) }
+                else -> fetch(e) { Opening.View(e, it) }
+            }
+        }
+    }
+
+    /** Opens a document just made (New, Open in Hearth): as openFile, a
+     *  Typst one in its editor rather than on its pages. */
+    fun openMade(e: FileEntry) {
+        val web = WebKind.madePath(e) ?: return openFile(e)
+        opening.tryEmit(Opening.Web(web, e.name))
+    }
+
+    /**
+     * Opens the file at [path] from outside its list (a launcher's
+     * shortcut to a recent file): its row on the device, read from Hearth
+     * with its folder first when the device never listed that folder. A
+     * path with no file there says [notFound].
+     */
+    fun openFileAt(path: String, notFound: String) {
+        viewModelScope.launch {
+            var missing = false
+            val e = call {
+                withContext(Dispatchers.Default) {
+                    val parent = parentOf(path)
+                    if (!reader.listed(parent)) core.refreshFolder(parent)
+                    core.fileEntry(path).also { missing = it == null }
+                }
+            }
+            when {
+                e != null && !e.isDir -> openFile(e)
+                missing -> problems.tryEmit(notFound)
+            }
         }
     }
 
@@ -288,14 +335,62 @@ class FilesModel(
 
     fun moveInto(e: FileEntry, dir: String) = act { core.moveInto(e.path, dir) }
 
+    /** Copies [e] into [dir] on Hearth (beside itself: "<name> copy"). */
+    fun copyInto(e: FileEntry, dir: String) = act { core.copyInto(e.path, dir) }
+
+    /** Hearth's trash as last read (the Trash place); null until the
+     *  first answer. Nothing of it is kept on the device. */
+    var trash by mutableStateOf<List<TrashEntry>?>(null)
+        private set
+
+    /** The trash is being read. */
+    var trashRefreshing by mutableStateOf(false)
+        private set
+
+    private fun readTrash() {
+        if (trashRefreshing) return
+        trashRefreshing = true
+        viewModelScope.launch {
+            call { withContext(Dispatchers.Default) { core.trashItems() } }?.let { trash = it }
+            trashRefreshing = false
+        }
+    }
+
+    /** One change to the trash, then the trash read again. */
+    private fun inTrash(change: suspend () -> Unit) {
+        viewModelScope.launch {
+            call { withContext(Dispatchers.Default) { change() } }
+            readTrash()
+        }
+    }
+
+    /** Puts [t] back where it was. */
+    fun restore(t: TrashEntry) = inTrash { core.trashRestore(t.id) }
+
+    /** Deletes [t] for good. */
+    fun deleteForever(t: TrashEntry) = inTrash { core.trashDelete(t.id) }
+
+    /** Deletes everything in the trash for good. */
+    fun emptyTrash() = inTrash { core.trashEmpty() }
+
     fun delete(e: FileEntry) = act {
         core.delete(e.path)
         if (selected?.path == e.path) selected = null
     }
 
-    fun favourite(e: FileEntry, on: Boolean) = act {
-        core.setFavourite(e.path, on)
-        if (selected?.path == e.path) selected = e.copy(favourite = on)
+    fun favourite(e: FileEntry, on: Boolean) {
+        viewModelScope.launch {
+            call { withContext(Dispatchers.Default) { core.setFavourite(e.path, on) } } ?: return@launch
+            if (selected?.path == e.path) selected = e.copy(favourite = on)
+            // Favourites (the place, and Home's list) shows it at once:
+            // the device's list is read again (one unmarked is gone from
+            // it), then Hearth's (one marked is in it). Unmarked from
+            // within Favourites, the row used to stay until the place was
+            // opened again.
+            lists[FileList.FAVOURITES]?.reload()
+            homeLists[FileList.FAVOURITES]?.reload()
+            refreshList(FileList.FAVOURITES)
+        }
     }
 
     /** Keeps [e] offline (or lets it go); the fetching runs in the background. */
@@ -321,6 +416,32 @@ class FilesModel(
     fun upload(uris: List<android.net.Uri>, into: String = current) {
         val dir = into
         viewModelScope.launch { call { withContext(Dispatchers.IO) { platform.upload(uris, dir) } } }
+    }
+
+    /** New text file: an empty "Text.txt" (the web's name; "Text (2).txt"
+     *  when taken, Hearth's rule) made in [into] on Hearth now, then open
+     *  in the text editor. */
+    fun newTextFile(into: String = current) {
+        viewModelScope.launch {
+            val made = call {
+                withContext(Dispatchers.IO) {
+                    val staged = com.danvics.hearth.transfers.Uploads.stage(core, NEW_TEXT)
+                    staged.writeBytes(ByteArray(0))
+                    core.officeImport(staged.path, into, NEW_TEXT)
+                }
+            } ?: return@launch
+            fetch(made) { Opening.Text(made, it, editing = true) }
+        }
+    }
+
+    /** The text editor's words saved as an edit of [e] (sent in the
+     *  background, as every edit is). */
+    fun saveText(e: FileEntry, text: String) = act {
+        withContext(Dispatchers.IO) {
+            val draft = com.danvics.hearth.transfers.Uploads.stage(core, e.name)
+            draft.writeText(text)
+            platform.saveEdit(e.path, draft)
+        }
     }
 
     /** Uploads a file already in staging (the camera's picture). */
@@ -392,10 +513,13 @@ class FilesModel(
 
     /**
      * Goes to [path] (an opened link): its folders from the root down, as
-     * if each were tapped, so back leads up through them. A file is shown
-     * selected in its folder. Whether the last part is a folder or a file
-     * is read from its folder's cache, or, when that folder was never
-     * listed here, from Hearth's listing of it first.
+     * if each were tapped, so back leads up through them. A file opens
+     * over its folder as a tap on its row opens it (in its viewer: the PDF
+     * screen, Office, the reader, Android's viewer), as Hearth's web opens
+     * a link to a file; a Copilot card's Open is such a link. Whether the
+     * last part is a folder or a file is read from its folder's cache,
+     * or, when that folder was never listed here or lacks it, from
+     * Hearth's listing of it first.
      */
     fun openPath(path: String) {
         val parent = parentOf(path)
@@ -404,8 +528,10 @@ class FilesModel(
         selected = null
         if (path == ROOT) return
         // The store itself, not the folder's drawn rows: those reload only
-        // when the core's change report has come through.
-        if (reader.listed(parent)) {
+        // when the core's change report has come through. A path the
+        // listed folder lacks may be new there (a file the Copilot just
+        // wrote): the folder is read again first.
+        if (reader.listed(parent) && find(parent, path) != null) {
             land(path, parent)
             return
         }
@@ -413,18 +539,18 @@ class FilesModel(
             try {
                 withContext(Dispatchers.Default) { core.refreshFolder(parent) }
             } catch (e: CoreException) {
-                Log.w(TAG, "open $path", e)
+                Log.w(TAG, "open", e)
             }
             // Still where the link put the person (nothing tapped since).
             if (current == parent && selected == null) land(path, parent)
         }
     }
 
-    /** The link's last step: into the folder, or the file selected. A
+    /** The link's last step: into the folder, or the file opened. A
      *  path its folder does not have leaves the folder shown. */
     private fun land(path: String, parent: String) {
         val e = find(parent, path) ?: return
-        if (e.isDir) stack.add(e.path) else selected = e
+        if (e.isDir) stack.add(e.path) else openFile(e)
     }
 
     /** [path]'s row in [parent]'s cache, read a page at a time. */
@@ -472,7 +598,7 @@ class FilesModel(
             } catch (e: CoreException.SignedOut) {
                 // The core told the session; sign-in follows.
             } catch (e: CoreException) {
-                Log.w(TAG, "refresh $path", e)
+                Log.w(TAG, "refresh", e)
                 problems.tryEmit(e.words())
             } finally {
                 rows.refreshing = false
@@ -484,6 +610,8 @@ class FilesModel(
         /** The person's top folder. */
         const val ROOT = "/"
         private const val FIND_PAGE = 500
+        /** A new text file's name, as the web's New text file names one. */
+        const val NEW_TEXT = "Text.txt"
 
         /** The folder holding [path] ("/" for the root's children). */
         fun parentOf(path: String): String = path.substringBeforeLast('/', "").ifEmpty { ROOT }

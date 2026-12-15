@@ -4,6 +4,7 @@
 // tests fake; the system's call screen (CallKit) is the app's too.
 
 import Foundation
+import HearthCore
 import HearthKit
 import Observation
 
@@ -20,8 +21,30 @@ public protocol CallMedia: AnyObject {
     func switchCamera() async
     /// The media key turned (someone left).
     func setKey(_ key: [UInt8], index: UInt32)
+    /// The bytes the call received so far (the others' media and the
+    /// server's reports on what this device sends), nil while nothing is
+    /// expected: ``StallWatch``.
+    func receivedBytes() async -> UInt64?
     /// Told when the other side's presence changes, or the room is lost.
     var changed: (@MainActor (CallMediaChange) -> Void)? { get set }
+    /// Moves to another of the call's LiveKit rooms (a breakout room, or
+    /// back to the main room): a new connection with the same key, the
+    /// microphone and camera as they are.
+    func move(url: String, token: String) async throws
+    /// Sends a packet to the room on a data channel topic.
+    func send(_ data: [UInt8], topic: String) async
+    /// Told of each data packet from the room: its topic, its bytes, and
+    /// whether someone in the room sent it (false: Hearth itself, or a
+    /// host's hidden broadcast relay).
+    var received: (@MainActor (_ topic: String, _ data: [UInt8], _ fromSomeone: Bool) -> Void)? { get set }
+}
+
+/// The data channel topics of a call (Hearth's call/breakouts.ts and
+/// board.ts): the breakout plan changed, a host's broadcast, the board.
+public enum CallTopic {
+    public static let breakouts = "hearth.breakouts"
+    public static let say = "hearth.say"
+    public static let board = "hearth.board"
 }
 
 /// What LiveKit's room reports.
@@ -30,6 +53,10 @@ public enum CallMediaChange: Sendable, Equatable {
     case remote(present: Bool, video: Bool)
     /// The connection is gone and will not come back.
     case disconnected
+    /// LiveKit is mending the connection (true) or mended it (false).
+    case reconnecting(Bool)
+    /// Everyone else, in LiveKit's order (a group call's grid).
+    case people([CallPerson])
 }
 
 @MainActor
@@ -57,10 +84,58 @@ public final class CallModel {
     public private(set) var error: String?
     /// Hearth's id of the call, once started or joined.
     public private(set) var callId: Int64?
+    /// Said in place of the time: LiveKit mending the connection, or
+    /// nothing received for a few seconds (``StallWatch``).
+    public private(set) var reconnecting = false
+    /// Everyone else, in the grid's order (``CallGrid/arrange(previous:people:size:)``).
+    public private(set) var people: [CallPerson] = []
+    /// The breakout room this device is in (0: the main room), and when
+    /// the host's timer brings everyone back (Hearth's breakout rooms:
+    /// the web splits a call, the apps follow).
+    public private(set) var breakoutRoom: UInt32 = 0
+    public private(set) var breakoutEnds: Date?
+    /// The host's broadcasts heard in this call, newest last.
+    public private(set) var said: [String] = []
+    /// The whiteboard of the room this device is in (nil while nobody has
+    /// opened or drawn on it).
+    public private(set) var board: BoardScene?
+    /// Started here (not answered): the caller hears the ringback.
+    public private(set) var outgoing = false
+    /// The ring is over: answered, or unanswered for ``ringFor``.
+    public private(set) var ringOver = false
+    /// How long a call started here rings before it counts as unanswered
+    /// (the web's RING_FOR, as an incoming call's ring here).
+    @ObservationIgnored public var ringFor: Duration = .seconds(45)
+    /// A direct chat's call ends by itself when nobody answers within
+    /// ``ringFor``, as the web's; a group's stays open for whoever comes.
+    @ObservationIgnored public var endsUnanswered = false
+    /// A direct chat's call: hanging up ends it for both already, so End
+    /// for everyone is never offered.
+    @ObservationIgnored public var direct = false
+    /// End for everyone is offered: this person hosts a group's call
+    /// (Hearth's plan says so) and Hearth has not refused it.
+    public private(set) var mayEndForEveryone = false
+    /// Ended by this person's own press (hang up, End for everyone): the
+    /// screen closes at once; otherwise it says why for a moment first.
+    public private(set) var endedHere = false
+    @ObservationIgnored private var endRefused = false
+    @ObservationIgnored private var ringTimer: Task<Void, Never>?
+
+    /// The caller's ringback tone plays: a call started here, connected,
+    /// that nobody has joined yet and that has not rung out.
+    public var ringing: Bool { outgoing && phase == .calling && !ringOver }
 
     @ObservationIgnored private let talk: any TalkService
     @ObservationIgnored private let media: any CallMedia
     @ObservationIgnored private let now: () -> Date
+    @ObservationIgnored private var stall = StallWatch()
+    @ObservationIgnored private var stalled = false
+    @ObservationIgnored private var mending = false
+    @ObservationIgnored private var watching: Task<Void, Never>?
+    /// The room's board as its packets come (the core settles it).
+    @ObservationIgnored private var boardModel = CallBoard()
+    @ObservationIgnored private var following: Task<Void, Never>?
+    @ObservationIgnored private var timer: Task<Void, Never>?
 
     /// A call with `title`'s chat; `video` starts with the camera on (and
     /// the loudspeaker, as phones do for video).
@@ -74,10 +149,12 @@ public final class CallModel {
         camera = video
         speaker = video
         media.changed = { [weak self] change in self?.mediaChanged(change) }
+        media.received = { [weak self] topic, data, fromSomeone in self?.received(topic, data, fromSomeone: fromSomeone) }
     }
 
-    /// Starts a new call in the chat.
+    /// Starts a new call in the chat: it rings until someone joins.
     public func start() async {
+        outgoing = true
         await join { [talk, roomId, camera] in try await talk.startCall(roomId: roomId, video: camera) }
     }
 
@@ -94,7 +171,42 @@ public final class CallModel {
 
     public func hangUp() async {
         guard phase != .ended else { return }
-        phase = .ended
+        // Hearth is told first, its answer waited for (up to two seconds,
+        // as the web's Hang up): a direct chat's call is over for both at
+        // once, and the other side hears that before LiveKit's word that
+        // this phone went (told but not waited for, LiveKit's word still
+        // came first). The phase ends before: LiveKit's own report of the
+        // room going, or Hearth's word of the call's end, is then not taken
+        // for a lost connection, whose path forgot the call in the core so
+        // the hang-up never reached Hearth (Maintainer's call of 2026-12-13).
+        endedHere = true
+        stopWatching()
+        if let callId { await talk.hangUpCall(callId: callId) }
+        await media.leave()
+    }
+
+    /// A host's End for everyone (Hearth's talk-call-end): the call is
+    /// over for all in it, every breakout room too, and Hearth tells them.
+    /// A refusal (403) takes the button away; a failure leaves the call on.
+    public func endForEveryone() async {
+        guard let callId, phase != .ended, let ended = try? await talk.endCall(roomId: roomId, callId: callId) else { return }
+        guard ended else {
+            endRefused = true
+            mayEndForEveryone = false
+            return
+        }
+        guard phase != .ended else { return }
+        endedHere = true
+        stopWatching()
+        await media.leave()
+        talk.leftCall(callId: callId)
+    }
+
+    /// The call ended for everyone (Hearth said so): out of it here, with
+    /// nothing to tell Hearth.
+    private func ended() async {
+        guard phase != .ended else { return }
+        stopWatching()
         await media.leave()
         if let callId { talk.leftCall(callId: callId) }
     }
@@ -127,7 +239,7 @@ public final class CallModel {
     /// Talk's call_changed: the call ended for everyone.
     public func callChanged(callId: Int64, active: Bool) async {
         guard callId == self.callId, !active else { return }
-        await hangUp()
+        await ended()
     }
 
     /// The time since the other side joined ("12:48"), or nil before.
@@ -144,10 +256,84 @@ public final class CallModel {
             try await media.connect(join, microphone: !muted, camera: camera)
             media.setSpeaker(speaker)
             if phase == .connecting { phase = .calling }
+            if outgoing && !ringOver { ringOut() }
+            watching = Task { [weak self] in
+                while !Task.isCancelled {
+                    do {
+                        guard let model = self else { return }
+                        await model.checkMedia()
+                    }
+                    try? await Task.sleep(for: StallWatch.poll)
+                }
+            }
+            await media.send([UInt8](boardAsk()), topic: CallTopic.board)
+            await refollow().value
         } catch {
             self.error = CoreErrors.message(error)
             phase = .ended
         }
+    }
+
+    /// A packet from the room's data channel.
+    private func received(_ topic: String, _ data: [UInt8], fromSomeone: Bool) {
+        switch topic {
+        case CallTopic.breakouts:
+            refollow()
+        case CallTopic.board:
+            if boardModel.take(data: Data(data)) { board = boardModel.scene() }
+        case CallTopic.say:
+            // Only a host's relay (never someone in the room) broadcasts.
+            if !fromSomeone, let text = breakoutSaid(data: Data(data)) { said = Array((said + [text]).suffix(5)) }
+        default:
+            break
+        }
+    }
+
+    /// Reads the plan and moves into the room Hearth places this person
+    /// in (back to the main room once closed); a new room's board starts
+    /// empty and is asked of the room. At the timer's end the plan is read
+    /// again (Hearth closes the rooms then).
+    public func followBreakouts() async {
+        guard let callId, phase != .ended, let plan = try? await talk.breakouts(roomId: roomId, callId: callId) else { return }
+        breakoutEnds = plan.open ? plan.endsAt : nil
+        mayEndForEveryone = plan.host && !direct && !endRefused
+        timer?.cancel()
+        if let ends = breakoutEnds {
+            let wait = max(0, ends.timeIntervalSince(now())) + 0.5
+            timer = Task { [weak self] in
+                try? await Task.sleep(for: .seconds(wait))
+                if !Task.isCancelled { self?.refollow() }
+            }
+        }
+        let target = plan.open ? plan.room : 0
+        guard target != breakoutRoom,
+              let ticket = try? await talk.breakoutJoin(roomId: roomId, callId: callId, room: target) else { return }
+        do {
+            try await media.move(url: ticket.url, token: ticket.token)
+        } catch {
+            return
+        }
+        breakoutRoom = target
+        boardModel = CallBoard()
+        board = nil
+        await media.send([UInt8](boardAsk()), topic: CallTopic.board)
+    }
+
+    /// Follows the plan again after any reading under way, so two moves
+    /// never overlap.
+    @discardableResult private func refollow() -> Task<Void, Never> {
+        let before = following
+        let next = Task { [weak self] in
+            await before?.value
+            await self?.followBreakouts()
+        }
+        following = next
+        return next
+    }
+
+    /// Takes a broadcast off the screen.
+    public func dismissSaid() {
+        said = []
     }
 
     private func mediaChanged(_ change: CallMediaChange) {
@@ -155,9 +341,66 @@ public final class CallModel {
         case .remote(let present, let video):
             remoteVideo = present && video
             if present, case .active = phase { return }
-            if present { phase = .active(since: now()) } else if case .active = phase { phase = .calling }
+            if present {
+                phase = .active(since: now())
+                // Answered: the ring is over, even if they leave again.
+                ringOver = true
+                ringTimer?.cancel()
+            } else if case .active = phase {
+                phase = .calling
+            }
         case .disconnected:
-            phase = .ended
+            // Lost, not hung up: the call may go on for the others or on
+            // the person's other device, so Hearth is told nothing. Not
+            // after a hang-up or the call's end (the room's own leaving).
+            guard phase != .ended else { return }
+            stopWatching()
+            if let callId { talk.leftCall(callId: callId) }
+        case .reconnecting(let on):
+            mending = on
+            say()
+        case .people(let list):
+            people = CallGrid.arrange(previous: people.map(\.id), people: list)
         }
+    }
+
+    /// One sample of what the call received (``StallWatch``); the loop
+    /// started at connecting calls it every ``StallWatch/poll``.
+    public func checkMedia() async {
+        guard phase != .ended else { return }
+        let bytes = await media.receivedBytes()
+        stalled = stall.sample(bytes, at: now())
+        say()
+    }
+
+    private func say() {
+        let on = phase != .ended && (mending || stalled)
+        if reconnecting != on { reconnecting = on }
+    }
+
+    /// The ring's own end: after ``ringFor`` with nobody in, the tone
+    /// stops, and a direct chat's call ends ("No answer").
+    private func ringOut() {
+        ringTimer?.cancel()
+        ringTimer = Task { [weak self, ringFor] in
+            try? await Task.sleep(for: ringFor)
+            guard !Task.isCancelled, let self, self.phase == .calling, !self.ringOver else { return }
+            self.ringOver = true
+            if self.endsUnanswered {
+                self.error = "No answer"
+                await self.hangUp()
+            }
+        }
+    }
+
+    /// The call is over here: no more sampling, nothing said, no breakout
+    /// timer.
+    private func stopWatching() {
+        watching?.cancel()
+        watching = nil
+        timer?.cancel()
+        ringTimer?.cancel()
+        phase = .ended
+        reconnecting = false
     }
 }

@@ -100,6 +100,14 @@ impl Store {
             .optional()?)
     }
 
+    /// The names of the cached folder's entries.
+    pub fn names_in(&self, parent: &str) -> Result<Vec<String>, Error> {
+        let conn = self.conn();
+        let mut st = conn.prepare_cached("SELECT name FROM entries WHERE parent = ?1")?;
+        let names = st.query_map([parent], |r| r.get(0))?.collect::<Result<Vec<String>, _>>()?;
+        Ok(names)
+    }
+
     /// How many entries the cached folder has.
     pub fn count(&self, parent: &str) -> Result<u64, Error> {
         let conn = self.conn();
@@ -255,6 +263,14 @@ impl Store {
             params![path, on, seq],
         )?;
         tx.execute("UPDATE list_rows SET favourite = ?2 WHERE path = ?1", params![path, on])?;
+        // Unmarked, it is no favourite at once: the Favourites list kept
+        // on the device loses its row here, not at the next reading from
+        // Hearth (it stayed listed in Favourites after being unmarked
+        // there). One marked is added when the list is read again: a row
+        // needs what only Hearth's list says.
+        if !on {
+            tx.execute("DELETE FROM list_rows WHERE list = 'favourites' AND path = ?1", params![path])?;
+        }
         tx.commit()?;
         Ok(n > 0)
     }

@@ -1,53 +1,21 @@
 package com.danvics.hearth.talk.platform
 
-import android.Manifest
-import android.content.ContentUris
 import android.content.Context
-import android.content.pm.PackageManager
 import android.graphics.BitmapFactory
 import android.net.Uri
-import android.os.Build
-import android.provider.MediaStore
 import android.provider.OpenableColumns
-import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import com.danvics.hearth.talk.chat.PickedFile
 import java.io.File
 
 /**
- * The device's photos and files, for the attach sheet: the newest photos
- * (MediaStore, when the person let the app see them; Android 14's
- * "selected photos" too), and a chosen item copied into the app's cache
+ * The attach sheet's items as the core sends them: a camera shot's
+ * target, and a photo or file the system's pickers handed over (the
+ * photo picker, PickVisualMedia, needs no photo permission, so Talk holds
+ * none and never lists the device's photos) copied into the app's cache
  * and measured, which is what the core seals and sends.
  */
 object Media {
-    /** How many photos the strip shows. */
-    private const val RECENT = 24
-
-    /** The permission that lets the app list photos on this Android. */
-    val photosPermission: Array<String> = when {
-        Build.VERSION.SDK_INT >= 34 -> arrayOf(Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED)
-        Build.VERSION.SDK_INT >= 33 -> arrayOf(Manifest.permission.READ_MEDIA_IMAGES)
-        else -> arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
-    }
-
-    /** Whether the app may list some photos. */
-    fun maySeePhotos(context: Context): Boolean = photosPermission.any {
-        ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED
-    }
-
-    /** The newest photos as content URIs, newest first; none without permission. */
-    fun recent(context: Context): List<String> {
-        if (!maySeePhotos(context)) return emptyList()
-        val uri = MediaStore.Images.Media.EXTERNAL_CONTENT_URI
-        val out = ArrayList<String>(RECENT)
-        context.contentResolver.query(
-            uri, arrayOf(MediaStore.Images.Media._ID), null, null, "${MediaStore.Images.Media.DATE_ADDED} DESC",
-        )?.use { c ->
-            while (c.moveToNext() && out.size < RECENT) out += ContentUris.withAppendedId(uri, c.getLong(0)).toString()
-        }
-        return out
-    }
 
     /** A camera shot's file and the URI the camera writes it through. */
     fun cameraTarget(context: Context): Pair<File, Uri> {

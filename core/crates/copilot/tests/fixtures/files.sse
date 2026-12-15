@@ -1,0 +1,112 @@
+data: {"type":"chat","chat":{"id":994,"title":"When should the tomatoes go in, according to my garden plan ...","pinned":false,"archived":false,"leaf":1021,"createdAt":"2026-12-04T04:48:32.306431Z","updatedAt":"2026-12-04T04:48:32.306431Z"}}
+
+data: {"type":"run","run":{"id":1021,"prompt":3595,"model":"standard","state":"running","steps":0,"tokensIn":0,"tokensOut":0,"createdAt":"2026-12-04T04:48:32.291458605Z"}}
+
+data: {"type":"reasoning","text":"The"}
+
+data: {"type":"reasoning","text":" person"}
+
+data: {"type":"reasoning","text":" asks"}
+
+data: {"type":"reasoning","text":" about"}
+
+data: {"type":"reasoning","text":" their"}
+
+data: {"type":"reasoning","text":" garden"}
+
+data: {"type":"reasoning","text":" plan"}
+
+data: {"type":"reasoning","text":" file"}
+
+data: {"type":"reasoning","text":"."}
+
+data: {"type":"reasoning","text":" Search"}
+
+data: {"type":"reasoning","text":" files"}
+
+data: {"type":"reasoning","text":"."}
+
+data: {"type":"step","step":{"id":"call_fixture_0003","tool":"search_files","label":"Searching files for garden plan","state":"running","did":"searched files"}}
+
+data: {"type":"source","source":{"n":1,"kind":"file","title":"Garden plan.txt","link":"/files/all/Garden%20plan.txt","detail":"110 bytes","show":"/files/id/4294983236"}}
+
+data: {"type":"step","step":{"id":"call_fixture_0003","tool":"search_files","label":"Searching files for garden plan","state":"done","note":"1 found","did":"searched files"}}
+
+data: {"type":"step","step":{"id":"call_fixture_0001","tool":"read_file","label":"Reading Garden plan.txt","state":"running","did":"read a file","dids":"read # files"}}
+
+data: {"type":"step","step":{"id":"call_fixture_0001","tool":"read_file","label":"Reading Garden plan.txt","state":"done","did":"read a file","dids":"read # files"}}
+
+data: {"type":"text","text":"From"}
+
+data: {"type":"text","text":" your"}
+
+data: {"type":"text","text":" garden"}
+
+data: {"type":"text","text":" plan"}
+
+data: {"type":"text","text":" ["}
+
+data: {"type":"text","text":"1"}
+
+data: {"type":"text","text":"]:\n\n"}
+
+data: {"type":"text","text":"-"}
+
+data: {"type":"text","text":" **"}
+
+data: {"type":"text","text":"Tom"}
+
+data: {"type":"text","text":"atoes"}
+
+data: {"type":"text","text":":**"}
+
+data: {"type":"text","text":" south"}
+
+data: {"type":"text","text":" bed"}
+
+data: {"type":"text","text":","}
+
+data: {"type":"text","text":" in"}
+
+data: {"type":"text","text":" **"}
+
+data: {"type":"text","text":"April"}
+
+data: {"type":"text","text":"**\n"}
+
+data: {"type":"text","text":"-"}
+
+data: {"type":"text","text":" ("}
+
+data: {"type":"text","text":"Also"}
+
+data: {"type":"text","text":" noted"}
+
+data: {"type":"text","text":":"}
+
+data: {"type":"text","text":" beans"}
+
+data: {"type":"text","text":" along"}
+
+data: {"type":"text","text":" the"}
+
+data: {"type":"text","text":" fence"}
+
+data: {"type":"text","text":" in"}
+
+data: {"type":"text","text":" May"}
+
+data: {"type":"text","text":";"}
+
+data: {"type":"text","text":" water"}
+
+data: {"type":"text","text":" every"}
+
+data: {"type":"text","text":" second"}
+
+data: {"type":"text","text":" morning"}
+
+data: {"type":"text","text":".)"}
+
+data: {"type":"done","run":{"id":1021,"prompt":3595,"model":"standard","state":"done","firstMs":616,"tookMs":2415,"steps":3,"tokensIn":11278,"tokensOut":131,"cost":0.0035405999999999997},"firstMs":616}
+

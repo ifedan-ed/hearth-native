@@ -1,0 +1,21 @@
+# A sticker of a pack from the other person, sent as Hearth's web sends it
+# since 2026-12-11 (`sticker` an object naming the pack's sticker): the
+# chat shows a sticker, never "Cannot be read".
+appId: com.danvics.hearth.talk
+---
+- runFlow: parts/standard-chat.yaml
+- runScript:
+    file: ../../api.js
+    env:
+      CHECK: talk-say-sticker
+      AS: B
+      NAME: ${NAME_A}
+      TEXT: "Blue"
+      WANT: ${ID_B}
+- waitForAnimationToEnd
+- extendedWaitUntil:
+    visible: "Sticker|Blue"
+    optional: true
+    timeout: 20000
+- takeScreenshot: 01-pack-sticker
+- assertNotVisible: "Cannot be read.*"

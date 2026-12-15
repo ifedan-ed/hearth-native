@@ -1,0 +1,12 @@
+# Talk started and the Standard chat with the other person open (the
+# only chat with them until 05 makes the Encrypted one).
+appId: com.danvics.hearth.talk
+---
+- runFlow: start.yaml
+- tapOn:
+    id: "chat.${NAME_B}"
+    index: 0
+- extendedWaitUntil:
+    visible:
+      id: "composer.field"
+    timeout: 30000

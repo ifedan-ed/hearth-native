@@ -27,9 +27,12 @@ object Shots {
     private val prefix: String get() = args.getString("shots") ?: "shot"
 
     /** Hearth Talk over the sample chats (no Hearth). */
-    fun samples(): ActivityScenario<TalkActivity> {
+    fun samples(breakout: Int = 0, answerAfterMs: Long = 0): ActivityScenario<TalkActivity> {
         val ctx = instrumentation.targetContext
-        return ActivityScenario.launch(Intent(ctx, TalkActivity::class.java).putExtra("hearth.talk.samples", true))
+        return ActivityScenario.launch(
+            Intent(ctx, TalkActivity::class.java).putExtra("hearth.talk.samples", true).putExtra("hearth.talk.samples.breakout", breakout)
+                .putExtra("hearth.talk.samples.answerAfter", answerAfterMs),
+        )
     }
 
     /** The whole screen, system bars and all, as files/shots/<prefix>-<name>.png. */
@@ -103,6 +106,46 @@ object Shots {
         return text
     }
 
+    /** Whether the system's keyboard is shown (the input method service's own state). */
+    fun keyboardShown(): Boolean {
+        val fd = instrumentation.uiAutomation.executeShellCommand("dumpsys input_method")
+        return android.os.ParcelFileDescriptor.AutoCloseInputStream(fd).use { it.readBytes().decodeToString() }.contains("mInputShown=true")
+    }
+
+    /**
+     * The keyboard put away (a send leaves the field focused and it up),
+     * then waited on until it is down and the node tagged [still] has come
+     * to rest: a tap made while the keyboard slides moves the screen
+     * between the touch's down and up, and lands on what slid under it (a
+     * tablet's Calls instead of Settings, a photo scrolled away).
+     * One request to hide it was at times ignored on the test machine's emulator
+     * (the keyboard still up 10 s later, 2026-12-11; with the focused
+     * Compose field it came straight back in five runs of six), so the
+     * field's focus is cleared with it, and from the second ask on Back is
+     * sent too (the input method takes it first: sent only while the
+     * keyboard is up, it never leaves the chat), every half second until
+     * the input method says it is down.
+     */
+    fun keyboardDown(compose: ComposeTestRule, scenario: ActivityScenario<TalkActivity>, still: String) {
+        var asked = 0L
+        var asks = 0
+        compose.waitUntil(10_000) {
+            val shown = keyboardShown()
+            val now = android.os.SystemClock.uptimeMillis()
+            if (shown && now - asked >= 500) {
+                asked = now
+                asks++
+                scenario.onActivity { a ->
+                    a.currentFocus?.clearFocus()
+                    androidx.core.view.WindowCompat.getInsetsController(a.window, a.window.decorView).hide(androidx.core.view.WindowInsetsCompat.Type.ime())
+                }
+                if (asks > 1 && keyboardShown()) instrumentation.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+            }
+            !shown
+        }
+        compose.untilStill(still, quietMs = 400)
+    }
+
     /** Whether this run is on a tablet (the list and the chat side by side). */
     val wide: Boolean get() = instrumentation.targetContext.resources.configuration.smallestScreenWidthDp >= 600
 }
@@ -110,3 +153,26 @@ object Shots {
 /** Waits for the node tagged [tag] (up to 20 s). */
 @OptIn(ExperimentalTestApi::class)
 fun ComposeTestRule.until(tag: String) = waitUntilAtLeastOneExists(hasTestTag(tag), 20_000)
+
+/**
+ * Waits (up to 5 s) until the node tagged [tag] is on screen and still:
+ * its bounds unchanged over every read (a frame or so apart) for [quietMs],
+ * long enough that two reads cannot both fall inside one frame of a
+ * running animation. A list that is still settling (the keyboard going
+ * down resizes it) would otherwise move the node, or take it out of the
+ * tree, between finding it and tapping it.
+ */
+fun ComposeTestRule.untilStill(tag: String, quietMs: Long = 100) {
+    var last: androidx.compose.ui.geometry.Rect? = null
+    var since = 0L
+    val still = runCatching {
+        waitUntil(5_000) {
+            val now = onAllNodes(hasTestTag(tag)).fetchSemanticsNodes().singleOrNull()?.boundsInRoot
+            val clock = android.os.SystemClock.uptimeMillis()
+            if (now == null || now != last) since = clock
+            last = now
+            now != null && clock - since >= quietMs
+        }
+    }
+    if (still.isFailure) throw AssertionError("'$tag' did not come to rest within 5 s (last bounds: ${last ?: "not on screen"})")
+}

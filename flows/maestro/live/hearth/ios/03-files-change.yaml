@@ -1,0 +1,315 @@
+# Files changed from the phone, each change checked on Hearth: a new
+# folder, a rename, a move, a favourite, deletes; and a file made
+# elsewhere shows up.
+appId: com.danvics.hearth
+---
+- runFlow: parts/walk-folder.yaml
+
+# New folder.
+- tapOn:
+    id: "new.menu"
+- takeScreenshot: 01-new-menu
+- tapOn:
+    id: "new.folder"
+- extendedWaitUntil:
+    visible: "Create"
+    timeout: 10000
+- inputText: "Made here"
+- takeScreenshot: 02-new-folder
+- tapOn: "Create"
+- extendedWaitUntil:
+    visible:
+      id: "file.Made here"
+    timeout: 20000
+- runScript:
+    file: ../../api.js
+    env:
+      CHECK: file-exists
+      FILE: "/Walk/Made here"
+- takeScreenshot: 03-folder-made
+
+# Rename.
+- runFlow:
+    file: parts/find.yaml
+    env:
+      ID: "file.Renamable.txt"
+- longPressOn:
+    id: "file.Renamable.txt"
+- takeScreenshot: 04-item-menu
+- tapOn:
+    id: "action.rename"
+- extendedWaitUntil:
+    visible: "Cancel"
+    timeout: 10000
+- eraseText: 20
+- inputText: "Renamed.txt"
+- takeScreenshot: 05-rename
+- tapOn:
+    text: "Rename"
+    index: 1
+- extendedWaitUntil:
+    visible:
+      id: "file.Renamed.txt"
+    timeout: 20000
+- assertNotVisible:
+    id: "file.Renamable.txt"
+- runScript:
+    file: ../../api.js
+    env:
+      CHECK: file-exists
+      FILE: "/Walk/Renamed.txt"
+- runScript:
+    file: ../../api.js
+    env:
+      CHECK: file-gone
+      FILE: "/Walk/Renamable.txt"
+
+# Move into Target.
+- runFlow:
+    file: parts/find.yaml
+    env:
+      ID: "file.Movable.txt"
+- longPressOn:
+    id: "file.Movable.txt"
+- tapOn:
+    id: "action.move"
+# The picker opens in the item's own folder (Walk): its folders show.
+- extendedWaitUntil:
+    visible:
+      id: "move.Target"
+    timeout: 15000
+- takeScreenshot: 06-move-picker
+- tapOn:
+    id: "move.Target"
+- tapOn:
+    id: "move.here"
+- extendedWaitUntil:
+    notVisible:
+      id: "file.Movable.txt"
+    timeout: 20000
+- runScript:
+    file: ../../api.js
+    env:
+      CHECK: file-exists
+      FILE: "/Walk/Target/Movable.txt"
+- runScript:
+    file: ../../api.js
+    env:
+      CHECK: file-gone
+      FILE: "/Walk/Movable.txt"
+- runFlow:
+    file: parts/find.yaml
+    env:
+      ID: "file.Target"
+- tapOn:
+    id: "file.Target"
+- extendedWaitUntil:
+    visible:
+      id: "file.Movable.txt"
+    timeout: 20000
+- takeScreenshot: 07-moved
+- tapOn:
+    id: "BackButton"
+
+# Favourite, seen in Favourites, and undone.
+- runFlow:
+    file: parts/find.yaml
+    env:
+      ID: "file.Readme.txt"
+- longPressOn:
+    id: "file.Readme.txt"
+- tapOn:
+    id: "action.favourite"
+- runScript:
+    file: ../../api.js
+    env:
+      CHECK: file-favourite
+      FILE: "/Walk/Readme.txt"
+      WANT: "true"
+- takeScreenshot: 08-favourite
+- tapOn:
+    id: "BackButton"
+- tapOn:
+    id: "place.menu"
+- tapOn:
+    id: "place.chip.favourites"
+- extendedWaitUntil:
+    visible:
+      id: "file.Readme.txt"
+    timeout: 20000
+- takeScreenshot: 09-in-favourites
+- runFlow:
+    file: parts/find.yaml
+    env:
+      ID: "file.Readme.txt"
+- longPressOn:
+    id: "file.Readme.txt"
+- tapOn:
+    id: "action.favourite"
+- runScript:
+    file: ../../api.js
+    env:
+      CHECK: file-favourite
+      FILE: "/Walk/Readme.txt"
+      WANT: "false"
+- extendedWaitUntil:
+    notVisible:
+      id: "file.Readme.txt"
+    timeout: 20000
+- runFlow: parts/walk-folder.yaml
+
+# Delete a file and the folder made above.
+- runFlow:
+    file: parts/find.yaml
+    env:
+      ID: "file.Deletable.txt"
+- longPressOn:
+    id: "file.Deletable.txt"
+- tapOn:
+    id: "action.delete"
+- takeScreenshot: 10-delete-asks
+- tapOn:
+    id: "delete.confirm"
+- extendedWaitUntil:
+    notVisible:
+      id: "file.Deletable.txt"
+    timeout: 20000
+- runScript:
+    file: ../../api.js
+    env:
+      CHECK: file-gone
+      FILE: "/Walk/Deletable.txt"
+- runFlow:
+    file: parts/find.yaml
+    env:
+      ID: "file.Made here"
+- longPressOn:
+    id: "file.Made here"
+- tapOn:
+    id: "action.delete"
+- tapOn:
+    id: "delete.confirm"
+- extendedWaitUntil:
+    notVisible:
+      id: "file.Made here"
+    timeout: 20000
+- runScript:
+    file: ../../api.js
+    env:
+      CHECK: file-gone
+      FILE: "/Walk/Made here"
+- takeScreenshot: 11-deleted
+
+# A copy beside the original: the picker opens in the file's own folder
+# and Hearth names the copy.
+- runFlow:
+    file: parts/find.yaml
+    env:
+      ID: "file.Readme.txt"
+- longPressOn:
+    id: "file.Readme.txt"
+- tapOn:
+    id: "action.copy"
+- extendedWaitUntil:
+    visible:
+      id: "copy.here"
+    timeout: 15000
+# In Walk, where the file is: its folders show.
+- assertVisible:
+    id: "move.Target"
+- takeScreenshot: 11a-copy-picker
+- tapOn:
+    id: "copy.here"
+- runScript:
+    file: ../../api.js
+    env:
+      CHECK: file-exists
+      FILE: "/Walk/Readme copy.txt"
+- runFlow:
+    file: parts/find.yaml
+    env:
+      ID: "file.Readme copy.txt"
+- takeScreenshot: 11b-copied
+
+# The Trash: what was deleted above is there; one comes back where it
+# was, the other is deleted for good.
+- tapOn:
+    id: "BackButton"
+- tapOn:
+    id: "place.menu"
+- tapOn:
+    id: "place.chip.trash"
+- extendedWaitUntil:
+    visible:
+      id: "trash.row.Deletable.txt"
+    timeout: 30000
+- runScript:
+    file: ../../api.js
+    env:
+      CHECK: trash-has
+      NAME: "Made here"
+- takeScreenshot: 11c-trash
+- longPressOn:
+    id: "trash.row.Deletable.txt"
+- takeScreenshot: 11d-trash-menu
+- tapOn:
+    id: "trash.restore"
+- extendedWaitUntil:
+    notVisible:
+      id: "trash.row.Deletable.txt"
+    timeout: 20000
+- runScript:
+    file: ../../api.js
+    env:
+      CHECK: file-exists
+      FILE: "/Walk/Deletable.txt"
+- longPressOn:
+    id: "trash.row.Made here"
+- tapOn:
+    id: "trash.delete"
+- takeScreenshot: 11e-delete-forever-asks
+- tapOn:
+    id: "trash.delete.confirm"
+- extendedWaitUntil:
+    notVisible:
+      id: "trash.row.Made here"
+    timeout: 20000
+- runScript:
+    file: ../../api.js
+    env:
+      CHECK: trash-lacks
+      NAME: "Made here"
+- takeScreenshot: 11f-trash-after
+- tapOn:
+    id: "place.menu"
+- tapOn:
+    id: "place.chip.myFiles"
+- extendedWaitUntil:
+    visible:
+      id: "file.Walk"
+    timeout: 15000
+- tapOn:
+    id: "file.Walk"
+- runFlow:
+    file: parts/find.yaml
+    env:
+      ID: "file.Deletable.txt"
+- takeScreenshot: 11g-restored
+
+# A file made elsewhere (the web, another device) shows in the open folder.
+- runScript:
+    file: ../../api.js
+    env:
+      CHECK: file-make
+      FILE: "/Walk/From elsewhere.txt"
+      TEXT: "Made on Hearth while the phone had the folder open."
+# Hearth tells the app (its events); the row is then in the list.
+- extendedWaitUntil:
+    visible: "the event has had its time"
+    timeout: 8000
+    optional: true
+- runFlow:
+    file: parts/find.yaml
+    env:
+      ID: "file.From elsewhere.txt"
+- takeScreenshot: 12-made-elsewhere

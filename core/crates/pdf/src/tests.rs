@@ -81,6 +81,25 @@ fn search_hands_out_hits_in_page_order() {
 }
 
 #[test]
+fn a_hits_context_is_whole_words_of_its_own_line() {
+    // The line before "The harbour office lists ..." ends "Page 1, line 5.
+    // Notes on rope, sails and buoys."; forty characters back from the hit
+    // used to start mid-word in it ("e 5. Notes on rope, sails and buoys.").
+    let pdf = open(corpus::text(1));
+    let mut sink = Hits::default();
+    search(&pdf, "harbour office", &mut sink);
+    let hit = &sink.hits[0];
+    assert!(hit.context.starts_with("The harbour office lists wind"), "{}", hit.context);
+    // Cut on the right at a word's end, still on the hit's line.
+    let mut far = Hits::default();
+    search(&pdf, "The harbour", &mut far);
+    let c = &far.hits[0].context;
+    let line = corpus::LINE;
+    assert!(line.starts_with(c.as_str()), "{c}");
+    assert!(line[c.len()..].is_empty() || line[c.len()..].starts_with(' '), "cut mid-word: {c}");
+}
+
+#[test]
 fn search_stops_when_told() {
     let pdf = open(corpus::text(40));
     let mut sink = Hits { limit: Some(2), ..Hits::default() };
@@ -272,4 +291,175 @@ fn files_that_are_not_pdfs() {
     assert!(matches!(Pdf::from_bytes(b"hello".to_vec(), None, Clock::system()), Err(PdfError::Unreadable(_))));
     let missing = Pdf::open(std::path::Path::new("/nonexistent/x.pdf"), None);
     assert!(matches!(missing, Err(PdfError::Io(_))));
+}
+
+#[test]
+fn outline_flattened_with_places() {
+    let pdf = open(corpus::outlined());
+    let got: Vec<_> = pdf.outline().iter().map(|e| (e.title.as_str(), e.depth, e.page, e.top)).collect();
+    assert_eq!(
+        got,
+        vec![("Harbour", 0, Some(0), Some(92.0)), ("Tides", 1, Some(1), Some(392.0)), ("Charts", 0, None, None)]
+    );
+    assert!(open(corpus::text(1)).outline().is_empty());
+}
+
+#[test]
+fn links_with_their_places() {
+    let pdf = open(corpus::linked());
+    let one = pdf.links_on(0);
+    let got: Vec<_> = one.iter().map(|l| (l.rect, l.go.clone())).collect();
+    assert_eq!(
+        got,
+        vec![
+            ([72.0, 78.0, 300.0, 92.0], LinkGo::Page { page: 1, top: Some(92.0) }),
+            ([72.0, 98.0, 300.0, 112.0], LinkGo::Page { page: 1, top: Some(0.0) }),
+            ([72.0, 118.0, 300.0, 132.0], LinkGo::Web("https://example.com/hearth".into())),
+        ]
+    );
+    assert_eq!(pdf.links_on(1).len(), 1);
+    assert_eq!(pdf.links_on(1)[0].go, LinkGo::Page { page: 0, top: Some(0.0) });
+    assert!(pdf.links_on(2).is_empty());
+    assert!(open(corpus::text(1)).links_on(0).is_empty());
+}
+
+#[test]
+fn shapes_text_boxes_and_the_eraser() {
+    let mut pdf = open(corpus::text(1));
+    let style = CommentStyle::default();
+    pdf.add_shape(0, DrawnShape::Rectangle([100.0, 100.0, 200.0, 150.0]), style, "", "ada").unwrap();
+    pdf.add_shape(0, DrawnShape::Oval([300.0, 300.0, 350.0, 340.0]), style, "", "ada").unwrap();
+    pdf.add_shape(0, DrawnShape::Arrow { from: [50.0, 500.0], to: [150.0, 520.0] }, style, "", "ada").unwrap();
+    pdf.add_shape(0, DrawnShape::Line { from: [50.0, 600.0], to: [150.0, 600.0] }, style, "", "ada").unwrap();
+    pdf.add_text_box(0, [400.0, 100.0, 550.0, 130.0], "Low tide at six", None, style, "ada").unwrap();
+    // (Listed in the engine's order, which is not the order of adding.)
+    let kinds = |pdf: &Pdf| {
+        let mut k: Vec<_> = pdf.comments().iter().map(|c| c.kind.clone()).collect();
+        k.sort();
+        k
+    };
+    assert_eq!(kinds(&pdf), ["Circle", "FreeText", "Line", "Line", "Square"]);
+    // The box stays where it was drawn (view space in, view space out).
+    let square = pdf.comments().into_iter().find(|c| c.kind == "Square").unwrap();
+    assert!((square.rect[0] - 100.0).abs() < 2.0 && (square.rect[3] - 150.0).abs() < 2.0, "{:?}", square.rect);
+    // The eraser: the comment under the point, then deleted.
+    let hit = pdf.comment_at(0, [320.0, 320.0], 4.0).expect("the oval is under the point");
+    assert_eq!(hit.kind, "Circle");
+    assert!(pdf.comment_at(0, [10.0, 10.0], 4.0).is_none());
+    pdf.delete_comment(0, hit.index).unwrap();
+    assert_eq!(kinds(&pdf), ["FreeText", "Line", "Line", "Square"]);
+    assert!(matches!(pdf.add_text_box(0, [0.0, 0.0, 9.0, 9.0], " ", None, style, "a"), Err(PdfError::Invalid(_))));
+    // Saved and opened again, the comments are in the file.
+    let saved = pdf.save().unwrap();
+    assert_eq!(open(saved.bytes.to_vec()).comments().len(), 4);
+}
+
+#[test]
+fn undo_and_redo_until_saved() {
+    let mut pdf = open(corpus::form());
+    assert!(!pdf.can_undo() && !pdf.undo());
+    pdf.add_ink(0, &[vec![[10.0, 10.0], [20.0, 20.0]]], CommentStyle::default(), "", "ada").unwrap();
+    pdf.fill(&[("name".into(), FieldInput::Text("Ada".into()))]).unwrap();
+    assert!(pdf.is_modified() && pdf.can_undo());
+    assert!(pdf.undo());
+    assert_eq!(pdf.form_fields().iter().find(|f| f.name == "name").unwrap().value, Vec::<String>::new());
+    assert_eq!(pdf.comments().len(), 1);
+    assert!(pdf.undo());
+    assert!(pdf.comments().is_empty() && !pdf.is_modified() && pdf.can_redo());
+    assert!(pdf.redo());
+    assert_eq!(pdf.comments().len(), 1);
+    // A new edit ends what can be redone.
+    pdf.add_note(0, [72.0, 72.0], "Tide", None, "ada").unwrap();
+    assert!(!pdf.can_redo());
+    // A refused edit leaves no step behind.
+    let steps_before = pdf.can_undo();
+    assert!(pdf.fill(&[("nobody".into(), FieldInput::Check(true))]).is_err());
+    assert_eq!(pdf.can_undo(), steps_before);
+    pdf.save().unwrap();
+    assert!(!pdf.can_undo() && !pdf.can_redo());
+}
+
+#[test]
+fn the_sample_has_pages_an_outline_and_a_form() {
+    let pdf = open(corpus::sample());
+    assert_eq!(pdf.page_count(), 2);
+    assert_eq!(pdf.outline().len(), 3);
+    let names: Vec<_> = pdf.form_fields().into_iter().map(|f| f.name).collect();
+    assert_eq!(names, ["name", "agree", "size", "colour"]);
+}
+
+#[test]
+fn shown_bytes_carry_the_edits_without_saving() {
+    let bytes = corpus::text(1);
+    let mut pdf = open(bytes.clone());
+    assert_eq!(*pdf.shown_bytes().unwrap(), bytes, "nothing changed: the file as it is");
+    pdf.add_note(0, [72.0, 72.0], "Tide", None, "ada").unwrap();
+    let shown = pdf.shown_bytes().unwrap();
+    assert!(shown.starts_with(&bytes) && shown.len() > bytes.len());
+    assert_eq!(open(shown.to_vec()).comments().len(), 1);
+    // Still an edit to undo and to save.
+    assert!(pdf.can_undo() && pdf.is_modified());
+    assert!(pdf.undo());
+    assert_eq!(*pdf.shown_bytes().unwrap(), bytes);
+}
+
+#[test]
+fn a_locked_form_is_filled_and_signed_in_its_fields_only() {
+    let locked = Allows { fill: true, annotate: true, modify: false };
+    let mut pdf = open(corpus::locked_form());
+    assert_eq!(pdf.allows(), locked);
+
+    // Its one signature field, found under a tap and near it.
+    let fields = pdf.signature_fields();
+    assert_eq!(fields.len(), 1, "{fields:?}");
+    let field = &fields[0];
+    assert_eq!((field.name.as_str(), field.page), ("signature", 0));
+    let r = field.rect;
+    assert!(r[1] < r[3] && r[3] > 600.0, "view space, near the foot of the page: {r:?}");
+    let middle = [(r[0] + r[2]) / 2.0, (r[1] + r[3]) / 2.0];
+    let near = |at: [f64; 2]| pdf.signature_field_near(0, at).map(|f| f.name);
+    assert_eq!(near(middle), Some("signature".into()));
+    assert_eq!(near([r[2] + FIELD_REACH - 1.0, middle[1]]), Some("signature".into()), "near enough");
+    assert_eq!(near([r[2] + FIELD_REACH + 1.0, middle[1]]), None, "too far");
+    assert_eq!(near([300.0, 100.0]), None, "the top of the page");
+    assert_eq!(pdf.signature_field_near(1, middle), None, "no such page");
+
+    // What its settings allow, said before any work.
+    assert_eq!(pdf.sign_refusal(true, SignKind::Picture), None);
+    let elsewhere = Some("This form only allows signing in its signature boxes");
+    assert_eq!(pdf.sign_refusal(false, SignKind::Picture), elsewhere);
+    assert_eq!(pdf.sign_refusal(false, SignKind::Certificate), elsewhere);
+    assert_eq!(pdf.sign_refusal(true, SignKind::Certificate), Some("This form's signature boxes take Picture only"));
+
+    // Filled and commented as it allows, saved as an update appended to
+    // it: still encrypted, with its flags and its key.
+    pdf.fill(&[("name".into(), FieldInput::Text("Ada Lovelace".into()))]).unwrap();
+    pdf.add_note(0, [72.0, 72.0], "Checked", None, "ada").unwrap();
+    let saved = pdf.save().unwrap();
+    assert!(saved.incremental, "appended to the file as it was");
+    assert!(saved.bytes.windows(8).any(|w| w == b"/P -1052"), "the flags are kept");
+    let again = open(saved.bytes.to_vec());
+    assert_eq!(again.allows(), locked);
+    assert_eq!(again.form_fields()[0].value, ["Ada Lovelace"]);
+    assert_eq!(again.comments().len(), 1);
+    assert_eq!(again.signature_fields().len(), 1, "still to sign");
+
+    // Its permissions password opens it with nothing restricted.
+    let owner = Pdf::from_bytes(saved.bytes.to_vec(), Some(corpus::LOCKED_OWNER), Clock::fixed(noon)).unwrap();
+    assert_eq!(owner.allows(), Allows::ALL);
+    assert_eq!(owner.sign_refusal(false, SignKind::Certificate), None);
+}
+
+#[test]
+fn a_form_without_security_is_signed_anywhere() {
+    let pdf = open(corpus::form());
+    assert_eq!(pdf.allows(), Allows::ALL);
+    assert!(pdf.signature_fields().is_empty());
+    assert_eq!(pdf.signature_field_near(0, [100.0, 100.0]), None);
+    for kind in [SignKind::Picture, SignKind::Certificate] {
+        assert_eq!(pdf.sign_refusal(false, kind), None);
+        assert_eq!(pdf.sign_refusal(true, kind), None);
+    }
+    // A signed signature field is no place to sign again.
+    assert!(open(corpus::signed()).signature_fields().is_empty());
 }

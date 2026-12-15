@@ -30,6 +30,9 @@ object OpenTasks {
     const val ID = "_id"
     const val SYNC_ID = "_sync_id"
     const val SYNC1 = "sync1"
+
+    /** The mark of a change being sent ([SENDING]). */
+    const val SYNC2 = "sync2"
     const val DIRTY = "_dirty"
     const val DELETED = "_deleted"
     const val ACCOUNT_NAME = "account_name"

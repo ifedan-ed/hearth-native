@@ -23,6 +23,8 @@ pub struct NoteBook {
     pub owner: String,
     /// The person may change it.
     pub can_edit: bool,
+    /// Hearth marks it as the notebook holding the default folder.
+    pub default: bool,
 }
 
 /// A section of a notebook.
@@ -36,6 +38,8 @@ pub struct NoteSection {
     pub name: String,
     /// Its colour.
     pub color: String,
+    /// Hearth marks it as the default folder, Notes.
+    pub default: bool,
 }
 
 /// A page as the lists show it.
@@ -107,7 +111,8 @@ pub struct NoteOut {
     pub n: i64,
     /// The page.
     pub page: String,
-    /// `create`, `change`, `delete`, `file`.
+    /// `change` and `delete` (a page's), `file` and `link` (a capture's
+    /// picture, recording or link, added to its page once on Hearth).
     pub kind: String,
     /// What it needs, as JSON (the core's).
     pub arg: String,
@@ -153,14 +158,15 @@ impl Store {
         tx.execute("DELETE FROM note_sections", [])?;
         for (pos, b) in books.iter().enumerate() {
             tx.execute(
-                "INSERT INTO note_books (id, name, color, path, shared, owner, can_edit, pos) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
-                params![b.id, b.name, b.color, b.path, b.shared, b.owner, b.can_edit, pos as i64],
+                "INSERT INTO note_books (id, name, color, path, shared, owner, can_edit, pos, is_default) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+                params![b.id, b.name, b.color, b.path, b.shared, b.owner, b.can_edit, pos as i64, b.default],
             )?;
         }
         for (pos, s) in sections.iter().enumerate() {
             tx.execute(
-                "INSERT INTO note_sections (id, book, name, color, pos) VALUES (?1, ?2, ?3, ?4, ?5)",
-                params![s.id, s.book, s.name, s.color, pos as i64],
+                "INSERT INTO note_sections (id, book, name, color, pos, is_default) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                params![s.id, s.book, s.name, s.color, pos as i64, s.default],
             )?;
         }
         tx.execute(
@@ -174,8 +180,9 @@ impl Store {
     /// The notebooks in Hearth's order.
     pub fn note_books(&self) -> Result<Vec<NoteBook>, Error> {
         let conn = self.conn();
-        let mut st =
-            conn.prepare_cached("SELECT id, name, color, path, shared, owner, can_edit FROM note_books ORDER BY pos")?;
+        let mut st = conn.prepare_cached(
+            "SELECT id, name, color, path, shared, owner, can_edit, is_default FROM note_books ORDER BY pos",
+        )?;
         let rows = st.query_map([], |r| {
             Ok(NoteBook {
                 id: r.get(0)?,
@@ -185,6 +192,7 @@ impl Store {
                 shared: r.get(4)?,
                 owner: r.get(5)?,
                 can_edit: r.get(6)?,
+                default: r.get(7)?,
             })
         })?;
         Ok(rows.collect::<Result<_, _>>()?)
@@ -193,9 +201,10 @@ impl Store {
     /// The sections, notebook by notebook, in Hearth's order.
     pub fn note_sections(&self) -> Result<Vec<NoteSection>, Error> {
         let conn = self.conn();
-        let mut st = conn.prepare_cached("SELECT id, book, name, color FROM note_sections ORDER BY pos")?;
-        let rows = st
-            .query_map([], |r| Ok(NoteSection { id: r.get(0)?, book: r.get(1)?, name: r.get(2)?, color: r.get(3)? }))?;
+        let mut st = conn.prepare_cached("SELECT id, book, name, color, is_default FROM note_sections ORDER BY pos")?;
+        let rows = st.query_map([], |r| {
+            Ok(NoteSection { id: r.get(0)?, book: r.get(1)?, name: r.get(2)?, color: r.get(3)?, default: r.get(4)? })
+        })?;
         Ok(rows.collect::<Result<_, _>>()?)
     }
 
@@ -281,6 +290,12 @@ impl Store {
         tx.execute("UPDATE note_outbox SET page = ?2 WHERE page = ?1", params![from, to])?;
         tx.commit()?;
         Ok(())
+    }
+
+    /// Pages of section `from` go into `to` (pages captured before the
+    /// inbox existed, once Hearth made it). Answers how many moved.
+    pub fn move_note_section_pages(&self, from: i64, to: i64) -> Result<usize, Error> {
+        Ok(self.conn().execute("UPDATE note_pages SET section = ?2 WHERE section = ?1", params![from, to])?)
     }
 
     /// An opened page's body.
@@ -373,6 +388,74 @@ impl Store {
     /// Hearth refused a queued change.
     pub fn refuse_note_out(&self, n: i64, error: &str) -> Result<(), Error> {
         self.conn().execute("UPDATE note_outbox SET refused = 1, error = ?2 WHERE n = ?1", params![n, error])?;
+        Ok(())
+    }
+
+    /// A placeholder id for a notebook or section made on the device until
+    /// Hearth makes it: negative (Hearth's are positive), below every
+    /// placeholder in use.
+    pub fn new_note_folder_id(&self) -> Result<i64, Error> {
+        Ok(self.conn().query_row(
+            "SELECT min(0, coalesce((SELECT min(id) FROM note_books), 0), coalesce((SELECT min(id) FROM note_sections), 0)) - 1",
+            [],
+            |r| r.get(0),
+        )?)
+    }
+
+    /// Hearth made notebooks or sections made on the device, in one
+    /// transaction (a crash leaves neither half): queued change `n` (the
+    /// making) goes; each placeholder in `made` (placeholder, Hearth's id)
+    /// becomes Hearth's id in the notebooks, the sections and the pages
+    /// in them; `book_path` keeps a made notebook's folder; and the queued
+    /// changes that named the placeholders are replaced by `rewritten`.
+    pub fn note_folders_made(
+        &self,
+        n: i64,
+        made: &[(i64, i64)],
+        book_path: Option<(i64, &str)>,
+        rewritten: &[NoteOut],
+    ) -> Result<(), Error> {
+        let mut conn = self.conn();
+        let tx = conn.transaction()?;
+        tx.execute("DELETE FROM note_outbox WHERE n = ?1", params![n])?;
+        for (from, to) in made {
+            tx.execute("UPDATE note_books SET id = ?2 WHERE id = ?1", params![from, to])?;
+            tx.execute("UPDATE note_sections SET id = ?2 WHERE id = ?1", params![from, to])?;
+            tx.execute("UPDATE note_sections SET book = ?2 WHERE book = ?1", params![from, to])?;
+            tx.execute("UPDATE note_pages SET section = ?2 WHERE section = ?1", params![from, to])?;
+        }
+        if let Some((id, path)) = book_path {
+            tx.execute("UPDATE note_books SET path = ?2 WHERE id = ?1", params![id, path])?;
+        }
+        for o in rewritten {
+            tx.execute("UPDATE note_outbox SET page = ?2, arg = ?3 WHERE n = ?1", params![o.n, o.page, o.arg])?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Moves every page of one section into another (a section Hearth
+    /// would not make gives its pages made meanwhile to another).
+    pub fn move_note_pages(&self, from: i64, to: i64) -> Result<(), Error> {
+        self.conn().execute("UPDATE note_pages SET section = ?2 WHERE section = ?1", params![from, to])?;
+        Ok(())
+    }
+
+    /// Removes the pages of the given sections from the device, with
+    /// their bodies, pins and words (the sections were deleted).
+    pub fn remove_note_pages_in(&self, sections: &[i64]) -> Result<(), Error> {
+        let mut conn = self.conn();
+        let tx = conn.transaction()?;
+        for s in sections {
+            for t in ["note_bodies", "note_pins", "note_words"] {
+                tx.execute(
+                    &format!("DELETE FROM {t} WHERE id IN (SELECT id FROM note_pages WHERE section = ?1)"),
+                    params![s],
+                )?;
+            }
+            tx.execute("DELETE FROM note_pages WHERE section = ?1", params![s])?;
+        }
+        tx.commit()?;
         Ok(())
     }
 

@@ -89,32 +89,3 @@ class InstallStatusReceiver : BroadcastReceiver() {
         }
     }
 }
-
-/**
- * Whether this install takes updates from Hearth (docs/decisions.md,
- * "In-app updates"): one explicit rule, the installer package name. An
- * app Google Play installed is updated by Play only (Play's policy, and
- * Play's own key); any other install (the APK from Hearth, adb) has the
- * updater.
- */
-object Distribution {
-    /** Google Play's installer package. */
-    const val PLAY = "com.android.vending"
-
-    /** Whether the updater is on for this install. */
-    fun updatesOn(context: Context): Boolean = updatesFor(installer(context))
-
-    /** The rule itself: on unless Play installed the app. */
-    fun updatesFor(installer: String?): Boolean = installer != PLAY
-
-    /** The package that installed this app (null for adb or unknown). */
-    private fun installer(context: Context): String? = try {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            context.packageManager.getInstallSourceInfo(context.packageName).installingPackageName
-        } else {
-            @Suppress("DEPRECATION") context.packageManager.getInstallerPackageName(context.packageName)
-        }
-    } catch (e: android.content.pm.PackageManager.NameNotFoundException) {
-        null
-    }
-}

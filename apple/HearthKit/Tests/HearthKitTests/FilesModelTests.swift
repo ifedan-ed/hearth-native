@@ -63,17 +63,39 @@ struct FilesModelTests {
         #expect(files.notice == "Taken already exists")
         #expect(await files.open(FileEntry(id: 7, path: "/b.epub", parent: "/", name: "b.epub", isDir: false, size: 1,
                                            mtimeMs: 0, etag: "", mime: "application/epub+zip", favourite: false,
-                                           shared: "", hasPreview: false, perms: 31, onDevice: .no)) == .web(path: "/reader/7", title: "b.epub"))
-        // Office documents open in Hearth Office, PDFs in the PDF app.
+                                           shared: "", hasPreview: false, perms: 31, onDevice: .no)) == .book(fileId: 7, title: "b.epub"))
+        // Office documents open in Hearth Office, PDFs on the PDF screen.
         #expect(await files.open(FileEntry(id: 8, path: "/r.docx", parent: "/", name: "r.docx", isDir: false, size: 1,
                                            mtimeMs: 0, etag: "", mime: "application/octet-stream", favourite: false,
                                            shared: "", hasPreview: false, perms: 31, onDevice: .no)) == .web(path: "/office/8", title: "r.docx"))
-        #expect(await files.open(FileEntry(id: 9, path: "/p.pdf", parent: "/", name: "p.pdf", isDir: false, size: 1,
-                                           mtimeMs: 0, etag: "", mime: "application/pdf", favourite: false,
-                                           shared: "", hasPreview: false, perms: 31, onDevice: .no)) == .web(path: "/pdf/9", title: "p.pdf"))
+        let pdf = FileEntry(id: 9, path: "/p.pdf", parent: "/", name: "p.pdf", isDir: false, size: 1,
+                            mtimeMs: 0, etag: "", mime: "application/pdf", favourite: false,
+                            shared: "", hasPreview: false, perms: 31, onDevice: .no)
+        #expect(await files.open(pdf) == .pdf(pdf))
         // Which rows the kept Office page readies the editor for.
         #expect(entry("/r.DOCX").isOffice && entry("/s.xlsx").isOffice)
         #expect(!entry("/p.pdf").isOffice && !entry("/Docs.docx", dir: true).isOffice)
+    }
+
+    /// Clear takes finished and failed transfers off the list (a failed
+    /// one given up), never one under way or a conflict; a swipe one.
+    @Test func finishedTransfersAreCleared() {
+        let core = FakeCore()
+        func info(_ id: Int64, _ state: TransferState) -> TransferInfo {
+            TransferInfo(id: id, kind: .upload, remote: "/\(id)", name: "\(id)", size: 1, done: 0, state: state, error: "", purpose: "")
+        }
+        core.transferList = [info(1, .done), info(2, .failed), info(3, .queued), info(4, .conflict), info(5, .done)]
+        let t = FilesModel(core: core, budgets: budgets()).transfers
+        #expect(t.finished.map(\.id) == [1, 2, 5])
+        t.clear(t.items[0])
+        #expect(t.items.map(\.id) == [2, 3, 4, 5])
+        t.clearFinished()
+        #expect(t.items.map(\.id) == [3, 4])
+        #expect(core.calls.contains("cancel 2") && !core.calls.contains("cancel 1"))
+        t.reload()
+        #expect(t.items.map(\.id) == [3, 4], "cleared ones stay off while the core still lists them")
+        t.clear(t.items[0])
+        #expect(t.items.count == 2, "one under way is not cleared")
     }
 
     @Test func transfersSayWhatHappened() {
@@ -86,8 +108,13 @@ struct FilesModelTests {
         let files = FilesModel(core: core, budgets: budgets())
         let t = files.transfers
         #expect(t.fraction(t.items[0]) == 0.5)
-        t.progress(id: 1, done: 75, size: 100)
+        t.progress(id: 1, done: 75, size: 100, perSecond: 0)
         #expect(t.fraction(t.items[0]) == 0.75)
+        #expect(t.speed(t.items[0]) == nil, "no speed until there is one")
+        t.progress(id: 1, done: 80, size: 100, perSecond: 2_100_000)
+        let rate = ByteCountFormatter.string(fromByteCount: 2_100_000, countStyle: .file)
+        #expect(t.speed(t.items[0]) == "\(rate)/s")
+        #expect(!t.figures(t.items[0]).contains("/s"), "the speed apart from the bytes")
         #expect(TransfersModel.words(t.items[1]) == "Changed on Hearth")
         #expect(t.needsAttention && t.active == 2)
         #expect(TransfersModel.words(t.pending[0]) == "Move x.txt: Taken already exists")
@@ -115,24 +142,63 @@ struct FilesModelTests {
     }
 }
 
-/// A sender that records the steps it was given.
+/// A sender that records the steps it was given; `waiting` are its
+/// tasks that moved no byte yet.
 final class RecordingSender: StepSender, @unchecked Sendable {
     var sent: [StepRequest] = []
     var live: Set<String> = []
+    var waiting: Set<String> = []
+    var cancelled: Set<String> = []
     func send(_ step: StepRequest) { sent.append(step); live.insert(step.step) }
     func running() async -> Set<String> { live }
+    func idle() async -> Set<String> { waiting.intersection(live) }
+    func cancel(_ steps: Set<String>) async {
+        cancelled.formUnion(steps.intersection(live))
+        live.subtract(steps)
+    }
 }
 
 @MainActor
 struct StepPumpTests {
-    func step(_ id: String, save: String = "") -> TransferStep {
+    func step(_ id: String, save: String = "", beginAtMs: Int64 = 0) -> TransferStep {
         TransferStep(step: id, transfer: 1, method: "PUT", url: "https://hearth.test/api/v1/files/content?path=%2Fa",
-                     headers: [Header(name: "If-Match", value: "\"e\"")], bodyFile: save.isEmpty ? "/tmp/body" : "", saveTo: save)
+                     headers: [Header(name: "If-Match", value: "\"e\"")], bodyFile: save.isEmpty ? "/tmp/body" : "", saveTo: save,
+                     beginAtMs: beginAtMs)
+    }
+
+    /// A step tried again carries its start time to the session, and the
+    /// session's count of bytes sent goes to the core.
+    @Test func aRetriedStepWaitsAndBytesSentAreTold() async {
+        let core = FakeCore()
+        core.steps = [step("now"), step("later", beginAtMs: 1_795_861_805_000)]
+        let sender = RecordingSender()
+        let pump = StepPump(core: core, sender: sender)
+        await pump.pump()
+        #expect(sender.sent[0].beginAt == nil)
+        #expect(sender.sent[1].beginAt == Date(timeIntervalSince1970: 1_795_861_805))
+        pump.sent(step: "now", bytes: 4096)
+        #expect(core.stepsSent.map(\.1) == [4096])
+    }
+
+    /// In front nothing goes to the session (the core sends at once);
+    /// behind, the steps go.
+    @Test func inFrontNothingIsHandedOut() async {
+        let core = FakeCore()
+        core.steps = [step("a")]
+        let sender = RecordingSender()
+        let pump = StepPump(core: core, sender: sender)
+        pump.setInFront(true)
+        await pump.pump()
+        await pump.finished(step: "x", status: 200, headers: [:], body: Data(), downloaded: nil, saveTo: nil)
+        #expect(sender.sent.isEmpty)
+        pump.setInFront(false)
+        await pump.pump()
+        #expect(sender.sent.map(\.step) == ["a"])
     }
 
     @Test func aWindowOfStepsAndAnswersBack() async {
         let core = FakeCore()
-        core.steps = (1...6).map { step("s\($0)") }
+        core.steps = (1...Int(StepPump.window) + 2).map { step("s\($0)") }
         let sender = RecordingSender()
         let pump = StepPump(core: core, sender: sender)
         await pump.pump()
@@ -141,7 +207,7 @@ struct StepPumpTests {
         #expect(sender.sent[0].request.httpMethod == "PUT" && sender.sent[0].bodyFile?.path == "/tmp/body")
         await pump.finished(step: "s1", status: 200, headers: ["ETag": "\"x\""], body: Data(), downloaded: nil, saveTo: nil)
         #expect(core.stepsDone.map(\.0) == ["s1"])
-        #expect(sender.sent.count == 5, "one place freed, one more step")
+        #expect(sender.sent.count == Int(StepPump.window) + 1, "one place freed, one more step")
     }
 
     @Test func aDownloadIsMovedBeforeTheCoreHears() async throws {
@@ -164,6 +230,27 @@ struct StepPumpTests {
         sender.live = ["live"]
         await StepPump(core: core, sender: sender).reconcile()
         #expect(core.lost == ["gone"])
+        #expect(sender.sent.isEmpty, "in front the core sends: nothing handed out")
+    }
+
+    /// Maintainer's upload stuck at nought (2026-12-11): a step handed to the
+    /// session that the system has not started goes back to the core and
+    /// its task is cancelled; a step moving bytes stays; a step running
+    /// in the process's other session (the share extension's) is not
+    /// lost, and one waiting there is taken back too.
+    @Test func stepsNotStartedAreTakenBack() async {
+        let core = FakeCore()
+        core.stepsOut = ["held", "moving", "shared", "sharedHeld"]
+        let app = RecordingSender()
+        app.live = ["held", "moving"]
+        app.waiting = ["held"]
+        let share = RecordingSender()
+        share.live = ["shared", "sharedHeld"]
+        share.waiting = ["sharedHeld"]
+        await StepPump(core: core, sender: app).reconcile(alongside: [share])
+        #expect(Set(core.lost) == ["held", "sharedHeld"])
+        #expect(app.cancelled == ["held"] && share.cancelled == ["sharedHeld"])
+        #expect(app.live == ["moving"] && share.live == ["shared"])
     }
 
     @Test func anchorsRoundTrip() {

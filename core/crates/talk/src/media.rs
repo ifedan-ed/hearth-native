@@ -123,7 +123,7 @@ impl Talk {
 
     /// Seals a file to the staging folder under a fresh key: the staged
     /// path, the key and the plain size.
-    fn stage(&self, src: &Path) -> Result<(String, [u8; 32], u64)> {
+    pub(crate) fn stage(&self, src: &Path) -> Result<(String, [u8; 32], u64)> {
         let size = std::fs::metadata(src).map_err(|e| Error::Local(e.to_string()))?.len();
         if size > MAX_FILE {
             return Err(Error::Local("larger than a chat takes (25 MB)".into()));
@@ -155,7 +155,20 @@ impl Talk {
     /// once, then from the cache).
     pub async fn attachment(&self, room: i64, key: &str) -> Result<String> {
         let m = self.message(room, key)?.ok_or(Error::Missing("the message"))?;
+        // A GIF names GIPHY's address, not a file of the chat.
+        if let crate::payload::Body::Gif { url, .. } = &m.body {
+            return self.gif_picture(url).await;
+        }
         let media = m.body.media().ok_or(Error::Missing("a file"))?.clone();
+        if let Some(sticker) = media.pack_sticker {
+            return self.pack_sticker(sticker).await;
+        }
+        self.open_media(room, &media).await
+    }
+
+    /// A sealed attachment of the room opened to a plain file in the
+    /// cache (fetched and opened once; later from the cache).
+    pub(crate) async fn open_media(&self, room: i64, media: &crate::payload::Media) -> Result<String> {
         let plain = self.dir.join("cache").join(format!("{room}-{}{}", media.id, extension(&media.mime, &media.name)));
         if plain.exists() {
             let caf = plain.with_extension("caf");
@@ -179,6 +192,26 @@ impl Talk {
         if media.mime.starts_with("audio/webm") && !self.plays_webm {
             return voice_playable(&plain.to_string_lossy());
         }
+        Ok(plain.to_string_lossy().into_owned())
+    }
+
+    /// A pack's sticker as a plain WebP file: the server keeps the
+    /// pack's pictures once for everybody, so it is fetched as it is (no
+    /// file key) and kept once per sticker, whichever chat shows it.
+    pub(crate) async fn pack_sticker(&self, sticker: i64) -> Result<String> {
+        let plain = self.dir.join("cache").join(format!("sticker-{sticker}.webp"));
+        if plain.exists() {
+            return Ok(plain.to_string_lossy().into_owned());
+        }
+        // Fetched beside its place and moved there whole, so a stopped
+        // fetch never leaves half a picture that would be taken as kept.
+        let part = plain.with_extension("part");
+        let ans = self.api.fetch_to(&self.api.talk_set_sticker_request(sticker), &part).await?;
+        if let Some(e) = ans.refusal() {
+            let _ = std::fs::remove_file(&part);
+            return Err(e.into());
+        }
+        std::fs::rename(&part, &plain).map_err(|e| Error::Local(e.to_string()))?;
         Ok(plain.to_string_lossy().into_owned())
     }
 
@@ -220,6 +253,10 @@ pub(crate) fn set_id(p: &mut Payload, id: i64) {
     }
     if let Some(v) = p.voice.as_mut() {
         v.id = id;
+    }
+    // A text's link preview carries its picture (the send's only file).
+    if let Some(pic) = p.preview.as_mut().and_then(|v| v.pic.as_mut()) {
+        pic.id = id;
     }
 }
 

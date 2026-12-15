@@ -1,7 +1,8 @@
 // The chat list (direction B): the large title "Chats", the pinned chats
 // as a row of large round photos, then the other chats as roomy rows with
 // no dividers. Swipes: pin (towards the end), mute and read (towards the
-// start). The search is the tab bar's own search tab (SearchView).
+// start); touch and hold: Pin, Mute, Read, Leave. The search is the tab
+// bar's own search tab (SearchView).
 
 import HearthKit
 import SwiftUI
@@ -12,11 +13,13 @@ struct ChatListView: View {
     /// The chat chosen (pushed on iPhone, the detail on iPad).
     @Binding var selection: Int64?
     @Environment(\.colours) private var colours
+    /// The group whose Leave waits to be confirmed.
+    @State private var leaving: Chat?
 
     var body: some View {
         List(selection: $selection) {
             if !list.pinned.isEmpty {
-                PinnedRow(rows: list.pinned) { selection = $0 }
+                PinnedRow(rows: list.pinned, list: list, leaving: $leaving) { selection = $0 }
                     .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 12, trailing: 16))
                     .listRowSeparator(.hidden)
                     .listRowBackground(Color.clear)
@@ -34,7 +37,7 @@ struct ChatListView: View {
                         .tint(Color(colours.accent))
                     }
                     .swipeActions(edge: .trailing) {
-                        Button { list.toggleMuted(row.chat) } label: {
+                        Button { Task { await list.toggleMuted(row.chat) } } label: {
                             Label(row.chat.muted ? "Unmute" : "Mute", image: row.chat.muted ? "ic_unmute" : "ic_mute")
                         }
                         .tint(.gray)
@@ -46,8 +49,14 @@ struct ChatListView: View {
                     // One element per row (an identifier on the row's
                     // container would name each of its parts instead).
                     .accessibilityElement(children: .combine)
-                    .accessibilityIdentifier("chat.\(row.chat.name)")
+                    .accessibilityIdentifier(Self.identifier(row.chat))
+                    .contextMenu { ChatMenu(chat: row.chat, list: list, leaving: $leaving) }
             }
+        }
+        .confirmationDialog(leaving.map { "Leave \($0.name)?" } ?? "", isPresented: Binding(get: { leaving != nil }, set: { if !$0 { leaving = nil } }),
+                            titleVisibility: .visible, presenting: leaving) { chat in
+            Button("Leave", role: .destructive) { Task { await list.leave(chat) } }
+                .accessibilityIdentifier("chat.leave.confirm")
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
@@ -65,6 +74,13 @@ struct ChatListView: View {
         }
         .accessibilityIdentifier("chats")
     }
+
+    /// A row's name for tests and tools: "chat.<name>"; of two direct chats
+    /// with one person, the Encrypted one's is "chat.<name>.encrypted" (the
+    /// Standard one keeps the plain name).
+    static func identifier(_ chat: Chat) -> String {
+        chat.twin && !chat.standard ? "chat.\(chat.name).encrypted" : "chat.\(chat.name)"
+    }
 }
 
 /// The pinned chats: large round photos with the name under, the unread
@@ -73,6 +89,8 @@ struct ChatListView: View {
 /// scrolls sideways.
 struct PinnedRow: View {
     let rows: [ChatRow]
+    let list: ChatListModel
+    @Binding var leaving: Chat?
     let open: (Int64) -> Void
     @ScaledMetric(relativeTo: .body) private var scaled: CGFloat = 84
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -112,6 +130,7 @@ struct PinnedRow: View {
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("pinned.\(row.shortName)")
+            .contextMenu { ChatMenu(chat: row.chat, list: list, leaving: $leaving) }
         }
     }
 }
@@ -140,7 +159,7 @@ struct ChatRowView: View {
                         Spacer(minLength: 0)
                         marks
                     }
-                    RowLineView(line: row.line, lines: 2)
+                    RowLineView(line: row.line, lines: 2, reserves: false)
                 }
             } else {
                 HStack(spacing: 14) {
@@ -151,8 +170,10 @@ struct ChatRowView: View {
                             Spacer(minLength: 4)
                             time
                         }
-                        HStack(spacing: 8) {
-                            RowLineView(line: row.line, lines: 1)
+                        // Two muted lines of the last message, always two
+                        // lines' room, so every row is one height.
+                        HStack(alignment: .top, spacing: 8) {
+                            RowLineView(line: row.line, lines: 2, reserves: true)
                             Spacer(minLength: 0)
                             marks
                         }
@@ -164,8 +185,18 @@ struct ChatRowView: View {
         .contentShape(Rectangle())
     }
 
+    /// The name, and the kind's mark after it: a Standard room's always;
+    /// an Encrypted one's when the person also has a Standard chat with
+    /// one (two rows of one name, told apart as on the web).
     private var name: some View {
-        Text(row.chat.name).font(.body.weight(.semibold))
+        HStack(spacing: 5) {
+            Text(row.chat.name).font(.body.weight(.semibold))
+            if row.chat.standard {
+                StandardMark()
+            } else if row.chat.twin {
+                EncryptedMark()
+            }
+        }
     }
 
     /// The time never wraps.
@@ -191,8 +222,10 @@ struct ChatRowView: View {
 /// its sender (groups), its kind's icon and one's own ticks.
 struct RowLineView: View {
     let line: RowLine
-    /// At most this many lines (two at the accessibility sizes).
+    /// At most this many lines.
     let lines: Int
+    /// Room for all of them is kept when the words take fewer.
+    let reserves: Bool
     @Environment(\.colours) private var colours
     /// The kind's icon follows the text size (twice at most).
     @ScaledMetric(relativeTo: .callout) private var scaledIcon: CGFloat = 18
@@ -204,9 +237,9 @@ struct RowLineView: View {
             Text(words)
                 .font(.callout)
                 .foregroundStyle(Color(colours.accent))
-                .lineLimit(lines)
+                .lineLimit(lines, reservesSpace: reserves)
         case .message(let sender, let kind, let text, let status):
-            HStack(spacing: 4) {
+            HStack(alignment: .top, spacing: 4) {
                 if let status {
                     Ticks(status: status, colour: .secondary, read: Color(colours.accent), height: icon * 12 / 18)
                 }
@@ -217,7 +250,7 @@ struct RowLineView: View {
                     + Text(text).foregroundStyle(.secondary)
             }
             .font(.callout)
-            .lineLimit(lines)
+            .lineLimit(lines, reservesSpace: reserves)
         case .empty:
             EmptyView()
         }
@@ -232,6 +265,31 @@ struct RowLineView: View {
         case .photo, .video: "ic_image"
         case .call: "ic_call"
         default: nil
+        }
+    }
+}
+
+/// Touch and hold on a chat (Maintainer, 2026-12-08: "You can't touch-hold a
+/// chat to delete, add to pin etc."): Pin or Unpin, Mute or Unmute, Read
+/// when unread, and Leave for a group (a direct chat or Note to self
+/// cannot be left: Hearth keeps them).
+struct ChatMenu: View {
+    let chat: Chat
+    let list: ChatListModel
+    @Binding var leaving: Chat?
+
+    var body: some View {
+        Button { Task { await list.togglePinned(chat) } } label: {
+            Label(chat.pinned ? "Unpin" : "Pin", image: chat.pinned ? "ic_pin_off" : "ic_pin")
+        }
+        Button { Task { await list.toggleMuted(chat) } } label: {
+            Label(chat.muted ? "Unmute" : "Mute", image: chat.muted ? "ic_unmute" : "ic_mute")
+        }
+        if chat.unread > 0 {
+            Button { Task { await list.markRead(chat) } } label: { Label("Read", image: "ic_mark_read") }
+        }
+        if chat.kind == .group {
+            Button(role: .destructive) { leaving = chat } label: { Label("Leave", image: "ic_logout") }
         }
     }
 }

@@ -133,22 +133,40 @@ object Device {
         return ActivityScenario.launch(intent)
     }
 
+    /** Starts the app on the stand-in by one of its quick actions
+     *  (shortcuts/AppShortcuts: the launcher's shortcuts fire the same
+     *  intents); [path]: OPEN_FILE's file. */
+    fun launchAction(action: String, path: String? = null): ActivityScenario<MainActivity> {
+        val intent = Intent(instrumentation.targetContext, MainActivity::class.java).putExtra(LaunchOrigin.EXTRA, origin).setAction(action)
+        if (path != null) intent.putExtra(com.danvics.hearth.shortcuts.AppShortcuts.EXTRA_PATH, path)
+        return ActivityScenario.launch(intent)
+    }
+
     /** Brings the app back over the browser tab it opened, as the
      *  launcher would: the device's shell starts the activity, and as it is
      *  singleTask the running one comes to the front. (The app cannot
      *  start itself from the background, and on tablets the tab is not
      *  always above it in one task, so the system's back is no sure way.) */
     fun backToApp(scenario: ActivityScenario<*>) {
-        val pkg = instrumentation.targetContext.packageName
         // Again while the browser is still opening over it (a browser's
         // first start can come to the front after the first try).
         repeat(10) {
             Thread.sleep(1000)
             if (scenario.state == Lifecycle.State.RESUMED) return
-            shell("am start -n $pkg/.app.MainActivity --es ${LaunchOrigin.EXTRA} $origin")
+            launcherStart()
         }
         Thread.sleep(1000)
         check(scenario.state == Lifecycle.State.RESUMED) { "the app did not come back: ${scenario.state}" }
+    }
+
+    /** Starts the app's activity as the launcher does. As it is
+     *  singleTask the running one takes the start as its intent again:
+     *  after a link has replaced the activity's intent (onNewIntent),
+     *  ActivityScenario follows the activity again only once its intent is
+     *  the scenario's own kind (no action, no data), or its close waits
+     *  for a DESTROYED it never hears of. */
+    fun launcherStart() {
+        shell("am start -n ${instrumentation.targetContext.packageName}/.app.MainActivity --es ${LaunchOrigin.EXTRA} $origin")
     }
 
     /** The test's screenshot of the whole screen, system bars and all,

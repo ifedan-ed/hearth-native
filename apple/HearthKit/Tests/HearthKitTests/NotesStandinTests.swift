@@ -11,8 +11,10 @@ import HearthCore
 import Testing
 @testable import HearthKit
 
+// One test at a time: both open the stand-in's Groceries page and the
+// web edits each makes would arrive at the other's open page.
 @MainActor
-@Suite(.enabled(if: standin != nil, "HN_STANDIN_ORIGIN names the stand-in Hearth"))
+@Suite(.enabled(if: standin != nil, "HN_STANDIN_ORIGIN names the stand-in Hearth"), .serialized)
 struct NotesStandinTests {
     /// Waits up to `seconds` for `condition`.
     private func eventually(_ seconds: Double = 15, _ condition: () -> Bool) async throws {
@@ -67,5 +69,54 @@ struct NotesStandinTests {
         #expect(!seen.isEmpty)
         #expect(session.lines.contains { $0.plain == "Tea" })
         #expect(session.close() == false)
+    }
+
+    /// Undo takes back the person's own step and never another's: a line
+    /// added here, then a line added on the web, then Undo: the web's
+    /// stays, the person's goes; Redo puts it back. The buttons' states
+    /// follow.
+    @Test func undoTakesBackOnlyThePersonsOwnSteps() async throws {
+        let events = CoreEvents()
+        let (core, _) = try makeCore(MemorySecrets(), events: events)
+        let app = AppModel(core: core, events: events.stream, budgets: budgets(), links: links, store: MemoryStore())
+        let run = Task { await app.run() }
+        defer { run.cancel() }
+        app.signIn.login = "demo"
+        app.signIn.password = "demo"
+        await app.signIn.submitCredentials()
+        let notes = try #require(app.notes)
+        notes.show(.all)
+        await notes.refresh()
+        let session = try notes.open("p-groceries")
+        let pageRun = Task { await session.run() }
+        defer { pageRun.cancel() }
+        try await eventually { session.lines.first?.kind == .task }
+        #expect(!session.canUndo && !session.canRedo)
+        let count = session.lines.count
+        session.edit(at: count, remove: 0, insert: [.make(.task, runs: [.plain("Mine to undo")], depth: 1)])
+        #expect(session.canUndo)
+
+        var seen: [NoteSplice] = []
+        session.applyRemote = { seen += $0 }
+        try await Task.sleep(for: .seconds(1))
+        var r = URLRequest(url: URL(string: standin! + "/standin/notes/web-edit")!)
+        r.httpMethod = "POST"
+        r.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        r.httpBody = Data(#"{"page":"p-groceries","append":"Theirs to keep"}"#.utf8)
+        _ = try await URLSession.shared.data(for: r)
+        try await eventually { session.lines.contains { $0.plain == "Theirs to keep" } }
+
+        #expect(session.undo() != nil)
+        #expect(!session.lines.contains { $0.plain == "Mine to undo" })
+        #expect(session.lines.contains { $0.plain == "Theirs to keep" })
+        #expect(!session.canUndo && session.canRedo)
+        #expect(session.undo() == nil)
+        #expect(session.redo() != nil)
+        #expect(session.lines.contains { $0.plain == "Mine to undo" })
+        #expect(session.lines.contains { $0.plain == "Theirs to keep" })
+        #expect(session.canUndo && !session.canRedo)
+        // What is shown is what the core holds.
+        #expect(session.lines.map(\.plain) == session.editor.lines().map(\.plain))
+        session.close()
     }
 }

@@ -14,6 +14,12 @@
 // Settings (Gradle properties, -P):
 //   hearth.abis  the device ABIs to build the core for, comma-separated
 //                (the emulator lane: x86_64; the release: arm64-v8a)
+//   hearth.speedLane  on or off: the core's speed-lane feature, the live
+//                speed lane's test switch (set_downloads_one_stream_for_test,
+//                which LiveTransferSpeed calls). on for the lane's test
+//                builds, off for releases, so no shipped app has it.
+//                coreSwitchCheck holds every build to it (below).
+import java.io.ByteArrayOutputStream
 import javax.inject.Inject
 
 plugins {
@@ -24,6 +30,13 @@ plugins {
 
 val deviceAbis: List<String> = (providers.gradleProperty("hearth.abis").orNull ?: error("set -Phearth.abis (arm64-v8a, x86_64, or both)"))
     .split(",").map { it.trim() }.filter { it.isNotEmpty() }
+val speedLane: Boolean = when (val v = providers.gradleProperty("hearth.speedLane").orNull) {
+    "on" -> true
+    "off" -> false
+    else -> error("set -Phearth.speedLane=on (the lane's test builds) or off (releases), not ${v ?: "nothing"}")
+}
+// cargo's arguments for the core's features: the speed lane's switch or none.
+val coreFeatures: List<String> = if (speedLane) listOf("--features", "speed-lane") else emptyList()
 val coreDir: File = rootDir.resolve("../core").canonicalFile
 // Cargo's target folder: CARGO_TARGET_DIR when set (the test machine's job keeps
 // one per slot), else the core's own.
@@ -52,6 +65,7 @@ abstract class CargoTask : DefaultTask() {
  *  size budget hold for what ships), into outDir/<abi>/libhearth_core.so. */
 abstract class CoreAndroidLibs : CargoTask() {
     @get:Input abstract val abis: ListProperty<String>
+    @get:Input abstract val features: ListProperty<String>
     @get:OutputDirectory abstract val outDir: DirectoryProperty
 
     @TaskAction
@@ -60,16 +74,22 @@ abstract class CoreAndroidLibs : CargoTask() {
         out.deleteRecursively()
         out.mkdirs()
         val targets = abis.get().flatMap { listOf("-t", it) }.toTypedArray()
-        cargo("ndk", *targets, "--platform", "29", "-o", out.path, "build", "-p", "hearth-core-ffi", "--release", "--locked")
+        cargo(
+            "ndk", *targets, "--platform", "29", "-o", out.path, "build", "-p", "hearth-core-ffi", "--release", "--locked",
+            *features.get().toTypedArray(),
+        )
     }
 }
 
 /** The host's debug build of the core and the stand-in Hearth: the
  *  library the bindings are read from and the JVM tests load. */
 abstract class CoreHost : CargoTask() {
+    @get:Input abstract val features: ListProperty<String>
+
     @TaskAction
     fun build() {
-        cargo("build", "-p", "hearth-core-ffi", "-p", "hearth-core-standin", "--locked")
+        // The device's features too: the bindings are read from this build.
+        cargo("build", "-p", "hearth-core-ffi", "-p", "hearth-core-standin", "--locked", *features.get().toTypedArray())
     }
 }
 
@@ -91,10 +111,12 @@ abstract class CoreKotlinBindings : CargoTask() {
 
 val coreHost = tasks.register<CoreHost>("coreHost") {
     workspace.set(coreDir)
+    features.set(coreFeatures)
 }
 val coreAndroidLibs = tasks.register<CoreAndroidLibs>("coreAndroidLibs") {
     workspace.set(coreDir)
     abis.set(deviceAbis)
+    features.set(coreFeatures)
     outDir.set(layout.buildDirectory.dir("core/jniLibs"))
 }
 val coreKotlinBindings = tasks.register<CoreKotlinBindings>("coreKotlinBindings") {
@@ -104,6 +126,65 @@ val coreKotlinBindings = tasks.register<CoreKotlinBindings>("coreKotlinBindings"
     outDir.set(layout.buildDirectory.dir("core/kotlin"))
 }
 
+
+/** Fails the build unless the speed lane's switch is in it exactly when
+ *  hearth.speedLane is on: off (every release), neither the device
+ *  libraries' exported symbols nor the Kotlin bindings may carry it; on
+ *  (the lane), both must, or LiveTransferSpeed would time nothing. Read
+ *  from what was built, not from the setting, so a feature that leaks in
+ *  or drops out some other way fails too. No way to skip it: a release
+ *  that can turn ranged downloads off is the thing it stops. */
+abstract class CoreSwitchCheck : DefaultTask() {
+    @get:Inject abstract val exec: ExecOperations
+    @get:Input abstract val wanted: Property<Boolean>
+    @get:Input abstract val abis: ListProperty<String>
+    @get:Internal abstract val libs: DirectoryProperty
+    @get:Internal abstract val bindings: DirectoryProperty
+
+    init {
+        // Its inputs are rebuilt every time (cargo's tasks always run).
+        outputs.upToDateWhen { false }
+    }
+
+    @TaskAction
+    fun check() {
+        val symbol = "set_downloads_one_stream_for_test"
+        val binding = "setDownloadsOneStreamForTest"
+        // The NDK's llvm-nm reads every ABI's ELF; cargo-ndk needs the NDK
+        // here anyway.
+        val ndk = System.getenv("ANDROID_NDK_HOME") ?: error("coreSwitchCheck: set ANDROID_NDK_HOME (cargo-ndk's NDK)")
+        val nm = File(ndk, "toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm")
+        val wrong = mutableListOf<String>()
+        for (abi in abis.get()) {
+            val so = libs.get().asFile.resolve("$abi/libhearth_core.so")
+            check(so.isFile) { "coreSwitchCheck: no core library for $abi at $so" }
+            val out = ByteArrayOutputStream()
+            exec.exec {
+                commandLine(nm.path, "-D", "--defined-only", so.path)
+                standardOutput = out
+            }
+            if (out.toString().contains(symbol) != wanted.get()) wrong += "$abi/libhearth_core.so"
+        }
+        val kotlin = bindings.get().asFile.walk().filter { it.extension == "kt" }.toList()
+        check(kotlin.isNotEmpty()) { "coreSwitchCheck: no Kotlin bindings in ${bindings.get().asFile}" }
+        if (kotlin.any { it.readText().contains(binding) } != wanted.get()) wrong += "the Kotlin bindings"
+        if (wrong.isNotEmpty()) {
+            val state = if (wanted.get()) "on" else "off"
+            val what = if (wanted.get()) "$symbol missing from" else "$symbol found in"
+            throw GradleException("hearth.speedLane=$state build: $what ${wrong.joinToString(", ")}")
+        }
+    }
+}
+
+val coreSwitchCheck = tasks.register<CoreSwitchCheck>("coreSwitchCheck") {
+    dependsOn(coreAndroidLibs, coreKotlinBindings)
+    wanted.set(speedLane)
+    abis.set(deviceAbis)
+    libs.set(coreAndroidLibs.flatMap { it.outDir })
+    bindings.set(coreKotlinBindings.flatMap { it.outDir })
+}
+// Every build of this module, and so of both apps, passes it first.
+tasks.matching { it.name == "preBuild" }.configureEach { dependsOn(coreSwitchCheck) }
 
 // The host's library folder, for the apps' JVM tests (jna.library.path and
 // the stand-in beside it).
@@ -157,6 +238,7 @@ dependencies {
     api(libs.androidx.credentials)
     api(libs.androidx.credentials.play)
     api(libs.kotlinx.coroutines.android)
+    api(libs.firebase.messaging)
     api(platform(libs.compose.bom))
     api(libs.compose.ui)
     api(libs.compose.ui.tooling.preview)

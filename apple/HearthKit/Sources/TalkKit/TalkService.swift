@@ -64,24 +64,125 @@ public protocol TalkService: AnyObject, Sendable {
     /// One is typing (Hearth is told; the core throttles).
     func typing(roomId: Int64)
     func setPinned(roomId: Int64, on: Bool) async throws
-    func setMuted(roomId: Int64, on: Bool) throws
+    /// Mutes the chat for the person; Hearth keeps it (every device).
+    func setMuted(roomId: Int64, on: Bool) async throws
     /// An attachment's bytes as a file on the device.
     func attachment(roomId: Int64, key: String) async throws -> URL
+    /// Leaves a group (a direct chat or Note to self cannot be left).
+    func leave(roomId: Int64) async throws
+
+    // MARK: The composer's picker (sealed like any message in an Encrypted chat)
+
+    /// The packs and recent stickers, and whether GIFs are on.
+    func stickerPicker() async throws -> StickerPicker
+    /// A sticker's picture as a file: the picker's still, or the one a
+    /// chat shows (animated when the sticker moves).
+    func stickerPicture(_ sticker: PickerSticker, still: Bool) async throws -> URL
+    func sendSticker(roomId: Int64, _ sticker: PickerSticker) async throws -> ChatMessage
+    /// The stickers whose emoji, its name in words or its pack's title
+    /// hold the words.
+    func searchStickers(_ packs: [StickerPack], query: String) -> [PickerSticker]
+    /// GIPHY's GIFs or stickers for the words (trending for none).
+    func gifSearch(kind: GifItem.Kind, query: String) async throws -> [GifItem]
+    /// A GIF of GIPHY's (a preview, or a message's) as a file.
+    func gifPicture(url: String) async throws -> URL
+    func sendGif(roomId: Int64, _ gif: GifItem) throws -> ChatMessage
+    /// Comics of Hearth's xkcd index, by number or words.
+    func xkcd(query: String) async throws -> [Comic]
+    func sendXkcd(roomId: Int64, _ comic: Comic) async throws -> ChatMessage
+
+    // MARK: Link previews (made by this device, sent inside the message)
+
+    /// The preview of the first https link of `text`, fetched by this
+    /// device; nil when there is none or the page shows nothing.
+    func linkPreview(text: String) async throws -> LinkPreviewDraft?
+    /// Words sent with their link's preview.
+    func sendText(roomId: Int64, text: String, replyTo: String?, preview: LinkPreviewDraft) throws -> ChatMessage
+    /// A message's preview picture (from the chat's sealed copy).
+    func previewPicture(roomId: Int64, key: String) async throws -> URL
+
+    // MARK: Voice notes played (on this device) and their queue
+
+    func voicePlayed(roomId: Int64, key: String) -> Bool
+    func markVoicePlayed(roomId: Int64, key: String)
+
+    // MARK: Voice notes' words (recognised on this device, never sent)
+
+    func transcript(roomId: Int64, key: String) -> String?
+    func keepTranscript(roomId: Int64, key: String, text: String)
+
+    // MARK: A chat's details and tools
+
+    /// The signed-in person's user id.
+    func me() -> Int64
+    func members(roomId: Int64) async throws -> [ChatMember]
+    func addMembers(roomId: Int64, userIds: [Int64]) async throws
+    func removeMember(roomId: Int64, userId: Int64) async throws
+    func setAbout(roomId: Int64, name: String, description: String) async throws
+    /// A group's picture from a file (JPEG or PNG), or nil to remove it.
+    func setPicture(roomId: Int64, path: String?, mime: String) async throws
+    /// A page of the chat's photos, files or voice messages, newest first.
+    func media(roomId: Int64, kind: ChatMediaKind, beforeSeq: Int64?) async throws -> [ChatMessage]
+    /// The messages held on the device whose words contain `query`.
+    func find(roomId: Int64, query: String) throws -> [ChatMessage]
+    /// The Copilot's draft of a reply to a message; nothing is sent.
+    func draftReply(roomId: Int64, key: String) async throws -> String
+
+    // MARK: Messages to send later (sealed now, sent by Hearth at the time)
+
+    /// The person's time zone from Hearth's Settings ("" for none).
+    func timeZone() async throws -> String
+    func schedule(roomId: Int64, text: String, atMs: Int64, thread: Int64) async throws -> LaterMessage
+    /// The chat's messages to send later, soonest first.
+    func scheduled(roomId: Int64) async throws -> [LaterMessage]
+    /// New words, a new time, or both.
+    func editLater(roomId: Int64, id: Int64, text: String?, atMs: Int64?) async throws
+    func sendLaterNow(roomId: Int64, id: Int64) async throws
+    func deleteLater(roomId: Int64, id: Int64) async throws
+
+    // MARK: Pins (messages pinned for everyone in the chat)
+
+    /// The chat's pins from the device, the newest pin first.
+    func pins(roomId: Int64) throws -> [PinnedMessage]
+    func syncPins(roomId: Int64) async throws
+    func setMessagePinned(roomId: Int64, key: String, on: Bool) async throws
+
+    // MARK: Threads (a message's replies)
+
+    /// The root first, then its replies, sends still waiting last.
+    func thread(roomId: Int64, rootKey: String) throws -> [ChatMessage]
+    func syncThread(roomId: Int64, rootKey: String) async throws
+    func markThreadRead(roomId: Int64, rootKey: String) async throws
+    func sendThreadReply(roomId: Int64, rootKey: String, text: String) throws -> ChatMessage
 
     // MARK: People
 
     func people(query: String) async throws -> [Person]
-    /// The direct chat with `userId` (made when there is none).
-    func openDirect(userId: Int64) async throws -> Int64
+    /// The direct chat with `userId` (made when there is none, Standard or
+    /// Encrypted as `standard` says; an existing one keeps its kind).
+    func openDirect(userId: Int64, standard: Bool) async throws -> Int64
+    /// A new group of these people, Standard or Encrypted (fixed once made).
+    func createGroup(name: String, userIds: [Int64], standard: Bool) async throws -> Int64
 
     // MARK: Calls
 
     func startCall(roomId: Int64, video: Bool) async throws -> CallTicket
     func joinCall(roomId: Int64, callId: Int64) async throws -> CallTicket
     func declineCall(roomId: Int64, callId: Int64) async throws
-    /// This device left the call (LiveKit's room is left by the app): the
-    /// core stops turning its key.
+    /// End for everyone (a host): false when Hearth says this person may
+    /// not (403), and the call screen hides the button.
+    func endCall(roomId: Int64, callId: Int64) async throws -> Bool
+    /// The call's breakout rooms as this person follows them.
+    func breakouts(roomId: Int64, callId: Int64) async throws -> CallBreakouts
+    /// LiveKit's address and a token into room `room` of the call (0: the
+    /// main room); the key stays the call's.
+    func breakoutJoin(roomId: Int64, callId: Int64, room: UInt32) async throws -> (url: String, token: String)
+    /// This device is out of a call the person did not hang up (it ended,
+    /// or its connection was lost): the core stops turning its key.
     func leftCall(callId: Int64)
+    /// The person hung up: Hearth is told at once (a direct chat's call is
+    /// then over for both, as a phone call).
+    func hangUpCall(callId: Int64) async
 
     // MARK: Push
 
@@ -100,6 +201,9 @@ public enum TalkEvent: Sendable, Equatable {
     case typing(roomId: Int64, names: [String])
     case callIncoming(IncomingCall)
     case callChanged(roomId: Int64, callId: Int64, active: Bool)
+    /// A call stops ringing on this device: over, or answered or
+    /// declined on another device of the person.
+    case ringStopped(roomId: Int64, callId: Int64)
     /// A call's media key changed (someone left: the key turns).
     case callKey(callId: Int64, key: [UInt8], keyIndex: UInt32)
     case keyState(KeyState)

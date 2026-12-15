@@ -56,6 +56,29 @@ pub struct Cell {
     pub header: bool,
     /// Its line.
     pub runs: Vec<Run>,
+    /// Its column's alignment, the page file's delimiter colons: "left",
+    /// "center", "right", or empty for none. Every cell of a column
+    /// carries it (Hearth's notes format, "Tables"): an editor copies it
+    /// with a cell, gives a new row its columns' and a new column none.
+    pub align: String,
+}
+
+/// A cell's alignment as its attributes hold it ("" for none or one the
+/// file cannot write).
+fn align_of(attrs: &Attrs) -> &str {
+    attrs.get("align").and_then(Value::as_str).filter(|a| matches!(*a, "left" | "center" | "right")).unwrap_or("")
+}
+
+/// Sets a cell's alignment in its attributes, leaving them as they were
+/// when it is the same (a null and a missing align both stay as they
+/// came, so an unchanged cell is handed back byte for byte); none is
+/// written null, as the web editor holds it.
+fn set_align(attrs: &mut Attrs, align: &str) {
+    if align_of(attrs) == align {
+        return;
+    }
+    let v = if align.is_empty() { Value::Null } else { Value::String(align.to_string()) };
+    attrs.insert("align".into(), v);
 }
 
 /// One line of a page.
@@ -131,6 +154,7 @@ pub fn line_of(b: &Block) -> Line {
                         .map(|c| Cell {
                             header: c.kind == "tableHeader",
                             runs: c.content.first().map(|p| runs_of(&p.content)).unwrap_or_default(),
+                            align: align_of(&c.attrs).to_string(),
                         })
                         .collect()
                 })
@@ -212,7 +236,9 @@ pub fn block_of(l: &Line) -> Block {
 }
 
 /// A table's node from the editor's cells, keeping the attributes of the
-/// table, its rows and cells (spans, widths) where they still are.
+/// table, its rows and cells (spans, widths) where they still are. A
+/// cell's alignment is its own (`Cell::align`), never the one at its old
+/// place: a column added or deleted moves the others' alignment with them.
 fn table_node(rows: &[Vec<Cell>], old: Option<&Node>) -> Node {
     let old_row = |r: usize| old.and_then(|t| t.content.get(r));
     let content = rows
@@ -224,7 +250,8 @@ fn table_node(rows: &[Vec<Cell>], old: Option<&Node>) -> Node {
                 .enumerate()
                 .map(|(c, cell)| {
                     let was = old_row(r).and_then(|row| row.content.get(c));
-                    let attrs = was.map(|w| w.attrs.clone()).unwrap_or_default();
+                    let mut attrs = was.map(|w| w.attrs.clone()).unwrap_or_default();
+                    set_align(&mut attrs, &cell.align);
                     let para_attrs = was.and_then(|w| w.content.first()).map(|p| p.attrs.clone()).unwrap_or_default();
                     let kind = if cell.header { "tableHeader" } else { "tableCell" };
                     Node::elem(kind, attrs, vec![Node::elem("paragraph", para_attrs, inline_of(&cell.runs))])
@@ -361,6 +388,7 @@ pub fn inline_of(runs: &[Run]) -> Vec<Node> {
 mod tests {
     use super::*;
     use crate::blocks::flatten;
+    use serde_json::json;
 
     #[test]
     fn lines_carry_everything_back() {
@@ -382,6 +410,58 @@ mod tests {
         assert_eq!(l.runs[1].link, "https://x");
         assert!(l.runs.iter().any(|r| r.text.contains(BREAK)));
         assert_eq!(l.runs.last().unwrap().chip, "^id");
+    }
+
+    /// A table of two columns, the first aligned `first` (absent when
+    /// None), the second right; two rows.
+    fn aligned(first: Option<Value>) -> Vec<Block> {
+        let cell = |kind: &str, align: Option<Value>, text: &str| {
+            let mut attrs = json!({"colspan": 1});
+            if let Some(a) = align {
+                attrs["align"] = a;
+            }
+            json!({"type": kind, "attrs": attrs, "content": [{"type": "paragraph", "content": [{"type": "text", "text": text}]}]})
+        };
+        let row = |kind: &str, a: &str, b: &str| json!({"type": "tableRow", "content": [cell(kind, first.clone(), a), cell(kind, Some(json!("right")), b)]});
+        let doc = json!({"type": "doc", "content": [{"type": "table", "content": [row("tableHeader", "A", "B"), row("tableCell", "1", "2")]}]});
+        flatten(&serde_json::from_value::<Node>(doc).unwrap().normalized())
+    }
+
+    #[test]
+    fn a_tables_alignment_is_read_and_kept() {
+        // Unchanged, every form of none comes back as it came.
+        for first in [None, Some(Value::Null), Some(json!("center"))] {
+            let want = if first.as_ref().is_some_and(|f| f == "center") { "center" } else { "" };
+            let blocks = aligned(first.clone());
+            let l = line_of(&blocks[0]);
+            assert_eq!(l.table.iter().map(|r| r[0].align.as_str()).collect::<Vec<_>>(), [want, want]);
+            assert_eq!(l.table[1][1].align, "right");
+            assert_eq!(block_of(&l), blocks[0], "{first:?}");
+        }
+    }
+
+    #[test]
+    fn a_tables_alignment_moves_with_its_column() {
+        let blocks = aligned(Some(json!("center")));
+        let mut l = line_of(&blocks[0]);
+        // A column put first (none), the old ones after it: each cell's
+        // alignment is its own, not its old place's.
+        for row in &mut l.table {
+            row.insert(0, Cell { header: row[0].header, ..Default::default() });
+        }
+        let node = block_of(&l).node.unwrap();
+        let aligns: Vec<Vec<Value>> = node
+            .content
+            .iter()
+            .map(|r| r.content.iter().map(|c| c.attrs.get("align").cloned().unwrap_or(Value::Null)).collect())
+            .collect();
+        let row = vec![Value::Null, json!("center"), json!("right")];
+        assert_eq!(aligns, [row.clone(), row]);
+        // A column's alignment cleared is written null.
+        let mut l = line_of(&blocks[0]);
+        l.table[0][1].align.clear();
+        let node = block_of(&l).node.unwrap();
+        assert_eq!(node.content[0].content[1].attrs.get("align"), Some(&Value::Null));
     }
 
     #[test]

@@ -4,24 +4,32 @@ import android.util.Log
 import com.danvics.hearth.core.CoreException
 import com.danvics.hearth.core.HearthInterface
 import com.danvics.hearth.core.UpdaterInterface
+import com.danvics.hearth.platform.BellEvents
 import com.danvics.hearth.platform.CoreEvents
 import com.danvics.hearth.platform.NotesEvents
+import com.danvics.hearth.platform.TasksEvents
 
-/** The process's core, what it reports (Notes' changes in [notes]), and
+/** The process's core, what it reports (Notes' changes in [notes],
+ *  Tasks' in [tasks], the bell's in [bell]), and
  *  the Hearth it talks to.
  *  [updater] makes an in-app updater trusting a release key: one per start
  *  of the app's screen (its model's), which asks Hearth at that start and
- *  then at most once a day. */
+ *  then once a day after it answered (again soon while it has not). */
 class CoreServices(
     val hearth: HearthInterface,
     val events: CoreEvents,
     val origin: String,
     val notes: NotesEvents = NotesEvents(),
+    val tasks: TasksEvents = TasksEvents(),
+    val bell: BellEvents = BellEvents(),
     val updater: (releaseKey: String) -> UpdaterInterface,
 ) {
     init {
-        // The core takes one Notes observer: this process's, from the start.
+        // The core takes one Notes, one Tasks and one bell observer: this
+        // process's, from the start.
         hearth.notesObserve(notes)
+        hearth.tasksObserve(tasks)
+        hearth.bellObserve(bell)
     }
 
     /**

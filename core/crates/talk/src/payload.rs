@@ -21,9 +21,29 @@ pub struct Payload {
     /// A reaction given (true) or taken back; the Copilot's switch.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub on: Option<bool>,
-    /// "copilot" for the Copilot's answer.
+    /// What wrote it when no member did: "copilot" (the Copilot's
+    /// answer), and in a Standard room "webhook", "bot" (an outgoing bot's
+    /// answer) or "command" (a slash command's output).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bot: Option<String>,
+    /// The name a bot's message is shown under (Standard rooms; Hearth
+    /// writes it, a member's message never carries it).
+    #[serde(default, rename = "botName", skip_serializing_if = "Option::is_none")]
+    pub bot_name: Option<String>,
+    /// The writer's name when no member wrote it: a guest by link, or
+    /// someone in an imported chat with no account here.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from: Option<String>,
+    /// A guest by link wrote it (with `from`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub guest: Option<bool>,
+    /// With `bot`: the Copilot could not answer; `text` says why.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub failed: Option<bool>,
+    /// A poll (a slash command's output): its question and options; the
+    /// votes are reactions with the options' keycap emoji.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub poll: Option<Poll>,
     /// The question the Copilot's answer is for.
     #[serde(default, rename = "for", skip_serializing_if = "Option::is_none")]
     pub for_seq: Option<i64>,
@@ -54,9 +74,11 @@ pub struct Payload {
     /// An xkcd comic's card (its picture is `pic`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub xkcd: Option<Xkcd>,
-    /// `pic` is a sticker.
+    /// `pic` is a sticker: `true` for a picture sealed into the chat, or
+    /// the pack's sticker it names (docs/talk-format.md, "A sticker from a
+    /// pack").
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub sticker: Option<bool>,
+    pub sticker: Option<StickerMark>,
     /// A file sealed into the chat.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub file: Option<FileRef>,
@@ -66,6 +88,118 @@ pub struct Payload {
     /// A link to something in Hearth.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub card: Option<Card>,
+    /// The preview of the words' first link, made by the sender's device
+    /// (preview.rs; docs/talk-format.md, "A link's preview").
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preview: Option<Preview>,
+    /// Forwarded: whose message it was (docs/talk-format.md, "Forwarded").
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fwd: Option<Forwarded>,
+}
+
+/// Where a forwarded message came from.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Forwarded {
+    /// The name it was written under where it came from.
+    pub from: String,
+}
+
+/// A link's preview as a message carries it: what the sender's device
+/// read of the page, and its picture sealed into the chat.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Preview {
+    /// The link as written.
+    pub url: String,
+    /// The page's title.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub title: String,
+    /// Its description.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub text: String,
+    /// Its site's name.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub site: String,
+    /// Its picture, a sealed attachment of the room.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pic: Option<FileRef>,
+}
+
+/// A message's link card, as the apps draw it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct LinkCard {
+    /// The link.
+    pub url: String,
+    /// The page's title.
+    pub title: String,
+    /// Its description.
+    pub text: String,
+    /// Its site's name.
+    pub site: String,
+    /// Its picture (opened by `preview_picture`).
+    pub picture: Option<Media>,
+}
+
+impl LinkCard {
+    /// The card of a payload's words, if they carry one.
+    pub fn of(p: &Payload) -> Option<LinkCard> {
+        let v = p.preview.as_ref().filter(|_| p.text.is_some())?;
+        Some(LinkCard {
+            url: v.url.clone(),
+            title: v.title.clone(),
+            text: v.text.clone(),
+            site: v.site.clone(),
+            picture: v.pic.as_ref().filter(|f| f.id > 0).map(Media::from),
+        })
+    }
+}
+
+/// What a payload's `sticker` says. Two shapes share the member: the
+/// first format's `true` (the picture in `pic` is sealed into the chat and
+/// drawn as a sticker) and a pack's sticker, an object naming it (its
+/// picture is the server's, not the chat's). Read untagged, so either
+/// shape opens the message; one the core does not know yet is kept as
+/// `Other` rather than making the whole message unreadable.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum StickerMark {
+    /// `true` or `false`.
+    Sealed(bool),
+    /// A sticker of a pack the server keeps.
+    Pack(PackSticker),
+    /// A shape of a later format.
+    Other(serde_json::Value),
+}
+
+/// A pack's sticker, as a message names it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PackSticker {
+    /// The sticker (GET /talk/sticker-sets/stickers/{id}).
+    pub id: i64,
+    /// The pack it is from.
+    #[serde(default)]
+    pub set: i64,
+    /// An animated WebP.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub animated: Option<bool>,
+}
+
+impl Payload {
+    /// `pic` is drawn as a sticker (sealed or a pack's).
+    pub fn is_sticker(&self) -> bool {
+        match &self.sticker {
+            Some(StickerMark::Sealed(on)) => *on,
+            Some(StickerMark::Pack(_)) => true,
+            Some(StickerMark::Other(_)) | None => false,
+        }
+    }
+
+    /// The pack's sticker `pic` stands for, if any.
+    pub fn pack_sticker(&self) -> Option<i64> {
+        match &self.sticker {
+            Some(StickerMark::Pack(s)) if s.id > 0 => Some(s.id),
+            _ => None,
+        }
+    }
 }
 
 /// A quoted message, as the sender saw it.
@@ -79,6 +213,43 @@ pub struct Reply {
     /// The start of its words (at most 140 characters).
     #[serde(default)]
     pub text: String,
+}
+
+/// A poll as Hearth's /poll command writes it.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Poll {
+    /// What is asked.
+    #[serde(default)]
+    pub question: String,
+    /// The answers, in order: the first is voted for with 1️⃣, the
+    /// second with 2️⃣, and so on ([`poll_emoji`]).
+    #[serde(default)]
+    pub options: Vec<String>,
+}
+
+/// The reaction that votes for a poll's option `i` (from 0): the keycaps
+/// 1️⃣ to 9️⃣, then 🔟. None past the tenth: there is no emoji to vote
+/// with, so such an option is shown and not counted.
+pub fn poll_emoji(i: usize) -> Option<String> {
+    match i {
+        0..=8 => Some(format!("{}\u{FE0F}\u{20E3}", i + 1)),
+        9 => Some("\u{1F51F}".into()),
+        _ => None,
+    }
+}
+
+/// One answer of a poll, with its votes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PollOption {
+    /// Its words.
+    pub text: String,
+    /// The reaction that votes for it; empty when it has none (past the
+    /// tenth).
+    pub emoji: String,
+    /// How many people voted for it.
+    pub votes: u32,
+    /// The person is one of them.
+    pub mine: bool,
 }
 
 /// A GIF or sticker from GIPHY, by GIPHY's own addresses.
@@ -209,6 +380,8 @@ pub enum Kind {
     Call,
     /// A line about the room.
     Notice,
+    /// A poll.
+    Poll,
     /// Deleted by its sender.
     Deleted,
     /// Could not be opened on this device.
@@ -233,6 +406,10 @@ pub struct Media {
     pub width: u32,
     /// Height.
     pub height: u32,
+    /// A pack's sticker: its picture is the server's
+    /// (GET /talk/sticker-sets/stickers/{id}), plain, not an attachment
+    /// of the room; `id` and `key` are then empty.
+    pub pack_sticker: Option<i64>,
 }
 
 impl From<&FileRef> for Media {
@@ -245,6 +422,7 @@ impl From<&FileRef> for Media {
             size: f.size,
             width: f.w.unwrap_or(0),
             height: f.h.unwrap_or(0),
+            pack_sticker: None,
         }
     }
 }
@@ -335,6 +513,13 @@ pub enum Body {
         /// What happened.
         text: String,
     },
+    /// A poll, its votes counted from the message's reactions.
+    Poll {
+        /// What is asked.
+        question: String,
+        /// The answers, in order.
+        options: Vec<PollOption>,
+    },
     /// Deleted by its sender.
     Deleted,
     /// Could not be opened here (a key this device does not hold).
@@ -363,6 +548,7 @@ impl Body {
                 size: 0,
                 width: 0,
                 height: 0,
+                pack_sticker: None,
             };
             return Body::Voice { media, duration_ms: (v.dur * 1000.0).round() as i64, waveform: wave(&v.wave) };
         }
@@ -370,8 +556,10 @@ impl Body {
             return Body::Xkcd { media: pic.into(), num: x.num, title: x.title.clone(), alt: x.alt.clone() };
         }
         if let Some(pic) = &p.pic {
-            return if p.sticker == Some(true) {
-                Body::Sticker { media: pic.into() }
+            return if p.is_sticker() {
+                let mut media: Media = pic.into();
+                media.pack_sticker = p.pack_sticker();
+                Body::Sticker { media }
             } else {
                 Body::Photo { media: pic.into(), caption }
             };
@@ -388,6 +576,21 @@ impl Body {
             } else {
                 Body::File { media, caption }
             };
+        }
+        if let Some(poll) = &p.poll {
+            // Votes are counted where the reactions are folded (view.rs).
+            let options = poll
+                .options
+                .iter()
+                .enumerate()
+                .map(|(i, text)| PollOption {
+                    text: text.clone(),
+                    emoji: poll_emoji(i).unwrap_or_default(),
+                    votes: 0,
+                    mine: false,
+                })
+                .collect();
+            return Body::Poll { question: poll.question.clone(), options };
         }
         if let Some(c) = &p.card {
             return Body::Card {
@@ -414,6 +617,7 @@ impl Body {
             Body::Card { .. } => Kind::Card,
             Body::Call { .. } => Kind::Call,
             Body::Notice { .. } => Kind::Notice,
+            Body::Poll { .. } => Kind::Poll,
             Body::Deleted => Kind::Deleted,
             Body::Unreadable => Kind::Unreadable,
         }
@@ -440,10 +644,26 @@ impl Body {
             Body::Gif { .. } => "GIF".into(),
             Body::Xkcd { title, .. } => format!("xkcd: {title}"),
             Body::Card { title, .. } => title.clone(),
+            Body::Poll { question, .. } => question.clone(),
             Body::Call { video: true } => "Video call".into(),
             Body::Call { video: false } => "Call".into(),
             Body::Deleted => "Deleted".into(),
             Body::Unreadable => String::new(),
+        }
+    }
+
+    /// [`Body::line`] as the chat list, a quote and the pinned bar show
+    /// it: what a person wrote (words, a caption) without its Markdown
+    /// marks ([`crate::oneline`]); a file's name and the rest as they are.
+    pub fn plain_line(&self) -> String {
+        match self {
+            Body::Text { text } => crate::oneline::plain(text),
+            Body::Photo { caption, .. } | Body::Video { caption, .. } | Body::File { caption, .. }
+                if !caption.is_empty() =>
+            {
+                crate::oneline::plain(caption)
+            }
+            other => other.line(),
         }
     }
 
@@ -467,7 +687,7 @@ impl Body {
         if p.voice.is_some() {
             return "voice";
         }
-        if p.pic.is_some() && p.sticker != Some(true) && p.xkcd.is_none() {
+        if p.pic.is_some() && !p.is_sticker() && p.xkcd.is_none() {
             return "media";
         }
         if let Some(f) = &p.file {
@@ -482,4 +702,60 @@ impl Body {
 fn wave(b64: &str) -> Vec<u8> {
     use base64::Engine;
     base64::engine::general_purpose::STANDARD.decode(b64).unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn body(json: &str) -> Body {
+        Body::of(hearth_crypt::talk::kind::MESSAGE, &serde_json::from_str(json).expect("the payload opens"))
+    }
+
+    /// A pack's sticker as Hearth's web writes it (docs/talk-format.md,
+    /// "A sticker from a pack"): a sticker whose picture is the server's.
+    /// Read as `"sticker": bool` alone, the whole message was Unreadable.
+    #[test]
+    fn a_packs_sticker_is_a_sticker() {
+        let b = body(
+            r#"{"v":1,"pic":{"id":0,"key":"","mime":"image/webp","w":256,"h":256,"name":"🟦"},
+                "sticker":{"id":302,"set":12,"animated":true}}"#,
+        );
+        let Body::Sticker { media } = &b else { panic!("{b:?}") };
+        assert_eq!((media.pack_sticker, media.width, media.height), (Some(302), 256, 256));
+        let p: Payload = serde_json::from_str(
+            r#"{"v":1,"pic":{"id":0,"key":"","mime":"image/webp"},"sticker":{"id":302,"set":12}}"#,
+        )
+        .unwrap();
+        assert_eq!(Body::section(&p), "", "not listed with the chat's media");
+    }
+
+    /// The first format's mark: a picture sealed into the chat.
+    #[test]
+    fn a_sealed_sticker_stays_one() {
+        let b = body(
+            r#"{"v":1,"pic":{"id":7,"key":"a2V5","mime":"image/png","w":128,"h":128,"name":"Wave"},"sticker":true}"#,
+        );
+        let Body::Sticker { media } = &b else { panic!("{b:?}") };
+        assert_eq!((media.id, media.pack_sticker), (7, None));
+        let b = body(r#"{"v":1,"pic":{"id":7,"key":"a2V5","mime":"image/png"},"sticker":false}"#);
+        assert!(matches!(b, Body::Photo { .. }), "{b:?}");
+    }
+
+    /// A `sticker` of a shape this core does not know yet keeps the
+    /// message readable: its picture is shown as a picture.
+    #[test]
+    fn an_unknown_sticker_shape_keeps_the_message() {
+        let b = body(r#"{"v":1,"pic":{"id":7,"key":"a2V5","mime":"image/png"},"sticker":"later"}"#);
+        assert!(matches!(b, Body::Photo { .. }), "{b:?}");
+    }
+
+    /// Written back as it was read (a draft or a forward keeps it).
+    #[test]
+    fn a_sticker_mark_is_written_back_as_read() {
+        for json in [r#"{"sticker":true}"#, r#"{"sticker":{"id":302,"set":12,"animated":true}}"#] {
+            let p: Payload = serde_json::from_str(json).unwrap();
+            assert_eq!(serde_json::to_value(&p).unwrap(), serde_json::from_str::<serde_json::Value>(json).unwrap());
+        }
+    }
 }

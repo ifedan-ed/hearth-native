@@ -34,6 +34,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -41,6 +42,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -51,6 +53,8 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import com.danvics.hearth.shared.R
 import com.danvics.hearth.platform.PasskeyPrompt
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * Sign-in: the server ([server], the one in use; another Hearth typed
@@ -170,6 +174,14 @@ private fun FirstStep(
     OutlinedButton(onClick = model::useEmail, enabled = !ui.busy, modifier = Modifier.fillMaxWidth().height(52.dp).testTag("email-code")) {
         Icon(painterResource(R.drawable.ic_app_mail), null)
         Text(stringResource(R.string.email_code), Modifier.padding(start = 8.dp))
+    }
+    // The server lets people create accounts: its web page does it.
+    val signupOn by produceState(false, server) { value = withContext(Dispatchers.IO) { ServerCheck.signupOn(server) } }
+    if (signupOn) {
+        val uri = LocalUriHandler.current
+        TextButton(onClick = { uri.openUri(ServerCheck.createAccount(server)) }, enabled = !ui.busy, modifier = Modifier.fillMaxWidth().testTag("signup")) {
+            Text(stringResource(R.string.create_account))
+        }
     }
 }
 

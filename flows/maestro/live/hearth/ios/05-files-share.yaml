@@ -1,0 +1,101 @@
+# Sharing a file: a link made, given a password, deleted; the other
+# person added and sharing stopped. Each on Hearth too.
+appId: com.danvics.hearth
+---
+- runFlow: parts/walk-folder.yaml
+- runFlow:
+    file: parts/find.yaml
+    env:
+      ID: "file.Readme.txt"
+- longPressOn:
+    id: "file.Readme.txt"
+- tapOn:
+    id: "action.share"
+- extendedWaitUntil:
+    visible:
+      id: "sharing.createlink"
+    timeout: 20000
+- takeScreenshot: 01-sharing-empty
+- tapOn:
+    id: "sharing.createlink"
+- extendedWaitUntil:
+    visible:
+      id: "sharing.link"
+    timeout: 20000
+- runScript:
+    file: ../../api.js
+    env:
+      CHECK: share-link-exists
+      FILE: "/Walk/Readme.txt"
+- takeScreenshot: 02-link-made
+- tapOn:
+    id: "sharing.password"
+- inputText: "walk-link-password"
+- tapOn:
+    id: "sharing.password.set"
+- waitForAnimationToEnd
+- takeScreenshot: 03-link-with-password
+
+# The other person, by name.
+- scrollUntilVisible:
+    element:
+      id: "sharing.find"
+    direction: DOWN
+- tapOn:
+    id: "sharing.find"
+- inputText: ${NAME_B}
+- extendedWaitUntil:
+    visible:
+      id: "sharing.found.${NAME_B}"
+    timeout: 20000
+- takeScreenshot: 04-person-found
+- tapOn:
+    id: "sharing.found.${NAME_B}"
+- runScript:
+    file: ../../api.js
+    env:
+      CHECK: shared-with
+      FILE: "/Walk/Readme.txt"
+      NAME: ${USER_B}
+- extendedWaitUntil:
+    visible:
+      id: "sharing.person.${NAME_B}"
+    timeout: 20000
+- takeScreenshot: 05-person-added
+- runScript:
+    file: ../../api.js
+    env:
+      CHECK: with-me
+      AS: B
+      NAME: "Readme.txt"
+
+- longPressOn:
+    id: "sharing.person.${NAME_B}"
+- takeScreenshot: 06-person-menu
+- tapOn: "Stop sharing"
+- extendedWaitUntil:
+    notVisible:
+      id: "sharing.person.${NAME_B}"
+    timeout: 20000
+- scrollUntilVisible:
+    element:
+      id: "sharing.link.delete"
+    direction: UP
+- tapOn:
+    id: "sharing.link.delete"
+- extendedWaitUntil:
+    visible:
+      id: "sharing.createlink"
+    timeout: 20000
+- runScript:
+    file: ../../api.js
+    env:
+      CHECK: share-link-gone
+      FILE: "/Walk/Readme.txt"
+- takeScreenshot: 07-sharing-ended
+- tapOn:
+    id: "sharing.done"
+- extendedWaitUntil:
+    visible:
+      id: "files.list"
+    timeout: 15000

@@ -1,0 +1,133 @@
+# A chat's details, mute (kept by Hearth), its media, Find in chat; a
+# message sent later (listed, changed, sent now); the list's hold menu
+# (pin to the top, mute, read).
+appId: com.danvics.hearth.talk
+---
+- runFlow: parts/standard-chat.yaml
+- tapOn:
+    id: "header-details"
+- extendedWaitUntil:
+    visible:
+      id: "details"
+    timeout: 15000
+- takeScreenshot: 01-details
+- tapOn:
+    id: "details-mute"
+- runScript:
+    file: ../../api.js
+    env:
+      CHECK: talk-muted
+      NAME: ${NAME_B}
+      KIND: standard
+      WANT: "true"
+- takeScreenshot: 02-muted
+- tapOn:
+    id: "details-mute"
+- runScript:
+    file: ../../api.js
+    env:
+      CHECK: talk-muted
+      NAME: ${NAME_B}
+      KIND: standard
+      WANT: "false"
+- scrollUntilVisible:
+    element:
+      id: "media-tab:.*"
+    direction: DOWN
+- takeScreenshot: 03-media
+- tapOn:
+    id: "details-back"
+
+# Find in chat.
+- tapOn:
+    id: "find"
+- tapOn:
+    id: "find-field"
+- inputText: "elsewhere"
+- extendedWaitUntil:
+    visible:
+      id: "found"
+    timeout: 15000
+- takeScreenshot: 04-find
+- tapOn:
+    id: "find-close"
+
+# Send later.
+- tapOn:
+    id: "field"
+- inputText: "Sent later by the walk"
+- longPressOn:
+    id: "send"
+- extendedWaitUntil:
+    visible: "Custom time"
+    timeout: 10000
+- takeScreenshot: 05-later-menu
+- tapOn:
+    text: "Later today.*|Tomorrow.*"
+    index: 0
+- runScript:
+    file: ../../api.js
+    env:
+      CHECK: talk-scheduled
+      NAME: ${NAME_B}
+      KIND: standard
+      WANT: "1"
+- hideKeyboard
+- tapOn:
+    id: "header-details"
+- tapOn:
+    id: "details-scheduled"
+- extendedWaitUntil:
+    visible: "Sent later by the walk"
+    timeout: 15000
+- takeScreenshot: 06-scheduled-list
+- tapOn: "Edit"
+- extendedWaitUntil:
+    visible: "Change time"
+    timeout: 10000
+- takeScreenshot: 07-scheduled-edit
+- tapOn: "Save"
+- tapOn: "Send now"
+- runScript:
+    file: ../../api.js
+    env:
+      CHECK: talk-scheduled
+      NAME: ${NAME_B}
+      KIND: standard
+      WANT: "0"
+- runScript:
+    file: ../../api.js
+    env:
+      CHECK: talk-says
+      NAME: ${NAME_B}
+      TEXT: "Sent later by the walk"
+- takeScreenshot: 08-sent-now
+
+# The list's hold menu.
+- runFlow: parts/start.yaml
+- longPressOn:
+    id: "standard:${NAME_B}"
+- extendedWaitUntil:
+    visible: "Pin"
+    timeout: 10000
+- takeScreenshot: 09-room-actions
+- tapOn: "Pin"
+- runScript:
+    file: ../../api.js
+    env:
+      CHECK: talk-favourite
+      NAME: ${NAME_B}
+      KIND: standard
+      WANT: "true"
+- waitForAnimationToEnd
+- takeScreenshot: 10-pinned-to-top
+- longPressOn:
+    id: "pinned:${NAME_B}"
+- tapOn: "Unpin"
+- runScript:
+    file: ../../api.js
+    env:
+      CHECK: talk-favourite
+      NAME: ${NAME_B}
+      KIND: standard
+      WANT: "false"

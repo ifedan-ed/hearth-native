@@ -22,31 +22,47 @@ final class TransferRunner {
     let core: any HearthProtocol
     let pump: StepPump
     let session: BackgroundTransfers
+    /// The share extension's session, for the answers to what it started
+    /// (the sheet is gone by then); its pump hands out the rest.
+    let shareSession: BackgroundTransfers
+    /// The pump of the share extension's session's answers in this process.
+    let sharePump: StepPump
     private var loop: Task<Void, Never>?
     private let log = Logger(subsystem: "com.danvics.hearth", category: "transfers")
     /// Test builds: every transfer through the background session
-    /// (HEARTH_TEST_TRANSFERS=background), for its budget.
+    /// (HEARTH_TEST_TRANSFERS=background, for its budget; stall-once, whose
+    /// first upload task the session never starts: testStalledUploadRecovers).
     let backgroundOnly: Bool
 
-    init(core: any HearthProtocol) {
+    init(core: any HearthProtocol, group: String?) {
         self.core = core
-        session = BackgroundTransfers(identifier: BackgroundTransfers.appSession)
+        session = BackgroundTransfers.named(BackgroundTransfers.appSession)
         pump = StepPump(core: core, sender: session)
         session.attach(pump)
+        shareSession = BackgroundTransfers.named(BackgroundTransfers.shareSession, group: group)
+        sharePump = StepPump(core: core, sender: shareSession)
+        shareSession.attach(sharePump)
         #if HEARTH_TEST_SEAMS
-        backgroundOnly = ProcessInfo.processInfo.environment["HEARTH_TEST_TRANSFERS"] == "background"
+        backgroundOnly = ["background", "stall-once"].contains(ProcessInfo.processInfo.environment["HEARTH_TEST_TRANSFERS"] ?? "")
         #else
         backgroundOnly = false
         #endif
     }
 
-    /// Signed in and the app in front: steps the session lost go back,
-    /// then the core sends until there is nothing left, looking again
-    /// every few seconds (a new upload, the network back).
+    /// Signed in and the app in front (at launch too): steps the sessions
+    /// lost or have not started go back to the core (StepPump.reconcile:
+    /// an upload handed over while the app was behind is never left at
+    /// nought waiting for the system), then the core sends until there
+    /// is nothing left, looking again every few seconds (a new upload,
+    /// the network back).
     func foreground() {
         guard loop == nil else { return }
-        loop = Task { [core, pump, backgroundOnly, log] in
-            await pump.reconcile()
+        // In front the core sends (StepPump.setInFront); the test mode
+        // that sends everything through the session keeps handing out.
+        pump.setInFront(!backgroundOnly)
+        sharePump.setInFront(!backgroundOnly)
+        loop = Task { [core, pump, shareSession, backgroundOnly, log] in
+            await pump.reconcile(alongside: [shareSession])
             // A catch-up (changes made offline sent, kept folders checked)
             // at the start, after Hearth was out of reach, and every few
             // minutes; transfers alone in between.
@@ -84,6 +100,8 @@ final class TransferRunner {
     func background() {
         loop?.cancel()
         loop = nil
+        pump.setInFront(false)
+        sharePump.setInFront(false)
         #if os(iOS)
         let id = UIApplication.shared.beginBackgroundTask(withName: "transfers")
         Task { [pump] in
@@ -102,6 +120,8 @@ final class TransferRunner {
     func stop() {
         loop?.cancel()
         loop = nil
+        pump.setInFront(false)
+        sharePump.setInFront(false)
     }
 
     #if os(iOS)
@@ -133,16 +153,21 @@ final class TransferRunner {
     }
     #endif
 
-    /// The system woke the app for its session's events (the app has one
-    /// background session).
-    func woke(done: @escaping () -> Void) {
-        session.wokeForEvents(done)
+    /// The system woke the app for a session's events: its own, or the
+    /// share extension's.
+    func woke(session identifier: String, done: @escaping () -> Void) {
+        if identifier == BackgroundTransfers.shareSession {
+            shareSession.wokeForEvents(done)
+        } else {
+            session.wokeForEvents(done)
+        }
     }
 }
 
 #if os(iOS)
 /// UIKit's calls that SwiftUI has no form of: the background session's
-/// wake-up, and the background refresh's registration at launch.
+/// wake-up, the background refresh's registration at launch, the
+/// device's push token and Hearth's silent push.
 @MainActor
 final class AppDelegate: NSObject, UIApplicationDelegate {
     func application(_ application: UIApplication,
@@ -153,7 +178,24 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
 
     func application(_ application: UIApplication, handleEventsForBackgroundURLSession identifier: String,
                      completionHandler: @escaping () -> Void) {
-        TransferRunner.shared?.woke(done: completionHandler)
+        TransferRunner.shared?.woke(session: identifier, done: completionHandler)
+    }
+
+    /// The device's APNs token for Hearth's notifications (HearthPush).
+    func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
+        HearthPush.received(deviceToken)
+    }
+
+    /// Hearth's silent push (notifications read or removed elsewhere):
+    /// the bell follows, and what the phone shows of them is withdrawn
+    /// (HearthPush.woke).
+    func application(_ application: UIApplication,
+                     didReceiveRemoteNotification userInfo: [AnyHashable: Any]) async -> UIBackgroundFetchResult {
+        await HearthPush.woke()
+    }
+
+    func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: any Error) {
+        Diagnostics.record("push", "register", error)
     }
 }
 #endif

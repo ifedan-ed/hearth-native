@@ -28,6 +28,10 @@ public final class SessionModel {
     public private(set) var storeError: String?
 
     @ObservationIgnored public let core: any HearthProtocol
+    /// Bumped by every sign-in and sign-out: the check with Hearth at
+    /// start answers for the session as it was asked, so a change made
+    /// while it was asked (the core's signed_out arriving first) stands.
+    @ObservationIgnored private var changes = 0
     /// Told when an account signs in (`changed`: another account than the
     /// one shown, or none before) or the account is read again.
     @ObservationIgnored public var onSignedIn: @MainActor (_ account: Account, _ changed: Bool) -> Void = { _, _ in }
@@ -61,8 +65,10 @@ public final class SessionModel {
 
     /// Checks the kept session with Hearth (once, at start).
     public func restore() async {
+        let asked = changes
         do {
             let restored = try await core.restore()
+            guard changes == asked else { return }
             switch (restored.account, phase) {
             case (let a?, _): signedIn(a)
             case (nil, .signedIn): signedOut(wiped: false)
@@ -108,6 +114,7 @@ public final class SessionModel {
     }
 
     private func signedIn(_ account: Account) {
+        changes += 1
         if case .signedIn(let current) = phase, current.userId == account.userId {
             phase = .signedIn(account)
             return
@@ -117,6 +124,7 @@ public final class SessionModel {
     }
 
     private func signedOut(wiped: Bool) {
+        changes += 1
         signIn = makeSignIn()
         phase = .signedOut
         onSignedOut(wiped)

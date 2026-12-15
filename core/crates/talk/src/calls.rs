@@ -11,10 +11,14 @@
 
 use crate::payload::Payload;
 use crate::{Error, Result, Talk, b64, unb64};
-use hearth_core_api::types;
+use hearth_core_api::{Error as ApiError, types};
 use hearth_core_store::TalkMessageRow;
 use hearth_crypt::talk::kind;
 use std::sync::Arc;
+
+/// How long a hang-up waits for Hearth's answer before the apps leave
+/// LiveKit anyway.
+pub const HANG_UP_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
 
 /// LiveKit's key ring has 16 places, used in turn.
 const RING: u32 = 16;
@@ -90,8 +94,15 @@ impl Talk {
             ..Default::default()
         };
         let seq = self.send_notice(room, 0, &payload).await?;
-        let j = self.api.talk_call_start(room, &types::TalkCallStartInputBody { seq, video }).await?;
-        self.lock_live().joined.insert(j.call.id, (room, seq, 0));
+        // Marked as starting here until Hearth answers, so its own ring
+        // (told to this device's live stream too) never rings here.
+        self.lock_live().starting.insert(room);
+        let started = self.api.talk_call_start(room, &types::TalkCallStartInputBody { seq, video }).await;
+        let mut live = self.lock_live();
+        live.starting.remove(&room);
+        let j = started?;
+        live.joined.insert(j.call.id, (room, seq, 0));
+        drop(live);
         Ok(joined(j, room, raw, 0))
     }
 
@@ -111,9 +122,48 @@ impl Talk {
         Ok(())
     }
 
-    /// Leaves a call on this device (LiveKit's own leave tells Hearth).
+    /// This device is out of a call without the person hanging up (the
+    /// call ended, the connection was lost, it moved to their other
+    /// device): only forgotten here. LiveKit tells Hearth who is gone.
     pub fn left_call(&self, call: i64) {
         self.lock_live().joined.remove(&call);
+    }
+
+    /// The person hung up: out of the call here, and Hearth is told at
+    /// once, as the web's Hang up tells it. In a direct chat that ends the
+    /// call for both; left to LiveKit's notice of someone gone, the other
+    /// side waited for this one to come back and the call's line stayed
+    /// "going on". Returns once Hearth answered, or after [`HANG_UP_WAIT`]
+    /// (as the web's LEAVE_WAIT): the apps leave LiveKit after it, so the
+    /// other side hears Call ended before LiveKit's word that this one went
+    /// (told first but not waited for, LiveKit's word still came first and
+    /// the web said "Waiting for ... to reconnect", the live call check of
+    /// 2026-12-13). A word that does not arrive leaves LiveKit's notice.
+    pub async fn hang_up_call(self: &Arc<Self>, call: i64) {
+        let Some((room, _, _)) = self.lock_live().joined.remove(&call) else { return };
+        let me = self.clone();
+        let (told, heard) = tokio::sync::oneshot::channel();
+        self.rt.spawn(async move {
+            let _ = tokio::time::timeout(HANG_UP_WAIT, me.api.talk_call_leave(room, call, None)).await;
+            let _ = told.send(());
+        });
+        let _ = heard.await;
+    }
+
+    /// End for everyone: a host (the call's starter, a group's owner) ends
+    /// the call for all in it, every breakout room too; Hearth then tells
+    /// everyone the call is over. False when Hearth says this person may
+    /// not (403): the apps then hide the button. Out of the call here
+    /// either way only when it ended.
+    pub async fn end_call(&self, room: i64, call: i64) -> Result<bool> {
+        match self.api.talk_call_end(room, call).await {
+            Ok(_) => {
+                self.lock_live().joined.remove(&call);
+                Ok(true)
+            }
+            Err(ApiError::Api { status: 403, .. }) => Ok(false),
+            Err(e) => Err(e.into()),
+        }
     }
 
     /// The key of the call notice at `seq`: kept, in the store, or that

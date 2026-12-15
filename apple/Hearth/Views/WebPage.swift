@@ -36,7 +36,8 @@ final class WebPlace: NSObject, WKNavigationDelegate {
     /// The page has somewhere to go back to (a book opened from Library,
     /// a mail from its list): the bar shows back (WebScreenView).
     private(set) var canGoBack = false
-    @ObservationIgnored private let host: String?
+    /// Hearth, by its origin: the pages this view keeps (nil: any).
+    @ObservationIgnored private let hearth: LinkRouter?
     @ObservationIgnored private var backWatch: NSKeyValueObservation?
     /// How much of the view's foot the app covers, in points (CSS
     /// pixels): the tab bar and the home indicator. Hearth's page keeps
@@ -47,8 +48,8 @@ final class WebPlace: NSObject, WKNavigationDelegate {
     /// handling keeps its fields clear of it.
     @ObservationIgnored private var keyboardUp = false
 
-    init(host: String?) {
-        self.host = host
+    init(hearth: LinkRouter?) {
+        self.hearth = hearth
         let config = WKWebViewConfiguration()
         #if os(iOS)
         config.applicationNameForUserAgent = "Mobile/15E148 HearthApp/\(Self.version)"
@@ -67,12 +68,18 @@ final class WebPlace: NSObject, WKNavigationDelegate {
         view.isOpaque = false
         view.backgroundColor = .clear
         view.scrollView.backgroundColor = .clear
-        let refresh = UIRefreshControl()
         refresh.addAction(UIAction { [weak self] action in
             self?.view.reload()
             (action.sender as? UIRefreshControl)?.endRefreshing()
         }, for: .valueChanged)
         view.scrollView.refreshControl = refresh
+        // An office document's page is the editor alone, filling the
+        // view and scrolling its own canvas: the view's outer scrolling
+        // is switched off while one is shown (officeShown).
+        urlWatch = view.observe(\.url, options: [.initial, .new]) { [weak self] view, _ in
+            let path = view.url?.path ?? ""
+            Task { @MainActor in self?.officeShown(WebPlace.isOffice(path)) }
+        }
         FormBar.hide(in: view)
         NotificationCenter.default.addObserver(self, selector: #selector(keyboard(_:)), name: UIResponder.keyboardWillShowNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(keyboard(_:)), name: UIResponder.keyboardWillHideNotification, object: nil)
@@ -81,6 +88,30 @@ final class WebPlace: NSObject, WKNavigationDelegate {
             MainActor.assumeIsolated { self?.canGoBack = view.canGoBack }
         }
     }
+
+    #if os(iOS)
+    /// The view's own pull to refresh, kept to put back after an editor.
+    @ObservationIgnored private let refresh = UIRefreshControl()
+    @ObservationIgnored private var urlWatch: NSKeyValueObservation?
+
+    /// An office document is (or is no longer) what the page shows. The
+    /// editor draws and scrolls the document itself inside a frame that
+    /// fills the page, so the view's outer scrolling has nothing to move:
+    /// left on, a drag in the document also pulled the whole page (its
+    /// bounce and pull to refresh), the page pinned its frame back to
+    /// what was seen, and the document shook while it scrolled (Maintainer,
+    /// 2026-12-06). Off for the editor; as it was for every other page.
+    private func officeShown(_ shown: Bool) {
+        let scroll = view.scrollView
+        scroll.isScrollEnabled = !shown
+        scroll.bounces = !shown
+        scroll.refreshControl = shown ? nil : refresh
+        if shown { scroll.setContentOffset(.zero, animated: false) }
+    }
+    #endif
+
+    /// Whether `path` is an office document's page (Hearth's /office/<id>).
+    nonisolated static func isOffice(_ path: String) -> Bool { path.hasPrefix("/office/") }
 
     /// The page's title is no longer the one to show (the kept page,
     /// about to move to another file); the next title the page sets is.
@@ -157,10 +188,12 @@ final class WebPlace: NSObject, WKNavigationDelegate {
     }
 
     /// Pages of this Hearth stay in the view; a link elsewhere opens in
-    /// the browser.
+    /// the browser. Hearth is its origin (LinkRouter.holds): the same
+    /// host over http or on another port is elsewhere, and never loads
+    /// in the view that carries the session.
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
-        guard let host, action.targetFrame?.isMainFrame ?? true, let url = action.request.url,
-              let to = url.host(), to.caseInsensitiveCompare(host) != .orderedSame, url.scheme?.hasPrefix("http") == true
+        guard let hearth, action.targetFrame?.isMainFrame ?? true, let url = action.request.url,
+              url.scheme == "http" || url.scheme == "https", !hearth.holds(url)
         else { return .allow }
         #if os(iOS)
         await UIApplication.shared.open(url)
@@ -176,16 +209,17 @@ final class WebPlace: NSObject, WKNavigationDelegate {
 @Observable
 final class WebPlaces {
     @ObservationIgnored private var places: [String: WebPlace] = [:]
-    @ObservationIgnored let host: String?
+    /// Hearth, by its origin: what every place keeps its pages to.
+    @ObservationIgnored let hearth: LinkRouter?
 
-    init(host: String?) {
-        self.host = host
+    init(hearth: LinkRouter?) {
+        self.hearth = hearth
     }
 
     /// The place `key`, made on first use.
     func place(_ key: String) -> WebPlace {
         if let p = places[key] { return p }
-        let p = WebPlace(host: host)
+        let p = WebPlace(hearth: hearth)
         places[key] = p
         return p
     }
@@ -389,7 +423,7 @@ struct WebSheet: View {
         self.request = request
         self.title = title
         self.done = done
-        _place = State(initialValue: WebPlace(host: request.url?.host()))
+        _place = State(initialValue: WebPlace(hearth: request.url.map { LinkRouter(origin: $0) }))
     }
 
     var body: some View {

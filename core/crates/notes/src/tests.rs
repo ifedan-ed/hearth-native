@@ -137,6 +137,7 @@ impl crate::NotesSink for NoSink {
     fn list_changed(&self) {}
     fn page_changed(&self, _: &str) {}
     fn page_renamed(&self, _: &str, _: &str) {}
+    fn folder_made(&self, _: i64, _: i64) {}
 }
 
 /// Random edits of every kind the editors make, on every vector: each
@@ -216,4 +217,142 @@ fn random_edits_stay_exact() {
         let lines = s.blocks();
         assert_eq!(crate::blocks::build_doc(&lines).normalized(), s.read_state(), "{name}");
     }
+}
+
+/// A drawing's save writes only over the file it merged with: another
+/// device's write between this save's read and its write is not lost
+/// (the write is conditional, and refused it reads and merges again).
+/// The save once wrote without a condition, over whatever was there.
+#[tokio::test]
+async fn a_drawing_is_written_only_over_the_file_it_was_merged_with() {
+    use crate::ink::{self, Ink, Stroke};
+    use std::collections::HashSet;
+    use std::sync::{Arc, Mutex};
+    use wiremock::{Mock, MockServer, Request, Respond, ResponseTemplate};
+
+    fn stroke(id: &str) -> Stroke {
+        Stroke { id: id.into(), c: "#1d1d1f".into(), s: 3.0, p: vec![[1.0, 1.0, 0.5], [9.0, 9.0, 0.5]], hl: false }
+    }
+    /// Hearth holding one drawing; `meanwhile`: another device adds its
+    /// stroke just before the next write arrives.
+    struct Held {
+        file: Ink,
+        version: u32,
+        meanwhile: bool,
+        conditions: Vec<Option<String>>,
+    }
+    #[derive(Clone)]
+    struct Hearth(Arc<Mutex<Held>>);
+    impl Respond for Hearth {
+        fn respond(&self, r: &Request) -> ResponseTemplate {
+            let mut g = self.0.lock().unwrap();
+            if r.method.as_str() == "GET" {
+                return ResponseTemplate::new(200)
+                    .insert_header("ETag", format!("\"v{}\"", g.version))
+                    .set_body_string(ink::to_svg(&g.file));
+            }
+            let cond = r.headers.get("if-match").and_then(|v| v.to_str().ok()).map(str::to_string);
+            g.conditions.push(cond.clone());
+            if g.meanwhile {
+                g.meanwhile = false;
+                g.file.strokes.push(stroke("bbbbbbbbbbbb"));
+                g.version += 1;
+            }
+            if cond.is_some_and(|c| c != format!("\"v{}\"", g.version)) {
+                return ResponseTemplate::new(412)
+                    .set_body_json(serde_json::json!({"status": 412, "code": "changed", "message": "Changed"}));
+            }
+            g.file = ink::from_svg(&String::from_utf8_lossy(&r.body));
+            g.version += 1;
+            ResponseTemplate::new(200).set_body_json(serde_json::json!({}))
+        }
+    }
+
+    let hearth = Hearth(Arc::new(Mutex::new(Held {
+        file: Ink::empty(300.0, 280.0),
+        version: 1,
+        meanwhile: true,
+        conditions: vec![],
+    })));
+    let s = MockServer::start().await;
+    Mock::given(wiremock::matchers::any()).respond_with(hearth.clone()).mount(&s).await;
+    let api =
+        hearth_core_api::Client::new(&s.uri(), &hearth_core_api::AppId { platform: "ios".into(), build: 1 }).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let store = std::sync::Arc::new(hearth_core_store::Store::in_memory().unwrap());
+    let notes = crate::Notes::new(store, dir.path().into(), std::sync::Arc::new(NoSink));
+
+    let mut mine = Ink::empty(300.0, 280.0);
+    mine.strokes.push(stroke("aaaaaaaaaaaa"));
+    let added: HashSet<String> = ["aaaaaaaaaaaa".to_string()].into();
+    let written =
+        notes.save_ink(&api, "/Notebooks/A/_resources/d.ink.svg", &mine, &added, &HashSet::new()).await.unwrap();
+    let ids = |i: &Ink| i.strokes.iter().map(|s| s.id.clone()).collect::<HashSet<_>>();
+    let both: HashSet<String> = ["aaaaaaaaaaaa".to_string(), "bbbbbbbbbbbb".to_string()].into();
+    assert_eq!(ids(&written), both, "the save answers with both devices' strokes");
+    let g = hearth.0.lock().unwrap();
+    assert_eq!(ids(&g.file), both, "the other device's stroke is still in Hearth's file");
+    assert_eq!(
+        g.conditions,
+        [Some("\"v1\"".to_string()), Some("\"v2\"".to_string())],
+        "each write named the version it merged with"
+    );
+    assert!(
+        std::fs::read_dir(dir.path().join("ink-waiting")).unwrap().next().is_none(),
+        "nothing waits once Hearth has it"
+    );
+}
+
+/// Undo and Redo on an open page: the person's typing, a style and a new
+/// line taken back one step at a time and made again, the page's Yjs
+/// state following each (what is sent to Hearth is what is shown).
+#[test]
+fn an_open_page_undoes_and_redoes_the_persons_steps() {
+    use crate::blocks::{Block, Kind};
+    use crate::session::PageSession;
+    use hearth_core_store::{NotePageRow, Store};
+    use std::sync::Arc;
+    let store = Arc::new(Store::in_memory().unwrap());
+    let row = NotePageRow {
+        id: "local-undo".into(),
+        section: 1,
+        title: "Undo".into(),
+        snippet: String::new(),
+        created: 0,
+        updated: 0,
+        level: 0,
+        placed: false,
+    };
+    store.put_note_page(&row).unwrap();
+    let s = PageSession::open(store, Arc::new(NoSink), &row).unwrap();
+    let text = |t: &str| Block::paragraph(vec![Node::text(t, vec![])]);
+    assert!(!s.can_undo() && !s.can_redo());
+    s.edit(0, 1, vec![text("Shopping")]).unwrap();
+    let mut heading = text("Shopping");
+    heading.kind = Kind::Heading;
+    heading.attrs.insert("level".into(), serde_json::json!(2));
+    s.edit(0, 1, vec![heading.clone()]).unwrap();
+    s.undo_cut();
+    s.edit(1, 0, vec![text("Milk")]).unwrap();
+    let full = s.blocks();
+    assert!(s.can_undo());
+    let splice = s.undo().unwrap().expect("the new line taken back");
+    assert_eq!((splice.at, splice.remove, splice.insert.len()), (1, 1, 0));
+    let now = s.blocks();
+    assert_eq!((now.len(), now[0].kind, now[0].plain()), (1, Kind::Heading, "Shopping".to_string()));
+    s.undo().unwrap().expect("the heading taken back");
+    assert_eq!(s.blocks()[0].kind, Kind::Paragraph);
+    s.undo().unwrap().expect("the typing taken back");
+    assert_eq!(s.blocks()[0].plain(), "");
+    assert!(!s.can_undo() && s.can_redo());
+    assert_eq!(s.undo().unwrap(), None);
+    for _ in 0..3 {
+        s.redo().unwrap().expect("made again");
+    }
+    assert_eq!(s.blocks(), full);
+    assert!(!s.can_redo());
+    assert_eq!(crate::blocks::build_doc(&s.blocks()).normalized(), s.read_state());
+    // Leaving the page forgets it.
+    s.close().unwrap();
+    assert!(!s.can_undo());
 }

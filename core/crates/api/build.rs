@@ -13,7 +13,11 @@
 //! file's bytes: the generator makes a [`RawRequest`] for it, which the
 //! transport or the platform's own background transfer sends) or
 //! `<id> both` (the typed call and the RawRequest: a JSON step that a
-//! background transfer may send while the app is not running). Header
+//! background transfer may send while the app is not running) or `<id>
+//! sse` (a typed request answered with server-sent events: the call opens
+//! the stream and answers an [`EventStream`]; the schema the document
+//! names for the events is generated, and each event's data is its JSON).
+//! Header
 //! parameters become arguments like query parameters (If-Match,
 //! If-None-Match, Range). An operation that lists a 304 answer is
 //! conditional: its call answers `Conditional<T>`.
@@ -67,6 +71,7 @@ fn main() {
                 Some("raw") => Kind::Raw,
                 Some("stream") => Kind::Stream,
                 Some("both") => Kind::Both,
+                Some("sse") => Kind::Sse,
                 Some(other) => panic!("operations.txt: unknown kind {other:?} for {id}"),
             };
             (id, kind)
@@ -138,6 +143,8 @@ enum Kind {
     Stream,
     /// The typed call, and a RawRequest for the platform to send.
     Both,
+    /// A typed request whose answer is an event stream (Copilot's turns).
+    Sse,
 }
 
 /// The generator's state: the document, the structs written so far and
@@ -341,6 +348,27 @@ impl<'a> Gen<'a> {
             let ty = self.rust_type(sc, &format!("{}Body", pascal(id)));
             let _ = write!(args, ", body: &{}", ty);
             body_expr = "Some(serde_json::to_value(body).map_err(crate::Error::encode)?)".to_string();
+        }
+        if kind == Kind::Sse {
+            // The events' schema, generated so the caller reads each
+            // event's data with it; the call itself answers the stream.
+            let events = op["responses"]["200"]["content"]["text/event-stream"]["schema"].clone();
+            assert!(!events.is_null(), "{id}: an sse operation names no text/event-stream schema");
+            self.rust_type(&events, &format!("{}Event", pascal(id)));
+            let _ = writeln!(s, "    pub async fn {fname}(&self{args}) -> Result<crate::EventStream, crate::Error> {{");
+            let _ = writeln!(s, "        let mut query_params: Vec<(&str, String)> = Vec::new();");
+            let _ = writeln!(s, "        let mut header_params: Vec<(&str, String)> = Vec::new();");
+            s.push_str(&query);
+            s.push_str(&headers);
+            let _ = writeln!(s, "        let path = {url};");
+            let _ = writeln!(s, "        let body: Option<serde_json::Value> = {body_expr};");
+            let _ = writeln!(
+                s,
+                "        self.open_stream(reqwest::Method::{}, &path, &query_params, &header_params, body).await",
+                method.to_uppercase()
+            );
+            s.push_str("    }\n\n");
+            return s.replace("types::", "crate::types::");
         }
         // The answer: the first 2xx with a JSON body, or none.
         let mut ret = "()".to_string();

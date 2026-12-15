@@ -1,0 +1,28 @@
+# The sign-in screen, waited for after launchApp in the Android flows.
+# GitHub's slow emulator makes the Pixel Launcher stop answering when the
+# app is started with its state cleared; the system's "Pixel Launcher
+# isn't responding" dialog then covers the app, and a flow waiting for
+# the sign-in screen saw only the dialog (runs 48663687185, 48664047862).
+# The dialog is answered Wait, as ci/lanes/android.sh's wait_past_anr
+# answers it for the lane's own checks, until the sign-in field shows
+# (about 60 s at most).
+appId: com.danvics.hearth
+---
+- repeat:
+    while:
+      notVisible:
+        id: login
+    times: 30
+    commands:
+      - runFlow:
+          when:
+            visible: "Wait"
+          commands:
+            - tapOn: "Wait"
+      - extendedWaitUntil:
+          visible:
+            id: login
+          timeout: 2000
+          optional: true
+- assertVisible:
+    id: login

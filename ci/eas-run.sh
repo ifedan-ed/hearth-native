@@ -13,7 +13,15 @@
 # names a commit). JOB is one of ci/eas/eas.json's profiles:
 #   quick        the apple workflow's quick job (builds, HearthKit tests)
 #   talk-iphone  its "talk (iphone)" job (ci/apple/talk-tests.sh iphone)
+#   talk-ipad    its "talk (ipad)" job (ci/apple/talk-tests.sh ipad)
 #   full-iphone  its "full (iphone)" job (ci/apple/ui-tests.sh iphone)
+#   walk-iphone  the live walk on an iPhone simulator (ci/apple/walk.sh):
+#                both apps as a person has them, used by Maestro's flows
+#                (flows/maestro/live) against a real Hearth. Needs the
+#                same HN_LIVE_* as android-walk below and reads the same
+#                HN_WALK_APPS, HN_WALK_FLOWS and HN_WALK_MODES; they go
+#                up in the upload's ci/eas/walk.env (the accounts are
+#                made for the run and deleted after it)
 #   desktop-mac  the desktop-mac workflow's kit and ui jobs (DesktopKit's
 #                tests, ci/apple/desktop-tests.sh)
 #   talk-adhoc   not a test: Hearth Talk's signed ad hoc IPA, the release
@@ -34,11 +42,22 @@
 #                  job acts on (dav, notes, transfer-budgets, or one the
 #                  commit's lane checks in device_tests(); any other is
 #                  refused), taken from this script's environment
+#   android-walk   the live walk (the lane's walk step): the release
+#                  builds of both apps on a phone, used by Maestro's
+#                  flows (flows/maestro/live) against a real Hearth with
+#                  two temporary accounts. HN_LIVE_ORIGIN, HN_LIVE_USER,
+#                  HN_LIVE_PASSWORD, HN_LIVE_USER_B and
+#                  HN_LIVE_PASSWORD_B are required in this script's
+#                  environment (accounts made for the run and deleted
+#                  after it: their passwords stay in the run's inputs);
+#                  HN_WALK_APPS, HN_WALK_FLOWS and HN_WALK_MODES narrow
+#                  it as the lane reads them
 #
 # What goes up is a folder made here, never the checkout itself: the
 # commit's files (git archive), the PDF engine at the commit's
 # ENGINE_REV less tools/export/engine-private-paths.txt (what GitHub's
-# jobs get from the pdf-engine tag), and this checkout's ci/eas/ (the
+# jobs get from the pdf-engine tag), Hearth's Readium at the commits the
+# commit pins (ci/readium.sh), and this checkout's ci/eas/ (the
 # worker's steps, so a branch from before them runs too) with the
 # commit and the core's hash written beside them. Nothing is built on
 # this server, and nothing goes through the public mirror.
@@ -62,7 +81,7 @@
 # an Android job per minute of its worker.
 set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
-jobs="quick|talk-iphone|full-iphone|desktop-mac|talk-adhoc|android-quick|android-ui"
+jobs="quick|talk-iphone|talk-ipad|full-iphone|walk-iphone|desktop-mac|talk-adhoc|android-quick|android-ui|android-walk"
 
 # eas-cli in a project folder of its own (it refuses to run outside one).
 in_project() {
@@ -108,8 +127,8 @@ esac
 checkout="$(cd "$1" && pwd)"
 job=$2
 case "$job" in
-  quick | talk-iphone | full-iphone | desktop-mac | talk-adhoc) platform=ios ;;
-  android-quick | android-ui) platform=android ;;
+  quick | talk-iphone | talk-ipad | full-iphone | walk-iphone | desktop-mac | talk-adhoc) platform=ios ;;
+  android-quick | android-ui | android-walk) platform=android ;;
   *) echo "unknown job $job ($jobs)" >&2; exit 2 ;;
 esac
 # shellcheck source=/dev/null
@@ -157,6 +176,27 @@ cp -a "$checkout/.engine/pdfcraft" "$stage/.engine/pdfcraft"
   done < "$here/tools/export/engine-private-paths.txt"
 )
 
+# Hearth's own Readium (the Library's EPUB reader), for a commit that
+# pins it (ci/readium.sh in the commit): unpacked by the checkout's own
+# script from the forks' checkouts at apple/READIUM_REV and
+# android/READIUM_REV, copied less tools/export/readium-private-paths.txt
+# (what GitHub's jobs get from the readium-* tags). A missing checkout or
+# commit stops here with one line.
+if [ -f "$stage/ci/readium.sh" ]; then
+  "$checkout/ci/readium.sh" unpack
+  cp -a "$checkout/.engine/readium-swift" "$checkout/.engine/readium-kotlin" "$stage/.engine/"
+  for r in "$stage/.engine/readium-swift" "$stage/.engine/readium-kotlin"; do
+    (
+      cd "$r"
+      while IFS= read -r pattern; do
+        case "$pattern" in '' | '#'*) continue ;; esac
+        # Unquoted on purpose: the lines are shell patterns.
+        for p in $pattern; do rm -rf -- "$p"; done
+      done < "$here/tools/export/readium-private-paths.txt"
+    )
+  done
+fi
+
 # The worker's steps and settings, from this checkout.
 rm -rf "$stage/ci/eas" && mkdir -p "$stage/ci/eas"
 echo "$commit" > "$stage/ci/eas/commit.txt"
@@ -174,8 +214,21 @@ if [ "$platform" = android ]; then
   # end), so they always go that way, from a file.
   inputs="$here/.work/eas/inputs-$job-${commit:0:12}.json"
   if [ "$job" = android-ui ]; then
-    jq -n --arg only "${HN_ONLY:-}" --arg class "${HN_CLASS:-}" --arg device "${HN_DEVICE:-phone}" \
-      '{only: $only, class: $class, device: $device}' > "$inputs"
+    # HN_LIVE_* only for HN_ONLY=speed: a temporary account's password
+    # stays in the run's inputs, so it is made for the run and deleted after.
+    ( umask 077; jq -n --arg only "${HN_ONLY:-}" --arg class "${HN_CLASS:-}" --arg device "${HN_DEVICE:-phone}" \
+      --arg origin "${HN_LIVE_ORIGIN:-}" --arg user "${HN_LIVE_USER:-}" --arg password "${HN_LIVE_PASSWORD:-}" \
+      '{only: $only, class: $class, device: $device, live_origin: $origin, live_user: $user, live_password: $password}' > "$inputs" )
+  elif [ "$job" = android-walk ]; then
+    : "${HN_LIVE_ORIGIN:?android-walk needs two temporary accounts in HN_LIVE_*}" "${HN_LIVE_USER:?}" "${HN_LIVE_PASSWORD:?}" "${HN_LIVE_USER_B:?}" "${HN_LIVE_PASSWORD_B:?}"
+    ( umask 077; jq -n --arg apps "${HN_WALK_APPS:-hearth talk}" --arg flows "${HN_WALK_FLOWS:-}" --arg modes "${HN_WALK_MODES:-light dark large}" \
+      --arg origin "$HN_LIVE_ORIGIN" --arg user "$HN_LIVE_USER" --arg password "$HN_LIVE_PASSWORD" \
+      --arg user_b "$HN_LIVE_USER_B" --arg password_b "$HN_LIVE_PASSWORD_B" \
+      '{apps: $apps, flows: $flows, modes: $modes, live_origin: $origin, live_user: $user, live_password: $password,
+        live_user_b: $user_b, live_password_b: $password_b}' > "$inputs" )
+    # What the walk's APKs are built from, for the workflow's cache key
+    # (the lane checks the kept APKs against the sources themselves).
+    git -C "$checkout" rev-parse "$commit:android" "$commit:core" "$commit:core/crates/pdf/ENGINE_REV" > "$stage/ci/eas/walk-hash.txt"
   else
     echo '{}' > "$inputs"
   fi
@@ -194,6 +247,57 @@ if [ "$platform" = android ]; then
   exit 0
 fi
 cp "$here/ci/eas/job.sh" "$here/ci/eas/ipa.sh" "$stage/ci/eas/"
+# HN_SWIFT_TEST_ARGS: words added to the quick job's `swift test` of
+# apple/HearthKit, for diagnosis (e.g. --no-parallel, --filter NAME).
+# Empty: the job as always. Only quick reads it.
+if [ -n "${HN_SWIFT_TEST_ARGS:-}" ] && [ "$job" != quick ]; then
+  echo "HN_SWIFT_TEST_ARGS is for quick only; $job does not read it" >&2
+  exit 2
+fi
+printf '%s\n' "${HN_SWIFT_TEST_ARGS:-}" > "$stage/ci/eas/swift-test-args.txt"
+# HN_UI_MODES ("light:default dark:xxxl") and HN_UI_TESTS ("testCopilot
+# testLibrary"): full-iphone narrowed to those modes and tests, without
+# the budgets (ci/eas/job.sh), so a fix can be tried in minutes and the
+# four modes can run as four jobs side by side; HN_UI_MODES=budgets runs
+# the speed budgets alone, HN_UI_MODES=webreader the budgets' web reader
+# step alone (Safari timing Hearth's web reader; no app built, about a
+# quarter of a budgets run). talk-iphone and talk-ipad read the modes
+# and the tests' names too (Talk's names; budgets and webreader are
+# Hearth's alone).
+case "$job" in
+  full-iphone | talk-iphone | talk-ipad) ;;
+  *)
+    if [ -n "${HN_UI_MODES:-}" ] || [ -n "${HN_UI_TESTS:-}" ]; then
+      echo "HN_UI_MODES and HN_UI_TESTS are for full-iphone, talk-iphone and talk-ipad only; $job does not read them" >&2
+      exit 2
+    fi
+    ;;
+esac
+: > "$stage/ci/eas/ui-narrow.env"
+[ -n "${HN_UI_MODES:-}" ] && printf 'HN_UI_MODES=%q\n' "$HN_UI_MODES" >> "$stage/ci/eas/ui-narrow.env"
+[ -n "${HN_UI_TESTS:-}" ] && printf 'HN_UI_TESTS=%q\n' "$HN_UI_TESTS" >> "$stage/ci/eas/ui-narrow.env"
+# HN_BUDGETS_ONLY (library) and HN_LIBRARY_OPENS (a count): the budgets
+# run narrowed to the Library's part and the book opened that many times
+# at its place (ci/apple/ui-tests.sh reads and checks both); only with
+# HN_UI_MODES=budgets.
+if { [ -n "${HN_BUDGETS_ONLY:-}" ] || [ -n "${HN_LIBRARY_OPENS:-}" ]; } && [ "${HN_UI_MODES:-}" != budgets ]; then
+  echo "HN_BUDGETS_ONLY and HN_LIBRARY_OPENS are for HN_UI_MODES=budgets only" >&2
+  exit 2
+fi
+[ -n "${HN_BUDGETS_ONLY:-}" ] && printf 'HN_BUDGETS_ONLY=%q\n' "$HN_BUDGETS_ONLY" >> "$stage/ci/eas/ui-narrow.env"
+[ -n "${HN_LIBRARY_OPENS:-}" ] && printf 'HN_LIBRARY_OPENS=%q\n' "$HN_LIBRARY_OPENS" >> "$stage/ci/eas/ui-narrow.env"
+# The live walk's accounts and narrowing, for ci/eas/job.sh.
+if [ "$job" = walk-iphone ]; then
+  : "${HN_LIVE_ORIGIN:?walk-iphone needs two temporary accounts in HN_LIVE_*}" "${HN_LIVE_USER:?}" "${HN_LIVE_PASSWORD:?}" "${HN_LIVE_USER_B:?}" "${HN_LIVE_PASSWORD_B:?}"
+  ( umask 077
+    for v in HN_LIVE_ORIGIN HN_LIVE_USER HN_LIVE_PASSWORD HN_LIVE_USER_B HN_LIVE_PASSWORD_B HN_WALK_APPS HN_WALK_FLOWS HN_WALK_MODES; do
+      if [ -n "${!v:-}" ]; then printf '%s=%q\n' "$v" "${!v}"; fi
+    done > "$stage/ci/eas/walk.env" )
+  # What the walk's apps are built from, for the build's cache key.
+  git -C "$checkout" rev-parse "$commit:apple" "$commit:core" "$commit:ci/apple/walk.sh" \
+    "$commit:android/app/build.gradle.kts" "$commit:android/talk/build.gradle.kts" > "$stage/ci/eas/walk-hash.txt"
+  cp "$here/ci/eas/walk.yml" "$stage/.eas/build/walk.yml"
+fi
 cp "$here/ci/eas/ipa.yml" "$stage/.eas/build/ipa.yml"
 # eas-cli reads an Xcode project at ios/ before it uploads anything (the
 # scheme, the target, its bundle identifier); the apps' own project is
@@ -225,6 +329,6 @@ out=$(EAS_NO_VCS=1 EAS_PROJECT_ROOT="$stage" eas build --platform ios --profile 
   --message "$job $branch ${commit:0:12}")
 id=$(echo "$out" | jq -r '.[0].id')
 [ -n "$id" ] && [ "$id" != null ] || { echo "EAS did not start a build:" >&2; echo "$out" >&2; exit 1; }
-echo "build $id: $job of $branch at ${commit:0:12}"
+echo "build $id: $job of $branch at ${commit:0:12}${HN_SWIFT_TEST_ARGS:+ HN_SWIFT_TEST_ARGS=$HN_SWIFT_TEST_ARGS}${HN_UI_MODES:+ HN_UI_MODES=$HN_UI_MODES}${HN_UI_TESTS:+ HN_UI_TESTS=$HN_UI_TESTS}${HN_BUDGETS_ONLY:+ HN_BUDGETS_ONLY=$HN_BUDGETS_ONLY}${HN_LIBRARY_OPENS:+ HN_LIBRARY_OPENS=$HN_LIBRARY_OPENS}"
 echo "https://expo.dev/accounts/$EAS_OWNER/projects/$EAS_SLUG/builds/$id"
 echo "results: ci/eas-fetch.sh $id"

@@ -4,8 +4,12 @@
 // row its bold title, its time and first words in grey and its folder;
 // search; New in the bar's trailing side before the account, where Files
 // has its New (Maintainer: no floating round button). Swipes pin and delete;
-// the context menu pins, moves, shares and deletes. The folders: every
-// note, then each notebook with its sections, with their counts.
+// the context menu pins, moves, shares and deletes. The folders (the
+// iPhone's first screen of Notes, as Apple Notes'): every note, then each
+// notebook with its sections, with their counts; the Copilot at the bar's
+// start, New Notebook, New (into the default folder) and the account at
+// its end; each folder's changes in its context menu and swipes
+// (NotesFolderEdits.swift).
 
 import HearthCore
 import HearthKit
@@ -19,13 +23,12 @@ struct NotesList: View {
     var selection: Binding<String?>?
     /// The account's button (Settings) in the bar, on iPhone and iPad.
     var account: AccountButton?
-    /// The folders, from the bar's leading side (iPhone: the list is the
-    /// root of Notes, with no back arrow).
-    var folders: (() -> Void)?
+    /// Pushed over the folders (iPhone): the bar's start is the system's
+    /// back button, and the Copilot stays on the folders' bar.
+    var pushed = false
     /// Opens a note; `fresh` for one just made.
     let open: (_ id: String, _ fresh: Bool) -> Void
     @State private var query = ""
-    @State private var deleteAsked: String?
     @State private var moving: String?
     @Environment(\.colours) private var colours
 
@@ -45,13 +48,7 @@ struct NotesList: View {
             .overlay { if notes.count == 0 && searching == false { empty } }
             .refreshable { await notes.refresh() }
             .onAppear { notes.show(scope) }
-            .task(id: scope) { await notes.refresh() }
-            .confirmationDialog("Delete note", isPresented: deleting) {
-                Button("Delete", role: .destructive) {
-                    if let id = deleteAsked { Task { await notes.delete(id) } }
-                }
-                .accessibilityIdentifier("notes.delete.confirm")
-            }
+            .task(id: scope) { await notes.refreshIfStale() }
             .sheet(item: movingItem) { item in
                 MoveNoteSheet(notes: notes) { section in Task { await notes.move(item.id, to: section) } }
                     .environment(\.colours, colours)
@@ -116,16 +113,30 @@ struct NotesList: View {
         .buttonStyle(.plain)
         .tag(row.id)
         .listRowBackground(Color(NotesLook.card(colours)))
+        // Towards the end: pins; in Quick Notes it files the capture into
+        // a notebook instead (one swipe out of the inbox).
         .swipeActions(edge: .leading) {
-            Button { notes.pin(row.id, !row.pinned) } label: {
-                Label { Text(row.pinned ? "Unpin" : "Pin") } icon: { Image(row.pinned ? "ic_note_unpin" : "ic_note_pin") }
+            if notes.inInbox(row) {
+                Button { moving = row.id } label: {
+                    Label { Text("Move") } icon: { Image("ic_note_move") }
+                }
+                .tint(Color(colours.folder))
+            } else {
+                Button { notes.pin(row.id, !row.pinned) } label: {
+                    Label { Text(row.pinned ? "Unpin" : "Pin") } icon: { Image(row.pinned ? "ic_note_unpin" : "ic_note_pin") }
+                }
+                .tint(Color(colours.accent))
             }
-            .tint(Color(colours.accent))
         }
         .swipeActions(edge: .trailing) {
-            Button(role: .destructive) { deleteAsked = row.id } label: {
+            // Deleted at once, as Apple Notes and Hearth's Android app do
+            // (the note goes to Hearth's trash). A question asked first
+            // came up as a bubble at the top of the screen, away from the
+            // row: left unanswered, nothing was deleted.
+            Button(role: .destructive) { Task { await notes.delete(row.id) } } label: {
                 Label { Text("Delete") } icon: { Image("ic_delete") }
             }
+            .accessibilityIdentifier("notes.delete")
             Button { moving = row.id } label: {
                 Label { Text("Move") } icon: { Image("ic_note_move") }
             }
@@ -142,23 +153,19 @@ struct NotesList: View {
                 Label { Text("Share") } icon: { Image("ic_share") }
             }
             Divider()
-            Button(role: .destructive) { deleteAsked = row.id } label: {
+            Button(role: .destructive) { Task { await notes.delete(row.id) } } label: {
                 Label { Text("Delete") } icon: { Image("ic_delete") }
             }
         }
         .accessibilityIdentifier("note.row.\(row.title)")
     }
 
-    /// The bar: the folders at the start (iPhone), New and the account at
-    /// the end, as Files' bar holds New and the account.
+    /// The bar: back to the folders at the start (iPhone, the system's),
+    /// or the Copilot (iPad, the Mac); New and the account at the end, as
+    /// Files' bar holds New and the account.
     @ToolbarContentBuilder private var bar: some ToolbarContent {
-        if let folders {
-            ToolbarItem(placement: .navigation) {
-                Button(action: folders) { Image("ic_app_files") }
-                    .accessibilityLabel("Folders")
-                    .accessibilityIdentifier("notes.folders.open")
-            }
-        }
+        if !pushed { CopilotToolbarButton() }
+        ToolbarItem(placement: .primaryAction) { QuickCaptureButton(notes: notes) }
         ToolbarItem(placement: .primaryAction) { compose }
         #if os(iOS)
         if let account {
@@ -169,7 +176,7 @@ struct NotesList: View {
 
     private var compose: some View {
         NewNoteButton {
-            Task { if let id = await notes.newNote() { open(id, true) } }
+            Task { if let id = await notes.newNote(section: notes.section(for: scope)) { open(id, true) } }
         }
     }
 
@@ -180,10 +187,6 @@ struct NotesList: View {
         }
         .foregroundStyle(Color(colours.muted))
         .accessibilityIdentifier("notes.empty")
-    }
-
-    private var deleting: Binding<Bool> {
-        Binding(get: { deleteAsked != nil }, set: { if !$0 { deleteAsked = nil } })
     }
 
     private var movingItem: Binding<DrawingItem?> {
@@ -238,6 +241,10 @@ struct NoteRowView: View {
 /// how many notes each holds.
 struct NotesFolders: View {
     let notes: NotesModel
+    /// The account's button (Settings) in the bar.
+    let account: AccountButton
+    /// New note: made in the default folder and opened.
+    let compose: () -> Void
     let open: (NotesScope) -> Void
     @Environment(\.colours) private var colours
 
@@ -249,7 +256,11 @@ struct NotesFolders: View {
             ForEach(notes.books, id: \.id) { book in
                 Section {
                     folder(.notebook(book.id), "All in \(book.name)", icon: "ic_app_notes")
-                    ForEach(book.sections, id: \.id) { s in folder(.section(s.id), s.name, icon: "ic_app_files") }
+                        .folderActions(notes, NoteFolder(kind: .notebook, id: book.id, name: book.name))
+                    ForEach(book.sections, id: \.id) { s in
+                        folder(.section(s.id), s.name, icon: "ic_app_files")
+                            .folderActions(notes, NoteFolder(kind: .section, id: s.id, name: s.name))
+                    }
                 } header: {
                     Text(book.name)
                         .font(.title3.bold())
@@ -266,7 +277,20 @@ struct NotesFolders: View {
         #if os(iOS)
         .navigationBarTitleDisplayMode(.large)
         #endif
-        .task { await notes.refresh() }
+        .toolbar {
+            CopilotToolbarButton()
+            ToolbarItem(placement: .primaryAction) {
+                Button { notes.editing = .newNotebook } label: { Image("ic_folder_plus") }
+                    .accessibilityLabel("New Notebook")
+                    .accessibilityIdentifier("notes.folders.new")
+            }
+            ToolbarItem(placement: .primaryAction) { QuickCaptureButton(notes: notes) }
+            ToolbarItem(placement: .primaryAction) { NewNoteButton(action: compose) }
+            #if os(iOS)
+            SettingsButton(shown: account.shown, account: account.account)
+            #endif
+        }
+        .task { await notes.refreshIfStale() }
         .accessibilityIdentifier("notes.folders")
     }
 

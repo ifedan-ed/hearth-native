@@ -1,0 +1,61 @@
+# Files' New: New text file (Text.txt in the folder, its words on Hearth),
+# New note (Notes' editor) and Quick capture (its sheet).
+appId: com.danvics.hearth
+---
+- runFlow: parts/walk-folder.yaml
+- tapOn:
+    id: "new.menu"
+- extendedWaitUntil:
+    visible:
+      id: "new.text"
+    timeout: 10000
+- assertVisible:
+    id: "new.note"
+- assertVisible:
+    id: "new.capture"
+- takeScreenshot: 01-new-menu
+- tapOn:
+    id: "new.text"
+- extendedWaitUntil:
+    visible:
+      id: "text.editor"
+    timeout: 20000
+- tapOn:
+    id: "text.editor"
+- inputText: "Walk list"
+- takeScreenshot: 02-text-editor
+- tapOn:
+    id: "text.done"
+- extendedWaitUntil:
+    notVisible:
+      id: "text.editor"
+    timeout: 20000
+- runFlow:
+    file: parts/find.yaml
+    env:
+      ID: "file.Text.txt"
+- takeScreenshot: 03-text-listed
+- runScript:
+    file: ../../api.js
+    env:
+      CHECK: file-says
+      FILE: "/Walk/Text.txt"
+      TEXT: "Walk list"
+# New note.
+- tapOn:
+    id: "new.menu"
+- tapOn:
+    id: "new.note"
+- waitForAnimationToEnd
+- takeScreenshot: 04-new-note
+# Quick capture.
+- runFlow: parts/walk-folder.yaml
+- tapOn:
+    id: "new.menu"
+- tapOn:
+    id: "new.capture"
+- extendedWaitUntil:
+    visible:
+      id: "capture.sheet"
+    timeout: 20000
+- takeScreenshot: 05-quick-capture

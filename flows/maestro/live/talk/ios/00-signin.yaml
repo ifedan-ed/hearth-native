@@ -1,0 +1,70 @@
+# Hearth Talk on a fresh install. The other person signs in first (their
+# Talk keys are made on their first use, so an Encrypted chat can be
+# opened with them), signs out; then the walk's account signs in.
+appId: com.danvics.hearth.talk
+---
+- launchApp:
+    clearState: true
+    clearKeychain: true
+# Talk's own first screen (its name over the Server field), not another
+# app's still in front.
+- extendedWaitUntil:
+    visible: "Hearth Talk"
+    timeout: 60000
+- extendedWaitUntil:
+    visible:
+      id: "signin.server"
+    timeout: 30000
+- waitForAnimationToEnd
+- takeScreenshot: 01-server
+- tapOn:
+    id: "signin.server"
+- inputText: ${HOST}
+- tapOn:
+    id: "signin.server.continue"
+- extendedWaitUntil:
+    visible:
+      id: "signin.login"
+    timeout: 30000
+- takeScreenshot: 02-sign-in
+- tapOn:
+    id: "signin.login"
+- inputText: ${USER_B}
+- pressKey: Enter
+- inputText: ${PASSWORD_B}
+- pressKey: Enter
+- extendedWaitUntil:
+    visible:
+      id: "chats.new"
+    timeout: 60000
+- waitForAnimationToEnd
+- takeScreenshot: 03-other-person-list
+- tapOn: "Settings"
+- extendedWaitUntil:
+    visible:
+      id: "settings.signout"
+    timeout: 15000
+- assertVisible: ${NAME_B}
+- takeScreenshot: 04-other-person-settings
+- tapOn:
+    id: "settings.signout"
+- takeScreenshot: 05-sign-out-asks
+- tapOn:
+    id: "settings.signout.confirm"
+- extendedWaitUntil:
+    visible:
+      id: "signin.login"
+    timeout: 30000
+
+- tapOn:
+    id: "signin.login"
+- inputText: ${USER_A}
+- pressKey: Enter
+- inputText: ${PASSWORD_A}
+- pressKey: Enter
+- extendedWaitUntil:
+    visible:
+      id: "chats.new"
+    timeout: 60000
+- waitForAnimationToEnd
+- takeScreenshot: 06-list-empty

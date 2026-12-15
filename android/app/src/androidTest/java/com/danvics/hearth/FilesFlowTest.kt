@@ -8,10 +8,13 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeRight
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -51,6 +54,24 @@ class FilesFlowTest {
             // Signed in, the app opens on Home: the round actions, the recent files.
             compose.until("home")
             Device.shot("home")
+
+            // The bell: Hearth's three notifications; one marked read by a
+            // swipe towards the end, then all from the menu; Hearth has
+            // none unread after (BellFlowTest has the rest).
+            compose.onNodeWithTag("bell").performClick()
+            compose.waitUntilExactlyOneExists(hasTestTag("bell-unread:3"), WAIT)
+            Device.shot("bell")
+            compose.onNodeWithTag("bell-item:3").performTouchInput { swipeRight() }
+            compose.waitUntilExactlyOneExists(hasTestTag("bell-read:3"), WAIT)
+            compose.onNodeWithTag("bell-more").performClick()
+            compose.onNodeWithTag("bell-read-all").performClick()
+            compose.waitUntilExactlyOneExists(hasTestTag("bell-read:1"), WAIT)
+            // The marks are the device's at once and reach Hearth through the
+            // bell's outbox a moment later: Hearth is waited for, not read once.
+            compose.waitUntil(20_000) { Device.web("GET", "/api/v1/notifications").second.contains("\"unread\":0") }
+            Device.shot("bell-read")
+            androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+            compose.waitUntilDoesNotExist(hasTestTag("bell-sheet"), WAIT)
             compose.files()
             compose.row("Documents")
             compose.row("Welcome.txt")
@@ -81,46 +102,74 @@ class FilesFlowTest {
             Device.shot("details")
             compose.backIfShown()
 
-            // The Library: Hearth's web screen in the app's frame, through a
-            // ticket (the stand-in's plain page). Notes is native; Talk is
-            // Hearth Talk, an app of its own: no place here.
+            // The Library: native (LibraryFlowTest walks it). Notes is
+            // native; Talk is Hearth Talk, an app of its own: no place here.
             compose.until("nav:library")
             assertTrue(compose.onAllNodes(hasTestTag("nav:talk")).fetchSemanticsNodes().isEmpty())
-            // Each place shows its own page, through switches back and forth.
-            for ((tab, path) in listOf("library" to "/files/library", "files" to null, "library" to "/files/library")) {
-                compose.onNodeWithTag("nav:$tab").performClick()
-                if (path != null) compose.webPage(path)
+            compose.onNodeWithTag("nav:library").performClick()
+            compose.until("library")
+            compose.onNodeWithTag("nav:files").performClick()
+
+            // A page of Hearth the app has no screen for (a Calendar link):
+            // Hearth's web screen over everything, through a ticket (the
+            // stand-in's plain page).
+            scenario.onActivity { a ->
+                a.startActivity(
+                    android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("${Device.origin}/calendar"))
+                        .setClass(a, com.danvics.hearth.app.MainActivity::class.java)
+                        .putExtra(com.danvics.hearth.app.LaunchOrigin.EXTRA, Device.origin),
+                )
             }
-            Device.shot("library-web")
-            // The page is told how much of its foot the app covers: none on
-            // a phone, whose pill sits below the page, the gesture or button
-            // bar on a tablet, where the page reaches the screen's foot.
-            val inset = Flows.inPage(scenario, "/files/library", "getComputedStyle(document.documentElement).getPropertyValue('--app-bottom-inset').trim()").trim('"')
+            compose.webPage("/calendar")
+            Device.shot("web-screen")
+            // The page is told how much of its foot the app covers.
+            val inset = Flows.inPage(scenario, "/calendar", "getComputedStyle(document.documentElement).getPropertyValue('--app-bottom-inset').trim()").trim('"')
             assertTrue("covered foot: $inset", Regex("\\d+px").matches(inset))
             // Back in the bar walks the page's own history.
             val back = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext.getString(SharedR.string.back)
             // A tap of a finger (a script's click has no user gesture, and
             // Chromium then leaves the page it left out of back's history).
-            val at = Flows.inPage(scenario, "/files/library", "(()=>{const b=document.querySelector('a').getBoundingClientRect();return [(b.left+b.width/2)*devicePixelRatio,(b.top+b.height/2)*devicePixelRatio]})()")
+            val at = Flows.inPage(scenario, "/calendar", "(()=>{const b=document.querySelector('a').getBoundingClientRect();return [(b.left+b.width/2)*devicePixelRatio,(b.top+b.height/2)*devicePixelRatio]})()")
                 .trim('[', ']').split(',').map { it.trim().toFloat() }
-            compose.onNode(hasTestTag("web-page") and androidx.compose.ui.test.SemanticsMatcher.expectValue(com.danvics.hearth.links.WebPath, "/files/library")).performTouchInput { click(androidx.compose.ui.geometry.Offset(at[0], at[1])) }
-            compose.webPage("/further/files/library")
+            compose.onNode(hasTestTag("web-page") and androidx.compose.ui.test.SemanticsMatcher.expectValue(com.danvics.hearth.links.WebPath, "/calendar")).performTouchInput { click(androidx.compose.ui.geometry.Offset(at[0], at[1])) }
+            compose.webPage("/further/calendar")
             compose.waitUntilAtLeastOneExists(hasContentDescription(back), WAIT)
-            Device.shot("library-further")
+            Device.shot("web-further")
             compose.onNode(hasContentDescription(back)).performClick()
-            compose.webPage("/files/library")
+            compose.webPage("/calendar")
+            compose.onNode(hasContentDescription(back)).performClick()
             // New note: Notes with a new note in the native editor (the New
             // button's sheet on phones, Files' New menu on tablets).
             compose.files()
             compose.row("Documents")
-            val newTag = if (compose.onAllNodes(hasTestTag("new"), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()) "new" else "plus"
-            compose.onNodeWithTag(newTag, useUnmergedTree = true).performClick()
+            val noteTag = if (compose.onAllNodes(hasTestTag("new"), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()) "new" else "plus"
+            compose.onNodeWithTag(noteTag, useUnmergedTree = true).performClick()
             compose.until("new-note")
             compose.onNodeWithTag("new-note", useUnmergedTree = true).performClick()
             compose.until("note-editor")
             Device.shot("new-note")
             // Left empty, the new note is dropped (Apple Notes' way).
             compose.backIfShown()
+            // New text file: Text.txt made in My files and open in the
+            // editor; its words on Hearth after Done.
+            compose.files()
+            compose.row("Documents")
+            val newTag = if (compose.onAllNodes(hasTestTag("new"), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()) "new" else "plus"
+            compose.onNodeWithTag(newTag, useUnmergedTree = true).performClick()
+            compose.until("new-text")
+            assertTrue("New note in Files' New", compose.onAllNodes(hasTestTag("new-note"), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())
+            assertTrue("Quick capture in Files' New", compose.onAllNodes(hasTestTag("new-capture"), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())
+            Device.shot("new-menu")
+            compose.onNodeWithTag("new-text", useUnmergedTree = true).performClick()
+            compose.until("text-editor")
+            compose.onNodeWithTag("text-editor").performTextInput("Shopping list")
+            compose.waitForIdle()
+            Device.shot("new-text")
+            compose.onNodeWithTag("text-editor-done").performClick()
+            compose.until("text-viewer-edit")
+            compose.waitUntil(40_000) { Device.web("GET", "/api/v1/files/content?path=/Text.txt").second == "Shopping list" }
+            compose.onNodeWithTag("text-viewer-close").performClick()
+            compose.row("Text.txt")
             // An office document opens in Hearth Office, full screen, with
             // its name in the bar; back returns to Files.
             compose.files()
@@ -144,7 +193,40 @@ class FilesFlowTest {
             compose.onNodeWithTag("account").performClick()
             compose.waitUntilExactlyOneExists(hasTestTag("settings"), WAIT)
             Device.shot("settings")
-            connect(scenario)
+            // The Reader's speed: its value on the label's line, above the
+            // slider, in the size of the other rows' values (it was the
+            // row's trailing content, in the smallest label size).
+            compose.onNodeWithTag("settings").performScrollToNode(hasTestTag("reader-speed"))
+            val speedValue = compose.onNodeWithTag("reader-speed-value", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+            val speedSlider = compose.onNodeWithTag("reader-speed", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+            check(speedValue.bottom <= speedSlider.top + 1f) { "the speed's value $speedValue is not above its slider $speedSlider" }
+            val density = InstrumentationRegistry.getInstrumentation().targetContext.resources.displayMetrics.density
+            check(speedValue.height >= 16f * density) { "the speed's value is drawn small: ${speedValue.height / density} dp high" }
+            Device.shot("settings-reader")
+            // Sync is on tablets only (the app's sidebar from 600 dp); a
+            // phone shows no such section.
+            val wide = InstrumentationRegistry.getInstrumentation().targetContext.resources.configuration.screenWidthDp >= 600
+            if (wide) {
+                connect(scenario)
+            } else {
+                compose.waitUntilDoesNotExist(hasTestTag("connect"), WAIT)
+                // The Calendar link above left the activity holding the
+                // link's intent; on tablets connect's way back from the
+                // browser gives it the launcher's again, here this does.
+                Device.launcherStart()
+                compose.waitUntilExactlyOneExists(hasTestTag("settings"), WAIT)
+            }
+
+            // Report a problem: the person's words, then Send; the row
+            // says Sent and Hearth has the words with the log.
+            compose.onNodeWithTag("report-problem").performScrollTo().performClick()
+            compose.waitUntilExactlyOneExists(hasTestTag("report-words"), WAIT)
+            compose.onNodeWithTag("report-words").performTextInput("The list stopped scrolling")
+            Device.shot("settings-report-words")
+            compose.onNodeWithTag("report-send").performClick()
+            compose.waitUntilExactlyOneExists(androidx.compose.ui.test.hasText("Sent"), WAIT)
+            check(Device.web("GET", "/standin/reports").second.contains("The list stopped scrolling")) { "the words did not reach Hearth" }
+            Device.shot("settings-report-sent")
 
             compose.onNodeWithTag("sign-out").performScrollTo().performClick()
             compose.waitUntilExactlyOneExists(hasTestTag("sign-out-confirm"), WAIT)
@@ -160,7 +242,8 @@ class FilesFlowTest {
     private fun connect(scenario: ActivityScenario<MainActivity>) {
         val ctx = InstrumentationRegistry.getInstrumentation().targetContext
         val browser = ctx.packageManager.resolveActivity(Intent(Intent.ACTION_VIEW, Uri.parse("http://example.org")), 0) != null
-        compose.onNodeWithTag("connect").performClick()
+        // Below the fold at large text (the Reader section sits above Sync).
+        compose.onNodeWithTag("connect").performScrollTo().performClick()
         if (browser) {
             // Back from the browser tab to the app (it polls meanwhile).
             Device.backToApp(scenario)

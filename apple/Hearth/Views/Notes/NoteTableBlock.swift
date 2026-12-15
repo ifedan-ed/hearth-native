@@ -108,6 +108,7 @@ struct NoteTableBlock: View {
 
     private func cell(_ r: Int, _ c: Int) -> some View {
         let header = line.table[r][c].header
+        let align = line.table[r][c].align
         let binding = Binding<String>(
             get: { line.table.indices.contains(r) && line.table[r].indices.contains(c) ? line.table[r][c].runs.map(\.text).joined() : "" },
             set: { text in
@@ -116,6 +117,8 @@ struct NoteTableBlock: View {
             })
         return TextField("", text: binding, axis: .vertical)
             .font(header ? .body.weight(.semibold) : .body)
+            // The column's alignment, as the page's file and the web draw it.
+            .multilineTextAlignment(align == "center" ? .center : align == "right" ? .trailing : .leading)
             .lineLimit(1...3)
             .textFieldStyle(.plain)
             .disabled(!editable)

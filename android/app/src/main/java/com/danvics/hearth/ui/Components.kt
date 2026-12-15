@@ -34,6 +34,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
@@ -50,9 +52,18 @@ import com.danvics.hearth.R
 val Gutter: Dp = 16.dp
 
 /**
+ * The test tags under this node read as their views' resource ids, so
+ * tools outside the app's own tests (Maestro's flows, flows/maestro) find
+ * the same names the instrumented tests use. Set at each window's root:
+ * the app's content, and each popup and sheet (a window of its own, which
+ * does not inherit it).
+ */
+fun Modifier.tagsAsIds(): Modifier = semantics { testTagsAsResourceId = true }
+
+/**
  * A screen's bar: [title] in Subtitle1 (20 sp semibold) on the page's own
  * colour (no fill, no shadow, no tint when scrolled), back when [onBack]
- * is given, then [actions].
+ * is given (else [lead], a place's leading button), then [actions].
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -60,6 +71,7 @@ fun HearthTopBar(
     title: String,
     onBack: (() -> Unit)? = null,
     backTag: String = "back",
+    lead: (@Composable () -> Unit)? = null,
     actions: @Composable RowScope.() -> Unit = {},
 ) {
     val bg = MaterialTheme.colorScheme.background
@@ -70,6 +82,8 @@ fun HearthTopBar(
                 IconButton(onClick = onBack, modifier = Modifier.testTag(backTag)) {
                     Icon(painterResource(R.drawable.ic_arrow_back), stringResource(SharedR.string.back))
                 }
+            } else {
+                lead?.invoke()
             }
         },
         actions = actions,
@@ -118,7 +132,13 @@ fun Avatar(name: String, size: Dp = 32.dp) {
  * (a chevron for a screen that opens). 56 dp tall.
  */
 @Composable
-fun NavRow(icon: Int?, label: String, tag: String, trailing: (@Composable () -> Unit)? = null, onClick: () -> Unit) {
+fun NavRow(
+    icon: Int?, label: String, tag: String, trailing: (@Composable () -> Unit)? = null,
+    // A label that wraps instead of being cut, for a row whose trailing
+    // state leaves it little room at large text sizes.
+    wrap: Boolean = false,
+    onClick: () -> Unit,
+) {
     Row(
         Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable(onClick = onClick).padding(horizontal = Gutter).testTag(tag),
         verticalAlignment = Alignment.CenterVertically,
@@ -127,7 +147,11 @@ fun NavRow(icon: Int?, label: String, tag: String, trailing: (@Composable () -> 
             Icon(painterResource(icon), null, Modifier.size(24.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.width(16.dp))
         }
-        Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (wrap) {
+            Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f).padding(vertical = 8.dp))
+        } else {
+            Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
         trailing?.invoke()
     }
 }

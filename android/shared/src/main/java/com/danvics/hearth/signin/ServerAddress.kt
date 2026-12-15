@@ -69,6 +69,34 @@ object ServerCheck {
 
     internal fun isHearthsAnswer(body: String): Boolean = api.containsMatchIn(body) && minBuild.containsMatchIn(body)
 
+    // The answer's "signup": accounts can be created from the sign-in page.
+    private val signup = Regex(""""signup"\s*:\s*true""")
+
+    /** Whether Hearth's [body] says sign-ups are on. Public, not internal:
+     *  its tests are the app module's (this module has none of its own). */
+    fun signupInAnswer(body: String): Boolean = signup.containsMatchIn(body)
+
+    /**
+     * Whether the Hearth at [origin] lets people create accounts from its
+     * sign-in page: the sign-in then links to [createAccount]. False when
+     * it cannot be asked. Blocking: called off the main thread.
+     */
+    fun signupOn(origin: String): Boolean = try {
+        val connection = java.net.URI("$origin/api/v1/apps/native").toURL().openConnection() as java.net.HttpURLConnection
+        try {
+            connection.connectTimeout = 15_000
+            connection.readTimeout = 15_000
+            connection.responseCode == 200 && signupInAnswer(connection.inputStream.use { it.readBytes().decodeToString() })
+        } finally {
+            connection.disconnect()
+        }
+    } catch (e: Exception) {
+        false
+    }
+
+    /** The web page that creates an account on the Hearth at [origin]. */
+    fun createAccount(origin: String): String = "$origin/?signup"
+
     fun check(origin: String): Answer {
         val connection = try {
             java.net.URI("$origin/api/v1/apps/native").toURL().openConnection() as java.net.HttpURLConnection

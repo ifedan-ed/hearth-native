@@ -92,6 +92,8 @@ pub enum TalkKind {
     Call,
     /// A line about the room.
     Notice,
+    /// A poll.
+    Poll,
     /// Deleted.
     Deleted,
     /// Not readable here.
@@ -113,6 +115,7 @@ impl From<core_talk::Kind> for TalkKind {
             K::Card => TalkKind::Card,
             K::Call => TalkKind::Call,
             K::Notice => TalkKind::Notice,
+            K::Poll => TalkKind::Poll,
             K::Deleted => TalkKind::Deleted,
             K::Unreadable => TalkKind::Unreadable,
         }
@@ -224,6 +227,19 @@ pub struct TalkRoom {
     pub call: Option<TalkCall>,
     /// How many members.
     pub members: u32,
+    /// A Standard room (the server reads it), not an Encrypted one; fixed
+    /// once made. The apps mark it in the list and the header.
+    pub standard: bool,
+    /// The Copilot is in the room (a Standard room's messages then offer
+    /// its draft of a reply).
+    pub copilot: bool,
+    /// The person's messages to send later in the room (the send menu
+    /// then offers them).
+    pub scheduled: u32,
+    /// A direct chat whose person has another direct chat with one, of
+    /// the other kind: the list marks the Encrypted one too (a closed
+    /// lock), as the web does.
+    pub twin: bool,
 }
 
 impl From<core_talk::Room> for TalkRoom {
@@ -254,6 +270,10 @@ impl From<core_talk::Room> for TalkRoom {
             online: r.online,
             call: r.call.map(|c| TalkCall { id: c.id, video: c.video, started_by: c.started_by, joined: c.joined }),
             members: r.members,
+            standard: r.standard,
+            copilot: r.copilot,
+            scheduled: r.scheduled,
+            twin: r.twin,
         }
     }
 }
@@ -318,7 +338,7 @@ pub enum TalkBody {
         /// Loudness, 48 steps of 0 to 255.
         waveform: Vec<u8>,
     },
-    /// A sticker sealed into the chat.
+    /// A sticker: sealed into the chat, or a pack's the server keeps.
     Sticker {
         /// The picture.
         media: TalkMedia,
@@ -367,10 +387,31 @@ pub enum TalkBody {
         /// What happened.
         line: String,
     },
+    /// A poll; a vote is the option's emoji given as a reaction (`react`).
+    Poll {
+        /// What is asked.
+        question: String,
+        /// The answers, in order, with their votes.
+        options: Vec<TalkPollOption>,
+    },
     /// Deleted by its sender.
     Deleted,
     /// Could not be opened here.
     Unreadable,
+}
+
+/// One answer of a poll.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct TalkPollOption {
+    /// Its words.
+    pub text: String,
+    /// The reaction that votes for it (1️⃣, 2️⃣, ...); empty past the
+    /// tenth answer, which cannot be voted for.
+    pub emoji: String,
+    /// How many people voted for it.
+    pub votes: u32,
+    /// The person is one of them.
+    pub mine: bool,
 }
 
 impl From<payload::Body> for TalkBody {
@@ -388,6 +429,13 @@ impl From<payload::Body> for TalkBody {
             B::Card { kind, title, sub, url } => TalkBody::Card { kind, title, sub, url },
             B::Call { video } => TalkBody::Call { has_video: video },
             B::Notice { text } => TalkBody::Notice { line: text },
+            B::Poll { question, options } => TalkBody::Poll {
+                question,
+                options: options
+                    .into_iter()
+                    .map(|o| TalkPollOption { text: o.text, emoji: o.emoji, votes: o.votes, mine: o.mine })
+                    .collect(),
+            },
             B::Deleted => TalkBody::Deleted,
             B::Unreadable => TalkBody::Unreadable,
         }
@@ -428,12 +476,17 @@ pub struct TalkMessage {
     pub room_id: i64,
     /// Who sent it.
     pub sender_id: i64,
-    /// Their name.
+    /// Their name: a member's, a bot's or a guest's.
     pub sender_name: String,
     /// One's own.
     pub own: bool,
-    /// The Copilot's answer.
+    /// Written by a bot (the Copilot, a webhook, a bot, a command): shown
+    /// with a bot mark.
     pub bot: bool,
+    /// Written by a guest by link: shown with a guest mark.
+    pub guest: bool,
+    /// A bot's refusal (the Copilot could not answer).
+    pub refused: bool,
     /// When, Unix ms.
     pub sent_at_ms: i64,
     /// What it says.
@@ -448,6 +501,16 @@ pub struct TalkMessage {
     pub edited: bool,
     /// May be deleted for everyone.
     pub can_delete_for_everyone: bool,
+    /// A thread's root: its replies (0: no thread).
+    pub replies: u32,
+    /// The thread's replies not read.
+    pub thread_unread: u32,
+    /// Pinned in the chat, for everyone in it.
+    pub pinned: bool,
+    /// The card of its link, as the sender's device made it.
+    pub preview: Option<crate::TalkLinkCard>,
+    /// Forwarded from whoever wrote it first.
+    pub forwarded_from: Option<String>,
 }
 
 impl From<core_talk::Message> for TalkMessage {
@@ -460,6 +523,8 @@ impl From<core_talk::Message> for TalkMessage {
             sender_name: m.sender_name,
             own: m.own,
             bot: m.bot,
+            guest: m.guest,
+            refused: m.refused,
             sent_at_ms: m.sent_at_ms,
             body: m.body.into(),
             reply_to: m.reply_to.map(|q| TalkQuote { seq: q.seq, sender_name: q.sender_name, text: q.text }),
@@ -471,7 +536,97 @@ impl From<core_talk::Message> for TalkMessage {
             status: m.status.into(),
             edited: m.edited,
             can_delete_for_everyone: m.can_delete_for_everyone,
+            replies: m.replies,
+            thread_unread: m.thread_unread,
+            pinned: m.pinned,
+            preview: m.preview.map(|c| crate::TalkLinkCard {
+                url: c.url,
+                title: c.title,
+                text: c.text,
+                site: c.site,
+                has_picture: c.picture.is_some(),
+            }),
+            forwarded_from: m.forwarded_from,
         }
+    }
+}
+
+/// One of the person's messages to send later.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct TalkLater {
+    /// Hearth's id for it.
+    pub id: i64,
+    /// When it goes, Unix ms.
+    pub at_ms: i64,
+    /// Waiting to be sealed again (the keys moved on; done by itself).
+    pub stale: bool,
+    /// Its words.
+    pub text: String,
+    /// The thread it replies in (its root's seq), 0 for the chat.
+    pub thread: i64,
+}
+
+impl From<core_talk::Later> for TalkLater {
+    fn from(l: core_talk::Later) -> Self {
+        TalkLater { id: l.id, at_ms: l.at_ms, stale: l.stale, text: l.text, thread: l.thread }
+    }
+}
+
+/// A member of a chat.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct TalkMember {
+    /// Hearth's user id.
+    pub user_id: i64,
+    /// The name to show.
+    pub name: String,
+    /// The username.
+    pub username: String,
+    /// The chat's owner.
+    pub owner: bool,
+    /// Waiting for the chat's keys.
+    pub pending: bool,
+    /// A guest account.
+    pub guest: bool,
+}
+
+impl From<core_talk::Member> for TalkMember {
+    fn from(m: core_talk::Member) -> Self {
+        TalkMember {
+            user_id: m.user_id,
+            name: m.name,
+            username: m.username,
+            owner: m.owner,
+            pending: m.pending,
+            guest: m.guest,
+        }
+    }
+}
+
+/// Which of a chat's media to list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum TalkMediaKind {
+    /// Photos and videos.
+    Media,
+    /// Files.
+    File,
+    /// Voice messages.
+    Voice,
+}
+
+/// A pinned message, as the chat's pinned bar shows it.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct TalkPinned {
+    /// The message (its edits folded in).
+    pub message: TalkMessage,
+    /// Who pinned it.
+    pub pinned_by: String,
+    /// When, Unix ms.
+    pub pinned_at_ms: i64,
+}
+
+impl From<core_talk::Pinned> for TalkPinned {
+    fn from(p: core_talk::Pinned) -> Self {
+        TalkPinned { message: p.message.into(), pinned_by: p.pinned_by, pinned_at_ms: p.pinned_at_ms }
     }
 }
 
@@ -542,6 +697,154 @@ pub fn voice_playable(webm_path: String) -> Result<String, CoreError> {
     Ok(core_talk::media::voice_playable(&webm_path)?)
 }
 
+/// A run of a message's text with one style; a link when `address` is
+/// set.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct TalkMdSpan {
+    /// The words to draw (a line break in them is one drawn); a long bare
+    /// address shortened in its middle.
+    pub text: String,
+    /// Strong.
+    pub bold: bool,
+    /// Emphasis.
+    pub italic: bool,
+    /// Inline code.
+    pub code: bool,
+    /// Struck through.
+    pub strike: bool,
+    /// The address a link opens (`https://` put before `www.`; a path of
+    /// Hearth's own starts with `/`); None for words.
+    pub address: Option<String>,
+    /// What "Copy link" copies (the address; a mailbox or number alone);
+    /// empty for words.
+    pub copy: String,
+}
+
+/// How a table's column is aligned.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum TalkMdAlign {
+    /// Not said: the text's own start.
+    Start,
+    /// To the left.
+    Left,
+    /// Centred.
+    Center,
+    /// To the right.
+    Right,
+}
+
+/// A table's cell.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct TalkMdCell {
+    /// Its text.
+    pub spans: Vec<TalkMdSpan>,
+}
+
+/// A table's row.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct TalkMdRow {
+    /// Its cells.
+    pub cells: Vec<TalkMdCell>,
+}
+
+/// What a block of a message is.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
+pub enum TalkMdKind {
+    /// A paragraph.
+    Paragraph,
+    /// A heading.
+    Heading {
+        /// 1 to 6.
+        level: u8,
+    },
+    /// A list item's first block.
+    Item {
+        /// Its number in an ordered list.
+        number: Option<u64>,
+        /// A task's box.
+        checked: Option<bool>,
+    },
+    /// A code block: its text as typed, in one span.
+    Code,
+    /// A rule.
+    Rule,
+    /// A table (its rows: the header first).
+    Table,
+}
+
+/// One block of a message's text.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct TalkMdBlock {
+    /// What it is.
+    pub kind: TalkMdKind,
+    /// Its text.
+    pub spans: Vec<TalkMdSpan>,
+    /// How deep in lists (0: none).
+    pub depth: u8,
+    /// How many quotes it is inside.
+    pub quote: u8,
+    /// A table's rows.
+    pub rows: Vec<TalkMdRow>,
+    /// A table's columns' alignment.
+    pub aligns: Vec<TalkMdAlign>,
+}
+
+fn md_span(s: core_talk::markdown::Span) -> TalkMdSpan {
+    let (address, copy) = s.link.map_or((None, String::new()), |l| (Some(l.address), l.copy));
+    TalkMdSpan { text: s.text, bold: s.bold, italic: s.italic, code: s.code, strike: s.strike, address, copy }
+}
+
+fn md_block(b: core_talk::markdown::Block) -> TalkMdBlock {
+    use core_talk::markdown::{Align, BlockKind};
+    TalkMdBlock {
+        kind: match b.kind {
+            BlockKind::Paragraph => TalkMdKind::Paragraph,
+            BlockKind::Heading(level) => TalkMdKind::Heading { level },
+            BlockKind::Item { number, checked } => TalkMdKind::Item { number, checked },
+            BlockKind::Code => TalkMdKind::Code,
+            BlockKind::Rule => TalkMdKind::Rule,
+            BlockKind::Table => TalkMdKind::Table,
+        },
+        spans: b.spans.into_iter().map(md_span).collect(),
+        depth: b.depth,
+        quote: b.quote,
+        rows: b
+            .rows
+            .into_iter()
+            .map(|r| TalkMdRow {
+                cells: r.into_iter().map(|c| TalkMdCell { spans: c.into_iter().map(md_span).collect() }).collect(),
+            })
+            .collect(),
+        aligns: b
+            .aligns
+            .into_iter()
+            .map(|a| match a {
+                Align::None => TalkMdAlign::Start,
+                Align::Left => TalkMdAlign::Left,
+                Align::Center => TalkMdAlign::Center,
+                Align::Right => TalkMdAlign::Right,
+            })
+            .collect(),
+    }
+}
+
+/// A message's text as the blocks both apps draw: its Markdown read by
+/// the one set of rules (core_talk::markdown; Hearth's
+/// docs/talk-markdown.md), its addresses links. A message with no marks
+/// is one paragraph. Needs no Talk object.
+#[uniffi::export]
+pub fn talk_markdown(text: String) -> Vec<TalkMdBlock> {
+    core_talk::markdown::blocks(&text).into_iter().map(md_block).collect()
+}
+
+/// A message's text without its Markdown marks, on one line: what a
+/// line of the chat list, a quote or the pinned bar shows
+/// (core_talk::oneline). Needs no Talk object.
+#[uniffi::export]
+pub fn talk_plain_text(text: String) -> String {
+    core_talk::oneline::plain(&text)
+}
+
 /// What a call push says happened.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
 pub enum CallPushState {
@@ -599,6 +902,9 @@ pub trait TalkObserver: Send + Sync {
     fn call_incoming(&self, invite: CallInvite);
     /// A room's call started, changed or ended.
     fn call_changed(&self, room_id: i64, call_id: i64, active: bool);
+    /// A call stops ringing here: over, answered on another device of the
+    /// person, or declined on another. Stop the system's ring.
+    fn ring_stopped(&self, room_id: i64, call_id: i64);
     /// The call this device is in has a new key: give it to LiveKit.
     fn call_key(&self, call_id: i64, key: Vec<u8>, key_index: u32);
     /// The keys' state changed.
@@ -631,6 +937,9 @@ impl core_talk::Observer for Observer {
     fn call_changed(&self, room: i64, call: i64, active: bool) {
         self.0.call_changed(room, call, active)
     }
+    fn ring_stopped(&self, room: i64, call: i64) {
+        self.0.ring_stopped(room, call)
+    }
     fn call_key(&self, call: i64, key: Vec<u8>, index: u32) {
         self.0.call_key(call, key, index)
     }
@@ -647,7 +956,7 @@ impl core_talk::Observer for Observer {
 /// Hearth Talk for the signed-in account.
 #[derive(uniffi::Object)]
 pub struct Talk {
-    inner: Arc<core_talk::Talk>,
+    pub(crate) inner: Arc<core_talk::Talk>,
     /// Hearth's name of the push platform: `ios` on every Apple platform
     /// (PushKit's tokens are APNs'), else `android`.
     platform: String,
@@ -659,7 +968,7 @@ pub struct Talk {
 impl Talk {
     /// A Talk call's result in the apps' terms; a 401 (signed out or the
     /// device wiped) also ends the session as every Hearth call does.
-    fn check<T>(&self, r: core_talk::Result<T>) -> Result<T, CoreError> {
+    pub(crate) fn check<T>(&self, r: core_talk::Result<T>) -> Result<T, CoreError> {
         let r = r.map_err(CoreError::from);
         if let (Err(e @ (CoreError::SignedOut | CoreError::Wiped)), Some(h)) = (&r, self.hearth.upgrade()) {
             h.session_gone(matches!(e, CoreError::Wiped));
@@ -696,6 +1005,11 @@ impl Hearth {
 
 #[uniffi::export(async_runtime = "tokio")]
 impl Talk {
+    /// The signed-in person's user id (whose own a chat's members show).
+    pub fn me(&self) -> i64 {
+        self.inner.me()
+    }
+
     /// Where the keys stand.
     pub fn key_state(&self) -> TalkKeyState {
         self.inner.key_state().into()
@@ -885,9 +1199,139 @@ impl Talk {
         self.check(self.inner.set_pinned(room_id, on).await)
     }
 
-    /// Mutes a room on this device or not.
-    pub fn set_muted(&self, room_id: i64, on: bool) -> Result<(), CoreError> {
-        self.check(self.inner.set_muted(room_id, on))
+    /// Mutes a room for the person (Hearth keeps it: every device) or not.
+    pub async fn set_muted(&self, room_id: i64, on: bool) -> Result<(), CoreError> {
+        self.check(self.inner.set_muted(room_id, on).await)
+    }
+
+    /// Seals words now and has Hearth send them at `at_ms` (Unix ms);
+    /// `thread`: the thread's root seq, 0 for the chat.
+    pub async fn schedule(&self, room_id: i64, text: String, at_ms: i64, thread: i64) -> Result<TalkLater, CoreError> {
+        Ok(self.check(self.inner.schedule(room_id, &text, at_ms, thread).await)?.into())
+    }
+
+    /// The person's time zone from Hearth's Settings (IANA name; "" for
+    /// none: the device's is used).
+    pub async fn time_zone(&self) -> Result<String, CoreError> {
+        self.check(self.inner.time_zone().await)
+    }
+
+    /// The person's messages to send later in a chat, soonest first.
+    pub async fn scheduled(&self, room_id: i64) -> Result<Vec<TalkLater>, CoreError> {
+        Ok(self.check(self.inner.scheduled(room_id).await)?.into_iter().map(Into::into).collect())
+    }
+
+    /// Gives one new words (sealed again) or a new time, or both.
+    pub async fn edit_later(
+        &self,
+        room_id: i64,
+        id: i64,
+        text: Option<String>,
+        at_ms: Option<i64>,
+    ) -> Result<(), CoreError> {
+        self.check(self.inner.edit_later(room_id, id, text, at_ms).await)
+    }
+
+    /// Sends one at once.
+    pub async fn send_later_now(&self, room_id: i64, id: i64) -> Result<(), CoreError> {
+        self.check(self.inner.send_later_now(room_id, id).await)
+    }
+
+    /// Deletes one.
+    pub async fn delete_later(&self, room_id: i64, id: i64) -> Result<(), CoreError> {
+        self.check(self.inner.delete_later(room_id, id).await)
+    }
+
+    /// The chat's members, from Hearth.
+    pub async fn members(&self, room_id: i64) -> Result<Vec<TalkMember>, CoreError> {
+        Ok(self.check(self.inner.members(room_id).await)?.into_iter().map(Into::into).collect())
+    }
+
+    /// Adds people to a group (those with keys get its history's keys).
+    pub async fn add_members(&self, room_id: i64, user_ids: Vec<i64>) -> Result<(), CoreError> {
+        self.check(self.inner.add_members(room_id, &user_ids).await)
+    }
+
+    /// Takes someone out of a group (its owner).
+    pub async fn remove_member(&self, room_id: i64, user_id: i64) -> Result<(), CoreError> {
+        self.check(self.inner.remove_member(room_id, user_id).await)
+    }
+
+    /// A group's name and description.
+    pub async fn set_about(&self, room_id: i64, name: String, description: String) -> Result<(), CoreError> {
+        self.check(self.inner.set_about(room_id, &name, &description).await)
+    }
+
+    /// A group's picture from a file (JPEG or PNG; `mime` says which), or
+    /// None to remove it.
+    pub async fn set_picture(&self, room_id: i64, path: Option<String>, mime: String) -> Result<(), CoreError> {
+        self.check(self.inner.set_picture(room_id, path.as_deref(), &mime).await)
+    }
+
+    /// A page of the chat's photos and videos, files or voice messages,
+    /// newest first; their files open with `attachment`.
+    pub async fn media(
+        &self,
+        room_id: i64,
+        kind: TalkMediaKind,
+        before_seq: Option<i64>,
+    ) -> Result<Vec<TalkMessage>, CoreError> {
+        let kind = match kind {
+            TalkMediaKind::Media => core_talk::MediaKind::Media,
+            TalkMediaKind::File => core_talk::MediaKind::File,
+            TalkMediaKind::Voice => core_talk::MediaKind::Voice,
+        };
+        Ok(self.check(self.inner.media(room_id, kind, before_seq).await)?.into_iter().map(Into::into).collect())
+    }
+
+    /// The messages held on the device whose words contain `query`.
+    pub fn find(&self, room_id: i64, query: String) -> Result<Vec<TalkMessage>, CoreError> {
+        Ok(self.check(self.inner.find(room_id, &query))?.into_iter().map(Into::into).collect())
+    }
+
+    /// The Copilot's draft of a reply to a message (nothing is sent).
+    pub async fn draft_reply(&self, room_id: i64, key: String) -> Result<String, CoreError> {
+        self.check(self.inner.draft_reply(room_id, &key).await)
+    }
+
+    /// Leaves a group (not a direct chat or Note to self).
+    pub async fn leave(&self, room_id: i64) -> Result<(), CoreError> {
+        self.check(self.inner.leave(room_id).await)
+    }
+
+    /// A chat's pinned messages from the device, the newest pin first.
+    pub fn pins(&self, room_id: i64) -> Result<Vec<TalkPinned>, CoreError> {
+        Ok(self.check(self.inner.pins(room_id))?.into_iter().map(Into::into).collect())
+    }
+
+    /// Reads a chat's pins from Hearth (room_changed follows).
+    pub async fn sync_pins(&self, room_id: i64) -> Result<(), CoreError> {
+        self.check(self.inner.sync_pins(room_id).await)
+    }
+
+    /// Pins a message for everyone in the chat, or unpins it.
+    pub async fn set_message_pinned(&self, room_id: i64, key: String, on: bool) -> Result<(), CoreError> {
+        self.check(self.inner.set_message_pinned(room_id, &key, on).await)
+    }
+
+    /// A thread from the device: its root, the replies, sends waiting.
+    pub fn thread(&self, room_id: i64, root_key: String) -> Result<Vec<TalkMessage>, CoreError> {
+        Ok(self.check(self.inner.thread(room_id, &root_key))?.into_iter().map(Into::into).collect())
+    }
+
+    /// Reads a thread from Hearth (room_changed follows).
+    pub async fn sync_thread(&self, room_id: i64, root_key: String) -> Result<(), CoreError> {
+        self.check(self.inner.sync_thread(room_id, &root_key).await)
+    }
+
+    /// Marks a thread read.
+    pub async fn mark_thread_read(&self, room_id: i64, root_key: String) -> Result<(), CoreError> {
+        self.check(self.inner.mark_thread_read(room_id, &root_key).await)
+    }
+
+    /// Replies in a thread, shown at once.
+    pub fn send_thread_reply(&self, room_id: i64, root_key: String, text: String) -> Result<TalkMessage, CoreError> {
+        Ok(self.check(self.inner.send_thread_reply(room_id, &root_key, &text))?.into())
     }
 
     /// Away (the app in the background) or back.
@@ -910,14 +1354,16 @@ impl Talk {
         Ok(self.check(self.inner.people(&query).await)?.into_iter().map(Into::into).collect())
     }
 
-    /// Opens (or finds) a direct chat: its room id.
-    pub async fn open_direct(&self, user_id: i64) -> Result<i64, CoreError> {
-        self.check(self.inner.open_direct(user_id).await)
+    /// Opens (or finds) a direct chat: its room id. `standard`: made as a
+    /// Standard room (the server reads it) rather than Encrypted; an
+    /// existing chat keeps the kind it was made with.
+    pub async fn open_direct(&self, user_id: i64, standard: bool) -> Result<i64, CoreError> {
+        self.check(self.inner.open_direct(user_id, standard).await)
     }
 
-    /// Makes a group: its room id.
-    pub async fn create_group(&self, name: String, user_ids: Vec<i64>) -> Result<i64, CoreError> {
-        self.check(self.inner.create_group(&name, user_ids).await)
+    /// Makes a group, Standard or Encrypted (fixed once made): its room id.
+    pub async fn create_group(&self, name: String, user_ids: Vec<i64>, standard: bool) -> Result<i64, CoreError> {
+        self.check(self.inner.create_group(&name, user_ids, standard).await)
     }
 
     /// Starts a call.
@@ -930,13 +1376,44 @@ impl Talk {
         Ok(self.check(self.inner.join_call(room_id, call_id).await)?.into())
     }
 
+    /// The plan of a chat's call's breakout rooms.
+    pub async fn breakouts(&self, room_id: i64, call_id: i64) -> Result<crate::breakouts::BreakoutPlan, CoreError> {
+        Ok(self.check(self.inner.breakouts(room_id, call_id).await)?.into())
+    }
+
+    /// LiveKit's address and a token into breakout room `room` of the
+    /// call (0: the main room); the key stays the call's.
+    pub async fn breakout_join(
+        &self,
+        room_id: i64,
+        call_id: i64,
+        room: u32,
+    ) -> Result<crate::breakouts::CallRoomTicket, CoreError> {
+        let (url, token) = self.check(self.inner.breakout_join(room_id, call_id, room).await)?;
+        Ok(crate::breakouts::CallRoomTicket { url, token })
+    }
+
+    /// End for everyone (a host): false when Hearth says this person may
+    /// not, and the app hides the button.
+    pub async fn end_call(&self, room_id: i64, call_id: i64) -> Result<bool, CoreError> {
+        self.check(self.inner.end_call(room_id, call_id).await)
+    }
+
     /// Says no to a call.
     pub async fn decline_call(&self, room_id: i64, call_id: i64) -> Result<(), CoreError> {
         self.check(self.inner.decline_call(room_id, call_id).await)
     }
 
-    /// This device left a call (LiveKit's leave tells Hearth).
+    /// This device is out of a call the person did not hang up (it ended,
+    /// or its connection was lost).
     pub fn left_call(&self, call_id: i64) {
         self.inner.left_call(call_id)
+    }
+
+    /// The person hung up: Hearth is told at once (in a direct chat the
+    /// call is then over for both); returns once Hearth answered or after
+    /// two seconds, and the app leaves LiveKit then.
+    pub async fn hang_up_call(&self, call_id: i64) {
+        self.inner.hang_up_call(call_id).await
     }
 }

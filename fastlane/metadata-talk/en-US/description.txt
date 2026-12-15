@@ -1,0 +1,15 @@
+Hearth Talk is the chat app for Hearth, a self-hosted cloud for files, mail, calendars, contacts, notes, office documents and talk. It connects to your own Hearth server: enter its address and sign in with your account there. With the Hearth Suite app on the same phone, one tap signs you in with the same account.
+
+Chats
+- Direct chats and group conversations with the people on your Hearth.
+- Photos and videos with captions, files, voice messages, stickers and GIFs.
+- Reply, react, forward, copy, and delete for yourself or for everyone.
+- Pin, mute and mark chats as read with a swipe.
+- Search your chats.
+- See when a message was delivered and read, and when someone is typing.
+
+Calls
+- Voice and video calls with the people in a chat.
+- Incoming calls ring like a phone call, also when the app is closed.
+
+The app talks only to your Hearth server. It has no ads, no tracking and no analytics.

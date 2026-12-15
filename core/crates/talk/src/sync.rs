@@ -6,7 +6,7 @@
 use crate::keys::KEYS_TO;
 use crate::{Result, Talk, ms, unb64};
 use hearth_core_api::types;
-use hearth_core_store::{TalkMemberRow, TalkMessageRow, TalkPersonRow, TalkRoomRow};
+use hearth_core_store::{TalkMemberRow, TalkMessageRow, TalkPersonRow, TalkRoomRow, TalkThreadRow};
 
 /// A chat's page size from Hearth (as the web's).
 pub const PAGE: u32 = 50;
@@ -14,13 +14,33 @@ pub const PAGE: u32 = 50;
 impl Talk {
     /// Reads the chat list from Hearth.
     pub async fn sync_rooms(&self) -> Result<()> {
+        // Asked and taken under one lock (Talk.listing): the list taken
+        // last is the one asked for last.
+        let _one = self.listing.lock().await;
+        let since = self.call_stamp();
         let list = self.api.talk_rooms(Some(self.keys_to()?)).await?;
-        self.take_list(list).await
+        self.take_list(list, since).await?;
+        drop(_one);
+        // A message to send later whose keys moved on is sealed again now.
+        if self.store.talk_rooms()?.iter().any(|r| r.scheduled_stale) {
+            self.reseal_stale().await?;
+        }
+        Ok(())
+    }
+
+    /// The live stream's call events so far, taken just before a chat list
+    /// is asked for and handed to [Talk::take_list] with its answer.
+    pub(crate) fn call_stamp(&self) -> u64 {
+        self.lock_live().calls_told
     }
 
     /// Takes a talk-rooms answer: keys first (so the rooms' last messages
-    /// open), then the rooms, then the members waiting for keys.
-    pub(crate) async fn take_list(&self, list: types::TalkList) -> Result<()> {
+    /// open), then the rooms, then the members waiting for keys. [since]
+    /// is [Talk::call_stamp] from before the list was asked for: a room
+    /// whose call the live stream told of after that keeps the stored
+    /// call (a list read just before a call started would otherwise end
+    /// it here, and the call's banner would go until the next event).
+    pub(crate) async fn take_list(&self, list: types::TalkList, since: u64) -> Result<()> {
         self.take_signers(&list.signers)?;
         let failed = self.take_room_keys(&list.keys)?;
         // The key number is moved on only once every key opened, so a key
@@ -30,7 +50,7 @@ impl Talk {
         }
         let mut people = Vec::new();
         let mut lasts = Vec::new();
-        let rows: Vec<TalkRoomRow> = list
+        let mut rows: Vec<TalkRoomRow> = list
             .rooms
             .iter()
             .map(|r| {
@@ -48,6 +68,17 @@ impl Talk {
                 room_row(r)
             })
             .collect();
+        let newer: Vec<i64> = {
+            let live = self.lock_live();
+            live.call_told.iter().filter(|(_, n)| **n > since).map(|(r, _)| *r).collect()
+        };
+        if !newer.is_empty() {
+            for row in rows.iter_mut().filter(|r| newer.contains(&r.id)) {
+                if let Some(kept) = self.store.talk_room(row.id)? {
+                    row.call = kept.call;
+                }
+            }
+        }
         self.store.put_talk_people(&people)?;
         for p in &people {
             self.store.set_talk_online(p.user, p.online)?;
@@ -127,9 +158,25 @@ impl Talk {
     pub(crate) fn take_page(&self, room: i64, page: types::TalkPage) -> Result<()> {
         self.take_signers(&page.signers)?;
         self.store.put_talk_messages(&page.messages.iter().map(row_of).collect::<Vec<_>>())?;
+        self.store.put_talk_threads(room, &threads_of(&page.messages))?;
         self.observer.room_changed(room);
         Ok(())
     }
+}
+
+/// The threads a page's written messages carry: each root's count and
+/// unread, and replies 0 for a written message with none (its last reply
+/// deleted meanwhile), which takes a kept count away.
+fn threads_of(messages: &[types::TalkMessage]) -> Vec<TalkThreadRow> {
+    messages
+        .iter()
+        .filter(|m| m.kind == hearth_crypt::talk::kind::MESSAGE as i64 && m.r#ref.unwrap_or(0) == 0)
+        .map(|m| TalkThreadRow {
+            root: m.seq,
+            replies: m.thread.as_ref().map(|t| t.replies).unwrap_or(0),
+            unread: m.thread.as_ref().map(|t| t.unread).unwrap_or(0),
+        })
+        .collect()
 }
 
 /// A room as the store keeps it.
@@ -141,7 +188,7 @@ fn room_row(r: &types::TalkRoomView) -> TalkRoomRow {
         generation: r.r#gen,
         rotate: r.rotate,
         favourite: r.favourite,
-        muted: false,
+        muted: r.muted,
         unread: r.unread,
         read_seq: r.read_seq,
         last_seq: r.last_seq,
@@ -154,11 +201,16 @@ fn room_row(r: &types::TalkRoomView) -> TalkRoomRow {
         joinable: r.link.as_deref().is_some_and(|l| !l.is_empty())
             || r.open.org == Some(true)
             || r.open.team.is_some_and(|t| t > 0),
+        standard: r.standard,
+        copilot: r.copilot,
+        scheduled: r.scheduled,
+        scheduled_stale: r.scheduled_stale > 0,
     }
 }
 
-/// A message as the store keeps it; its client id is read from the sealed
-/// header (bytes 38..54), never trusted from anywhere else.
+/// A message as the store keeps it; its client id is read from the
+/// header (bytes 38..54; the same place in a sealed message and a
+/// Standard room's), never trusted from anywhere else.
 pub(crate) fn row_of(m: &types::TalkMessage) -> TalkMessageRow {
     let body = unb64(&m.body).unwrap_or_default();
     let client = body.get(38..54).map(crate::hex).unwrap_or_default();

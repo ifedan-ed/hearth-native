@@ -88,8 +88,12 @@ pub fn simulated(s: &Stroke) -> bool {
 
 /// Whether a colour is so dark that it is drawn light on a dark page, as
 /// text is (the file keeps it as drawn).
+///
+/// The colour is whatever the drawing's file says (any member of a shared
+/// notebook writes it): only six ASCII digits are cut into pairs, since
+/// six bytes holding a longer character have no pair boundaries to cut at.
 pub fn dark(c: &str) -> bool {
-    let Some(hex) = c.strip_prefix('#').filter(|h| h.len() == 6) else { return false };
+    let Some(hex) = c.strip_prefix('#').filter(|h| h.len() == 6 && h.is_ascii()) else { return false };
     let ch = |i: usize| u8::from_str_radix(&hex[i..i + 2], 16).ok();
     match (ch(0), ch(2), ch(4)) {
         (Some(r), Some(g), Some(b)) => r.max(g).max(b) < 0x50,
@@ -238,5 +242,16 @@ mod tests {
         assert_eq!(tenth(-2.25), "-2.2");
         assert_eq!(tenth(3.0), "3");
         assert!(dark("#1d1d1f") && !dark("#c90000"));
+    }
+
+    /// A colour of six bytes that are not six characters is no colour
+    /// (not dark), and not a panic: cut at byte 2 it once split a
+    /// character in two.
+    #[test]
+    fn a_colour_with_a_long_character_is_not_cut() {
+        for odd in ["#a\u{e9}aaa", "#\u{20ac}aaa", "#aaaa\u{e9}", "#\u{1f3a8}00"] {
+            assert_eq!(odd.len(), 7, "{odd}");
+            assert!(!dark(odd), "{odd}");
+        }
     }
 }

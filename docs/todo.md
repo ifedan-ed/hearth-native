@@ -2,19 +2,151 @@
 
 Work agreed but not started, newest first.
 
+## Copilot follow on Apple
+
+Branch copilot-follow ported the web's follow-only-at-the-end rule to
+iPhone and iPad (HearthKit's ChatFollow, CopilotView following from each
+change of the scroll's geometry). Left out of Hearth 30 (2026-12-14): on
+GitHub's iPhone, at the default text size, a flick up while an answer
+was written with the keyboard up hung the app's main thread for good
+(testCopilotFollowsOnlyAtTheEnd, runs 49151083141, 49185377204,
+49264201047: no copilot-update after the flick, the UI queries timed
+out). Asking for the end only when it moved and not making the stack
+the scroll's targets cleared the largest text size but not the default.
+Android has the rule (Hearth 30). The branch keeps the work; the next
+step is a run with the main thread's stack sampled at the hang.
+
+## Test stability (later)
+
+Apple UI test failures left after Hearth 29 (Maintainer, 2026-12-13: note
+the test-only ones and fix them later; each is marked "Known problem"
+at its test in apple/HearthUITests/HearthUITests.swift). From runs
+48932309839 (Mac), 48978095801 and 48985829082 (iPad), 48992778004
+(iPhone).
+
+- Android CopilotFlowTest on the test machine's tablet in light (the first
+  mode after the tablet boots), 2026-12-14: once followsAfterContinue's
+  Continue did not show within 20 s of Stop and askWatchTheStepsAndRead-
+  TheAnswer then never saw the working steps; once (a repeat run)
+  followsOnlyAtTheEnd found Jump to latest gone after the keyboard, which
+  is right when the answer ended meanwhile (the check now asks that only
+  while the answer is written). Every other mode and the phone passed.
+  Marked "Known problem" at the tests.
+- HearthKit on Linux (GitHub's linux job, run 49185377204):
+  PdfStandinTests lockedFormSignedInItsField found markId 500 on the web
+  where the signature it added was 501 (suspected: another test's
+  signature on the shared stand-in in between); the test machine's swift lane
+  and the release branch's linux job passed it. Marked "Known problem".
+- Core, the stand-in's notes test lists_and_groups: Groceries is
+  stamped 40 minutes before now, so a run between midnight and 00:40
+  UTC finds it under Previous7, not Today (the test machine's core lane,
+  2026-12-14 00:27). Marked "Known problem" at the test.
+- HearthKit on macOS (GitHub's quick job, run 49091420835):
+  StandinTests aWipedDeviceRunsTheWipeAndSignsOut read the wipe's flag
+  false once after the account was gone (suspected: the wipe closure
+  runs after `account` turns nil); it held the branch's Talk jobs back
+  until the job was run again. Marked "Known problem" at the test.
+- Talk on iPad (run 49051639321, Talk 13's branch): testReplyAndCancel
+  (and testFormatAndPreview's last step, run 49091420835)
+  "the keyboard is lowered" in three of four modes while the screenshot
+  shows no keyboard (keyboardShown() suspected of counting the keyboard
+  bar the composer's UITextView leaves); testLinks once (light default,
+  the browser not seen opening) and testChat once (dark default, a UI
+  query timed out). Run 49134322062: testHoldAndSwipe once on the iPad
+  (light xxxl, "pinned.Ada did not appear"), and on the iPhone, dark
+  default, the runner restarted after testHoldAndSwipe (testLinks' launch
+  could not end the app; XCTest's own query held the main thread, the
+  stall sample shows) and every test then passed, but the mode counts as
+  failed. Marked "Known problem" at the tests in
+  apple/TalkUITests/TalkUITests.swift.
+- iPad, testPdf's contents (pdf.outline.1), all four modes: the
+  simulator's software keyboard covers the lower half and the More menu
+  is still open; the test's blind tap to close the menu (dx 0.5, dy 0.9)
+  lands on the keyboard. Suspected: that coordinate tap (or one before
+  it) falls on the form's text field. Fix: a shared helper that closes
+  menus and dismisses the keyboard before a tap; check whether a tap on
+  the page while reading should ever focus a field (if so, an app bug).
+  testPdf now takes screenshots after each close tap (pdf-01a-*,
+  pdf-01b-before-contents) to show, on the next full run, which tap
+  brings the keyboard up.
+- iPad, photo shares (testShareAVideoAndAPhotoToFiles "no Select in
+  Photos" and no "Photo" tile, testShareTwoPhotosToANote and
+  testShareFivePhotosToAFolder "no outcome after Save",
+  testShareOnePhotoToFiles kAXErrorServerNotFound): the same keyboard
+  is suspected in some; Photos' own screens in the others.
+- iPhone, testShareAVideoAndAPhotoToFiles, light default once: the sheet
+  held only the photo ("1 is not 2"). Suspected: the film's tap in
+  Photos' Select not taken; check that both tiles show as selected
+  before Share, and tap again if not.
+- iPhone, testCopilotSelect at the largest text, one xxxl mode per run:
+  the answer's top stays at y 344 and showTop's 84-point drag never
+  moves the chat. Suspected: settle timing; wait for the chat to stop
+  laying out (hittable, frame unchanged) and drag at least a swipe's
+  length.
+- Mac, testCopilot, testCopilotParity, testCopilotDrawingOpens: the
+  first Home after sign-in had no Copilot button, an app bug, fixed
+  (branch mac-copilot-button: availability read from the app; run
+  49053782035 found copilot.open and the Copilot opened and answered).
+  The three now fail at later steps: copilot.summary not appearing after
+  the live line's tap, "Unable to find hit point" for copilot.turns and
+  for the app. Suspected: the Copilot sheet (at least 860 x 600) is
+  taller than the runner's window, as the PDF sheet is.
+- Mac, testBell: the notification stays after Delete. Suspected: the
+  test's menuItems["Delete"].firstMatch is the menu bar's Edit > Delete,
+  not the row's context menu.
+- Mac, testNotes: note.block.table never found though the table is made
+  (screenshot). Suspected: the block's identifier is not reported on
+  the Mac.
+- Mac, testOffice: office.new.file's label is "". Suspected: a Text's
+  words are its value on the Mac, not its label.
+- Mac, testPdf: pdf.pages and pdf.more not found; the PDF sheet (at
+  least 900 x 640) is taller than the runner's window and its bar falls
+  outside it. Suspected: the runner's small screen. Check on a real Mac
+  whether a small window loses the bar too (then an app bug).
+- Mac, testSystemActions: hearth:///search opens Files with an empty
+  search field. An app problem. Runs 49053782035 and 49066720535: one
+  window, My files selected, the field empty and the stack's query empty
+  from the first sample (the list, not results, is shown). Not opening
+  the field on the Mac did not help (reverted). Next: log each write of
+  FilesStack's query in a test build (from the route, from the field)
+  to see whether the toolbar's field writes its empty words back after
+  the phrase is set; then hold the phrase until the field has it.
+- Also failing on iPad before Hearth 29 and not looked at here:
+  testContactsSetup, testCopilotParity, testCopilotLinkAndScroll,
+  testCopilotDrawingOpens, testSharing, testLibrary, testBudgetsPrepare.
+
+- GitHub's phone emulator job loses adb at a mode switch (2026-12-05):
+  run 47506822655 (build 16 candidate 5d0dbbe5) attempts 1 and 2 passed
+  the light pass (OK, 40 tests), switched to dark, and 6 to 8 s later
+  `adb shell am instrument` ended with exit 255 before BackgroundWorkTest
+  started; the emulator was still there to be killed, and its log shows
+  "Failed to find ColorBuffer" errors through the run. Attempt 3 passed
+  every mode, as did 7b70a5f2's run; the phone job at 50e69a78 dropped
+  the same way at the large pass's start. The x86 and Dell emulators
+  (KVM, the same lane) never have. The lane now waits for the device
+  after each mode switch and records an adb loss as a failed run with
+  its logcat instead of stopping (ci/lanes/android.sh device_ready).
+  Still to do: find why the software-drawn emulator drops (try
+  -gpu swangle_indirect, or more RAM for the AVD) from that logcat.
+
 - Hearth Talk, after its first test build (2026-12-03):
-  - Apple: testChat timed out once (light, largest text) evaluating the
-    UI query over the sticker's full-screen viewer (Expo build 7a4123ba):
-    find why the viewer's tree is slow there; the iPad Talk job to green.
-  - Ringing a closed Android app: Firebase for com.danvics.hearth.talk
-    (Maintainer), then the FCM message into CallPush.received.
+  - Apple: the chat column is a plain VStack since the xxxl freeze
+    (2026-12-05, fix-talk-xxxl-freeze): every row read is laid out, a
+    page of 50 at first and one more per scroll to the top. Measure a
+    chat scrolled back many pages on a phone; if it is slow, a lazy
+    column needs rows whose height SwiftUI can know before it places
+    them (the lazy stack's re-estimates were the loop).
+  - Apple, iPad: some runs wait 60 s for "App animations complete" at
+    every step from sign-in on and hit the four-minute allowance
+    (e84a7050, e65cd1fc's testListAndPlaces, 2a64374d light:default);
+    the screen shows nothing moving. Find what keeps animating. The
+    stall sampler caught it in 46df3b01 (testCall, the first test of
+    both light modes, after sign-in's submit): HearthTalk at 0% CPU, its
+    main thread waiting in the run loop, the chat list drawn: the app
+    is idle, XCTest's wait for "animations complete" is what hangs.
   - The App Group group.com.danvics.hearth on Talk's App ID (Maintainer), then
     "Continue as <name>" on iPhone; associated domains for passkeys.
   - Stickers, GIFs and Copilot in a chat (the core first).
-
-- Android: Report a problem (the app keeps no problem records yet: record
-  the core's and the providers' failures as Apple's Diagnostics does,
-  then the same one-tap send through the core's send_report).
 
 - Quarantined Apple UI tests (skipped unless HN_QUARANTINED=1, so the
   lane's result means something): testContactsSystem1Install (Safari's
@@ -49,10 +181,3 @@ Work agreed but not started, newest first.
   (CallKit on Apple, ConnectionService on Android) over the LiveKit calls
   the web is getting, and an unread count on Talk's tab (the core needs
   the rooms' unread from GET /talk/rooms first).
-
-- Android at 600 dp wide (a 7-inch tablet upright): Hearth's sidebar,
-  places column and file list side by side leave the list a few
-  characters wide (names cut to letters); Hearth Talk's chat pane beside
-  the list is too narrow for its header and composer. Seen in the Play
-  store screenshots (ci/lanes/android.sh store at 1200x1920, 2026-12-03).
-

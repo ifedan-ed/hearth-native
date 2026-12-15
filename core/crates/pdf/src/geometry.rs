@@ -31,12 +31,33 @@ impl Pdf {
             .collect()
     }
 
+    /// A point in the PDF's user space (what PDFKit's page coordinates
+    /// are) as `page`'s view space, for the apps to place what the core
+    /// gives and takes on the page their renderer drew.
+    pub fn view_point(&self, page: u32, [x, y]: [f64; 2]) -> Result<[f64; 2], PdfError> {
+        check_finite(&[x, y])?;
+        let [vx, vy] = self.page(page)?.user_to_view(x as f32, y as f32);
+        Ok([f64::from(vx), f64::from(vy)])
+    }
+
+    /// [`Pdf::view_point`]'s inverse: a view-space point in user space.
+    pub fn user_point(&self, page: u32, at: [f64; 2]) -> Result<[f64; 2], PdfError> {
+        self.to_user(page, at)
+    }
+
     /// A point in `page`'s view space as the PDF's user space, exactly
     /// as the server's tools convert it (through `f32`).
     pub(crate) fn to_user(&self, page: u32, [x, y]: [f64; 2]) -> Result<[f64; 2], PdfError> {
         check_finite(&[x, y])?;
         let [ux, uy] = self.page(page)?.view_to_user(x as f32, y as f32);
         Ok([f64::from(ux), f64::from(uy)])
+    }
+
+    /// A view-space rectangle as user space, as the server's tools convert
+    /// it (both corners through [`Pdf::to_user`], then normalised).
+    pub(crate) fn rect_to_user(&self, page: u32, r: [f64; 4]) -> Result<[f64; 4], PdfError> {
+        let (a, b) = (self.to_user(page, [r[0], r[1]])?, self.to_user(page, [r[2], r[3]])?);
+        Ok([a[0].min(b[0]), a[1].min(b[1]), a[0].max(b[0]), a[1].max(b[1])])
     }
 
     /// A user-space rectangle as `page`'s view-space one (normalised).

@@ -42,6 +42,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/pdf-engine
+      - uses: ./.github/actions/readium
       # The core for Apple from apple.yml's cache (built only on a miss):
       # in each job, so a job needs one macOS runner, not two in turn.
       - id: hash
@@ -89,6 +90,7 @@ jobs:
           words: ${{ secrets.MASK_WORDS }}
       - uses: actions/checkout@v4
       - uses: ./.github/actions/pdf-engine
+      - uses: ./.github/actions/readium
       # The core for Apple from apple.yml's cache (built only on a miss):
       # in each job, so a job needs one macOS runner, not two in turn.
       - id: hash

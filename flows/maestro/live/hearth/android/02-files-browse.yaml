@@ -1,0 +1,164 @@
+# Files: the root, a folder and a folder inside it, every place (Recent,
+# Favourites, shared with the account, shared by it, links, Offline),
+# sorting, and search.
+appId: com.danvics.hearth
+---
+- runFlow: parts/start.yaml
+- tapOn:
+    id: "nav:files"
+- extendedWaitUntil:
+    visible:
+      id: "row:Walk"
+    timeout: 30000
+- takeScreenshot: 01-root
+- runFlow:
+    file: parts/find.yaml
+    env:
+      ID: "row:Walk"
+- tapOn:
+    id: "row:Walk"
+- extendedWaitUntil:
+    visible:
+      id: "row:Inner"
+    timeout: 30000
+- assertVisible:
+    id: "row:Inner"
+- assertVisible:
+    id: "row:Budget.xlsx"
+- takeScreenshot: 02-walk
+- scrollUntilVisible:
+    element:
+      id: "row:Story.epub"
+    direction: DOWN
+- takeScreenshot: 03-walk-end
+- scrollUntilVisible:
+    element:
+      id: "row:Inner"
+    direction: UP
+- runFlow:
+    file: parts/find.yaml
+    env:
+      ID: "row:Inner"
+- tapOn:
+    id: "row:Inner"
+- extendedWaitUntil:
+    visible:
+      id: "row:Deep.txt"
+    timeout: 20000
+- takeScreenshot: 04-inner
+- back
+- extendedWaitUntil:
+    visible:
+      id: "folder-list"
+    timeout: 15000
+
+# Sorting: by size, then back by name.
+- runFlow:
+    file: parts/find.yaml
+    env:
+      ID: "row:Inner"
+- tapOn:
+    id: "sort"
+- takeScreenshot: 05-sort-menu
+- tapOn: "Size"
+- waitForAnimationToEnd
+- takeScreenshot: 06-sorted-by-size
+# The menu stays for the direction and Folders first: closed by hand.
+- runFlow:
+    when:
+      visible: "Descending"
+    commands:
+      - back
+- tapOn:
+    id: "sort"
+- tapOn: "Name"
+- runFlow:
+    when:
+      visible: "Descending"
+    commands:
+      - back
+- back
+- extendedWaitUntil:
+    visible:
+      id: "row:Walk"
+    timeout: 15000
+
+# The places.
+- tapOn:
+    id: "place:Recent"
+- extendedWaitUntil:
+    visible:
+      id: "row:Hello.txt"
+    timeout: 20000
+- takeScreenshot: 07-recent
+- tapOn:
+    id: "place:Favourites"
+- waitForAnimationToEnd
+- takeScreenshot: 08-favourites
+- tapOn:
+    id: "place:SharedWithMe"
+- extendedWaitUntil:
+    visible:
+      id: "row:From Beta"
+    timeout: 20000
+- takeScreenshot: 09-shared-with-you
+- runFlow:
+    file: parts/find.yaml
+    env:
+      ID: "row:From Beta"
+- tapOn:
+    id: "row:From Beta"
+- extendedWaitUntil:
+    visible:
+      id: "row:Hello.txt"
+    timeout: 20000
+- takeScreenshot: 10-shared-folder
+# The folder opened in My files: back is its top; Shared again for its
+# other lists.
+- back
+- tapOn:
+    id: "place:SharedWithMe"
+- tapOn:
+    id: "tab:SharedByMe"
+- waitForAnimationToEnd
+- takeScreenshot: 11-shared-by-you
+- tapOn:
+    id: "tab:Links"
+- waitForAnimationToEnd
+- takeScreenshot: 12-links
+- scrollUntilVisible:
+    element:
+      id: "place:Offline"
+    direction: RIGHT
+- tapOn:
+    id: "place:Offline"
+- waitForAnimationToEnd
+- takeScreenshot: 13-offline
+- scrollUntilVisible:
+    element:
+      id: "place:MyFiles"
+    direction: LEFT
+- tapOn:
+    id: "place:MyFiles"
+- extendedWaitUntil:
+    visible:
+      id: "row:Walk"
+    timeout: 15000
+
+# Search: a file two folders down is found on Hearth and opens its place.
+- tapOn:
+    id: "search"
+- tapOn:
+    id: "search-field"
+- inputText: "Deep"
+- extendedWaitUntil:
+    visible:
+      id: "row:Deep.txt"
+    timeout: 30000
+- takeScreenshot: 14-search
+- tapOn:
+    id: "search-close"
+- extendedWaitUntil:
+    visible:
+      id: "row:Walk"
+    timeout: 15000

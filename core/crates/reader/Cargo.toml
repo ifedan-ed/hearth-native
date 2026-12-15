@@ -1,0 +1,27 @@
+[package]
+name = "hearth-core-reader"
+description = "Hearth's Library and reader on the device: the shelf, shelves, a file opened, chapters' text, places, read aloud's pieces"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+hearth-core-api.workspace = true
+hearth-core-store.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+time = { version = "0.3", default-features = false, features = ["parsing", "std"] }
+# Unicode's sentence boundaries (UAX #29): the sentences read aloud, as
+# the web's Intl.Segmenter cuts them (src/speech.rs). Already in the lock.
+unicode-segmentation = "1.13"
+
+[dev-dependencies]
+tokio.workspace = true
+wiremock.workspace = true
+
+[lints]
+workspace = true

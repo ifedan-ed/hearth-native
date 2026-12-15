@@ -29,6 +29,13 @@ settings:
 packages:
   HearthKit:
     path: HearthKit
+  # The Library's EPUB reader: Hearth's own Readium Swift toolkit
+  # (projects/hearth-readium-swift, branch hearth: upstream 3.11.1 plus
+  # Hearth's patches), at the commit apple/READIUM_REV pins, unpacked
+  # into .engine/readium-swift by ci/readium.sh (on GitHub, the public
+  # copy's readium-swift/<commit> tag). UIKit only: iPhone and iPad.
+  Readium:
+    path: ../.engine/readium-swift
   # Hearth Talk's calls: LiveKit's Swift SDK, an exact release.
   LiveKit:
     url: https://github.com/livekit/client-sdk-swift
@@ -56,10 +63,18 @@ targets:
         product: DesktopKit
         destinationFilters: [macOS]
       # iPhone and iPad only: the Files app's provider (the Mac ships
-      # without Finder integration in N1, plan D2). No share extension:
-      # documents reach Hearth through the File Provider only (Maintainer,
-      # 2026-12-02; docs/plans/native-everything.md, 7b).
+      # without Finder integration in N1, plan D2), and the share sheet
+      # (into Files or a note; Maintainer, 2026-12-10).
       - target: HearthFiles
+        destinationFilters: [iOS]
+      # iPhone and iPad only, as the target itself is: without the filter
+      # the Mac build embeds it and asks for its provisioning profile.
+      - target: HearthCapture
+        destinationFilters: [iOS]
+      # The EPUB reader (Views/Library): iPhone and iPad only (Readium's
+      # toolkit is UIKit's); the Mac opens books in Hearth's web reader.
+      - package: Readium
+        products: [ReadiumShared, ReadiumStreamer, ReadiumNavigator]
         destinationFilters: [iOS]
     settings:
       base:
@@ -88,6 +103,20 @@ targets:
         ENABLE_HARDENED_RUNTIME: YES
         CODE_SIGN_ENTITLEMENTS[sdk=iphone*]: Hearth/Hearth-iOS.entitlements
         CODE_SIGN_ENTITLEMENTS[sdk=macosx*]: Hearth/Hearth-macOS.entitlements
+        # Office documents opened from other apps arrive as copies on
+        # iPhone and iPad (OfficeDocuments hands them over): NO there.
+        # macOS refuses NO, and with the key left out the Mac build still
+        # failed on NO (quick 7bc5b2bc): YES there, where the document
+        # types only let Finder hand a file to Hearth, which copies it in.
+        INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace[sdk=iphoneos*]: NO
+        INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace[sdk=iphonesimulator*]: NO
+        INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace[sdk=macosx*]: YES
+      # APNs' environment: the push entitlement and the token's registration.
+      configs:
+        Debug:
+          HEARTH_APNS_ENVIRONMENT: development
+        Release:
+          HEARTH_APNS_ENVIRONMENT: production
   HearthFiles:
     type: app-extension
     supportedDestinations: [iOS]
@@ -106,6 +135,33 @@ targets:
         CODE_SIGN_ENTITLEMENTS: FileProvider/FileProvider.entitlements
         TARGETED_DEVICE_FAMILY: "1,2"
         SKIP_INSTALL: YES
+  # The share sheet: shared photos and files uploaded into a folder of
+  # Files (through a background session of the App Group's container),
+  # or Quick capture's sheet over the shared words, links and pictures,
+  # the page made in the App Group's store.
+  HearthCapture:
+    type: app-extension
+    supportedDestinations: [iOS]
+    sources:
+      - CaptureExtension
+      - Shared
+      - SharedUI/OnDeviceSpeech.swift
+      - Hearth/Views/Notes/CaptureView.swift
+      - Hearth/Views/CameraPicker.swift
+      - Hearth/Assets.xcassets
+    dependencies:
+      - package: HearthKit
+        products: [HearthKit, HearthCore, HearthDesign]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.danvics.hearth.share
+        PRODUCT_NAME: HearthCapture
+        INFOPLIST_FILE: CaptureExtension/Info.plist
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: Hearth
+        CODE_SIGN_ENTITLEMENTS: CaptureExtension/CaptureExtension.entitlements
+        TARGETED_DEVICE_FAMILY: "1,2"
+        SKIP_INSTALL: YES
   # Hearth Talk (docs/plans/native-everything.md, section 1): chats and
   # calls in an app of its own over the same core, signed in with Hearth's
   # session (the same Keychain group and App Group). iPhone and iPad; the
@@ -116,7 +172,9 @@ targets:
     sources:
       - Talk
       - SharedUI
+      - Shared/AppDataWipe.swift
       - Shared/GroupStore.swift
+      - Shared/HandoffBox.swift
       - Shared/KeychainStore.swift
       - Shared/LaunchSettings.swift
       - Shared/Device.swift
@@ -148,6 +206,11 @@ targets:
           - $(SRCROOT)/../design/talk-samples/sticker_sun.png
           - $(SRCROOT)/../design/talk-samples/video_ada.png
           - $(SRCROOT)/../design/talk-samples/video_me.png
+          - $(SRCROOT)/../design/talk-samples/sticker_heart.webp
+          - $(SRCROOT)/../design/talk-samples/sticker_wave.webp
+          - $(SRCROOT)/../design/talk-samples/gif_bars.webp
+          - $(SRCROOT)/../design/talk-samples/gif_ball.webp
+          - $(SRCROOT)/../design/talk-samples/voice_sample.wav
         outputFiles:
           - $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/TalkSamples/person_ada.png
           - $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/TalkSamples/person_grace.png
@@ -166,6 +229,11 @@ targets:
           - $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/TalkSamples/sticker_sun.png
           - $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/TalkSamples/video_ada.png
           - $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/TalkSamples/video_me.png
+          - $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/TalkSamples/sticker_heart.webp
+          - $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/TalkSamples/sticker_wave.webp
+          - $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/TalkSamples/gif_bars.webp
+          - $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/TalkSamples/gif_ball.webp
+          - $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/TalkSamples/voice_sample.wav
         script: |
           case " $SWIFT_ACTIVE_COMPILATION_CONDITIONS " in
             *" HEARTH_TEST_SEAMS "*) ;;
@@ -173,7 +241,7 @@ targets:
           esac
           dest="$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/TalkSamples"
           mkdir -p "$dest"
-          cp "$SRCROOT"/../design/talk-samples/*.png "$dest/"
+          cp "$SRCROOT"/../design/talk-samples/*.png "$SRCROOT"/../design/talk-samples/*.webp "$SRCROOT"/../design/talk-samples/*.wav "$dest/"
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.danvics.hearth.talk

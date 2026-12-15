@@ -19,6 +19,7 @@
 //!   wrong-package   a build of another app
 //!   bad-hash        signed, but the file is not the one it names (the
 //!                   same size, one byte different)
+//!   unavailable     503 (Hearth restarting): no answer, asked again
 //!
 //! The Android build's file is the APK given with `--release-apk PATH`
 //! (the lane passes the app's own debug APK, so the system's installer
@@ -111,6 +112,10 @@ impl Releases {
 
     /// The signed manifest of `platform`'s offer, made as the case says.
     fn latest(&self, platform: &str) -> Answer {
+        if self.case == "unavailable" {
+            let (s, v) = problem(503, "unavailable", "Hearth is restarting");
+            return json_answer(s, &v);
+        }
         if self.case == "none" || !matches!(platform, "android" | "ios") {
             let (s, v) = problem(404, "not_found", "No release");
             return json_answer(s, &v);

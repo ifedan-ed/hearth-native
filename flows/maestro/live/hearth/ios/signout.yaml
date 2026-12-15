@@ -1,0 +1,32 @@
+# Signing out: asked once, then the sign-in screen, and nothing of the
+# account left on a fresh start.
+appId: com.danvics.hearth
+---
+- runFlow: parts/start.yaml
+- tapOn:
+    id: "settings.open"
+- extendedWaitUntil:
+    visible:
+      id: "settings.done"
+    timeout: 15000
+- scrollUntilVisible:
+    element:
+      id: "settings.signout"
+    direction: DOWN
+- tapOn:
+    id: "settings.signout"
+- takeScreenshot: 01-asks
+- tapOn:
+    id: "settings.signout.confirm"
+- extendedWaitUntil:
+    visible:
+      id: "signin.login"
+    timeout: 30000
+- takeScreenshot: 02-signed-out
+- launchApp
+- extendedWaitUntil:
+    visible:
+      id: "signin.login"
+    timeout: 30000
+- assertNotVisible:
+    id: "home"

@@ -1,0 +1,57 @@
+# The tour: every screen opened and pictured, nothing changed. Run in
+# light, dark and at the largest text (MODE names the pictures).
+appId: com.danvics.hearth.talk
+---
+- runFlow: parts/start.yaml
+- waitForAnimationToEnd
+- takeScreenshot: ${MODE}-01-list
+- longPressOn:
+    id: "standard:${NAME_B}"
+- waitForAnimationToEnd
+- takeScreenshot: ${MODE}-02-room-actions
+- back
+- tapOn:
+    id: "standard:${NAME_B}"
+- extendedWaitUntil:
+    visible:
+      id: "messages"
+    timeout: 30000
+- waitForAnimationToEnd
+- takeScreenshot: ${MODE}-03-chat
+- longPressOn: "Sent later by the walk"
+- waitForAnimationToEnd
+- takeScreenshot: ${MODE}-04-message-actions
+- back
+- tapOn:
+    id: "attach"
+- waitForAnimationToEnd
+- takeScreenshot: ${MODE}-05-attach
+- back
+- tapOn:
+    id: "header-details"
+- extendedWaitUntil:
+    visible:
+      id: "details"
+    timeout: 15000
+- takeScreenshot: ${MODE}-06-details
+- tapOn:
+    id: "details-back"
+- tapOn:
+    id: "back"
+- tapOn:
+    id: "new-chat-button"
+- extendedWaitUntil:
+    visible:
+      id: "people-search"
+    timeout: 20000
+- takeScreenshot: ${MODE}-07-new-chat
+- back
+- runFlow: parts/start.yaml
+- tapOn:
+    id: "nav:Calls"
+- waitForAnimationToEnd
+- takeScreenshot: ${MODE}-08-calls
+- tapOn:
+    id: "nav:Settings"
+- waitForAnimationToEnd
+- takeScreenshot: ${MODE}-09-settings

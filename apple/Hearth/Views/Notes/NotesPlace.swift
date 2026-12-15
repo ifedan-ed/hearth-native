@@ -1,17 +1,19 @@
-// The Notes place. iPhone: a folder's list as the root (All Notes at
-// first; the folders from the bar's leading side, no back arrow) and a
-// note over it. iPad and Mac: the shell's sidebar holds
-// the folders (NotesSidebarItems); the detail shows the list beside the
-// open note, the three columns of Apple Notes. New note, Quick Note and
-// the shortcuts reach it through NoteRequests.
+// The Notes place. iPhone: as Apple Notes, the folders first (All Notes,
+// each notebook and its sections, with their counts); a folder pushes its
+// list, a note pushes over that, each with the system's back button and
+// its swipe back. iPad and Mac: the shell's sidebar holds the folders
+// (NotesSidebarItems); the detail shows the list beside the open note,
+// the three columns of Apple Notes. New note, Quick Note and the
+// shortcuts reach it through NoteRequests.
 
 import HearthCore
 import HearthKit
 import SwiftUI
 
-/// What the phone's Notes stack has over its list.
+/// What the phone's Notes stack has over its folders.
 enum NotesRoute: Hashable {
-    case folders
+    /// A folder's list.
+    case list(NotesScope)
     case note(String, fresh: Bool)
 }
 
@@ -19,40 +21,46 @@ enum NotesRoute: Hashable {
 struct NotesPhone: View {
     let notes: NotesModel
     let account: AccountButton
-    @State private var scope = NotesScope.all
     @State private var path: [NotesRoute] = []
     @State private var requests = NoteRequests.shared
 
     var body: some View {
         NavigationStack(path: $path) {
-            NotesList(notes: notes, scope: scope, account: account, folders: { path.append(.folders) }) { id, fresh in
-                path.append(.note(id, fresh: fresh))
+            NotesFolders(notes: notes, account: account, compose: { make(quick: false) }) { scope in
+                path.append(.list(scope))
             }
-            .id(scope)
             .navigationDestination(for: NotesRoute.self) { route in
                 switch route {
-                case .folders:
-                    NotesFolders(notes: notes) { chosen in
-                        scope = chosen
-                        path = []
+                case .list(let scope):
+                    // Kept on a folder that exists (a placeholder made on
+                    // Hearth, or the folder deleted meanwhile).
+                    let shown = notes.current(scope)
+                    NotesList(notes: notes, scope: shown, account: account, pushed: true) { id, fresh in
+                        path.append(.note(id, fresh: fresh))
                     }
+                    .id(shown)
                 case .note(let id, let fresh):
                     NoteScreen(id: id, notes: notes, fresh: fresh) { path.removeLast() }
                 }
             }
         }
         .modifier(NotesNotice(notes: notes))
+        .modifier(FolderDialogs(notes: notes))
         .onChange(of: requests.pending, initial: true) {
             switch requests.take() {
             case .new: make(quick: false)
             case .quick: make(quick: true)
             case .open(let id): path = [.note(id, fresh: false)]
-            case .show, nil: break
+            // Notes' list: All Notes over the folders (the list budget's
+            // start, HEARTH_TEST_NOTE=list).
+            case .show: path = [.list(.all)]
+            case nil: break
             }
         }
     }
 
-    /// A new note (or Quick Note) opened over the list it belongs in.
+    /// A new note (or Quick Note) in the default folder (the core's: the
+    /// last one a note was made in), opened over what is shown.
     private func make(quick: Bool) {
         Task {
             guard let id = await notes.newNote(quick: quick) else { return }
@@ -75,7 +83,7 @@ struct NotesSplit: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            NotesList(notes: notes, scope: scope, selection: $open, account: account) { id, isNew in
+            NotesList(notes: notes, scope: notes.current(scope), selection: $open, account: account) { id, isNew in
                 fresh = isNew
                 open = id
             }
@@ -114,8 +122,9 @@ struct NotesSplit: View {
     }
 }
 
-/// The sidebar's Notes on iPad and the Mac: Notes (every note), then each
-/// notebook and its sections, with their counts.
+/// The sidebar's Notes on iPad and the Mac: Notes (every note; New
+/// Notebook in its context menu), then each notebook and its sections,
+/// with their counts and their changes in context menus.
 struct NotesSidebarItems<Tag: Hashable>: View {
     let notes: NotesModel
     let name: String
@@ -126,18 +135,25 @@ struct NotesSidebarItems<Tag: Hashable>: View {
         Label { Text(name) } icon: { Image(selected == nil ? "ic_app_notes" : "ic_app_notes_on") }
             .badge(notes.count(of: .all))
             .tag(tag(.all))
+            .contextMenu {
+                Button { notes.editing = .newNotebook } label: {
+                    Label { Text("New Notebook") } icon: { Image("ic_folder_plus") }
+                }
+            }
             .accessibilityIdentifier("nav.notes")
         ForEach(notes.books, id: \.id) { book in
             Label { Text(book.name) } icon: { Image("ic_app_notes") }
                 .badge(notes.count(of: .notebook(book.id)))
                 .padding(.leading, 12)
                 .tag(tag(.notebook(book.id)))
+                .contextMenu { FolderMenu(notes: notes, folder: NoteFolder(kind: .notebook, id: book.id, name: book.name)) }
                 .accessibilityIdentifier("nav.notes.\(book.name)")
             ForEach(book.sections, id: \.id) { s in
                 Label { Text(s.name) } icon: { Image("ic_app_files") }
                     .badge(notes.count(of: .section(s.id)))
                     .padding(.leading, 28)
                     .tag(tag(.section(s.id)))
+                    .contextMenu { FolderMenu(notes: notes, folder: NoteFolder(kind: .section, id: s.id, name: s.name)) }
                     .accessibilityIdentifier("nav.notes.\(book.name).\(s.name)")
             }
         }

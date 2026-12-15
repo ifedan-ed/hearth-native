@@ -7,33 +7,19 @@ import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.core.graphics.drawable.IconCompat
 import com.danvics.hearth.R
 import com.danvics.hearth.app.MainActivity
-import com.danvics.hearth.links.LinkRoute
+import com.danvics.hearth.shortcuts.AppShortcuts
 
 /**
- * New note and Quick Note from outside the app (Apple's New Note and
- * Quick Note shortcuts): two intent actions on the activity,
- * [NEW_NOTE] and [QUICK_NOTE], which the launcher's shortcuts
- * (res/xml/shortcuts.xml, a long press on Hearth's icon), the shortcuts
- * pinned to the home screen from Notes' folders, and the system's search
- * use. The shell opens Notes with a new note.
+ * New note and Quick Note pinned to the home screen from Notes' folders.
+ * The actions themselves, with the launcher's shortcuts and the routing,
+ * are [AppShortcuts]' (one set for the whole app).
  */
 object NoteShortcuts {
-    /** A new note (also in shortcuts.xml and the manifest). */
-    const val NEW_NOTE = "com.danvics.hearth.NEW_NOTE"
-
-    /** A Quick Note, in Quick Notes (also in shortcuts.xml and the manifest). */
-    const val QUICK_NOTE = "com.danvics.hearth.QUICK_NOTE"
-
-    /** The activity's intent for a new note. */
+    /** The activity's intent for a new note ([quick]: a Quick Note). */
     fun intent(context: Context, quick: Boolean): Intent =
-        Intent(if (quick) QUICK_NOTE else NEW_NOTE).setClass(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-
-    /** The route an intent asks for, when it is one of these. */
-    fun routeOf(intent: Intent): LinkRoute? = when (intent.action) {
-        NEW_NOTE -> LinkRoute.NewNote(quick = false)
-        QUICK_NOTE -> LinkRoute.NewNote(quick = true)
-        else -> null
-    }
+        Intent(if (quick) AppShortcuts.QUICK_NOTE else AppShortcuts.NEW_NOTE)
+            .setClass(context, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 
     /** Whether the launcher can take a pinned shortcut. */
     fun canPin(context: Context): Boolean = ShortcutManagerCompat.isRequestPinShortcutSupported(context)

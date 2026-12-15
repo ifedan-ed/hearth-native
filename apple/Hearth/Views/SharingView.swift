@@ -19,6 +19,23 @@ struct SharingView: View {
     @State private var fetching = false
 
     var body: some View {
+        ScrollViewReader { proxy in
+            form
+                // The people found are listed under the field. With a link
+                // above it the field sits low on a phone, and the list came
+                // up behind the keyboard: nothing seemed to be found. The
+                // field goes to the top as soon as there is someone to show.
+                .onChange(of: model.found.count) { _, count in
+                    guard count > 0 else { return }
+                    withAnimation { proxy.scrollTo(Self.findRow, anchor: .top) }
+                }
+        }
+    }
+
+    /// The Add people field's row, to scroll to.
+    private static let findRow = "sharing.find.row"
+
+    private var form: some View {
         Form {
             Section("Link") { linkSection }
             Section("People") { peopleSection }
@@ -59,7 +76,18 @@ struct SharingView: View {
             }
             .accessibilityIdentifier("sharing.link.role")
             HStack {
-                SecureField(link.hasPassword ? "Password set" : "Password", text: $password)
+                // A link's password is no credential of the person's: they
+                // make it up here to pass on with the link, so it is typed
+                // in sight (as the Android app has it) in a
+                // plain field. As a secure field it made the whole form a
+                // sign-in to the system, which then offered the saved
+                // Passwords over Add people below.
+                TextField(link.hasPassword ? "Password set" : "Password", text: $password)
+                    .autocorrectionDisabled()
+                    #if os(iOS)
+                    .textInputAutocapitalization(.never)
+                    .keyboardType(.asciiCapable)
+                    #endif
                     .accessibilityIdentifier("sharing.password")
                 Button(password.isEmpty && link.hasPassword ? "Remove" : "Set") {
                     let p = password
@@ -119,6 +147,7 @@ struct SharingView: View {
                 #endif
                 .onChange(of: find) { model.find(find) }
                 .accessibilityIdentifier("sharing.find")
+                .id(Self.findRow)
             if !model.found.isEmpty {
                 Picker("Role", selection: $newRole) {
                     ForEach(model.personRoles, id: \.self) { Text(SharingModel.name($0)).tag($0) }

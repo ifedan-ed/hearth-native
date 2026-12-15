@@ -1,7 +1,16 @@
 // The core's transfer steps sent by a background URLSession: the system
 // sends them while the app is suspended or closed, and wakes the app with
-// the answers. The app's own session (the share extension that had one
-// of its own is gone: documents reach Hearth through the File Provider).
+// the answers. Used by the app (its own session, and the share
+// extension's, to collect the answers of what the sheet started) and by
+// the share extension (a session with the App Group's container, so its
+// uploads go on after the sheet closes).
+//
+// One object per session identifier per process (``named(_:group:)``): a
+// second URLSession with a background identifier already in use in the
+// process is not a session the system runs (its tasks may never start).
+// A share extension's process is kept for the next share, and the app
+// makes a new TransferRunner when it starts over (another server, a
+// sign-in), so both ask for the one they have.
 
 import Foundation
 import HearthCore
@@ -11,6 +20,9 @@ import os
 final class BackgroundTransfers: NSObject, StepSender, URLSessionDataDelegate, URLSessionDownloadDelegate, @unchecked Sendable {
     /// The app's session.
     static let appSession = "com.danvics.hearth.transfers"
+    /// The share extension's session (the app reconnects to it for the
+    /// answers that come after the sheet closed).
+    static let shareSession = "com.danvics.hearth.share"
 
     private static let log = Logger(subsystem: "com.danvics.hearth", category: "transfers")
     let identifier: String
@@ -25,9 +37,26 @@ final class BackgroundTransfers: NSObject, StepSender, URLSessionDataDelegate, U
     private var refusals: [Int: Data] = [:]
     /// The system's "all events delivered" handler, for a wake-up.
     private var eventsDone: (() -> Void)?
+    /// Tasks cancelled because their steps were taken back
+    /// (``cancel(_:)``): their end is not an answer to tell the core.
+    private var takenBack: Set<Int> = []
 
-    /// A session by its identifier.
-    init(identifier: String) {
+    /// The sessions made in this process, by identifier.
+    private static let made = OSAllocatedUnfairLock(initialState: [String: BackgroundTransfers]())
+
+    /// The process's session of `identifier`, made the first time; `group`
+    /// shares its container with the app (the share extension's, whose own
+    /// container goes with it).
+    static func named(_ identifier: String, group: String? = nil) -> BackgroundTransfers {
+        made.withLock { all in
+            if let s = all[identifier] { return s }
+            let s = BackgroundTransfers(identifier: identifier, group: group)
+            all[identifier] = s
+            return s
+        }
+    }
+
+    private init(identifier: String, group: String?) {
         self.identifier = identifier
         super.init()
         let c = URLSessionConfiguration.background(withIdentifier: identifier)
@@ -35,6 +64,7 @@ final class BackgroundTransfers: NSObject, StepSender, URLSessionDataDelegate, U
         // Sent as soon as possible, not when the system finds it convenient:
         // the person is waiting for these.
         c.isDiscretionary = false
+        c.sharedContainerIdentifier = group
         c.httpMaximumConnectionsPerHost = Int(StepPump.window)
         session = URLSession(configuration: c, delegate: self, delegateQueue: nil)
     }
@@ -62,15 +92,54 @@ final class BackgroundTransfers: NSObject, StepSender, URLSessionDataDelegate, U
         // by the task itself, so an answer in another run of the app finds
         // both.
         task.taskDescription = Self.describe(step: step.step, saveTo: step.saveTo)
+        // A step tried again (Hearth restarting, the network gone) starts
+        // when its wait is over, by the system, with the app closed too.
+        if let at = step.beginAt { task.earliestBeginDate = at }
+        #if HEARTH_TEST_SEAMS
+        // UI tests: the first upload's task never starts (as the system may
+        // hold a task made while the app is in the background), so the
+        // app's taking it back when it comes to the front is seen
+        // (testStalledUploadRecovers).
+        if step.bodyFile != nil, ProcessInfo.processInfo.environment["HEARTH_TEST_TRANSFERS"] == "stall-once",
+           Self.stalled.withLock({ done in defer { done = true }; return !done }) {
+            task.earliestBeginDate = .distantFuture
+        }
+        #endif
         task.resume()
     }
 
+    #if HEARTH_TEST_SEAMS
+    private static let stalled = OSAllocatedUnfairLock(initialState: false)
+    #endif
+
     func running() async -> Set<String> {
-        let tasks = await session.allTasks
-        return Set(tasks.compactMap { Self.parse($0.taskDescription)?.step })
+        await steps(of: session.allTasks)
+    }
+
+    func idle() async -> Set<String> {
+        await steps(of: session.allTasks.filter { $0.countOfBytesSent == 0 && $0.countOfBytesReceived == 0 })
+    }
+
+    func cancel(_ steps: Set<String>) async {
+        for task in await session.allTasks {
+            guard let d = Self.parse(task.taskDescription), steps.contains(d.step) else { continue }
+            lock.withLock { _ = takenBack.insert(task.taskIdentifier) }
+            task.cancel()
+        }
+    }
+
+    private func steps(of tasks: [URLSessionTask]) -> Set<String> {
+        Set(tasks.compactMap { Self.parse($0.taskDescription)?.step })
     }
 
     // MARK: URLSession
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didSendBodyData bytesSent: Int64,
+                    totalBytesSent: Int64, totalBytesExpectedToSend: Int64) {
+        guard let d = Self.parse(task.taskDescription) else { return }
+        let pump = lock.withLock { self.pump }
+        pump?.sent(step: d.step, bytes: totalBytesSent)
+    }
 
     func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
         lock.withLock { bodies[dataTask.taskIdentifier, default: Data()].append(data) }
@@ -95,6 +164,14 @@ final class BackgroundTransfers: NSObject, StepSender, URLSessionDataDelegate, U
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
         guard let d = Self.parse(task.taskDescription) else { return }
+        let cancelled = lock.withLock { () -> Bool in
+            guard takenBack.remove(task.taskIdentifier) != nil else { return false }
+            bodies.removeValue(forKey: task.taskIdentifier)
+            refusals.removeValue(forKey: task.taskIdentifier)
+            return true
+        }
+        // Taken back: the core sends the step itself.
+        if cancelled { return }
         let response = task.response as? HTTPURLResponse
         // No answer (the network): status 0, and the core waits and tries
         // again.

@@ -1,0 +1,19 @@
+# Signing out of Hearth Talk: asked once, then the sign-in screen.
+appId: com.danvics.hearth.talk
+---
+- runFlow: parts/start.yaml
+- tapOn: "Settings"
+- extendedWaitUntil:
+    visible:
+      id: "settings.signout"
+    timeout: 15000
+- tapOn:
+    id: "settings.signout"
+- takeScreenshot: 01-asks
+- tapOn:
+    id: "settings.signout.confirm"
+- extendedWaitUntil:
+    visible:
+      id: "signin.login"
+    timeout: 30000
+- takeScreenshot: 02-signed-out

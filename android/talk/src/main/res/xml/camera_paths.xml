@@ -2,4 +2,6 @@
 <!-- Where the camera writes a photo taken for a chat (Media.cameraTarget). -->
 <paths>
     <cache-path name="camera" path="camera/" />
+    <!-- A chat's file opened from its details, handed to the app that views it. -->
+    <cache-path name="opened" path="opened/" />
 </paths>

@@ -11,25 +11,43 @@ public enum Opening: Equatable, Sendable {
     /// The platform's viewer (Quick Look) on the file's bytes on the device.
     case preview(URL, stale: Bool)
     /// A screen of Hearth's, signed in, named `title` (office documents in
-    /// Hearth Office, PDFs in the PDF app, books in the reader).
+    /// Hearth Office, Typst documents in the Typst editor).
     case web(path: String, title: String)
+    /// The PDF screen (PdfModel).
+    case pdf(FileEntry)
+    /// An EPUB book, in the app's own reader (ReaderModel).
+    case book(fileId: Int64, title: String)
 }
 
 extension FileEntry {
-    /// A book: EPUB, read in Hearth's reader until N3 makes it native.
+    /// A book: EPUB, read in the app's own reader.
     public var isBook: Bool { mime == "application/epub+zip" || name.lowercased().hasSuffix(".epub") }
 
     /// Where Hearth's web opens the file, when it does: office documents in
-    /// Hearth Office (to edit), PDFs in the PDF app, books in the reader.
-    /// Anything else opens in the platform's viewer.
+    /// Hearth Office (to edit), Typst documents in the Typst editor. PDFs
+    /// open on the PDF screen and books in the app's reader; anything
+    /// else in the platform's viewer.
     public var webPath: String? {
         if isDir { return nil }
         let ext = (name as NSString).pathExtension.lowercased()
         if Self.office.contains(ext) { return "/office/\(id)" }
-        if mime == "application/pdf" || ext == "pdf" { return "/pdf/\(id)" }
-        if isBook { return "/reader/\(id)" }
+        if isTypst { return "/typst/\(id)" }
         return nil
     }
+
+    /// A Typst document: opened in Hearth's Typst editor (preview, editing
+    /// with others, export to PDF) at its own address, /typst/<id>, as an
+    /// office file at /office/<id>.
+    public var isTypst: Bool { !isDir && (name as NSString).pathExtension.lowercased() == "typ" }
+
+    /// Where a document just made opens: webPath, and for a Typst one
+    /// straight in its editor (?edit=1) rather than on its pages.
+    public var madePath: String? {
+        guard let path = webPath else { return nil }
+        return isTypst ? path + "?edit=1" : path
+    }
+    /// A PDF (opened on the PDF screen).
+    public var isPdf: Bool { !isDir && (mime == "application/pdf" || (name as NSString).pathExtension.lowercased() == "pdf") }
 
     /// An office document (opened in Hearth Office).
     public var isOffice: Bool { !isDir && Self.office.contains((name as NSString).pathExtension.lowercased()) }
@@ -51,11 +69,14 @@ extension FileEntry {
 }
 
 extension FilesModel {
-    /// Opens a file: office documents, PDFs and books in Hearth's web
-    /// (webPath), anything else in the platform's viewer from its bytes
-    /// (fetched now unless a current copy is on the device; offline, an
-    /// older copy is shown as it is).
+    /// Opens a file: PDFs on the PDF screen, books in the app's reader,
+    /// office and Typst documents in Hearth's web (webPath), anything
+    /// else in the platform's viewer from its bytes (fetched now unless a
+    /// current copy is on the device; offline, an older copy is shown as
+    /// it is).
     public func open(_ entry: FileEntry) async -> Opening? {
+        if entry.isPdf { return .pdf(entry) }
+        if !entry.isDir, entry.isBook { return .book(fileId: entry.id, title: entry.name) }
         if let path = entry.webPath { return .web(path: path, title: entry.name) }
         do {
             let o = try await core.openFile(path: entry.path)
@@ -64,6 +85,40 @@ extension FilesModel {
             tell(error)
             return nil
         }
+    }
+
+    /// The file at `path`, for opening it from outside its list (a result
+    /// of the system's search, Open Recent File): its row on the device,
+    /// read from Hearth with its folder first when the device never
+    /// listed that folder. Nil, with a notice, when there is no such file.
+    public func linkedFile(_ path: String) async -> FileEntry? {
+        do {
+            if let entry = try await row(at: path) { return entry }
+            notice = "File not found"
+        } catch {
+            tell(error)
+        }
+        return nil
+    }
+
+    /// The file a link into Files names (`/files/all/<path>`), when it
+    /// names a file: Hearth links a file it made or found there (a Copilot
+    /// card's Open, a source), and its web opens such a link's file over
+    /// its folder rather than listing it as a folder ("That is not a
+    /// folder"). Nil for a folder, the top, or a path not found or not
+    /// read: the folder's own screen then shows it, or why not.
+    public func fileAtLink(_ path: String) async -> FileEntry? {
+        guard path != "/", let found = try? await row(at: path), !found.isDir else { return nil }
+        return found
+    }
+
+    /// The row at `path` on the device, read from Hearth with its folder
+    /// first when the device never listed that folder; nil when there is
+    /// none.
+    private func row(at path: String) async throws -> FileEntry? {
+        if let entry = try core.fileEntry(path: path) { return entry }
+        _ = try await core.refreshFolder(path: (path as NSString).deletingLastPathComponent)
+        return try core.fileEntry(path: path)
     }
 
     /// Makes a folder `name` in `dir`.
@@ -83,13 +138,27 @@ extension FilesModel {
         await perform { try await self.core.moveInto(path: entry.path, dir: dir) }
     }
 
+    /// Copies into the folder `dir` on Hearth, keeping the name (beside
+    /// the original, Hearth's copy is "<name> copy"). A folder is not
+    /// copied into itself.
+    public func copy(_ entry: FileEntry, into dir: String) async {
+        guard dir != entry.path, !dir.hasPrefix(entry.path + "/") else { return }
+        await perform { _ = try await self.core.copyInto(path: entry.path, dir: dir) }
+    }
+
     /// Deletes to Hearth's trash.
     public func delete(_ entry: FileEntry) async {
         await perform { try await self.core.delete(path: entry.path) }
     }
 
+    /// Marks or unmarks a favourite. Favourites (the place, and Home's
+    /// list) shows it at once: the device's list is read again (one
+    /// unmarked is gone from it), then Hearth's (one marked is in it).
+    /// Unmarked from within Favourites, the row used to stay there until
+    /// the place was opened again.
     public func setFavourite(_ entry: FileEntry, _ on: Bool) async {
         await perform { try await self.core.setFavourite(path: entry.path, on: on) }
+        await favouritesChanged()
     }
 
     /// Keeps a file or folder offline, or lets it go; fetching starts at
@@ -128,9 +197,21 @@ extension FilesModel {
     /// A new file's place in the core's staging folder (same volume as the
     /// core's files), under a folder of its own so the name stays.
     public func stagingFile(named name: String) throws -> URL {
+        try stagingFolder().appendingPathComponent(Self.stagedName(name))
+    }
+
+    /// A new folder of its own in the core's staging folder, for a file
+    /// whose name is known only later (a photo library item's, read with
+    /// its bytes); the file's name there is ``stagedName(_:)``.
+    public func stagingFolder() throws -> URL {
         let dir = URL(fileURLWithPath: try core.stagingDir()).appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        return dir.appendingPathComponent(Self.cleaned(name).isEmpty ? "File" : Self.cleaned(name))
+        return dir
+    }
+
+    /// A name as a staged file has it (as Hearth takes it; "File" for none).
+    public nonisolated static func stagedName(_ name: String) -> String {
+        cleaned(name).isEmpty ? "File" : cleaned(name)
     }
 
     /// Copies a file the person picked into the staging folder and uploads
@@ -158,7 +239,7 @@ extension FilesModel {
     }
 
     /// A name as Hearth takes it: no slashes, no space at either end.
-    static func cleaned(_ name: String) -> String {
+    nonisolated static func cleaned(_ name: String) -> String {
         name.replacingOccurrences(of: "/", with: "-").trimmingCharacters(in: .whitespacesAndNewlines)
     }
 

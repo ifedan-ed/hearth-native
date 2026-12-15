@@ -23,6 +23,10 @@ struct SignInView: View {
     @Environment(\.restart) private var restart
     /// The Server field, offering the server in use (the last one typed).
     @State private var field = ServerField()
+    /// The server in use lets people create accounts: "Create account"
+    /// opens its web page for it (ServerCheck.signupOn).
+    @State private var signupOn = false
+    @Environment(\.openURL) private var openURL
 
     private enum Field { case server, login, password, code }
 
@@ -114,9 +118,9 @@ struct SignInView: View {
                 .disabled(!model.canSubmitCredentials)
         }
         Section {
-            // Passkeys work for the Hearth whose domain the app's
+            // Passkeys work for the Hearths whose domains the app's
             // associated domains name (where they were registered) alone.
-            if offersPasskeys && current == LaunchSettings.builtInServer {
+            if offersPasskeys, let current, LaunchSettings.passkeyServers.contains(current) {
                 Button("Sign in with a passkey", systemImage: "person.badge.key") {
                     Task { await model.passkey(using: passkeys) }
                 }
@@ -127,6 +131,14 @@ struct SignInView: View {
             }
             .disabled(!model.canMailCode)
             .accessibilityIdentifier("signin.mail")
+            if signupOn, let current, let url = ServerCheck.createAccount(current) {
+                Button("Create account", systemImage: "person.badge.plus") { openURL(url) }
+                    .accessibilityIdentifier("signin.signup")
+            }
+        }
+        .task(id: current) {
+            guard let current else { signupOn = false; return }
+            signupOn = await ServerCheck.signupOn(current)
         }
     }
 

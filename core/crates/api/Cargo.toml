@@ -16,12 +16,27 @@ url.workspace = true
 tokio.workspace = true
 tokio-util.workspace = true
 
+[features]
+# Client::for_measurement: a bulk transport of the caller's choice and an
+# extra root certificate, for tests and speed measurements only (the
+# transfers crate's live rig measurement); never in the apps' builds.
+measure = []
+
 [build-dependencies]
 serde_json.workspace = true
 
 [dev-dependencies]
-tokio.workspace = true
+tokio = { workspace = true, features = ["net"] }
 wiremock.workspace = true
+# The bulk client's test server: HTTP/1.1 and HTTP/2 over TLS, offered
+# both by ALPN as Caddy does (bulk_tests.rs), on the crates reqwest
+# already links; rcgen makes its certificates when the tests run.
+hyper = { version = "1", features = ["server", "http1", "http2"] }
+hyper-util = { version = "0.1", features = ["server-auto", "tokio"] }
+http-body-util = "0.1"
+bytes = "1"
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
+rcgen = { version = "0.13", default-features = false, features = ["crypto", "pem", "ring"] }
 
 [lints]
 workspace = true

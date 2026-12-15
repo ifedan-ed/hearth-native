@@ -1,0 +1,432 @@
+data: {"type":"chat","chat":{"id":995,"title":"Search the web: what year did the Rust programming language ...","pinned":false,"archived":false,"leaf":1022,"createdAt":"2026-12-04T04:48:34.729994Z","updatedAt":"2026-12-04T04:48:34.729994Z"}}
+
+data: {"type":"run","run":{"id":1022,"prompt":3601,"model":"standard","state":"running","steps":0,"tokensIn":0,"tokensOut":0,"createdAt":"2026-12-04T04:48:34.727349734Z"}}
+
+data: {"type":"reasoning","text":"The"}
+
+data: {"type":"reasoning","text":" user"}
+
+data: {"type":"reasoning","text":" asks"}
+
+data: {"type":"reasoning","text":" a"}
+
+data: {"type":"reasoning","text":" general"}
+
+data: {"type":"reasoning","text":" knowledge"}
+
+data: {"type":"reasoning","text":" question"}
+
+data: {"type":"reasoning","text":" about"}
+
+data: {"type":"reasoning","text":" Rust"}
+
+data: {"type":"reasoning","text":" "}
+
+data: {"type":"reasoning","text":"1"}
+
+data: {"type":"reasoning","text":"."}
+
+data: {"type":"reasoning","text":"0"}
+
+data: {"type":"reasoning","text":" release"}
+
+data: {"type":"reasoning","text":" year"}
+
+data: {"type":"reasoning","text":"."}
+
+data: {"type":"reasoning","text":" This"}
+
+data: {"type":"reasoning","text":" is"}
+
+data: {"type":"reasoning","text":" stable"}
+
+data: {"type":"reasoning","text":" historical"}
+
+data: {"type":"reasoning","text":" fact"}
+
+data: {"type":"reasoning","text":" —"}
+
+data: {"type":"reasoning","text":" Rust"}
+
+data: {"type":"reasoning","text":" "}
+
+data: {"type":"reasoning","text":"1"}
+
+data: {"type":"reasoning","text":"."}
+
+data: {"type":"reasoning","text":"0"}
+
+data: {"type":"reasoning","text":" released"}
+
+data: {"type":"reasoning","text":" May"}
+
+data: {"type":"reasoning","text":" "}
+
+data: {"type":"reasoning","text":"201"}
+
+data: {"type":"reasoning","text":"5"}
+
+data: {"type":"reasoning","text":"."}
+
+data: {"type":"reasoning","text":" But"}
+
+data: {"type":"reasoning","text":" they"}
+
+data: {"type":"reasoning","text":" explicitly"}
+
+data: {"type":"reasoning","text":" said"}
+
+data: {"type":"reasoning","text":" \""}
+
+data: {"type":"reasoning","text":"Search"}
+
+data: {"type":"reasoning","text":" the"}
+
+data: {"type":"reasoning","text":" web"}
+
+data: {"type":"reasoning","text":"\""}
+
+data: {"type":"reasoning","text":" and"}
+
+data: {"type":"reasoning","text":" \""}
+
+data: {"type":"reasoning","text":"cite"}
+
+data: {"type":"reasoning","text":" your"}
+
+data: {"type":"reasoning","text":" sources"}
+
+data: {"type":"reasoning","text":".\""}
+
+data: {"type":"reasoning","text":" So"}
+
+data: {"type":"reasoning","text":" I"}
+
+data: {"type":"reasoning","text":" should"}
+
+data: {"type":"reasoning","text":" do"}
+
+data: {"type":"reasoning","text":" a"}
+
+data: {"type":"reasoning","text":" web"}
+
+data: {"type":"reasoning","text":" search"}
+
+data: {"type":"reasoning","text":".\n\n"}
+
+data: {"type":"reasoning","text":"Let"}
+
+data: {"type":"reasoning","text":" me"}
+
+data: {"type":"reasoning","text":" search"}
+
+data: {"type":"reasoning","text":"."}
+
+data: {"type":"step","step":{"id":"call_fixture_0002","tool":"web_search","label":"Searching the web for Rust programming language version 1.0 release date 2015","state":"running","did":"searched the web"}}
+
+data: {"type":"source","source":{"n":1,"kind":"web","title":"Announcing Rust 1.0 | Rust Blog","link":"https://blog.rust-lang.org/2015/05/15/Rust-1.0/","detail":"blog.rust-lang.org · 2015-05-15T00:00:00.000Z"}}
+
+data: {"type":"source","source":{"n":2,"kind":"web","title":"4 years of Rust | Rust Blog","link":"https://blog.rust-lang.org/2019/05/15/4-Years-Of-Rust/","detail":"blog.rust-lang.org · 2019-05-15T00:00:00.000Z"}}
+
+data: {"type":"source","source":{"n":3,"kind":"web","title":"Rust 1.0: status report and final timeline | Rust Blog","link":"https://blog.rust-lang.org/2015/02/13/Final-1.0-timeline/","detail":"blog.rust-lang.org · 2015-02-13T00:00:00.000Z"}}
+
+data: {"type":"source","source":{"n":4,"kind":"web","title":"1.0.0 | Rust Changelogs","link":"https://releases.rs/docs/1.0.0/","detail":"releases.rs"}}
+
+data: {"type":"source","source":{"n":5,"kind":"web","title":"Rust (programming language)","link":"https://en.wikipedia.org/wiki/Rust_(programming_language)","detail":"en.wikipedia.org · 2026-11-26T15:59:01.000Z"}}
+
+data: {"type":"source","source":{"n":6,"kind":"web","title":"Rust Celebrates 10 Years Since Version 1.0","link":"https://www.i-programmer.info/news/98-languages/18041-rust-celebrates-10-years-since-stability.html","detail":"i-programmer.info · 2025-05-17T00:00:00.000Z"}}
+
+data: {"type":"step","step":{"id":"call_fixture_0002","tool":"web_search","label":"Searching the web for Rust programming language version 1.0 release date 2015","state":"done","note":"6 found","did":"searched the web"}}
+
+data: {"type":"text","text":"R"}
+
+data: {"type":"text","text":"ust"}
+
+data: {"type":"text","text":" reached"}
+
+data: {"type":"text","text":" version"}
+
+data: {"type":"text","text":" "}
+
+data: {"type":"text","text":"1"}
+
+data: {"type":"text","text":"."}
+
+data: {"type":"text","text":"0"}
+
+data: {"type":"text","text":" in"}
+
+data: {"type":"text","text":" **"}
+
+data: {"type":"text","text":"201"}
+
+data: {"type":"text","text":"5"}
+
+data: {"type":"text","text":"**"}
+
+data: {"type":"text","text":" —"}
+
+data: {"type":"text","text":" specifically"}
+
+data: {"type":"text","text":" on"}
+
+data: {"type":"text","text":" **"}
+
+data: {"type":"text","text":"15"}
+
+data: {"type":"text","text":" May"}
+
+data: {"type":"text","text":" "}
+
+data: {"type":"text","text":"201"}
+
+data: {"type":"text","text":"5"}
+
+data: {"type":"text","text":"**,"}
+
+data: {"type":"text","text":" when"}
+
+data: {"type":"text","text":" the"}
+
+data: {"type":"text","text":" Rust"}
+
+data: {"type":"text","text":" Core"}
+
+data: {"type":"text","text":" Team"}
+
+data: {"type":"text","text":" announced"}
+
+data: {"type":"text","text":" the"}
+
+data: {"type":"text","text":" release"}
+
+data: {"type":"text","text":" ["}
+
+data: {"type":"text","text":"1"}
+
+data: {"type":"text","text":"]."}
+
+data: {"type":"text","text":" The"}
+
+data: {"type":"text","text":" official"}
+
+data: {"type":"text","text":" chang"}
+
+data: {"type":"text","text":"el"}
+
+data: {"type":"text","text":"og"}
+
+data: {"type":"text","text":" records"}
+
+data: {"type":"text","text":" "}
+
+data: {"type":"text","text":"1"}
+
+data: {"type":"text","text":"."}
+
+data: {"type":"text","text":"0"}
+
+data: {"type":"text","text":"."}
+
+data: {"type":"text","text":"0"}
+
+data: {"type":"text","text":" as"}
+
+data: {"type":"text","text":" released"}
+
+data: {"type":"text","text":" on"}
+
+data: {"type":"text","text":" "}
+
+data: {"type":"text","text":"15"}
+
+data: {"type":"text","text":" May"}
+
+data: {"type":"text","text":" "}
+
+data: {"type":"text","text":"201"}
+
+data: {"type":"text","text":"5"}
+
+data: {"type":"text","text":" ["}
+
+data: {"type":"text","text":"4"}
+
+data: {"type":"text","text":"],"}
+
+data: {"type":"text","text":" and"}
+
+data: {"type":"text","text":" the"}
+
+data: {"type":"text","text":" project"}
+
+data: {"type":"text","text":"'s"}
+
+data: {"type":"text","text":" own"}
+
+data: {"type":"text","text":" retrospective"}
+
+data: {"type":"text","text":" confirms"}
+
+data: {"type":"text","text":" that"}
+
+data: {"type":"text","text":" date"}
+
+data: {"type":"text","text":" as"}
+
+data: {"type":"text","text":" when"}
+
+data: {"type":"text","text":" Rust"}
+
+data: {"type":"text","text":" \""}
+
+data: {"type":"text","text":"was"}
+
+data: {"type":"text","text":" released"}
+
+data: {"type":"text","text":" to"}
+
+data: {"type":"text","text":" the"}
+
+data: {"type":"text","text":" world"}
+
+data: {"type":"text","text":"\""}
+
+data: {"type":"text","text":" ["}
+
+data: {"type":"text","text":"2"}
+
+data: {"type":"text","text":"].\n\n"}
+
+data: {"type":"text","text":"Sources"}
+
+data: {"type":"text","text":":\n"}
+
+data: {"type":"text","text":"1"}
+
+data: {"type":"text","text":"."}
+
+data: {"type":"text","text":" Rust"}
+
+data: {"type":"text","text":" Blog"}
+
+data: {"type":"text","text":" —"}
+
+data: {"type":"text","text":" \""}
+
+data: {"type":"text","text":"Ann"}
+
+data: {"type":"text","text":"ouncing"}
+
+data: {"type":"text","text":" Rust"}
+
+data: {"type":"text","text":" "}
+
+data: {"type":"text","text":"1"}
+
+data: {"type":"text","text":"."}
+
+data: {"type":"text","text":"0"}
+
+data: {"type":"text","text":"\""}
+
+data: {"type":"text","text":" ("}
+
+data: {"type":"text","text":"15"}
+
+data: {"type":"text","text":" May"}
+
+data: {"type":"text","text":" "}
+
+data: {"type":"text","text":"201"}
+
+data: {"type":"text","text":"5"}
+
+data: {"type":"text","text":")\n"}
+
+data: {"type":"text","text":"2"}
+
+data: {"type":"text","text":"."}
+
+data: {"type":"text","text":" Rust"}
+
+data: {"type":"text","text":" Blog"}
+
+data: {"type":"text","text":" —"}
+
+data: {"type":"text","text":" \""}
+
+data: {"type":"text","text":"4"}
+
+data: {"type":"text","text":" years"}
+
+data: {"type":"text","text":" of"}
+
+data: {"type":"text","text":" Rust"}
+
+data: {"type":"text","text":"\""}
+
+data: {"type":"text","text":" ("}
+
+data: {"type":"text","text":"15"}
+
+data: {"type":"text","text":" May"}
+
+data: {"type":"text","text":" "}
+
+data: {"type":"text","text":"201"}
+
+data: {"type":"text","text":"9"}
+
+data: {"type":"text","text":")\n"}
+
+data: {"type":"text","text":"3"}
+
+data: {"type":"text","text":"."}
+
+data: {"type":"text","text":" Rust"}
+
+data: {"type":"text","text":" Ch"}
+
+data: {"type":"text","text":"angel"}
+
+data: {"type":"text","text":"ogs"}
+
+data: {"type":"text","text":" —"}
+
+data: {"type":"text","text":" "}
+
+data: {"type":"text","text":"1"}
+
+data: {"type":"text","text":"."}
+
+data: {"type":"text","text":"0"}
+
+data: {"type":"text","text":"."}
+
+data: {"type":"text","text":"0"}
+
+data: {"type":"text","text":"\n"}
+
+data: {"type":"text","text":"4"}
+
+data: {"type":"text","text":"."}
+
+data: {"type":"text","text":" Wikipedia"}
+
+data: {"type":"text","text":" —"}
+
+data: {"type":"text","text":" Rust"}
+
+data: {"type":"text","text":" ("}
+
+data: {"type":"text","text":"program"}
+
+data: {"type":"text","text":"ming"}
+
+data: {"type":"text","text":" language"}
+
+data: {"type":"text","text":")"}
+
+data: {"type":"done","run":{"id":1022,"prompt":3601,"model":"standard","state":"done","firstMs":588,"tookMs":3591,"steps":2,"tokensIn":8626,"tokensOut":257,"cost":0.0028962},"firstMs":588}
+

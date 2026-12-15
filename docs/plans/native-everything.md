@@ -19,7 +19,9 @@ Hearth's side first or is queued behind the above.
 | Fully native, SwiftUI and Compose over one Rust core | Done for Files, Home, Settings, sign-in; Notes in build 15; Library, PDF and Copilot screens next. Office editing stays the editor's web view |
 | Files: offline copies, favourites, sort, sharing, transfers | Done (build 14) |
 | Hearth in the phone's Files app and every app's picker (File Provider, DocumentsProvider) | Done |
-| No share target that imports files into Hearth | Build 15 (the share extension and Android's share target removed) |
+| No share target that imports files into Hearth | Build 15 (the share extension and Android's share target removed); reversed 2026-12-10: the share sheet offers Files or Note (decisions.md, "The share sheet: Files or Note") |
+| Open in Hearth for office documents only (Maintainer, 2026-12-04: into a folder picked, then Office; decisions.md) | Build 16 (branch b16-office) |
+| New document, spreadsheet, presentation and Typst document from New, opened in their editors; .typ files in the Typst editor | Build 16 (branch b16-office) |
 | Contacts, Calendar, Tasks and Hearth Mail set up in the phone's own apps; Mail not in the app | Done |
 | Server typed at sign-in, empty at first | Done |
 | Talk out of the Hearth app; bar is Home, Files, Notes, Library | Build 15 (on branch polish-15) |
@@ -29,14 +31,14 @@ Hearth's side first or is queued behind the above.
 | New as part of each screen's own bar, normal size, same place on every tab | Build 15 |
 | Notes like Apple Notes (list by date, full-page editor, keyboard bar, checklists, tables, attachments) | Build 15 |
 | Handwriting kept as ink, a finger draws, Saber quality | Build 15 (first version); judged on the phone, improved next |
-| New Note and Quick Note; quick-capture inbox | Build 15: Quick Note into its own section. Next: capture from the share sheet, links with title and picture, voice |
-| Siri, Spotlight and the Shortcuts app (New Note, Quick Note, Search Hearth, Open recent file, Scan document); notes and recent files in iOS search; Android app shortcuts | The build right after 15 (being built now; Maintainer, 2026-12-03: 15 ships today without it) |
+| New Note and Quick Note; quick-capture inbox | Build 16 (branch b16-capture-scan): Quick capture (text, links with title and picture, photos, voice with on-device transcription) and the share sheet into Quick Notes, offline at once, filed by a swipe. A home-screen widget later |
+| Siri, Spotlight and the Shortcuts app (New Note, Quick Note, Search Hearth, Open recent file, Scan document); notes and recent files in iOS search; Android app shortcuts | Build 16: all five in one App Shortcuts provider; notes and the recent and favourite files in Spotlight; Android: New note, Quick note, Scan, Search and the four newest recent files |
 | Tasks natively in the Android app (quick add as Todoist's, Inbox, sections, offline); iPhone keeps Reminders | Next (build 16) |
 | PDF: native reader, annotate, forms, sign, edit text, synced with the web | Next: the engine is in the core (same edits as the web, proven byte for byte); the screens are not started |
 | Library as a main tab, kept fast | Done as a tab; its screens are still the web's |
 | Library natively, the reader with read-aloud in the background | Next, after the PDF reader |
-| Copilot as a button at the top with its native screen | Next: no native Copilot screen exists yet, so no button in build 15 |
-| Scan, arrange, save as PDF made obvious | Scan exists (build 14); the arrange grid and save sheet next |
+| Copilot as a button at the top with its native screen | Build 16: the button leads Home's, Files', Notes' and the Library's bars on Android and Apple; native chats, streaming, Summary and result cards over hearth-core-copilot |
+| Scan, arrange, save as PDF made obvious | Build 16 (branch b16-capture-scan): the arrange grid (drag, rotate, crop, delete, add pages) above the save form, PDF by default, made by the core |
 | Report a problem taken by Hearth | Done on Apple; Android next |
 | Send to Matrix (a file or its link to a room) | Later: needs Hearth's side |
 | Guest meeting links for calls | Later: needs Hearth's side |
@@ -88,8 +90,9 @@ native apps.
   (section 7); build 15 has none.
 - Mail is not in either app: phones use their own Mail app over Hearth
   Mail's ActiveSync (the profile's Mail payload); Mail stays on the web.
-- New (the round button): New note, Quick capture, Scan, folder,
-  photos, files; in the Library, Add books. In Hearth Talk: a new chat.
+- New (the round button): New note, Quick capture, New text file, Scan,
+  folder, photos, files (Quick capture also in Notes' bar, 2026-12-10);
+  in the Library, Add books. In Hearth Talk: a new chat.
 
 ## 1. Hearth Talk, an app of its own (first)
 
@@ -216,8 +219,8 @@ headings, lists, images, links between pages; ink pages later. Cached,
 edited offline, synced (conflicts merged by steps). New note from New.
 
 Quick capture: an inbox notebook section the app files into later. One
-tap (New's Quick capture, a home-screen widget, the share sheet from
-any app) takes text, photos, links (with their title and picture) and
+tap (New's or Notes' Quick capture, a home-screen widget, the share
+sheet's Note from any app) takes text, photos, links (with their title and picture) and
 voice (recorded, kept with the system's transcription); each lands as a
 page in the inbox at once (offline too) and is moved into a notebook
 later with one gesture.
@@ -279,9 +282,11 @@ nowhere else for documents: the iOS File Provider extension (Hearth in
 the Files app and in every app's picker, WhatsApp's and Mail's
 included) and Android's DocumentsProvider. Edits made in other apps save
 back to Hearth (the providers' writes, as the core's conditional
-uploads). No "Open in Hearth" and no share target that imports new files
-into the app: the share extension (apple/ShareExtension) and Android's
-share target (ShareActivity) are gone (polish-15, 2026-12-03); sending
+uploads). No "Open in Hearth" (office documents excepted, Maintainer
+2026-12-04: they go into a folder picked and open in Office;
+decisions.md). The share target that imported files went (polish-15,
+2026-12-03) and came back on 2026-12-10 as the share sheet's Files
+(decisions.md, "The share sheet: Files or Note"); sending
 a file out of Hearth (the item's Send a copy) stays. In Hearth Talk the attach sheet is Camera, Photo
 library and Files (Hearth reached through Files). Queued after the Talk
 design directions, with the native Files, Notes, Library, PDF and

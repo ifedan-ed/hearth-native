@@ -1,0 +1,1013 @@
+[
+ {
+  "name": "bold",
+  "text": "**bold** and __bold__",
+  "blocks": [
+   {
+    "kind": "paragraph",
+    "spans": [
+     {
+      "t": "bold",
+      "s": "b"
+     },
+     {
+      "t": " and "
+     },
+     {
+      "t": "bold",
+      "s": "b"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "italic",
+  "text": "*it* and _it_",
+  "blocks": [
+   {
+    "kind": "paragraph",
+    "spans": [
+     {
+      "t": "it",
+      "s": "i"
+     },
+     {
+      "t": " and "
+     },
+     {
+      "t": "it",
+      "s": "i"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "bold italic",
+  "text": "***both***",
+  "blocks": [
+   {
+    "kind": "paragraph",
+    "spans": [
+     {
+      "t": "both",
+      "s": "bi"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "struck through, two tildes or one",
+  "text": "~~two~~ and ~one~",
+  "blocks": [
+   {
+    "kind": "paragraph",
+    "spans": [
+     {
+      "t": "two",
+      "s": "s"
+     },
+     {
+      "t": " and "
+     },
+     {
+      "t": "one",
+      "s": "s"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "inline code keeps its characters",
+  "text": "run `a*b*c` now",
+  "blocks": [
+   {
+    "kind": "paragraph",
+    "spans": [
+     {
+      "t": "run "
+     },
+     {
+      "t": "a*b*c",
+      "s": "c"
+     },
+     {
+      "t": " now"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "a fenced code block, its language not shown",
+  "text": "```js\nx = **y**\n# no\n```",
+  "blocks": [
+   {
+    "kind": "code",
+    "spans": [
+     {
+      "t": "x = **y**\n# no"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "a tilde fence",
+  "text": "~~~\n- kept\n~~~",
+  "blocks": [
+   {
+    "kind": "code",
+    "spans": [
+     {
+      "t": "- kept"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "a code block keeps its blank lines and indentation",
+  "text": "```\n  indented\n\n\tlast\n```",
+  "blocks": [
+   {
+    "kind": "code",
+    "spans": [
+     {
+      "t": "  indented\n\n\tlast"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "four spaces after a blank line",
+  "text": "words\n\n    code line",
+  "blocks": [
+   {
+    "kind": "paragraph",
+    "spans": [
+     {
+      "t": "words"
+     }
+    ]
+   },
+   {
+    "kind": "code",
+    "spans": [
+     {
+      "t": "code line"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "quotes, nested",
+  "text": "> quote\n> > nested",
+  "blocks": [
+   {
+    "kind": "paragraph",
+    "spans": [
+     {
+      "t": "quote"
+     }
+    ],
+    "quote": 1
+   },
+   {
+    "kind": "paragraph",
+    "spans": [
+     {
+      "t": "nested"
+     }
+    ],
+    "quote": 2
+   }
+  ]
+ },
+ {
+  "name": "bullets",
+  "text": "- one\n* two\n+ three",
+  "blocks": [
+   {
+    "kind": "item",
+    "spans": [
+     {
+      "t": "one"
+     }
+    ],
+    "depth": 1
+   },
+   {
+    "kind": "item",
+    "spans": [
+     {
+      "t": "two"
+     }
+    ],
+    "depth": 1
+   },
+   {
+    "kind": "item",
+    "spans": [
+     {
+      "t": "three"
+     }
+    ],
+    "depth": 1
+   }
+  ]
+ },
+ {
+  "name": "a numbered list starts at the number typed",
+  "text": "3. three\n4. four",
+  "blocks": [
+   {
+    "kind": "item",
+    "number": 3,
+    "spans": [
+     {
+      "t": "three"
+     }
+    ],
+    "depth": 1
+   },
+   {
+    "kind": "item",
+    "number": 4,
+    "spans": [
+     {
+      "t": "four"
+     }
+    ],
+    "depth": 1
+   }
+  ]
+ },
+ {
+  "name": "a number with a bracket",
+  "text": "1) one",
+  "blocks": [
+   {
+    "kind": "item",
+    "number": 1,
+    "spans": [
+     {
+      "t": "one"
+     }
+    ],
+    "depth": 1
+   }
+  ]
+ },
+ {
+  "name": "nested lists",
+  "text": "- a\n  - b\n    1. c",
+  "blocks": [
+   {
+    "kind": "item",
+    "spans": [
+     {
+      "t": "a"
+     }
+    ],
+    "depth": 1
+   },
+   {
+    "kind": "item",
+    "spans": [
+     {
+      "t": "b"
+     }
+    ],
+    "depth": 2
+   },
+   {
+    "kind": "item",
+    "number": 1,
+    "spans": [
+     {
+      "t": "c"
+     }
+    ],
+    "depth": 3
+   }
+  ]
+ },
+ {
+  "name": "tasks",
+  "text": "- [ ] todo\n- [x] done",
+  "blocks": [
+   {
+    "kind": "item",
+    "checked": false,
+    "spans": [
+     {
+      "t": "todo"
+     }
+    ],
+    "depth": 1
+   },
+   {
+    "kind": "item",
+    "checked": true,
+    "spans": [
+     {
+      "t": "done"
+     }
+    ],
+    "depth": 1
+   }
+  ]
+ },
+ {
+  "name": "an item's second paragraph",
+  "text": "1. one\n\n   more\n2. two",
+  "blocks": [
+   {
+    "kind": "item",
+    "number": 1,
+    "spans": [
+     {
+      "t": "one"
+     }
+    ],
+    "depth": 1
+   },
+   {
+    "kind": "paragraph",
+    "spans": [
+     {
+      "t": "more"
+     }
+    ],
+    "depth": 1
+   },
+   {
+    "kind": "item",
+    "number": 2,
+    "spans": [
+     {
+      "t": "two"
+     }
+    ],
+    "depth": 1
+   }
+  ]
+ },
+ {
+  "name": "a link with a title",
+  "text": "[words](https://example.org/a \"title\")",
+  "blocks": [
+   {
+    "kind": "paragraph",
+    "spans": [
+     {
+      "t": "words",
+      "link": "https://example.org/a"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "addresses in angle brackets",
+  "text": "<https://example.org> <name@example.org>",
+  "blocks": [
+   {
+    "kind": "paragraph",
+    "spans": [
+     {
+      "t": "https://example.org",
+      "link": "https://example.org"
+     },
+     {
+      "t": " "
+     },
+     {
+      "t": "name@example.org",
+      "link": "mailto:name@example.org"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "bare addresses, the sentence's punctuation left out",
+  "text": "*see* https://example.org/my_long_file_name.txt, and www.example.org.",
+  "blocks": [
+   {
+    "kind": "paragraph",
+    "spans": [
+     {
+      "t": "see",
+      "s": "i"
+     },
+     {
+      "t": " "
+     },
+     {
+      "t": "https://example.org/my_long_file_name.txt",
+      "link": "https://example.org/my_long_file_name.txt"
+     },
+     {
+      "t": ", and "
+     },
+     {
+      "t": "www.example.org",
+      "link": "https://www.example.org"
+     },
+     {
+      "t": "."
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "no mark is read inside an address",
+  "text": "https://example.org/__init__/",
+  "blocks": [
+   {
+    "kind": "paragraph",
+    "spans": [
+     {
+      "t": "https://example.org/__init__/",
+      "link": "https://example.org/__init__/"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "a bold link",
+  "text": "**see https://example.org**",
+  "blocks": [
+   {
+    "kind": "paragraph",
+    "spans": [
+     {
+      "t": "see ",
+      "s": "b"
+     },
+     {
+      "t": "https://example.org",
+      "s": "b",
+      "link": "https://example.org"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "brackets belong to an address in pairs",
+  "text": "*(see https://en.wikipedia.org/wiki/Rust_(language))*",
+  "blocks": [
+   {
+    "kind": "paragraph",
+    "spans": [
+     {
+      "t": "(see ",
+      "s": "i"
+     },
+     {
+      "t": "https://en.wikipedia.org/wiki/Rust_(language)",
+      "s": "i",
+      "link": "https://en.wikipedia.org/wiki/Rust_(language)"
+     },
+     {
+      "t": ")",
+      "s": "i"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "a link's words hold no link",
+  "text": "[see https://x.example](https://y.example)",
+  "blocks": [
+   {
+    "kind": "paragraph",
+    "spans": [
+     {
+      "t": "see https://x.example",
+      "link": "https://y.example"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "a whole mailto link, not a bare mailbox",
+  "text": "*now* mailto:ada@example.org?subject=Hi and ada@example.org",
+  "blocks": [
+   {
+    "kind": "paragraph",
+    "spans": [
+     {
+      "t": "now",
+      "s": "i"
+     },
+     {
+      "t": " "
+     },
+     {
+      "t": "mailto:ada@example.org?subject=Hi",
+      "link": "mailto:ada@example.org?subject=Hi"
+     },
+     {
+      "t": " and ada@example.org"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "code keeps an address as typed",
+  "text": "`https://example.org/a_b` and\n```\nhttps://example.org/c_d\n```",
+  "blocks": [
+   {
+    "kind": "paragraph",
+    "spans": [
+     {
+      "t": "https://example.org/a_b",
+      "s": "c"
+     },
+     {
+      "t": " and"
+     }
+    ]
+   },
+   {
+    "kind": "code",
+    "spans": [
+     {
+      "t": "https://example.org/c_d"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "a table with its columns aligned",
+  "text": "| a | b |\n|:--|--:|\n| 1 | **2** |",
+  "blocks": [
+   {
+    "kind": "table",
+    "rows": [
+     [
+      [
+       {
+        "t": "a"
+       }
+      ],
+      [
+       {
+        "t": "b"
+       }
+      ]
+     ],
+     [
+      [
+       {
+        "t": "1"
+       }
+      ],
+      [
+       {
+        "t": "2",
+        "s": "b"
+       }
+      ]
+     ]
+    ],
+    "aligns": [
+     "left",
+     "right"
+    ]
+   }
+  ]
+ },
+ {
+  "name": "a table without outer bars",
+  "text": "a|b|c\n-|:-:|-\n1|2|3",
+  "blocks": [
+   {
+    "kind": "table",
+    "rows": [
+     [
+      [
+       {
+        "t": "a"
+       }
+      ],
+      [
+       {
+        "t": "b"
+       }
+      ],
+      [
+       {
+        "t": "c"
+       }
+      ]
+     ],
+     [
+      [
+       {
+        "t": "1"
+       }
+      ],
+      [
+       {
+        "t": "2"
+       }
+      ],
+      [
+       {
+        "t": "3"
+       }
+      ]
+     ]
+    ],
+    "aligns": [
+     "",
+     "center",
+     ""
+    ]
+   }
+  ]
+ },
+ {
+  "name": "headings",
+  "text": "# One\n## Two\n###### Six",
+  "blocks": [
+   {
+    "kind": "heading",
+    "level": 1,
+    "spans": [
+     {
+      "t": "One"
+     }
+    ]
+   },
+   {
+    "kind": "heading",
+    "level": 2,
+    "spans": [
+     {
+      "t": "Two"
+     }
+    ]
+   },
+   {
+    "kind": "heading",
+    "level": 6,
+    "spans": [
+     {
+      "t": "Six"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "a heading's own marks",
+  "text": "## A *b* `c`",
+  "blocks": [
+   {
+    "kind": "heading",
+    "level": 2,
+    "spans": [
+     {
+      "t": "A "
+     },
+     {
+      "t": "b",
+      "s": "i"
+     },
+     {
+      "t": " "
+     },
+     {
+      "t": "c",
+      "s": "c"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "seven hashes are words",
+  "text": "####### seven",
+  "blocks": [
+   {
+    "kind": "paragraph",
+    "spans": [
+     {
+      "t": "####### seven"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "rules",
+  "text": "---\n***\n___",
+  "blocks": [
+   {
+    "kind": "rule"
+   },
+   {
+    "kind": "rule"
+   },
+   {
+    "kind": "rule"
+   }
+  ]
+ },
+ {
+  "name": "a line break typed is a line break drawn",
+  "text": "one\ntwo **b**",
+  "blocks": [
+   {
+    "kind": "paragraph",
+    "spans": [
+     {
+      "t": "one\ntwo "
+     },
+     {
+      "t": "b",
+      "s": "b"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "a blank line starts a paragraph",
+  "text": "one *a*\n\ntwo",
+  "blocks": [
+   {
+    "kind": "paragraph",
+    "spans": [
+     {
+      "t": "one "
+     },
+     {
+      "t": "a",
+      "s": "i"
+     }
+    ]
+   },
+   {
+    "kind": "paragraph",
+    "spans": [
+     {
+      "t": "two"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "a backslash before punctuation",
+  "text": "\\*not\\* \\# no",
+  "blocks": [
+   {
+    "kind": "paragraph",
+    "spans": [
+     {
+      "t": "*not* # no"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "character references",
+  "text": "&amp; &#169; &copy; &nosuch;",
+  "blocks": [
+   {
+    "kind": "paragraph",
+    "spans": [
+     {
+      "t": "& © © &nosuch;"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "raw HTML is its characters, the marks inside still read",
+  "text": "<div>**bold**</div>",
+  "blocks": [
+   {
+    "kind": "paragraph",
+    "spans": [
+     {
+      "t": "<div>"
+     },
+     {
+      "t": "bold",
+      "s": "b"
+     },
+     {
+      "t": "</div>"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "tags and script in a line are words",
+  "text": "a <b>x</b> <script>alert(1)</script> *z*",
+  "blocks": [
+   {
+    "kind": "paragraph",
+    "spans": [
+     {
+      "t": "a <b>x</b> <script>alert(1)</script> "
+     },
+     {
+      "t": "z",
+      "s": "i"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "a comment is words",
+  "text": "<!-- **x** -->",
+  "blocks": [
+   {
+    "kind": "paragraph",
+    "spans": [
+     {
+      "t": "<!-- "
+     },
+     {
+      "t": "x",
+      "s": "b"
+     },
+     {
+      "t": " -->"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "a picture is a link with its words, or its address",
+  "text": "![a cat](https://example.org/c.png) ![](https://example.org/d.png)",
+  "blocks": [
+   {
+    "kind": "paragraph",
+    "spans": [
+     {
+      "t": "a cat",
+      "link": "https://example.org/c.png"
+     },
+     {
+      "t": " "
+     },
+     {
+      "t": "https://example.org/d.png",
+      "link": "https://example.org/d.png"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "a line of = or two dashes under words is no heading",
+  "text": "Title\n===\nwords\n--\nsig *x*",
+  "blocks": [
+   {
+    "kind": "paragraph",
+    "spans": [
+     {
+      "t": "Title\n===\nwords\n--\nsig "
+     },
+     {
+      "t": "x",
+      "s": "i"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "three dashes under words are a rule",
+  "text": "words\n---\nmore",
+  "blocks": [
+   {
+    "kind": "paragraph",
+    "spans": [
+     {
+      "t": "words"
+     }
+    ]
+   },
+   {
+    "kind": "rule"
+   },
+   {
+    "kind": "paragraph",
+    "spans": [
+     {
+      "t": "more"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "no link definitions, no reference links",
+  "text": "[1]: https://example.org\n[words][1]",
+  "blocks": [
+   {
+    "kind": "paragraph",
+    "spans": [
+     {
+      "t": "[1]: "
+     },
+     {
+      "t": "https://example.org",
+      "link": "https://example.org"
+     },
+     {
+      "t": "\n[words][1]"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "only http, https, mailto and Hearth's own paths open",
+  "text": "[a](javascript:alert(1)) [b](data:text/html,x) [c](//host/x) [d](rel/path) [e](#part) [t](tel:+123456) [f](/files/9)",
+  "blocks": [
+   {
+    "kind": "paragraph",
+    "spans": [
+     {
+      "t": "a b c d e t "
+     },
+     {
+      "t": "f",
+      "link": "/files/9"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "an underscore inside a word starts nothing",
+  "text": "snake_case_name *stays*",
+  "blocks": [
+   {
+    "kind": "paragraph",
+    "spans": [
+     {
+      "t": "snake_case_name "
+     },
+     {
+      "t": "stays",
+      "s": "i"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "name": "a list and code inside a quote",
+  "text": "> - item\n> ```\n> code\n> ```",
+  "blocks": [
+   {
+    "kind": "item",
+    "spans": [
+     {
+      "t": "item"
+     }
+    ],
+    "depth": 1,
+    "quote": 1
+   },
+   {
+    "kind": "code",
+    "spans": [
+     {
+      "t": "code"
+     }
+    ],
+    "quote": 1
+   }
+  ]
+ }
+]

@@ -119,10 +119,10 @@ fun SharingScreen(model: SharingModel, onClose: () -> Unit) {
                     roles = model.roles(link = true),
                     onRole = { model.setRole(s, it) },
                     tag = "link-$i",
-                ) {
-                    DropdownMenuItem(text = { Text(stringResource(R.string.copy_link)) }, onClick = { copy(context, s.url) }, modifier = Modifier.testTag("copy-link"))
-                    DropdownMenuItem(text = { Text(stringResource(R.string.link_password) + " · " + stringResource(R.string.link_expires)) }, onClick = { options = s }, modifier = Modifier.testTag("link-options"))
-                    DropdownMenuItem(text = { Text(stringResource(R.string.delete_link)) }, onClick = { model.unshare(s) }, modifier = Modifier.testTag("delete-link"))
+                ) { close ->
+                    DropdownMenuItem(text = { Text(stringResource(R.string.copy_link)) }, onClick = { close(); copy(context, s.url) }, modifier = Modifier.testTag("copy-link"))
+                    DropdownMenuItem(text = { Text(stringResource(R.string.link_password) + " · " + stringResource(R.string.link_expires)) }, onClick = { close(); options = s }, modifier = Modifier.testTag("link-options"))
+                    DropdownMenuItem(text = { Text(stringResource(R.string.delete_link)) }, onClick = { close(); model.unshare(s) }, modifier = Modifier.testTag("delete-link"))
                 }
             }
             item {
@@ -144,14 +144,16 @@ fun SharingScreen(model: SharingModel, onClose: () -> Unit) {
                     roles = model.roles(link = false),
                     onRole = { model.setRole(s, it) },
                     tag = "person-$i",
-                ) {
+                ) { close ->
+                    // The switch stays in sight as it changes: this one
+                    // keeps the menu open.
                     DropdownMenuItem(
                         text = { Text(stringResource(R.string.may_share_on)) },
                         trailingIcon = { Switch(checked = s.reshare, onCheckedChange = null) },
                         onClick = { model.setReshare(s, !s.reshare) },
                         modifier = Modifier.testTag("reshare"),
                     )
-                    DropdownMenuItem(text = { Text(stringResource(R.string.stop_sharing)) }, onClick = { model.unshare(s) }, modifier = Modifier.testTag("stop-sharing"))
+                    DropdownMenuItem(text = { Text(stringResource(R.string.stop_sharing)) }, onClick = { close(); model.unshare(s) }, modifier = Modifier.testTag("stop-sharing"))
                 }
             }
             item(key = "add-people") {
@@ -188,11 +190,12 @@ private fun Section(label: Int) {
     Text(stringResource(label), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp))
 }
 
-/** One share: who or which link, its role (a menu), and its own menu. */
+/** One share: who or which link, its role (a menu), and its own menu
+ *  ([menu] is given what closes it). */
 @Composable
 private fun ShareRow(
     title: String, sub: String?, icon: Int, share: ShareEntry, roles: List<ShareRole>, onRole: (ShareRole) -> Unit, tag: String,
-    menu: @Composable () -> Unit,
+    menu: @Composable (close: () -> Unit) -> Unit,
 ) {
     var open by remember { mutableStateOf(false) }
     ListItem(
@@ -205,8 +208,12 @@ private fun ShareRow(
                 if (share.mine) {
                     Box {
                         IconButton(onClick = { open = true }, modifier = Modifier.testTag("$tag-menu")) { Icon(painterResource(R.drawable.ic_more), stringResource(R.string.more)) }
+                        // Each item closes the menu itself (close): an item
+                        // takes its own tap, so a tap handler around the
+                        // items never ran and the menu stayed open over the
+                        // screen after Copy link.
                         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-                            Column(Modifier.clickable { open = false }) { menu() }
+                            menu { open = false }
                         }
                     }
                 }

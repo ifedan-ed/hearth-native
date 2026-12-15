@@ -38,6 +38,12 @@ object Timings {
         Trace.beginAsyncSection(name, 0)
     }
 
+    /** Forgets the span [name] without ending it (it can no longer end:
+     *  its screen went). */
+    fun drop(name: String) {
+        if (started.remove(name) != null) Trace.endAsyncSection(name, 0)
+    }
+
     /** Ends the span [name], if it was started and not ended yet. */
     fun end(name: String) {
         val t0 = started.remove(name) ?: return
@@ -45,6 +51,17 @@ object Timings {
         val ms = (SystemClock.elapsedRealtimeNanos() - t0) / 1e6
         last[name] = ms
         Log.i(TAG, "$name ${"%.1f".format(ms)}")
+    }
+
+    /**
+     * Logs how far into the running span [name] the step [label] came,
+     * as `<name> @<label> <ms>` (the span goes on): an open taken apart.
+     */
+    fun step(name: String, label: String) {
+        val t0 = started[name] ?: return
+        val ms = (SystemClock.elapsedRealtimeNanos() - t0) / 1e6
+        last["$name @$label"] = ms
+        Log.i(TAG, "$name @$label ${"%.1f".format(ms)}")
     }
 
     private val marked = ConcurrentHashMap.newKeySet<String>()

@@ -304,6 +304,89 @@ fn rgb(c: PdfColor) -> [u8; 3] {
     [c.red, c.green, c.blue]
 }
 
+/// A shape the annotate bar draws, in view space.
+#[derive(Debug, Clone, Copy, PartialEq, uniffi::Enum)]
+pub enum PdfShape {
+    /// A rectangle.
+    Rectangle {
+        /// Its box.
+        rect: PdfRect,
+    },
+    /// An oval inside a box.
+    Oval {
+        /// Its box.
+        rect: PdfRect,
+    },
+    /// A straight line.
+    Line {
+        /// Its start.
+        from: PdfPoint,
+        /// Its end.
+        to: PdfPoint,
+    },
+    /// A line with an arrowhead at `to`.
+    Arrow {
+        /// Its start.
+        from: PdfPoint,
+        /// What it points at.
+        to: PdfPoint,
+    },
+}
+
+impl From<PdfShape> for pdf::DrawnShape {
+    fn from(s: PdfShape) -> Self {
+        let r = |r: PdfRect| [r.x0, r.y0, r.x1, r.y1];
+        let p = |p: PdfPoint| [p.x, p.y];
+        match s {
+            PdfShape::Rectangle { rect } => pdf::DrawnShape::Rectangle(r(rect)),
+            PdfShape::Oval { rect } => pdf::DrawnShape::Oval(r(rect)),
+            PdfShape::Line { from, to } => pdf::DrawnShape::Line { from: p(from), to: p(to) },
+            PdfShape::Arrow { from, to } => pdf::DrawnShape::Arrow { from: p(from), to: p(to) },
+        }
+    }
+}
+
+/// One bookmark of the document's outline.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct PdfOutlineEntry {
+    /// Its title.
+    pub title: String,
+    /// 0 for a top-level bookmark, 1 under it, ...
+    pub depth: u32,
+    /// The page it goes to (none: it goes elsewhere).
+    pub page: Option<u32>,
+    /// How far down that page, in points, when it says.
+    pub top: Option<f64>,
+}
+
+/// Where a link on a page goes.
+#[derive(Debug, Clone, PartialEq, uniffi::Enum)]
+pub enum PdfLinkGo {
+    /// A page of this document (from 0) and how far down it, in points,
+    /// when the link says.
+    Page {
+        /// The page, from 0.
+        page: u32,
+        /// How far down it, in points.
+        top: Option<f64>,
+    },
+    /// A web (http, https) or mail address.
+    Web {
+        /// The address.
+        url: String,
+    },
+}
+
+/// A link on a page: its box in view space and where it goes. Only links
+/// to a place in the file, the web or mail are listed.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct PdfLink {
+    /// Its box in view space.
+    pub rect: PdfRect,
+    /// Where it goes.
+    pub go: PdfLinkGo,
+}
+
 /// A comment in the file.
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct PdfComment {
@@ -442,6 +525,42 @@ pub struct PdfSaved {
     pub incremental: bool,
 }
 
+/// What a PDF's own security settings allow the person who opened it
+/// (everything for a PDF with none): each kind of change is a permission
+/// of its own, so a form locked against changes may still be filled and
+/// signed in its signature fields.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
+pub struct PdfAllows {
+    /// Filling the form's fields and signing its signature fields.
+    pub fill: bool,
+    /// Comments, highlights, drawings and stamps.
+    pub annotate: bool,
+    /// Changing the content: what is drawn on a page (a signature put
+    /// anywhere but a signature field), text, pictures, fields.
+    pub modify: bool,
+}
+
+/// One of the form's empty signature fields, where a signature goes into
+/// the field itself.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct PdfSignatureField {
+    /// The field's full name.
+    pub name: String,
+    /// The page, 0-based.
+    pub page: u32,
+    /// Its box in view space.
+    pub rect: PdfRect,
+}
+
+/// A scan's pages (JPEG files, in order, already turned and cropped) as
+/// one PDF written to `out`: Scan's save on both platforms.
+#[uniffi::export]
+pub fn pdf_from_scan(pages: Vec<String>, out: String) -> Result<(), PdfError> {
+    let io = |e: std::io::Error| PdfError::Io { detail: e.to_string() };
+    let bytes = pages.iter().map(std::fs::read).collect::<Result<Vec<_>, _>>().map_err(io)?;
+    std::fs::write(&out, pdf::scan_pdf(&bytes)?).map_err(io)
+}
+
 /// An open PDF.
 #[derive(uniffi::Object)]
 pub struct PdfDocument {
@@ -470,6 +589,26 @@ impl PdfDocument {
     /// How many pages.
     pub fn page_count(&self) -> u32 {
         self.pdf().page_count()
+    }
+
+    /// A point in the PDF's user space (PDFKit's page coordinates) in the
+    /// page's view space.
+    pub fn view_point(&self, page: u32, user: PdfPoint) -> Result<PdfPoint, PdfError> {
+        let [x, y] = self.pdf().view_point(page, [user.x, user.y])?;
+        Ok(PdfPoint { x, y })
+    }
+
+    /// A point in the page's view space in the PDF's user space.
+    pub fn user_point(&self, page: u32, view: PdfPoint) -> Result<PdfPoint, PdfError> {
+        let [x, y] = self.pdf().user_point(page, [view.x, view.y])?;
+        Ok(PdfPoint { x, y })
+    }
+
+    /// Writes the document as it stands, unsaved edits included, to `path`
+    /// for the platform's renderer to draw (nothing is saved; see
+    /// `save_to`).
+    pub fn write_shown(&self, path: String) -> Result<(), PdfError> {
+        Ok(self.pdf().write_shown(Path::new(&path))?)
     }
 
     /// Every page's size as shown, to lay the pages out before drawing.
@@ -554,22 +693,89 @@ impl PdfDocument {
 
     /// The comments in the file, as it stands now.
     pub fn comments(&self) -> Vec<PdfComment> {
+        self.pdf().comments().into_iter().map(comment).collect()
+    }
+
+    /// The document's bookmarks, in reading order.
+    pub fn outline(&self) -> Vec<PdfOutlineEntry> {
         self.pdf()
-            .comments()
+            .outline()
+            .iter()
+            .map(|e| PdfOutlineEntry { title: e.title.clone(), depth: e.depth, page: e.page, top: e.top })
+            .collect()
+    }
+
+    /// The links on `page` (from 0) a tap follows.
+    pub fn links(&self, page: u32) -> Vec<PdfLink> {
+        self.pdf()
+            .links_on(page)
             .into_iter()
-            .map(|c| PdfComment {
-                page: c.page,
-                index: c.index,
-                kind: c.kind,
-                id: c.id,
-                author: c.author,
-                contents: c.contents,
-                modified: c.modified,
-                rect: rect(c.rect),
-                color: c.color.map(|c| c.to_vec()),
-                in_reply_to: c.in_reply_to,
+            .map(|l| PdfLink {
+                rect: PdfRect { x0: l.rect[0], y0: l.rect[1], x1: l.rect[2], y1: l.rect[3] },
+                go: match l.go {
+                    pdf::LinkGo::Page { page, top } => PdfLinkGo::Page { page, top },
+                    pdf::LinkGo::Web(url) => PdfLinkGo::Web { url },
+                },
             })
             .collect()
+    }
+
+    /// Draws a shape. Returns the comment's id.
+    pub fn add_shape(
+        &self,
+        page: u32,
+        shape: PdfShape,
+        style: PdfCommentStyle,
+        contents: String,
+        author: String,
+    ) -> Result<String, PdfError> {
+        Ok(self.pdf().add_shape(page, shape.into(), style.into(), &contents, &author)?)
+    }
+
+    /// Places a text box showing `text` (12 points when `font_size` is
+    /// none). Returns the comment's id.
+    pub fn add_text_box(
+        &self,
+        page: u32,
+        rect: PdfRect,
+        text: String,
+        font_size: Option<f64>,
+        style: PdfCommentStyle,
+        author: String,
+    ) -> Result<String, PdfError> {
+        let r = [rect.x0, rect.y0, rect.x1, rect.y1];
+        Ok(self.pdf().add_text_box(page, r, &text, font_size, style.into(), &author)?)
+    }
+
+    /// The comment the eraser touches at `at`, within `reach` points.
+    pub fn comment_at(&self, page: u32, at: PdfPoint, reach: f64) -> Option<PdfComment> {
+        self.pdf().comment_at(page, [at.x, at.y], reach).map(comment)
+    }
+
+    /// Deletes a comment (its page and index, from [`PdfDocument::comments`]
+    /// or [`PdfDocument::comment_at`]) with its replies.
+    pub fn delete_comment(&self, page: u32, index: u32) -> Result<(), PdfError> {
+        Ok(self.pdf().delete_comment(page, index)?)
+    }
+
+    /// Whether an edit can be undone (edits since the last save).
+    pub fn can_undo(&self) -> bool {
+        self.pdf().can_undo()
+    }
+
+    /// Whether an undone edit can be made again.
+    pub fn can_redo(&self) -> bool {
+        self.pdf().can_redo()
+    }
+
+    /// Takes back the last edit; false when there was none.
+    pub fn undo(&self) -> bool {
+        self.pdf().undo()
+    }
+
+    /// Makes the last undone edit again; false when there was none.
+    pub fn redo(&self) -> bool {
+        self.pdf().redo()
     }
 
     /// Highlights or underlines text (quads from a selection or a hit).
@@ -640,6 +846,37 @@ impl PdfDocument {
         Ok(self.pdf().fill(&values)?)
     }
 
+    /// What the PDF's security settings allow.
+    pub fn allows(&self) -> PdfAllows {
+        let a = self.pdf().allows();
+        PdfAllows { fill: a.fill, annotate: a.annotate, modify: a.modify }
+    }
+
+    /// The form's empty signature fields a person can sign, in the
+    /// engine's order (each place a field is drawn).
+    pub fn signature_fields(&self) -> Vec<PdfSignatureField> {
+        self.pdf().signature_fields().into_iter().map(signature_field).collect()
+    }
+
+    /// The signature field a tap at `at` on `page` means (under it, or
+    /// the nearest a fingertip away); none away from every one.
+    pub fn signature_field_near(&self, page: u32, at: PdfPoint) -> Option<PdfSignatureField> {
+        self.pdf().signature_field_near(page, [at.x, at.y]).map(signature_field)
+    }
+
+    /// Why signing with `with` in a signature field (`in_field`) or
+    /// anywhere else on a page is refused by the PDF's settings, in the
+    /// words to show, before any work; none when it is allowed. The
+    /// picture alone in a field fills the field (Hearth's `sign_field`);
+    /// anything else is drawn onto the page, a change of content.
+    pub fn sign_refusal(&self, in_field: bool, with: crate::SignWith) -> Option<String> {
+        let kind = match with {
+            crate::SignWith::Picture => pdf::SignKind::Picture,
+            crate::SignWith::Hearth | crate::SignWith::Own => pdf::SignKind::Certificate,
+        };
+        self.pdf().sign_refusal(in_field, kind).map(str::to_owned)
+    }
+
     /// Saves the edits into the file at `path` (the core's copy) as an
     /// incremental update, then they are the base of further edits. Send
     /// it to Hearth with `Hearth::save_edit`.
@@ -647,6 +884,27 @@ impl PdfDocument {
         let saved = self.pdf().save_to(Path::new(&path))?;
         Ok(PdfSaved { size: saved.bytes.len() as u64, incremental: saved.incremental })
     }
+}
+
+/// The core's comment as the apps'.
+fn comment(c: pdf::Comment) -> PdfComment {
+    PdfComment {
+        page: c.page,
+        index: c.index,
+        kind: c.kind,
+        id: c.id,
+        author: c.author,
+        contents: c.contents,
+        modified: c.modified,
+        rect: rect(c.rect),
+        color: c.color.map(|c| c.to_vec()),
+        in_reply_to: c.in_reply_to,
+    }
+}
+
+/// The core's signature field as the apps'.
+fn signature_field(f: pdf::SignatureField) -> PdfSignatureField {
+    PdfSignatureField { name: f.name, page: f.page, rect: rect(f.rect) }
 }
 
 /// The core's form field as the apps'.

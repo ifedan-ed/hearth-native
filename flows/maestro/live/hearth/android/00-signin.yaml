@@ -1,0 +1,63 @@
+# Sign-in on a fresh install: the Server screen refuses an address that
+# is not a Hearth, takes the real one; a wrong password is refused, the
+# right one opens Home.
+appId: com.danvics.hearth
+---
+- launchApp:
+    clearState: true
+- extendedWaitUntil:
+    visible:
+      id: "server"
+    timeout: 60000
+- takeScreenshot: 01-server
+- tapOn:
+    id: "server"
+- inputText: "example.com"
+- tapOn:
+    id: "server-continue"
+- extendedWaitUntil:
+    visible: "No Hearth at this address"
+    timeout: 30000
+- takeScreenshot: 02-server-refused
+- tapOn:
+    id: "server"
+- eraseText: 30
+- inputText: ${HOST}
+- tapOn:
+    id: "server-continue"
+- extendedWaitUntil:
+    visible:
+      id: "login"
+    timeout: 30000
+- takeScreenshot: 03-sign-in
+- tapOn:
+    id: "login"
+- inputText: ${USER_A}
+- tapOn:
+    id: "password"
+- inputText: "not-the-password"
+- pressKey: Enter
+- extendedWaitUntil:
+    visible:
+      id: "error"
+    timeout: 20000
+- takeScreenshot: 04-wrong-password
+- tapOn:
+    id: "password"
+- eraseText: 40
+- inputText: ${PASSWORD_A}
+- pressKey: Enter
+- extendedWaitUntil:
+    visible:
+      id: "home"
+    timeout: 60000
+- waitForAnimationToEnd
+- takeScreenshot: 05-home
+- assertVisible:
+    id: "nav:files"
+- assertVisible:
+    id: "nav:notes"
+- assertVisible:
+    id: "nav:library"
+- assertVisible:
+    id: "account"

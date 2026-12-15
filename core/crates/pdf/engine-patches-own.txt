@@ -1,0 +1,8 @@
+# The core's own [patch.crates-io] lines that the engine does not share:
+# packages outside crates/pdf's graph, patched for the rest of the core.
+# ci/pdf-engine.sh check skips them; every other patch line of the core
+# must be the engine's, word for word.
+#
+# tiny_http: the stand-in's HTTP server (vendor/tiny_http, its thread
+# pool fixed; vendor/tiny_http/HEARTH.md), used only by crates/standin.
+tiny_http

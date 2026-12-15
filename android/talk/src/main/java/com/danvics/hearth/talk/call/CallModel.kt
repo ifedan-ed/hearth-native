@@ -2,11 +2,16 @@ package com.danvics.hearth.talk.call
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.danvics.hearth.core.BoardScene
+import com.danvics.hearth.core.CallBoard
+import com.danvics.hearth.core.boardAsk
+import com.danvics.hearth.core.breakoutSaid
 import com.danvics.hearth.talk.model.CallJoin
 import com.danvics.hearth.talk.model.TalkEvent
 import com.danvics.hearth.talk.model.TalkService
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -31,13 +36,46 @@ interface CallEngine {
     fun rekey(key: ByteArray, index: Int)
     /** Whether the other side's video is coming. */
     val remoteVideo: StateFlow<Boolean>
+    /** Everyone else in the call, in LiveKit's order (a group call's grid). */
+    val people: StateFlow<List<CallPerson>>
+    /** LiveKit is mending the connection (its own word). */
+    val reconnecting: StateFlow<Boolean>
+    /** The bytes the call received so far (media and the server's
+     *  reports), or null while nothing is expected: [StallWatch]. */
+    suspend fun receivedBytes(): Long?
+    /** Called when the connection is gone for good and not by [leave]:
+     *  LiveKit gave up mending it, the room closed, or the person joined
+     *  from another device. Set by the call's model. */
+    var onLost: () -> Unit
     suspend fun leave()
+    /** Moves to another of the call's LiveKit rooms (a breakout room, or
+     *  back to the main room): a new connection with the same key, the
+     *  microphone and camera as they are. */
+    suspend fun move(url: String, token: String)
+    /** Sends a packet to the room on a data channel topic. */
+    suspend fun send(data: ByteArray, topic: String)
+    /** The room's data packets, as they come. */
+    val received: Flow<CallPacket>
+}
+
+/** A data packet from the room: [fromSomeone] is false for Hearth's own
+ *  and a host's hidden broadcast relay. */
+class CallPacket(val topic: String, val data: ByteArray, val fromSomeone: Boolean)
+
+/** The data channel topics of a call (Hearth's call/breakouts.ts, board.ts). */
+object CallTopic {
+    const val BREAKOUTS = "hearth.breakouts"
+    const val SAY = "hearth.say"
+    const val BOARD = "hearth.board"
 }
 
 /** Where the call stands. */
 sealed interface CallPhase {
     /** Asking Hearth and connecting. */
     data object Connecting : CallPhase
+    /** In the call, waiting for someone else to join (as the iPhone's
+     *  "Calling"); a call started here rings meanwhile ([CallUi.ringing]). */
+    data object Calling : CallPhase
     /** Connected since [sinceMs] (the clock's value then). */
     data class Live(val sinceMs: Long) : CallPhase
     /** Over; [problem] when it failed. */
@@ -55,6 +93,27 @@ data class CallUi(
     val speaker: Boolean = video,
     val frontCamera: Boolean = true,
     val elapsedS: Long = 0,
+    /** Said in place of the time: LiveKit mending the connection, or
+     *  nothing received for a few seconds ([StallWatch]). */
+    val reconnecting: Boolean = false,
+    /** Everyone else, in the grid's order ([CallGrid.arrange]). */
+    val people: List<CallPerson> = emptyList(),
+    /** The breakout room this device is in (0: the main room), and when the
+     *  host's timer brings everyone back (Unix ms). */
+    val breakoutRoom: Int = 0,
+    val breakoutEndsMs: Long? = null,
+    /** The host's latest broadcast, until dismissed. */
+    val said: String? = null,
+    /** The room's whiteboard, once someone opened or drew on it. */
+    val board: BoardScene? = null,
+    /** The caller's ringback plays: started here, nobody in yet, not rung out. */
+    val ringing: Boolean = false,
+    /** End for everyone is offered: this person hosts a group's call
+     *  (Hearth's plan says so) and Hearth has not refused it. */
+    val mayEndForEveryone: Boolean = false,
+    /** Ended by this person's own press (hang up, End for everyone): the
+     *  screen closes at once; otherwise it says why for a moment first. */
+    val endedHere: Boolean = false,
 )
 
 /**
@@ -70,16 +129,46 @@ class CallModel(
     video: Boolean,
     private val callId: Long?,
     private val clock: () -> Long = System::currentTimeMillis,
+    /** A direct chat's call ends by itself when nobody answers within
+     *  [ringForMs], as the web's; a group's stays open for whoever comes. */
+    private val endsUnanswered: Boolean = false,
+    /** How long a call started here rings (the web's RING_FOR). */
+    private val ringForMs: Long = RING_FOR_MS,
+    /** A direct chat's call: hanging up ends it for both already, so End
+     *  for everyone is never offered. */
+    private val direct: Boolean = false,
 ) : ViewModel() {
     private val state = MutableStateFlow(CallUi(roomId, name, video))
     val ui: StateFlow<CallUi> = state.asStateFlow()
     /** Whether the other side's video is coming (else their photo shows). */
     val remoteVideo: StateFlow<Boolean> get() = engine.remoteVideo
     private var ticking: Job? = null
+    private var watching: Job? = null
     private var join: CallJoin? = null
+    private val stall = StallWatch()
+    private var stalled = false
+    /** The room's board as its packets come (the core settles it). */
+    private var boardModel = CallBoard()
+    private var following: Job? = null
+    private var timer: Job? = null
+    /** Hearth refused End for everyone (403): not offered again. */
+    private var endRefused = false
 
     init {
+        // A call LiveKit lost is over on this screen too; it once stayed
+        // "live", its clock counting, with no sound. Not a hang-up: the
+        // call may go on for the others, or on the person's other device.
+        engine.onLost = { viewModelScope.launch { end(null) } }
         viewModelScope.launch { connect() }
+        viewModelScope.launch {
+            engine.people.collect { people ->
+                state.update { it.copy(people = CallGrid.arrange(it.people.map(CallPerson::id), people)) }
+                // Someone else came in: the call is live from now, and its
+                // ring is over (also if they leave again).
+                if (people.isNotEmpty() && state.value.phase is CallPhase.Calling) goLive()
+            }
+        }
+        viewModelScope.launch { engine.reconnecting.collect { say() } }
         viewModelScope.launch {
             talk.events.collect { e ->
                 when (e) {
@@ -89,7 +178,58 @@ class CallModel(
                 }
             }
         }
+        viewModelScope.launch { engine.received.collect { received(it) } }
     }
+
+    /** A packet from the room's data channel. */
+    private fun received(p: CallPacket) {
+        when (p.topic) {
+            CallTopic.BREAKOUTS -> refollow()
+            CallTopic.BOARD -> if (boardModel.take(p.data)) state.update { it.copy(board = boardModel.scene()) }
+            // Only a host's relay (never someone in the room) broadcasts.
+            CallTopic.SAY -> if (!p.fromSomeone) breakoutSaid(p.data)?.let { t -> state.update { it.copy(said = t) } }
+        }
+    }
+
+    /** Follows the plan again after any reading under way: two moves never overlap. */
+    private fun refollow(): Job {
+        val before = following
+        return viewModelScope.launch {
+            before?.join()
+            followBreakouts()
+        }.also { following = it }
+    }
+
+    /**
+     * Reads the plan and moves into the room Hearth places this person in
+     * (back to the main room once closed); a new room's board starts empty
+     * and is asked of the room. At the timer's end the plan is read again
+     * (Hearth closes the rooms then).
+     */
+    suspend fun followBreakouts() {
+        val j = join ?: return
+        if (state.value.phase is CallPhase.Ended) return
+        val plan = runCatching { talk.breakouts(j.roomId, j.callId) }.getOrNull() ?: return
+        val ends = if (plan.open) plan.endsAtMs else null
+        state.update { it.copy(breakoutEndsMs = ends, mayEndForEveryone = plan.host && !direct && !endRefused) }
+        timer?.cancel()
+        if (ends != null) {
+            timer = viewModelScope.launch {
+                delay((ends - clock()).coerceAtLeast(0) + 500)
+                refollow()
+            }
+        }
+        val target = if (plan.open) plan.room else 0
+        if (target == state.value.breakoutRoom) return
+        val (url, token) = runCatching { talk.breakoutJoin(j.roomId, j.callId, target) }.getOrNull() ?: return
+        if (runCatching { engine.move(url, token) }.isFailure) return
+        boardModel = CallBoard()
+        state.update { it.copy(breakoutRoom = target, board = null) }
+        engine.send(boardAsk(), CallTopic.BOARD)
+    }
+
+    /** Takes the broadcast off the screen. */
+    fun dismissSaid() = state.update { it.copy(said = null) }
 
     private suspend fun connect() {
         val s = state.value
@@ -98,18 +238,63 @@ class CallModel(
             join = j
             engine.connect(j, s.video)
             engine.setSpeaker(s.speaker)
-            state.update { it.copy(phase = CallPhase.Live(clock())) }
-            ticking = viewModelScope.launch {
-                while (true) {
-                    val live = state.value.phase as? CallPhase.Live ?: break
-                    state.update { it.copy(elapsedS = (clock() - live.sinceMs) / 1000) }
-                    delay(1000)
+            if (engine.people.value.isNotEmpty()) {
+                goLive()
+            } else {
+                val outgoing = callId == null
+                state.update { it.copy(phase = CallPhase.Calling, ringing = outgoing) }
+                if (outgoing) ringOut()
+            }
+            engine.send(boardAsk(), CallTopic.BOARD)
+            refollow()
+            watching = viewModelScope.launch {
+                while (state.value.phase !is CallPhase.Ended) {
+                    checkMedia()
+                    delay(StallWatch.POLL_MS)
                 }
             }
         } catch (e: Exception) {
             if (e is kotlinx.coroutines.CancellationException) throw e
             end(e.message ?: "")
         }
+    }
+
+    /** Live from now: the clock counts, the ring is over. */
+    private fun goLive() {
+        ringTimer?.cancel()
+        state.update { it.copy(phase = CallPhase.Live(clock()), ringing = false) }
+        ticking?.cancel()
+        ticking = viewModelScope.launch {
+            while (true) {
+                val live = state.value.phase as? CallPhase.Live ?: break
+                state.update { it.copy(elapsedS = (clock() - live.sinceMs) / 1000) }
+                delay(1000)
+            }
+        }
+    }
+
+    private var ringTimer: Job? = null
+
+    /** The ring's own end: after [ringForMs] with nobody in, the tone
+     *  stops, and a direct chat's call ends ("No answer"). */
+    private fun ringOut() {
+        ringTimer = viewModelScope.launch {
+            delay(ringForMs)
+            if (state.value.phase !is CallPhase.Calling) return@launch
+            state.update { it.copy(ringing = false) }
+            if (endsUnanswered) end(NO_ANSWER, hungUp = true)
+        }
+    }
+
+    /** One sample of what the call received ([StallWatch]). */
+    internal suspend fun checkMedia() {
+        stalled = stall.sample(engine.receivedBytes(), clock())
+        say()
+    }
+
+    private fun say() {
+        val now = engine.reconnecting.value || stalled
+        if (state.value.reconnecting != now) state.update { it.copy(reconnecting = now) }
     }
 
     fun toggleMicrophone() {
@@ -135,17 +320,48 @@ class CallModel(
         state.update { it.copy(frontCamera = !it.frontCamera) }
     }
 
-    /** The person hangs up. */
+    /** The person hangs up: Hearth is told, so the call is over for the
+     *  other side of a direct chat at once. */
     fun hangUp() {
-        viewModelScope.launch { end(null) }
+        viewModelScope.launch { end(null, hungUp = true) }
     }
 
-    private suspend fun end(problem: String?) {
+    /** A host's End for everyone (Hearth's talk-call-end): the call is over
+     *  for all in it, every breakout room too, and Hearth tells them. A
+     *  refusal (403) takes the button away; a failure leaves the call on. */
+    fun endForEveryone() {
+        val j = join ?: return
+        viewModelScope.launch {
+            val ended = runCatching { talk.endCall(j.roomId, j.callId) }.getOrNull() ?: return@launch
+            if (ended) {
+                end(null, endedHere = true)
+            } else {
+                endRefused = true
+                state.update { it.copy(mayEndForEveryone = false) }
+            }
+        }
+    }
+
+    /** Ends the call on this screen. [hungUp]: by the person's own press,
+     *  which Hearth is told; otherwise the call ended, failed or was lost,
+     *  and only this device is out of it. [endedHere]: this person ended
+     *  it for everyone (Hearth knows already). */
+    private suspend fun end(problem: String?, hungUp: Boolean = false, endedHere: Boolean = false) {
         if (state.value.phase is CallPhase.Ended) return
         ticking?.cancel()
-        state.update { it.copy(phase = CallPhase.Ended(problem)) }
+        watching?.cancel()
+        timer?.cancel()
+        ringTimer?.cancel()
+        state.update {
+            it.copy(phase = CallPhase.Ended(problem), reconnecting = false, ringing = false, endedHere = hungUp || endedHere)
+        }
+        // Hearth hears a hang-up before LiveKit hears this phone go (its
+        // answer waited for, up to two seconds): in a direct chat the other
+        // side then gets the call over, not LiveKit's word that this side
+        // went (which had it wait for this one).
+        join?.let { if (hungUp) talk.hangUpCall(it.callId) }
         runCatching { engine.leave() }
-        join?.let { talk.leftCall(it.callId) }
+        join?.let { if (!hungUp) talk.leftCall(it.callId) }
     }
 
     override fun onCleared() {
@@ -156,6 +372,11 @@ class CallModel(
     }
 
     companion object {
+        /** How long a call started here rings before it is unanswered. */
+        const val RING_FOR_MS = 45_000L
+        /** Why a direct call nobody answered ended. */
+        const val NO_ANSWER = "No answer"
+
         /** "12:48", "1:02:05": a call's length as the screen shows it. */
         fun duration(s: Long): String =
             if (s >= 3600) "%d:%02d:%02d".format(s / 3600, s / 60 % 60, s % 60) else "%d:%02d".format(s / 60, s % 60)

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The reader's pages (Readium's navigator fragment): an id the
+         fragment manager finds again when the screen turns. -->
+    <item name="reader_pages" type="id" />
+</resources>

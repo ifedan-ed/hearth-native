@@ -1,5 +1,6 @@
 // Small values the app and its extensions share (the server typed, the
-// device's name, the test runner's address, the Problems record), kept as
+// device's name, the test runner's address, the Problems record, the
+// share sheet's last folder), kept as
 // one JSON file in the App Group's container.
 //
 // They were in the App Group's UserDefaults (cfprefsd) until the File
@@ -46,8 +47,22 @@ enum GroupStore {
         }
     }
 
+    /// Removes every value whose key starts with `prefix`.
+    static func removeAll(prefix: String) {
+        guard let url else { return }
+        let values = read()
+        let kept = values.filter { !$0.key.hasPrefix(prefix) }
+        guard kept.count != values.count else { return }
+        do {
+            try JSONEncoder().encode(kept).write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        } catch {
+            log.error("remove \(prefix, privacy: .public): \(String(describing: error), privacy: .public)")
+        }
+    }
+
     private static func read() -> [String: String] {
         guard let url, let data = try? Data(contentsOf: url) else { return [:] }
         return (try? JSONDecoder().decode([String: String].self, from: data)) ?? [:]
     }
 }
+

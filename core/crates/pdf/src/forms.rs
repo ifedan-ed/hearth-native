@@ -124,19 +124,20 @@ impl Pdf {
         if let Some(w) = values.windows(2).find(|w| w[0].0 == w[1].0) {
             return Err(PdfError::Invalid(format!("the field {:?} is filled twice", w[0].0)));
         }
-        let mut next = self.cos.clone();
-        for (name, input) in values {
-            let field = fields.iter().find(|f| &f.name == name).ok_or_else(|| PdfError::NoSuchField(name.clone()))?;
-            let value = value_for(field, input)?;
-            pdfcraft_forms::set_value(&mut next, name, &value)
-                .map_err(|e| PdfError::BadValue { field: name.clone(), reason: e.to_string() })?;
-        }
-        self.cos = next;
-        Ok(())
+        self.change(|next| {
+            for (name, input) in values {
+                let field =
+                    fields.iter().find(|f| &f.name == name).ok_or_else(|| PdfError::NoSuchField(name.clone()))?;
+                let value = value_for(field, input)?;
+                pdfcraft_forms::set_value(next, name, &value)
+                    .map_err(|e| PdfError::BadValue { field: name.clone(), reason: e.to_string() })?;
+            }
+            Ok(())
+        })
     }
 
     /// The engine's field as this crate's.
-    fn public_field(&self, f: &Field) -> FormField {
+    pub(crate) fn public_field(&self, f: &Field) -> FormField {
         use pdfcraft_forms::flags;
         let widgets = f
             .widgets
@@ -214,8 +215,12 @@ fn kind_of(k: pdfcraft_forms::FieldKind) -> FieldKind {
 
 /// Whether a signature field of `doc` holds a signature (`/V`).
 pub(crate) fn is_signed(doc: &pdfcraft_cos::Document) -> bool {
-    pdfcraft_forms::fields(doc)
-        .iter()
-        .filter(|f| f.kind == pdfcraft_forms::FieldKind::Signature)
-        .any(|f| doc.get(f.obj).as_dict().and_then(|d| d.get(b"V")).is_some_and(|v| doc.resolve(v).as_dict().is_some()))
+    pdfcraft_forms::fields(doc).iter().any(|f| holds_signature(doc, f))
+}
+
+/// Whether `f` is a signature field holding a signature (`/V`, a
+/// signature dictionary).
+pub(crate) fn holds_signature(doc: &pdfcraft_cos::Document, f: &Field) -> bool {
+    f.kind == pdfcraft_forms::FieldKind::Signature
+        && doc.get(f.obj).as_dict().and_then(|d| d.get(b"V")).is_some_and(|v| doc.resolve(v).as_dict().is_some())
 }

@@ -9,8 +9,9 @@ import com.danvics.hearth.app.HearthApplication
 import com.danvics.hearth.signin.Handoff
 
 /**
- * Answers Hearth Talk's one question, "is Hearth signed in here, and as
- * whom?", with the account's display name and nothing else (Handoff).
+ * Answers Hearth Talk's one question, "is Hearth signed in here to my
+ * server, and as whom?" (the server is the query's one argument), with
+ * the account's display name and nothing else (Handoff).
  * Readable only by apps holding the signature permission (the manifest's
  * readPermission). Read-only.
  */
@@ -20,8 +21,10 @@ class HandoffProvider : ContentProvider() {
     override fun query(uri: Uri, projection: Array<out String>?, selection: String?, args: Array<out String>?, sort: String?): Cursor {
         val c = MatrixCursor(arrayOf(Handoff.NAME))
         val app = context?.applicationContext as? HearthApplication ?: return c
+        // Only for the server the asking app is on.
+        val services = app.current()?.takeIf { Handoff.sameServer(args?.firstOrNull(), it.origin) } ?: return c
         // The kept session (the core read from the device), no network.
-        val account = app.current()?.let { s -> s.hearth.account() ?: runCatching { s.hearth.restoreKept() }.getOrNull() }
+        val account = services.let { s -> s.hearth.account() ?: runCatching { s.hearth.restoreKept() }.getOrNull() }
         if (account != null) c.addRow(arrayOf(account.displayName))
         return c
     }

@@ -1,0 +1,115 @@
+# The Library: a book added from Files, read (its contents, the display
+# settings), the kinds, the shelves, and the book removed. Each on Hearth
+# too.
+appId: com.danvics.hearth
+---
+- runFlow: parts/start.yaml
+- tapOn: "Library"
+- extendedWaitUntil:
+    visible:
+      id: "library.add|library.empty.add"
+    timeout: 20000
+- takeScreenshot: 01-library
+- tapOn:
+    id: "library.add|library.empty.add"
+- extendedWaitUntil:
+    visible: "Walk"
+    timeout: 20000
+- takeScreenshot: 02-book-picker
+- tapOn: "Walk"
+- extendedWaitUntil:
+    visible:
+      id: "addbook.Story.epub"
+    timeout: 20000
+- tapOn:
+    id: "addbook.Story.epub"
+- extendedWaitUntil:
+    visible:
+      id: "library.row.Walk Story"
+    timeout: 60000
+- runScript:
+    file: ../../api.js
+    env:
+      CHECK: library-has
+      NAME: "Walk Story"
+- takeScreenshot: 03-book-added
+
+# Reading the book.
+- tapOn:
+    id: "library.row.Walk Story"
+- extendedWaitUntil:
+    visible:
+      id: "reader.contents"
+    timeout: 90000
+- extendedWaitUntil:
+    visible: "the book has had its time"
+    timeout: 5000
+    optional: true
+- waitForAnimationToEnd
+- takeScreenshot: 04-reading
+- tapOn:
+    id: "reader.contents"
+# (The sheet over the reader is not in what the tool reads: its second
+# row is tapped where it is drawn.)
+- waitForAnimationToEnd
+- takeScreenshot: 05-contents
+- tapOn:
+    point: "30%,70%"
+- waitForAnimationToEnd
+- takeScreenshot: 06-second-chapter
+- tapOn:
+    id: "reader.display"
+- waitForAnimationToEnd
+- takeScreenshot: 07-display
+- swipe:
+    direction: DOWN
+- tapOn:
+    id: "reader.close"
+- extendedWaitUntil:
+    visible:
+      id: "library.list"
+    timeout: 20000
+- takeScreenshot: 08-continue-reading
+
+# The shelves sheet.
+- tapOn:
+    id: "library.shelves"
+- extendedWaitUntil:
+    visible:
+      id: "shelves.sheet"
+    timeout: 10000
+- takeScreenshot: 09-shelves
+- tapOn:
+    text: "Done"
+    optional: true
+
+# Removed from the Library (the file stays in Files).
+- runFlow: parts/start.yaml
+- tapOn: "Library"
+- extendedWaitUntil:
+    visible:
+      id: "library.row.Walk Story"
+    timeout: 30000
+- longPressOn:
+    id: "library.row.Walk Story"
+- takeScreenshot: 10-book-menu
+- tapOn:
+    id: "library.remove"
+- tapOn:
+    id: "library.remove.confirm"
+    optional: true
+- extendedWaitUntil:
+    notVisible:
+      id: "library.row.Walk Story"
+    timeout: 20000
+- runScript:
+    file: ../../api.js
+    env:
+      CHECK: library-lacks
+      NAME: "Walk Story"
+- runScript:
+    file: ../../api.js
+    env:
+      CHECK: file-exists
+      FILE: "/Walk/Story.epub"
+- takeScreenshot: 11-removed

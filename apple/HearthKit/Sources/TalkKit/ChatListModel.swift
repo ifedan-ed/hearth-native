@@ -87,12 +87,18 @@ public final class ChatListModel {
         await run { try await self.talk.setPinned(roomId: chat.id, on: !chat.pinned) }
     }
 
-    public func toggleMuted(_ chat: Chat) {
-        attempt { try talk.setMuted(roomId: chat.id, on: !chat.muted) }
+    /// Mute is Hearth's (the person's, on every device).
+    public func toggleMuted(_ chat: Chat) async {
+        await run { try await self.talk.setMuted(roomId: chat.id, on: !chat.muted) }
     }
 
     public func markRead(_ chat: Chat) async {
         await run { try await self.talk.markRead(roomId: chat.id) }
+    }
+
+    /// Leaves a group (touch and hold's Leave); the list loses it.
+    public func leave(_ chat: Chat) async {
+        await run { try await self.talk.leave(roomId: chat.id) }
     }
 
     /// The list's More menu: every chat read.
@@ -119,15 +125,6 @@ public final class ChatListModel {
         guard let last = chat.last else { return .empty }
         let sender = chat.kind == .group && !last.own ? last.senderName : nil
         return .message(sender: sender, kind: last.kind, text: last.text, ownStatus: last.own ? last.status : nil)
-    }
-
-    private func attempt(_ work: () throws -> Void) {
-        do {
-            try work()
-            reload()
-        } catch {
-            self.error = CoreErrors.message(error)
-        }
     }
 
     private func run(_ work: @escaping () async throws -> Void) async {

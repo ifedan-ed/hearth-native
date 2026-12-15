@@ -4,6 +4,8 @@ import android.accounts.Account
 import android.content.ContentProviderClient
 import android.content.ContentProviderOperation
 import android.content.ContentUris
+import android.content.ContentValues
+import android.content.OperationApplicationException
 import android.net.Uri
 import android.provider.ContactsContract
 import android.provider.ContactsContract.CommonDataKinds.Photo
@@ -22,7 +24,9 @@ import com.danvics.hearth.core.DavWant
  * system account. Every address book's contacts are raw contacts of the
  * one account; each remembers its resource (SOURCE_ID), the ETag it was
  * written from (SYNC1) and its address book (SYNC2). A contact made on
- * the device goes to the first address book one may write to.
+ * the device goes to the first address book one may write to; SYNC4
+ * keeps the UID it is given before it is first sent. SYNC3 is the mark
+ * of a change being sent ([SENDING]).
  *
  * The photo is a Data row this store marks (Data.SYNC1) when it writes
  * one: a marked row the provider still has at version 0 is the photo
@@ -47,38 +51,86 @@ class ContactsStore(private val provider: ContentProviderClient, private val acc
     override fun changes(col: DavCollection, cols: List<DavCollection>, sync: DavSyncInterface): List<DavLocalChange> {
         // New contacts (no address book yet) belong to the first writable one.
         val home = cols.firstOrNull { it.writable }?.href
+        // Every dirty row is marked as being sent and made clean before
+        // any is read: an edit from here on makes its row dirty again.
+        provider.update(
+            adapter(RawContacts.CONTENT_URI),
+            ContentValues().apply { put(RawContacts.DIRTY, 0); put(RawContacts.SYNC3, SENDING) },
+            "${RawContacts.ACCOUNT_TYPE} = ? AND ${RawContacts.ACCOUNT_NAME} = ? AND ${RawContacts.DIRTY} = 1 AND ${RawContacts.DELETED} = 0",
+            arrayOf(account.type, account.name),
+        )
         val rows = query(
             RawContacts.CONTENT_URI,
-            arrayOf(RawContacts._ID, RawContacts.SOURCE_ID, RawContacts.SYNC1, RawContacts.SYNC2, RawContacts.DELETED),
-            "(${RawContacts.DIRTY} = 1 OR ${RawContacts.DELETED} = 1)", null,
-        ) { c -> Changed(c.getLong(0), c.getString(1), c.getString(2), c.getString(3), c.getInt(4) == 1) }
+            arrayOf(RawContacts._ID, RawContacts.SOURCE_ID, RawContacts.SYNC1, RawContacts.SYNC2, RawContacts.DELETED, RawContacts.SYNC4),
+            "(${RawContacts.SYNC3} = ? OR ${RawContacts.DELETED} = 1)", arrayOf(SENDING),
+        ) { c -> Changed(c.getLong(0), c.getString(1), c.getString(2), c.getString(3), c.getInt(4) == 1, c.getString(5)) }
         return rows.filter { it.book == col.href || (it.book == null && col.href == home) }.map { r ->
             if (r.deleted) return@map DavLocalChange(r.id, r.href, r.etag, null)
             val base = r.href?.let { (sync.base(it, want) as? DavItem.Contact)?.contact }
             val contact = ContactRows.contactOf(dataRows(r.id), base, photo(r.id, base))
-            DavLocalChange(r.id, r.href, r.etag, DavItem.Contact(contact))
+            // A contact not yet on Hearth goes under the UID kept in its
+            // row, given once and before it is sent.
+            val named = if (r.href == null) contact.copy(uid = r.uid ?: newUid().also { keepUid(r.id, it) }) else contact
+            DavLocalChange(r.id, r.href, r.etag, DavItem.Contact(named))
         }
     }
 
-    override fun apply(col: DavCollection, outcome: DavOutcome) {
+    private fun keepUid(id: Long, uid: String) {
+        provider.update(
+            adapter(ContentUris.withAppendedId(RawContacts.CONTENT_URI, id)),
+            ContentValues().apply { put(RawContacts.SYNC4, uid) }, null, null,
+        )
+    }
+
+    /** Passes only while raw contact [id] has no edit Hearth has not got:
+     *  not dirty and not marked. First in a batch, it fails the whole
+     *  batch otherwise. */
+    private fun untouched(id: Long): ContentProviderOperation =
+        ContentProviderOperation.newAssertQuery(adapter(RawContacts.CONTENT_URI))
+            .withSelection(
+                "${RawContacts._ID} = ? AND ${RawContacts.DIRTY} = 0 AND ${RawContacts.SYNC3} IS NULL",
+                arrayOf(id.toString()),
+            ).withExpectedCount(1).build()
+
+    /** Applies [ops] to raw contact [id] only if it is [untouched], in
+     *  one transaction; whether it was. */
+    private fun applyIfUntouched(id: Long, ops: List<ContentProviderOperation>): Boolean = try {
+        provider.applyBatch(ArrayList(listOf(untouched(id)) + ops))
+        true
+    } catch (e: OperationApplicationException) {
+        false
+    }
+
+    override fun apply(col: DavCollection, outcome: DavOutcome): List<String> {
+        val keptBack = ArrayList<String>()
         val ops = ArrayList<ContentProviderOperation>()
         for (u in outcome.uploaded) {
+            // Hearth has what was sent: the mark goes. The dirty flag is
+            // left alone: set, it is an edit made since.
             ops += ContentProviderOperation.newUpdate(adapter(ContentUris.withAppendedId(RawContacts.CONTENT_URI, u.localId)))
                 .withValue(RawContacts.SOURCE_ID, u.href).withValue(RawContacts.SYNC1, u.etag).withValue(RawContacts.SYNC2, col.href)
-                .withValue(RawContacts.DIRTY, 0).build()
-            if (u.merged) (u.item as? DavItem.Contact)?.let { ops += rewrite(u.localId, it.contact, u.etag) }
+                .withValue(RawContacts.SYNC3, null).build()
         }
         for (id in outcome.deleted + outcome.dropped) {
             ops += ContentProviderOperation.newDelete(adapter(ContentUris.withAppendedId(RawContacts.CONTENT_URI, id))).build()
         }
         for (href in outcome.removed) {
+            // Removed on Hearth; a row with an edit of its own stays, and
+            // the next sync makes it on Hearth again.
             ops += ContentProviderOperation.newDelete(adapter(RawContacts.CONTENT_URI))
                 .withSelection(
-                    "${RawContacts.ACCOUNT_TYPE} = ? AND ${RawContacts.ACCOUNT_NAME} = ? AND ${RawContacts.SOURCE_ID} = ?",
+                    "${RawContacts.ACCOUNT_TYPE} = ? AND ${RawContacts.ACCOUNT_NAME} = ? AND ${RawContacts.SOURCE_ID} = ?" +
+                        " AND ${RawContacts.DIRTY} = 0 AND ${RawContacts.SYNC3} IS NULL",
                     arrayOf(account.type, account.name, href),
                 ).build()
         }
         apply(ops)
+        // An edit merged with Hearth's change: the row takes the merged
+        // contact unless it was edited again meanwhile.
+        for (u in outcome.uploaded) {
+            val merged = (u.item as? DavItem.Contact)?.contact?.takeIf { u.merged } ?: continue
+            if (!applyIfUntouched(u.localId, rewrite(u.localId, merged, u.etag))) keptBack += u.href
+        }
         // Changed on Hearth: a batch per contact (a new one's rows refer
         // back to its raw contact's insert).
         val known = query(RawContacts.CONTENT_URI, arrayOf(RawContacts._ID, RawContacts.SOURCE_ID), "${RawContacts.SOURCE_ID} IS NOT NULL", null) { c ->
@@ -89,9 +141,11 @@ class ContactsStore(private val provider: ContentProviderClient, private val acc
             val contact = (r.item as? DavItem.Contact)?.contact ?: continue
             val id = known[r.href]
             if (id != null) {
-                batch += ContentProviderOperation.newUpdate(adapter(ContentUris.withAppendedId(RawContacts.CONTENT_URI, id)))
-                    .withValue(RawContacts.SYNC1, r.etag).withValue(RawContacts.SYNC2, col.href).withValue(RawContacts.DIRTY, 0).build()
-                batch += rewrite(id, contact, r.etag)
+                // Hearth's version goes over the row only while the row
+                // has no edit of its own waiting.
+                val update = ContentProviderOperation.newUpdate(adapter(ContentUris.withAppendedId(RawContacts.CONTENT_URI, id)))
+                    .withValue(RawContacts.SYNC1, r.etag).withValue(RawContacts.SYNC2, col.href).build()
+                if (!applyIfUntouched(id, listOf(update) + rewrite(id, contact, r.etag))) keptBack += r.href
             } else {
                 val at = batch.size
                 batch += ContentProviderOperation.newInsert(adapter(RawContacts.CONTENT_URI))
@@ -107,6 +161,7 @@ class ContactsStore(private val provider: ContentProviderClient, private val acc
             }
         }
         apply(batch)
+        return keptBack
     }
 
     /** Replaces the rows of raw contact [id] with [c]'s. */
@@ -180,7 +235,7 @@ class ContactsStore(private val provider: ContentProviderClient, private val acc
         .build()
 
     /** A raw contact changed on the device. */
-    private data class Changed(val id: Long, val href: String?, val etag: String?, val book: String?, val deleted: Boolean)
+    private data class Changed(val id: Long, val href: String?, val etag: String?, val book: String?, val deleted: Boolean, val uid: String?)
 
     private companion object {
         /** Operations per batch before it is sent. */

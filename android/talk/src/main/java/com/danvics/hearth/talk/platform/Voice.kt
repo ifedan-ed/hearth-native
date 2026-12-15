@@ -33,6 +33,36 @@ class VoiceRecorder(private val context: Context) {
 
     /** The microphone's level now (0 to 255), for the recording's mark. */
     val current: StateFlow<Int> = level.asStateFlow()
+    private val recentLevels = MutableStateFlow<List<Int>>(emptyList())
+    /** The latest levels (0 to 255), for the locked panel's live waveform. */
+    val recent: StateFlow<List<Int>> = recentLevels.asStateFlow()
+    private val pausedFlow = MutableStateFlow(false)
+    /** Paused (the locked panel's pause): the clock and the levels stand. */
+    val paused: StateFlow<Boolean> = pausedFlow.asStateFlow()
+    /** Time spent paused, and when the pause began (0: not paused). */
+    private var pausedMs = 0L
+    private var pausedAt = 0L
+
+    /** The length recorded so far, pauses left out. */
+    fun elapsedMs(): Long {
+        if (recorder == null) return 0
+        val now = SystemClock.elapsedRealtime()
+        return now - started - pausedMs - (if (pausedAt > 0) now - pausedAt else 0)
+    }
+
+    /** Pauses or goes on (a locked recording). */
+    fun togglePause() {
+        val r = recorder ?: return
+        if (pausedFlow.value) {
+            r.resume()
+            pausedMs += SystemClock.elapsedRealtime() - pausedAt
+            pausedAt = 0
+        } else {
+            r.pause()
+            pausedAt = SystemClock.elapsedRealtime()
+        }
+        pausedFlow.value = !pausedFlow.value
+    }
 
     /** Starts recording (the microphone permission is granted). */
     fun start(scope: CoroutineScope) {
@@ -53,13 +83,20 @@ class VoiceRecorder(private val context: Context) {
         recorder = r
         file = out
         started = SystemClock.elapsedRealtime()
+        pausedMs = 0
+        pausedAt = 0
+        pausedFlow.value = false
+        recentLevels.value = emptyList()
         levels.clear()
         sampling = scope.launch {
             while (isActive) {
                 // maxAmplitude is 0..32767 since the last read.
-                val v = (r.maxAmplitude / 128).coerceIn(0, 255)
-                levels += v
-                level.value = v
+                if (!pausedFlow.value) {
+                    val v = (r.maxAmplitude / 128).coerceIn(0, 255)
+                    levels += v
+                    level.value = v
+                    recentLevels.value = (recentLevels.value + v).takeLast(40)
+                }
                 delay(100)
             }
         }
@@ -70,8 +107,9 @@ class VoiceRecorder(private val context: Context) {
         sampling?.cancel()
         val r = recorder ?: return null
         val f = file ?: return null
+        val length = elapsedMs()
         recorder = null
-        val length = SystemClock.elapsedRealtime() - started
+        pausedFlow.value = false
         val ok = runCatching { r.stop() }.isSuccess
         r.release()
         if (!ok || length < 500) {
@@ -101,7 +139,9 @@ class VoiceRecorder(private val context: Context) {
 
 /**
  * Plays one voice note at a time: starting another stops the one playing.
- * [playing] names the message's key and how far it is (0 to 1).
+ * [playing] names the message's key and how far it is (0 to 1). A note
+ * that plays to its end calls its [toggle]'s onEnd (the chat then plays
+ * the next of a run, VoiceRun); a pause or another note does not.
  */
 class VoicePlayer {
     private var player: MediaPlayer? = null
@@ -110,7 +150,7 @@ class VoicePlayer {
     val playing: StateFlow<Pair<String, Float>?> = state.asStateFlow()
 
     /** Plays [path] as message [key], or pauses it when it is the one playing. */
-    fun toggle(scope: CoroutineScope, key: String, path: String) {
+    fun toggle(scope: CoroutineScope, key: String, path: String, onEnd: () -> Unit = {}) {
         if (state.value?.first == key) {
             stop()
             return
@@ -119,7 +159,7 @@ class VoicePlayer {
         val p = MediaPlayer().apply {
             setDataSource(path)
             prepare()
-            setOnCompletionListener { stop() }
+            setOnCompletionListener { stop(); onEnd() }
             start()
         }
         player = p
@@ -137,5 +177,56 @@ class VoicePlayer {
         player?.let { runCatching { it.stop() }; it.release() }
         player = null
         state.value = null
+    }
+}
+
+/**
+ * Voice notes played one after another, as WhatsApp plays them: when a
+ * note ends, the next message below it plays if it is a voice note too
+ * (ChatModel.nextVoice: never past a message of another kind, whoever
+ * sent it), after a short tone. Each note is marked played as it starts,
+ * and the chat keeps the one playing in view. Pausing, or tapping another
+ * note, ends the run there (the tapped one starts a run of its own).
+ */
+class VoiceRun(
+    private val player: VoicePlayer,
+    private val scope: CoroutineScope,
+    private val open: suspend (com.danvics.hearth.talk.model.Message) -> String,
+    private val started: (com.danvics.hearth.talk.model.Message) -> Unit,
+    private val stopped: () -> Unit,
+    private val next: (com.danvics.hearth.talk.model.Message) -> com.danvics.hearth.talk.model.Message?,
+) {
+    /** A tap on a note's play: it plays (a run follows), or pauses. */
+    fun tap(m: com.danvics.hearth.talk.model.Message) {
+        if (player.playing.value?.first == m.key) {
+            player.stop()
+            stopped()
+            return
+        }
+        scope.launch { play(m) }
+    }
+
+    private suspend fun play(m: com.danvics.hearth.talk.model.Message) {
+        val path = runCatching { open(m) }.getOrNull() ?: return stopped()
+        started(m)
+        player.toggle(scope, m.key, path) {
+            val following = next(m)
+            if (following == null) {
+                stopped()
+            } else {
+                scope.launch {
+                    tone()
+                    play(following)
+                }
+            }
+        }
+    }
+
+    /** WhatsApp's short tone between two notes of a run. */
+    private suspend fun tone() {
+        val t = runCatching { android.media.ToneGenerator(android.media.AudioManager.STREAM_MUSIC, 50) }.getOrNull() ?: return
+        t.startTone(android.media.ToneGenerator.TONE_PROP_BEEP, 120)
+        delay(200)
+        t.release()
     }
 }

@@ -9,12 +9,21 @@
 //! "Weekend trip", with a few messages each. Ben answers every message
 //! sent to a room he is in ("Got it") and reads it, so ticks turn to Read.
 //!
+//! Standard rooms (Hearth's docs/plans/talk-standard.md) as Hearth keeps
+//! them: made as asked (`standard`; left out, a group is Standard), their
+//! messages unsealed (magic HRTC, generation 0), a sealed message refused
+//! in one and the other way. "@Copilot" in a Standard room is answered by
+//! the server: the Copilot types, then writes as sender 0.
+//!
 //! Controls for tests: `POST /standin/talk/ring` `{"room": n}` makes Ben
 //! call (answers `{"call", "key"}`); `POST /standin/talk/big` adds the
 //! room "Archive" with 10,000 messages (for the scroll budget);
 //! `POST /standin/talk/typing` `{"room": n}` makes Ben type;
 //! `POST /standin/talk/push` lists demo's push tokens and the call pushes
-//! sent to the VoIP ones.
+//! sent to the VoIP ones; `POST /standin/talk/bots` `{"room": n}` (or
+//! `{"name": "..."}`, the newest room of that name) writes
+//! into a Standard room what only the server writes: a webhook's message,
+//! a guest's, a poll with a vote, and the Copilot's refusal.
 //!
 //! The live stream (`GET /api/v1/events`) is written by hand on the raw
 //! connection (main.rs): events go out the moment they happen.
@@ -79,6 +88,54 @@ struct Room {
     favourite: HashSet<i64>,
     call: Option<Value>,
     attachments: HashMap<i64, Vec<u8>>,
+    /// A Standard room: messages unsealed, no generations.
+    standard: bool,
+    /// Pinned messages, the newest pin last: (seq, who pinned, when).
+    pins: Vec<(i64, i64, String)>,
+    /// Who muted the chat (Hearth keeps it per person).
+    muted: HashSet<i64>,
+    /// The picture's version (0: none), moved on by each new picture.
+    picture: i64,
+    /// The chat's owner (who may take people out).
+    owner: i64,
+}
+
+/// A Standard room's message starts with this (Hearth's plain.go).
+const PLAIN_MAGIC: &[u8; 4] = b"HRTC";
+
+/// A Standard room's message as Hearth's PlainMessage writes it: the
+/// sealed header's layout (generation and pgen 0) under the HRTC magic,
+/// then the payload's JSON. `sender` is signed: 0 the server, below 0 a
+/// guest.
+fn plain_message(k: u8, room: i64, sender: i64, reference: i64, client: [u8; 16], payload: &Value) -> Vec<u8> {
+    let head = talk::Head {
+        kind: k,
+        room: room as u64,
+        generation: 0,
+        sender: sender as u64,
+        sender_pgen: 0,
+        reference: reference as u64,
+        client,
+    };
+    let mut m = head.to_bytes().to_vec();
+    m[..4].copy_from_slice(PLAIN_MAGIC);
+    m.extend_from_slice(payload.to_string().as_bytes());
+    m
+}
+
+/// A Standard room's message read as Hearth's ParsePlain does: its header
+/// (kind, room, sender, reference, client) and payload, or None.
+fn plain_parse(m: &[u8]) -> Option<(u8, i64, i64, i64, [u8; 16], Value)> {
+    if m.len() <= talk::HEAD_LEN || &m[..4] != PLAIN_MAGIC || m[4] != 1 || m[5] == 0 || m[5] > kind::LAST {
+        return None;
+    }
+    let i64_at = |i: usize| i64::from_be_bytes(m[i..i + 8].try_into().expect("8"));
+    if m[14..18] != [0; 4] || m[26..30] != [0; 4] {
+        return None;
+    }
+    let payload: Value = serde_json::from_slice(&m[talk::HEAD_LEN..]).ok()?;
+    (payload["v"] == 1).then_some(())?;
+    Some((m[5], i64_at(6), i64_at(18), i64_at(30), m[38..54].try_into().ok()?, payload))
 }
 
 /// Talk's state.
@@ -96,6 +153,22 @@ pub(crate) struct Talk {
     /// sent to the VoIP ones (`POST /standin/talk/push`).
     push_tokens: Vec<(String, String)>,
     pushes: Vec<Value>,
+    /// Messages to send later, as Hearth's talk_scheduled keeps them.
+    scheduled: Vec<Sched>,
+    next_scheduled: i64,
+}
+
+/// A message to send later: the sealed bytes as the device sealed them,
+/// the time, and whether the room's keys moved on since (stale).
+struct Sched {
+    id: i64,
+    user: i64,
+    room: i64,
+    at: String,
+    body: Vec<u8>,
+    reference: i64,
+    generation: u32,
+    stale: bool,
 }
 
 /// The seeded history's times: fixed, a minute apart from 2026-12-01
@@ -107,7 +180,7 @@ fn now_text(n: i64) -> String {
 /// What happens during a test (a send, Ben's answer, a call) is stamped
 /// with the real time, `later` seconds from now: answers come after what
 /// they answer, in time order and under the right day.
-fn real_text(later: i64) -> String {
+pub(crate) fn real_text(later: i64) -> String {
     let now =
         std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
     time_text(now + later)
@@ -184,6 +257,8 @@ impl Talk {
             streams: Vec::new(),
             push_tokens: Vec::new(),
             pushes: Vec::new(),
+            scheduled: Vec::new(),
+            next_scheduled: 1,
         };
         let direct = t.add_room("direct", "", vec![DEMO, BEN], BEN);
         t.say(direct, BEN, kind::MESSAGE, 0, json!({"v": 1, "text": "Hi! Are you coming on Saturday?"}));
@@ -232,6 +307,11 @@ impl Talk {
             favourite: HashSet::new(),
             call: None,
             attachments: HashMap::new(),
+            standard: false,
+            pins: Vec::new(),
+            muted: HashSet::new(),
+            picture: 0,
+            owner: creator,
         });
         let g = self.person_mut(creator).ring.new_generation(id as u64, 1).expect("generation");
         let mut wraps = HashMap::new();
@@ -257,19 +337,59 @@ impl Talk {
         self.say_at(room, who, k, reference, payload, at)
     }
 
-    /// [`Talk::say`] at a given time.
+    /// [`Talk::say`] at a given time: sealed in an Encrypted room,
+    /// unsealed in a Standard one (`who` 0: the server, below 0: a guest).
     fn say_at(&mut self, room: i64, who: i64, k: u8, reference: i64, payload: Value, at: String) -> Msg {
-        let generation = self.room(room).expect("room").generation;
+        let r = self.room(room).expect("room");
+        let (generation, standard) = (r.generation, r.standard);
         let client = random::<16>();
-        let body = self
-            .person(who)
-            .ring
-            .seal(k, room as u64, generation, reference as u64, client, payload.to_string().as_bytes())
-            .expect("seal");
+        let body = if standard {
+            plain_message(k, room, who, reference, client, &payload)
+        } else {
+            self.person(who)
+                .ring
+                .seal(k, room as u64, generation, reference as u64, client, payload.to_string().as_bytes())
+                .expect("seal")
+        };
         let r = self.room(room).expect("room");
         let m = Msg { seq: r.messages.len() as i64 + 1, sender: who, kind: k, reference, generation, at, body, client };
         r.messages.push(m.clone());
         m
+    }
+
+    /// A root's replies not deleted.
+    fn replies(r: &Room, root: i64) -> i64 {
+        let deleted = |seq: i64| r.messages.iter().any(|d| d.kind == kind::DELETE && d.reference == seq);
+        r.messages.iter().filter(|m| m.kind == kind::MESSAGE && m.reference == root && !deleted(m.seq)).count() as i64
+    }
+
+    /// A send's event: a reply carries its thread's count and who is in
+    /// it, a deletion takes the message's pin (and says so).
+    fn publish_sent(&mut self, room: i64, m: &Msg, signer: Value) {
+        let r = self.rooms.iter().find(|r| r.id == room).expect("room");
+        let members = r.members.clone();
+        let mut ev = json!({"t": "message", "room": room, "message": Self::message_json(room, m), "signer": signer});
+        if m.kind == kind::MESSAGE && m.reference > 0 {
+            ev["replies"] = json!(Self::replies(r, m.reference));
+            ev["following"] = json!(members);
+        }
+        let mut unpinned = false;
+        if m.kind == kind::DELETE {
+            if let Some(reply) =
+                r.messages.iter().find(|x| x.seq == m.reference && x.kind == kind::MESSAGE && x.reference > 0)
+            {
+                ev["root"] = json!(reply.reference);
+                ev["replies"] = json!(Self::replies(r, reply.reference));
+            }
+            let r = self.room(room).expect("room");
+            let before = r.pins.len();
+            r.pins.retain(|(s, ..)| *s != m.reference);
+            unpinned = r.pins.len() != before;
+        }
+        self.publish(&members, ev);
+        if unpinned {
+            self.publish(&members, json!({"t": "pins", "room": room}));
+        }
     }
 
     fn message_json(room: i64, m: &Msg) -> Value {
@@ -319,6 +439,13 @@ impl Talk {
         self.streams.push((user, tx));
     }
 
+    /// Ends every open event stream (the network went: main.rs).
+    pub(crate) fn end_streams(&mut self) {
+        for (_, tx) in self.streams.drain(..) {
+            let _ = tx.send(crate::END_STREAM.into());
+        }
+    }
+
     fn room_view(&self, r: &Room, user: i64) -> Value {
         let lines: Vec<&Msg> = r.messages.iter().filter(|m| m.kind == kind::MESSAGE && m.reference == 0).collect();
         let read = r.reads.get(&user).copied().unwrap_or(0);
@@ -334,8 +461,11 @@ impl Talk {
             "peer": peer.map(|p| { let q = self.person(p); json!({"user": p, "username": q.username, "displayName": q.name,
                 "presence": {"user": p, "state": "online"}}) }),
             "peerRead": peer.map(|p| r.reads.get(&p).copied().unwrap_or(0)),
-            "picture": 0, "open": {}, "call": r.call, "role": "member", "copilot": false,
-            "scheduled": 0, "scheduledStale": 0, "threadUnread": 0, "waiting": false,
+            "picture": r.picture, "open": {}, "call": r.call, "role": if r.owner == user { "owner" } else { "member" },
+            "copilot": r.standard, "standard": r.standard, "muted": r.muted.contains(&user),
+            "scheduled": self.scheduled.iter().filter(|s| s.user == user && s.room == r.id).count(),
+            "scheduledStale": self.scheduled.iter().filter(|s| s.user == user && s.room == r.id && s.stale).count(),
+            "threadUnread": 0, "waiting": false,
         })
     }
 
@@ -405,19 +535,29 @@ impl Talk {
                 let members: Vec<i64> =
                     body["members"].as_array().into_iter().flatten().filter_map(Value::as_i64).collect();
                 let k = if body["kind"] == "direct" { "direct" } else { "group" };
-                if k == "direct"
-                    && let Some(r) = self
-                        .rooms
-                        .iter()
-                        .find(|r| r.kind == "direct" && r.members.contains(&user) && r.members.contains(&members[0]))
-                {
-                    return ok(json!({"id": r.id}));
+                // Hearth keeps two direct chats a pair, one of each kind
+                // (its talk-direct-kinds): a kind asked for opens that
+                // kind's chat, made if missing; no kind, the one there is,
+                // Standard first.
+                if k == "direct" {
+                    let pair =
+                        |r: &&Room| r.kind == "direct" && r.members.contains(&user) && r.members.contains(&members[0]);
+                    let found = match body["standard"].as_bool() {
+                        Some(want) => self.rooms.iter().filter(pair).find(|r| r.standard == want),
+                        None => self.rooms.iter().filter(pair).max_by_key(|r| r.standard),
+                    };
+                    if let Some(r) = found {
+                        return ok(json!({"id": r.id}));
+                    }
                 }
                 let id = self.next_room;
                 self.next_room += 1;
                 let mut all = vec![user];
                 all.extend(members.iter().copied().filter(|m| *m != user));
                 let name = body["name"].as_str().unwrap_or("").to_string();
+                // Hearth's StandardByDefault: a group is Standard unless
+                // the maker chose; a direct chat Encrypted.
+                let standard = body["standard"].as_bool().unwrap_or(k == "group");
                 self.rooms.push(Room {
                     id,
                     kind: k,
@@ -431,6 +571,11 @@ impl Talk {
                     favourite: HashSet::new(),
                     call: None,
                     attachments: HashMap::new(),
+                    standard,
+                    pins: Vec::new(),
+                    muted: HashSet::new(),
+                    picture: 0,
+                    owner: user,
                 });
                 self.publish(&all, json!({"t": "room", "room": id}));
                 ok(json!({"id": id}))
@@ -443,11 +588,13 @@ impl Talk {
                     .iter()
                     .map(|u| {
                         let p = self.person(*u);
-                        json!({"user": u, "username": p.username, "displayName": p.name, "role": "member",
+                        json!({"user": u, "username": p.username, "displayName": p.name, "role": if *u == r.owner { "owner" } else { "member" },
                                "pending": false, "guest": false, "readSeq": r.reads.get(u).copied().unwrap_or(0)})
                     })
                     .collect();
-                ok(json!({"members": members}))
+                // No guests: the stand-in invites none (a guest's lines come
+                // from /standin/talk/bots, as the server writes them).
+                ok(json!({"members": members, "guests": []}))
             }
             (Method::Get, ["rooms", room, "messages"]) => {
                 let room: i64 = room.parse().ok()?;
@@ -463,12 +610,249 @@ impl Talk {
                 } else {
                     page.into_iter().rev().take(limit).collect()
                 };
-                let messages: Vec<Value> = page.iter().map(|m| Self::message_json(room, m)).collect();
-                let senders: HashSet<i64> = page.iter().map(|m| m.sender).collect();
+                // Replies are the thread's (Hearth's pages leave them out);
+                // each root carries its thread's count.
+                let messages: Vec<Value> = page
+                    .iter()
+                    .filter(|m| m.kind != kind::MESSAGE || m.reference == 0)
+                    .map(|m| {
+                        let mut v = Self::message_json(room, m);
+                        let replies = Self::replies(r, m.seq);
+                        if m.kind == kind::MESSAGE && replies > 0 {
+                            v["thread"] = json!({"replies": replies, "lastAt": m.at, "unread": 0});
+                        }
+                        v
+                    })
+                    .collect();
+                // Only members sign; the server (0) and guests (below 0) do not.
+                let senders: HashSet<i64> = page.iter().map(|m| m.sender).filter(|s| *s > 0).collect();
                 let signers: Vec<Value> = senders.iter().map(|s| self.signer(*s)).collect();
                 ok(json!({"messages": messages, "more": more, "signers": signers}))
             }
             (Method::Post, ["rooms", room, "messages"]) => self.send(user, room.parse().ok()?, &body),
+            (Method::Post, ["rooms", room, "scheduled"]) => self.schedule(user, room.parse().ok()?, None, &body),
+            (Method::Put, ["rooms", room, "scheduled", id]) => {
+                self.schedule(user, room.parse().ok()?, Some(id.parse().ok()?), &body)
+            }
+            (Method::Get, ["rooms", room, "scheduled"]) => {
+                let room: i64 = room.parse().ok()?;
+                let mut mine: Vec<&Sched> =
+                    self.scheduled.iter().filter(|s| s.user == user && s.room == room).collect();
+                mine.sort_by(|a, b| a.at.cmp(&b.at));
+                let list: Vec<Value> = mine.iter().map(|s| Self::sched_json(s)).collect();
+                ok(json!({"scheduled": list, "signers": [self.signer(user)]}))
+            }
+            (Method::Post, ["rooms", room, "scheduled", id, "send"]) => {
+                let (room, id): (i64, i64) = (room.parse().ok()?, id.parse().ok()?);
+                let i = self.scheduled.iter().position(|s| s.id == id && s.user == user && s.room == room)?;
+                if self.scheduled[i].stale {
+                    return Some((
+                        409,
+                        json!({"status": 409, "code": "talk_stale_keys", "message": "The keys moved on"}),
+                        None,
+                    ));
+                }
+                let s = self.scheduled.remove(i);
+                self.publish(&[user], json!({"t": "scheduled", "room": room}));
+                self.send(user, room, &json!({"body": B64.encode(&s.body)}))
+            }
+            (Method::Delete, ["rooms", room, "scheduled", id]) => {
+                let (room, id): (i64, i64) = (room.parse().ok()?, id.parse().ok()?);
+                let before = self.scheduled.len();
+                self.scheduled.retain(|s| !(s.id == id && s.user == user && s.room == room));
+                if self.scheduled.len() == before {
+                    return None;
+                }
+                self.publish(&[user], json!({"t": "scheduled", "room": room}));
+                Some((204, Value::Null, None))
+            }
+            (Method::Put, ["rooms", room, "mute"]) => {
+                let r = self.room(room.parse().ok()?)?;
+                if body["on"].as_bool().unwrap_or(false) {
+                    r.muted.insert(user);
+                } else {
+                    r.muted.remove(&user);
+                }
+                let id = r.id;
+                self.publish(&[user], json!({"t": "room", "room": id}));
+                Some((204, Value::Null, None))
+            }
+            (Method::Put, ["rooms", room, "about"]) => {
+                let r = self.room(room.parse().ok()?)?;
+                r.name = body["name"].as_str().unwrap_or("").to_string();
+                let (id, members) = (r.id, r.members.clone());
+                self.publish(&members, json!({"t": "room", "room": id}));
+                Some((204, Value::Null, None))
+            }
+            (Method::Post, ["rooms", room, "members"]) => {
+                let r = self.room(room.parse().ok()?)?;
+                if r.kind != "group" {
+                    return Some((
+                        403,
+                        json!({"status": 403, "code": "talk_not_allowed", "message": "Only a group"}),
+                        None,
+                    ));
+                }
+                for j in body["joiners"].as_array().cloned().unwrap_or_default() {
+                    let u = j["user"].as_i64().unwrap_or(0);
+                    if u > 0 && !r.members.contains(&u) {
+                        r.members.push(u);
+                    }
+                }
+                let (id, members) = (r.id, r.members.clone());
+                self.publish(&members, json!({"t": "room", "room": id}));
+                Some((204, Value::Null, None))
+            }
+            (Method::Put, ["rooms", room, "picture"]) => {
+                let r = self.room(room.parse().ok()?)?;
+                r.picture += 1;
+                let (id, members) = (r.id, r.members.clone());
+                self.publish(&members, json!({"t": "room", "room": id}));
+                Some((204, Value::Null, None))
+            }
+            (Method::Delete, ["rooms", room, "picture"]) => {
+                let r = self.room(room.parse().ok()?)?;
+                r.picture = 0;
+                let (id, members) = (r.id, r.members.clone());
+                self.publish(&members, json!({"t": "room", "room": id}));
+                Some((204, Value::Null, None))
+            }
+            // A chat's media: its messages with a file of that kind (the
+            // stand-in reads its own unsealed or sealed payloads as Ben).
+            (Method::Get, ["rooms", room, "media"]) => {
+                let room: i64 = room.parse().ok()?;
+                let want = q("kind").unwrap_or_else(|| "media".into());
+                let r = self.rooms.iter().find(|r| r.id == room)?;
+                let ben = self.person(BEN);
+                let page: Vec<&Msg> = r
+                    .messages
+                    .iter()
+                    .rev()
+                    .filter(|m| m.kind == kind::MESSAGE)
+                    .filter(|m| {
+                        let p = plain_parse(&m.body).map(|(.., p)| p).or_else(|| {
+                            ben.ring.open(&m.body).ok().and_then(|(_, p)| serde_json::from_slice::<Value>(&p).ok())
+                        });
+                        // As Hearth files them: a picture (pic, or a file of
+                        // an image or video type), a voice message, any
+                        // other file.
+                        let Some(p) = p else { return false };
+                        let mime = p["file"]["mime"].as_str().unwrap_or("");
+                        let visual = mime.starts_with("image/") || mime.starts_with("video/");
+                        match want.as_str() {
+                            "media" => !p["pic"].is_null() || visual,
+                            "voice" => !p["voice"].is_null(),
+                            _ => !p["file"].is_null() && !visual,
+                        }
+                    })
+                    .collect();
+                let senders: HashSet<i64> = page.iter().map(|m| m.sender).filter(|s| *s > 0).collect();
+                let signers: Vec<Value> = senders.iter().map(|s| self.signer(*s)).collect();
+                let messages: Vec<Value> = page.iter().map(|m| Self::message_json(room, m)).collect();
+                ok(json!({"messages": messages, "signers": signers, "more": false}))
+            }
+            // The Copilot's draft of a reply, streamed as Hearth's turn events.
+            (Method::Post, ["rooms", _room, "copilot", "draft"]) => {
+                let events = "event: turn\ndata: {\"type\":\"text\",\"text\":\"Sounds good, \"}\n\n\
+                              event: turn\ndata: {\"type\":\"text\",\"text\":\"see you then.\"}\n\n\
+                              event: turn\ndata: {\"type\":\"done\"}\n\n";
+                Some((200, Value::Null, Some(events.as_bytes().to_vec())))
+            }
+            (Method::Get, ["rooms", room, "pins"]) => {
+                let room: i64 = room.parse().ok()?;
+                let r = self.rooms.iter().find(|r| r.id == room)?;
+                let deleted = |seq: i64| r.messages.iter().any(|m| m.kind == kind::DELETE && m.reference == seq);
+                let pins: Vec<(Value, i64)> = r
+                    .pins
+                    .iter()
+                    .rev()
+                    .filter(|(seq, ..)| !deleted(*seq))
+                    .filter_map(|(seq, by, at)| {
+                        let m = r.messages.iter().find(|m| m.seq == *seq)?;
+                        Some((
+                            json!({"seq": seq, "by": by, "at": at, "message": Self::message_json(room, m)}),
+                            m.sender,
+                        ))
+                    })
+                    .collect();
+                let senders: HashSet<i64> = pins.iter().map(|(_, s)| *s).filter(|s| *s > 0).collect();
+                let signers: Vec<Value> = senders.iter().map(|s| self.signer(*s)).collect();
+                ok(json!({"pins": pins.into_iter().map(|(v, _)| v).collect::<Vec<_>>(), "signers": signers}))
+            }
+            (Method::Put, ["rooms", room, "pins", seq]) => {
+                let (room, seq): (i64, i64) = (room.parse().ok()?, seq.parse().ok()?);
+                let r = self.room(room)?;
+                if !r.messages.iter().any(|m| m.seq == seq && m.kind == kind::MESSAGE) {
+                    return Some((
+                        404,
+                        json!({"status": 404, "code": "talk_no_message", "message": "That message is not there"}),
+                        None,
+                    ));
+                }
+                if !r.pins.iter().any(|(s, ..)| *s == seq) {
+                    r.pins.push((seq, user, real_text(0)));
+                }
+                let members = r.members.clone();
+                self.publish(&members, json!({"t": "pins", "room": room}));
+                Some((204, Value::Null, None))
+            }
+            (Method::Delete, ["rooms", room, "pins", seq]) => {
+                let (room, seq): (i64, i64) = (room.parse().ok()?, seq.parse().ok()?);
+                let r = self.room(room)?;
+                r.pins.retain(|(s, ..)| *s != seq);
+                let members = r.members.clone();
+                self.publish(&members, json!({"t": "pins", "room": room}));
+                Some((204, Value::Null, None))
+            }
+            (Method::Get, ["rooms", room, "threads", root]) => {
+                let (room, root): (i64, i64) = (room.parse().ok()?, root.parse().ok()?);
+                let r = self.rooms.iter().find(|r| r.id == room)?;
+                let replies: HashSet<i64> = r
+                    .messages
+                    .iter()
+                    .filter(|m| m.kind == kind::MESSAGE && m.reference == root)
+                    .map(|m| m.seq)
+                    .collect();
+                let page: Vec<&Msg> = r
+                    .messages
+                    .iter()
+                    .filter(|m| m.seq == root || replies.contains(&m.seq) || replies.contains(&m.reference))
+                    .collect();
+                let senders: HashSet<i64> = page.iter().map(|m| m.sender).filter(|s| *s > 0).collect();
+                let signers: Vec<Value> = senders.iter().map(|s| self.signer(*s)).collect();
+                let messages: Vec<Value> = page.iter().map(|m| Self::message_json(room, m)).collect();
+                ok(json!({"messages": messages, "signers": signers, "more": false,
+                          "replies": Self::replies(r, root), "unread": 0, "in": true}))
+            }
+            (Method::Put, ["rooms", _room, "threads", _root, "read"]) => Some((204, Value::Null, None)),
+            (Method::Delete, ["rooms", room, "members", who]) => {
+                let (room, who): (i64, i64) = (room.parse().ok()?, who.parse().ok()?);
+                let r = self.room(room)?;
+                if r.kind != "group" || (who != user && r.owner != user) {
+                    return Some((
+                        403,
+                        json!({"status": 403, "code": "talk_not_allowed", "message": "Only the chat's owner can do that"}),
+                        None,
+                    ));
+                }
+                r.members.retain(|m| *m != who);
+                // The keys move on: a message kept to send later in the
+                // old ones waits to be sealed again; a leaver's goes.
+                for s in self.scheduled.iter_mut().filter(|s| s.room == room) {
+                    s.stale = true;
+                }
+                self.scheduled.retain(|s| s.room != room || s.user != who);
+                let r = self.room(room)?;
+                let mut told = r.members.clone();
+                told.push(who);
+                self.rooms.retain(|r| r.id != room || !r.members.is_empty());
+                if let Some(r) = self.rooms.iter_mut().find(|r| r.id == room) {
+                    r.rotate = true;
+                }
+                // The one who left is no member: their list leaves it out.
+                self.publish(&told, json!({"t": "room", "room": room}));
+                Some((204, Value::Null, None))
+            }
             (Method::Put, ["rooms", room, "read"]) => {
                 let room: i64 = room.parse().ok()?;
                 let seq = body["seq"].as_i64().unwrap_or(0);
@@ -500,6 +884,38 @@ impl Talk {
                 self.next_attachment += 1;
                 self.room(room.parse().ok()?)?.attachments.insert(id, raw.to_vec());
                 ok(json!({"id": id}))
+            }
+            // A pack's sticker (Hearth keeps a pack's pictures once for
+            // everybody): any id answers the same small picture.
+            (Method::Get, ["sticker-sets", "stickers", id]) => {
+                let _: i64 = id.parse().ok()?;
+                Some((200, Value::Null, Some(crate::png::picture(256, 256, [250, 200, 40], [240, 90, 60]))))
+            }
+            // Its small still for the picker.
+            (Method::Get, ["sticker-sets", "stickers", id, "thumb"]) => {
+                let _: i64 = id.parse().ok()?;
+                Some((200, Value::Null, Some(crate::png::picture(96, 96, [250, 200, 40], [240, 90, 60]))))
+            }
+            // The person's packs from Telegram: one, ready, of two
+            // stickers (the first animated, as Ben's pack sticker).
+            (Method::Get, ["sticker-sets"]) => ok(json!({
+                "canImport": false,
+                "sets": [{"id": 12, "name": "standin_pack", "title": "Stand-in pack", "state": "ready", "total": 2,
+                          "stickers": [{"id": 302, "emoji": "\u{1F7E6}", "w": 256, "h": 256, "animated": true},
+                                       {"id": 303, "emoji": "\u{2764}\u{FE0F}", "w": 256, "h": 256}]}],
+                "hidden": []
+            })),
+            // The picker's offer: GIFs off (the stand-in has no GIPHY key)
+            // and one pack an admin uploaded.
+            (Method::Get, ["media"]) => ok(json!({
+                "gifs": false, "canGifs": false,
+                "packs": [{"id": 5, "name": "Admin pack",
+                           "stickers": [{"id": 9, "name": "Wave", "mime": "image/png", "width": 128, "height": 128}]}]
+            })),
+            // An admin's pack's sticker, sealed into the chat by the sender.
+            (Method::Get, ["stickers", id]) => {
+                let _: i64 = id.parse().ok()?;
+                Some((200, Value::Null, Some(crate::png::picture(128, 128, [60, 160, 240], [250, 250, 250]))))
             }
             (Method::Get, ["rooms", room, "attachments", id]) => {
                 let bytes = self.room(room.parse().ok()?)?.attachments.get(&id.parse().ok()?)?.clone();
@@ -538,6 +954,42 @@ impl Talk {
                 self.publish(&members, json!({"t": "call", "room": room, "call": c, "declined": user}));
                 Some((204, Value::Null, None))
             }
+            // Hang up: in a direct chat the call is over for both (unless
+            // only the page went, which the apps never say).
+            (Method::Post, ["rooms", room, "calls", call, "leave"]) => {
+                let room: i64 = room.parse().ok()?;
+                let call: i64 = call.parse().ok()?;
+                let r = self.room(room)?;
+                let c = r.call.as_ref().filter(|c| c["id"] == call)?.clone();
+                if r.kind != "direct" {
+                    return ok(c);
+                }
+                let mut c = r.call.take()?;
+                c["endedAt"] = json!(real_text(0));
+                let members = r.members.clone();
+                self.publish(&members, json!({"t": "call", "room": room, "call": c}));
+                ok(c)
+            }
+            // End for everyone: the call's starter, or either person in a
+            // direct chat (the stand-in has no owners); anyone else 403.
+            (Method::Post, ["rooms", room, "calls", call, "end"]) => {
+                let room: i64 = room.parse().ok()?;
+                let call: i64 = call.parse().ok()?;
+                let r = self.room(room)?;
+                let c = r.call.as_ref().filter(|c| c["id"] == call)?;
+                if r.kind != "direct" && c["startedBy"] != user {
+                    return Some((
+                        403,
+                        json!({"status": 403, "code": "talk_not_host", "message": "Only the call's host can do that"}),
+                        None,
+                    ));
+                }
+                let mut c = r.call.take()?;
+                c["endedAt"] = json!(real_text(0));
+                let members = r.members.clone();
+                self.publish(&members, json!({"t": "call", "room": room, "call": c}));
+                ok(c)
+            }
             _ => None,
         }
     }
@@ -558,9 +1010,13 @@ impl Talk {
     /// stored once per client id, everyone told; Ben answers.
     fn send(&mut self, user: i64, room: i64, body: &Value) -> Option<(u16, Value, Option<Vec<u8>>)> {
         let bytes = B64.decode(body["body"].as_str().unwrap_or("")).ok()?;
-        let (head, _, _) = talk::parse_message(&bytes).ok()?;
+        if self.room(room)?.standard {
+            return self.send_plain(user, room, bytes);
+        }
+        let bad = |m: &str| Some((422, json!({"status": 422, "code": "talk_bad_message", "message": m}), None));
+        let Ok((head, _, _)) = talk::parse_message(&bytes) else { return bad("Not a sealed message") };
         if head.sender != user as u64 || head.room != room as u64 {
-            return Some((422, json!({"status": 422, "code": "talk_bad_message", "message": "Not yours"}), None));
+            return bad("Not yours");
         }
         if let Some(g) = body.get("generation").filter(|g| g.is_object()) {
             self.take_generation(user, room, g)?;
@@ -589,14 +1045,80 @@ impl Talk {
         r.messages.push(m.clone());
         let members = r.members.clone();
         let signer = self.signer(user);
-        self.publish(
-            &members,
-            json!({"t": "message", "room": room, "message": Self::message_json(room, &m), "signer": signer}),
-        );
-        if m.kind == kind::MESSAGE && members.contains(&BEN) && user != BEN {
+        self.publish_sent(room, &m, signer);
+        // Ben answers in the chat, never in a thread.
+        if m.kind == kind::MESSAGE && m.reference == 0 && members.contains(&BEN) && user != BEN {
             self.ben_answers(room, &m);
         }
         ok_sent(&m, false)
+    }
+
+    /// talk-send in a Standard room: an unsealed message of the sender's
+    /// own, with none of the fields only the server writes; stored once
+    /// per client id, everyone told; Ben answers, and so does the Copilot
+    /// when asked.
+    fn send_plain(&mut self, user: i64, room: i64, bytes: Vec<u8>) -> Option<(u16, Value, Option<Vec<u8>>)> {
+        let bad = |m: &str| Some((422, json!({"status": 422, "code": "talk_bad_message", "message": m}), None));
+        let Some((k, r_id, sender, reference, client, payload)) = plain_parse(&bytes) else {
+            return bad("Not a Standard room's message");
+        };
+        if sender != user || r_id != room {
+            return bad("Not yours");
+        }
+        if ["bot", "botName", "from", "guest"].iter().any(|f| payload.get(f).is_some()) {
+            return bad("Only Hearth writes that");
+        }
+        let r = self.room(room)?;
+        if let Some(m) = r.messages.iter().find(|m| m.sender == user && m.client == client) {
+            return ok_sent(m, true);
+        }
+        let m = Msg {
+            seq: r.messages.len() as i64 + 1,
+            sender: user,
+            kind: k,
+            reference,
+            generation: 0,
+            at: real_text(0),
+            body: bytes,
+            client,
+        };
+        r.messages.push(m.clone());
+        let members = r.members.clone();
+        let signer = self.signer(user);
+        self.publish_sent(room, &m, signer);
+        if m.kind == kind::MESSAGE {
+            let text = payload["text"].as_str().unwrap_or("").to_string();
+            if m.reference == 0 && members.contains(&BEN) && user != BEN {
+                self.ben_answers(room, &m);
+            }
+            if text.to_lowercase().contains("@copilot") {
+                self.copilot_answers(room, m.seq);
+            }
+        }
+        ok_sent(&m, false)
+    }
+
+    /// The Copilot answers a question in a Standard room as Hearth's
+    /// talk.copilot job does: the members see it typing, then its answer
+    /// (sender 0, `bot` "copilot", named "Copilot", `for` the question).
+    fn copilot_answers(&mut self, room: i64, question: i64) {
+        let members = self.room(room).expect("room").members.clone();
+        self.publish(&members, json!({"t": "typing", "room": room, "bot": "copilot"}));
+        let answer = json!({"v": 1, "text": "The train leaves at 9:40.", "bot": "copilot", "botName": "Copilot", "for": question});
+        self.server_says(room, kind::MESSAGE, 0, answer, 2);
+    }
+
+    /// Writes a message as the server (sender 0) or a guest (below 0) and
+    /// tells everyone; neither has a signing key.
+    fn server_says(&mut self, room: i64, k: u8, reference: i64, payload: Value, later: i64) -> Msg {
+        self.server_says_as(room, 0, k, reference, payload, later)
+    }
+
+    fn server_says_as(&mut self, room: i64, who: i64, k: u8, reference: i64, payload: Value, later: i64) -> Msg {
+        let m = self.say_at(room, who, k, reference, payload, real_text(later));
+        let members = self.room(room).expect("room").members.clone();
+        self.publish(&members, json!({"t": "message", "room": room, "message": Self::message_json(room, &m)}));
+        m
     }
 
     /// A new generation sent with a message: kept, and Ben (and Cara) open
@@ -633,13 +1155,28 @@ impl Talk {
 
     /// Ben reads the message and answers it.
     fn ben_answers(&mut self, room: i64, m: &Msg) {
-        let text = self
-            .person(BEN)
-            .ring
-            .open(&m.body)
-            .ok()
-            .and_then(|(_, p)| serde_json::from_slice::<Value>(&p).ok())
-            .and_then(|p| p["text"].as_str().map(str::to_string))
+        let payload = match plain_parse(&m.body) {
+            Some((.., p)) => Some(p),
+            None => {
+                self.person(BEN).ring.open(&m.body).ok().and_then(|(_, p)| serde_json::from_slice::<Value>(&p).ok())
+            }
+        };
+        // What Ben read: the words, else what a sticker or GIF names (so a
+        // test sees the payload reached him as the web would send it).
+        let text = payload
+            .map(|p| {
+                if let Some(t) = p["text"].as_str() {
+                    t.to_string()
+                } else if let Some(id) = p["sticker"]["id"].as_i64() {
+                    format!("sticker {id} of pack {}", p["sticker"]["set"])
+                } else if p["sticker"] == json!(true) && !p["pic"]["key"].as_str().unwrap_or("").is_empty() {
+                    format!("sealed sticker {}", p["pic"]["name"].as_str().unwrap_or(""))
+                } else if let Some(id) = p["gif"]["id"].as_str() {
+                    format!("GIF {id}")
+                } else {
+                    String::new()
+                }
+            })
             .unwrap_or_default();
         let r = self.room(room).expect("room");
         r.reads.insert(BEN, m.seq);
@@ -677,6 +1214,79 @@ impl Talk {
                 Some((200, json!({"call": c["id"], "key": B64.encode(key)})))
             }
             "/standin/talk/push" => Some((200, self.push_log())),
+            "/standin/talk/bots" => {
+                // By id, or by name for a UI test that made the room.
+                let room = body["room"].as_i64().unwrap_or_else(|| {
+                    self.rooms.iter().rev().find(|r| body["name"] == r.name.as_str()).map(|r| r.id).unwrap_or(0)
+                });
+                if !self.room(room)?.standard {
+                    return Some((
+                        422,
+                        json!({"status": 422, "code": "talk_not_standard", "message": "Not a Standard room"}),
+                    ));
+                }
+                self.server_says(
+                    room,
+                    kind::MESSAGE,
+                    0,
+                    json!({"v": 1, "text": "Build 412 passed", "bot": "webhook", "botName": "CI"}),
+                    0,
+                );
+                self.server_says_as(
+                    room,
+                    -7,
+                    kind::MESSAGE,
+                    0,
+                    json!({"v": 1, "text": "Hello from the front desk", "from": "Ada", "guest": true}),
+                    1,
+                );
+                let poll = self.server_says(
+                    room,
+                    kind::MESSAGE,
+                    0,
+                    json!({"v": 1, "bot": "command", "botName": "Poll", "poll": {"question": "Lunch on Friday?", "options": ["Pizza", "Salad", "Soup"]}}),
+                    2,
+                );
+                // Ben votes for the first option, as Hearth's poll counts
+                // votes: reactions with the options' keycaps.
+                let vote = self.say_at(
+                    room,
+                    BEN,
+                    kind::REACTION,
+                    poll.seq,
+                    json!({"v": 1, "emoji": "1\u{FE0F}\u{20E3}", "on": true}),
+                    real_text(3),
+                );
+                let members = self.room(room)?.members.clone();
+                let signer = self.signer(BEN);
+                self.publish(
+                    &members,
+                    json!({"t": "message", "room": room, "message": Self::message_json(room, &vote), "signer": signer}),
+                );
+                self.server_says(room, kind::MESSAGE, 0, json!({"v": 1, "text": "Copilot is not available right now.", "bot": "copilot", "botName": "Copilot", "failed": true}), 4);
+                Some((204, Value::Null))
+            }
+            // Ben sends a sticker of a pack, as Hearth's web writes it
+            // (docs/talk-format.md, "A sticker from a pack").
+            "/standin/talk/pack-sticker" => {
+                let room = body["room"].as_i64().unwrap_or(1);
+                let m = self.say_at(
+                    room,
+                    BEN,
+                    kind::MESSAGE,
+                    0,
+                    json!({"v": 1, "pic": {"id": 0, "key": "", "mime": "image/webp", "w": 256, "h": 256, "name": "\u{1F7E6}"},
+                           "sticker": {"id": 302, "set": 12, "animated": true}}),
+                    real_text(0),
+                );
+                let members = self.room(room)?.members.clone();
+                let signer = self.signer(BEN);
+                self.publish(
+                    &members,
+                    json!({"t": "message", "room": room, "message": Self::message_json(room, &m), "signer": signer}),
+                );
+                Some((200, json!({"seq": m.seq})))
+            }
             "/standin/talk/typing" => {
                 let room = body["room"].as_i64().unwrap_or(1);
                 self.publish(&[DEMO], json!({"t": "typing", "room": room, "user": BEN}));
@@ -695,6 +1305,81 @@ impl Talk {
             }
             _ => None,
         }
+    }
+}
+
+impl Talk {
+    /// talk-schedule (id None) and talk-schedule-edit: the sealed message
+    /// checked as a send's header is (its own, this room, a written
+    /// message), a new generation taken with it, kept with its time.
+    fn schedule(
+        &mut self,
+        user: i64,
+        room: i64,
+        id: Option<i64>,
+        body: &Value,
+    ) -> Option<(u16, Value, Option<Vec<u8>>)> {
+        let bad = |m: &str| Some((422, json!({"status": 422, "code": "talk_bad_message", "message": m}), None));
+        let standard = self.room(room)?.standard;
+        let sealed = match body["body"].as_str() {
+            Some(b) => {
+                let bytes = B64.decode(b).ok()?;
+                let head = if standard {
+                    plain_parse(&bytes).map(|(k, r, s, reference, _, _)| (k, r, s, reference, 0u32))
+                } else {
+                    talk::parse_message(&bytes)
+                        .ok()
+                        .map(|(h, _, _)| (h.kind, h.room as i64, h.sender as i64, h.reference as i64, h.generation))
+                };
+                let Some((k, r, s, reference, g)) = head else { return bad("Not a message") };
+                if k != kind::MESSAGE || r != room || s != user {
+                    return bad("Not yours");
+                }
+                Some((bytes, reference, g))
+            }
+            None => None,
+        };
+        if let Some(g) = body.get("generation").filter(|g| g.is_object()) {
+            self.take_generation(user, room, g)?;
+        }
+        let at = body["at"].as_str().map(str::to_string);
+        let s = match id {
+            None => {
+                let (bytes, reference, generation) = sealed.clone()?;
+                let id = self.next_scheduled;
+                self.next_scheduled += 1;
+                self.scheduled.push(Sched {
+                    id,
+                    user,
+                    room,
+                    at: at.unwrap_or_else(|| real_text(0)),
+                    body: bytes,
+                    reference,
+                    generation,
+                    stale: false,
+                });
+                self.scheduled.last()?
+            }
+            Some(id) => {
+                let s = self.scheduled.iter_mut().find(|s| s.id == id && s.user == user && s.room == room)?;
+                if let Some((bytes, reference, generation)) = sealed {
+                    (s.body, s.reference, s.generation, s.stale) = (bytes, reference, generation, false);
+                }
+                if let Some(at) = at {
+                    s.at = at;
+                }
+                &*s
+            }
+        };
+        let v = Self::sched_json(s);
+        self.publish(&[user], json!({"t": "scheduled", "room": room}));
+        Some((200, v, None))
+    }
+
+    fn sched_json(s: &Sched) -> Value {
+        json!({"id": s.id, "at": s.at, "stale": s.stale,
+               "message": {"room": s.room, "seq": 0, "sender": s.user, "kind": kind::MESSAGE, "ref": s.reference,
+                           "gen": s.generation, "at": s.at, "body": B64.encode(&s.body)}})
     }
 }
 

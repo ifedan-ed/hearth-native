@@ -90,7 +90,8 @@ impl CoreObserver for Quiet {
     fn signed_out(&self) {}
     fn wiped(&self) {}
     fn transfers_changed(&self) {}
-    fn transfer_progress(&self, _: i64, _: i64, _: i64) {}
+    fn transfer_progress(&self, _: i64, _: i64, _: i64, _: i64) {}
+    fn transfer_notice(&self, _: String) {}
 }
 
 /// A signed-in core of `platform` at `build`.
@@ -133,6 +134,23 @@ async fn a_newer_signed_build_is_offered_and_its_file_checked() {
     // Asked again the same day: the last answer stands, Hearth is not asked.
     s.offer("none", 0);
     assert_eq!(u.check().await.map(|u| u.build), Some(10));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn hearth_unable_to_answer_is_asked_again_at_the_next_check() {
+    let s = standin();
+    let dir = tempfile::tempdir().unwrap();
+    let h = core(&s, dir.path(), "ios", 9).await;
+    // Hearth restarting (503): no update, and a retry after 15 s.
+    s.offer("unavailable", 10);
+    let u = updater(&s, &h);
+    assert_eq!(u.check().await, None);
+    assert_eq!(u.retry_in_ms(), Some(15_000));
+    // The next check (the retry, or the app back in front) asks again.
+    s.offer("good", 10);
+    assert_eq!(u.check().await.map(|u| u.build), Some(10));
+    assert_eq!(u.retry_in_ms(), None);
+    assert!(u.install_link().await.unwrap().starts_with("itms-services://"));
 }
 
 #[tokio::test(flavor = "multi_thread")]

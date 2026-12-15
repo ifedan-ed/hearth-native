@@ -1,0 +1,93 @@
+# Markdown pasted into a new note on the real Hearth: a table written as
+# text is copied (from a note it is typed into: the simulator's clipboard
+# cannot be filled from outside on the worker) and pasted into a new
+# note's title; the paste names the note and is a table on Hearth, not
+# its marks.
+appId: com.danvics.hearth
+---
+- runFlow: parts/start.yaml
+- tapOn: "Notes"
+- extendedWaitUntil:
+    visible:
+      id: "notes.new"
+    timeout: 20000
+- tapOn:
+    id: "notes.new"
+- extendedWaitUntil:
+    visible:
+      id: "note.text"
+    timeout: 20000
+- inputText: "Pasted table"
+- pressKey: Enter
+- inputText: "| City | Nights |"
+- pressKey: Enter
+- inputText: "| --- | --- |"
+- pressKey: Enter
+- inputText: "| Lagos | 2 |"
+- pressKey: Enter
+- inputText: "| Accra | 3 |"
+- takeScreenshot: 01-typed
+# The edit menu: a tap at the cursor of the field that has the keyboard,
+# or a long press there.
+- tapOn:
+    point: "20%,22%"
+- runFlow:
+    when:
+      notVisible: "Select All"
+    commands:
+      - longPressOn:
+          point: "20%,22%"
+- tapOn: "Select All"
+- extendedWaitUntil:
+    visible: "Copy"
+    timeout: 10000
+- takeScreenshot: 02-selected
+- tapOn: "Copy"
+- tapOn:
+    id: "note.done"
+    optional: true
+- tapOn:
+    id: "BackButton"
+- extendedWaitUntil:
+    visible:
+      id: "notes.new"
+    timeout: 15000
+- tapOn:
+    id: "notes.new"
+- extendedWaitUntil:
+    visible:
+      id: "note.text"
+    timeout: 20000
+- tapOn:
+    point: "20%,22%"
+- runFlow:
+    when:
+      notVisible: "Paste"
+    commands:
+      - longPressOn:
+          point: "20%,22%"
+- takeScreenshot: 03-menu
+- tapOn: "Paste"
+- tapOn:
+    text: "Allow Paste"
+    optional: true
+- extendedWaitUntil:
+    visible: ".*Accra.*"
+    timeout: 20000
+- takeScreenshot: 04-pasted
+- runScript:
+    file: ../../api.js
+    env:
+      CHECK: note-has
+      NAME: "Pasted table"
+      TEXT: '"table";;"tableHeader";;City;;Lagos;;Accra'
+- tapOn:
+    id: "note.done"
+    optional: true
+- tapOn:
+    id: "BackButton"
+- extendedWaitUntil:
+    visible:
+      id: "notes.new"
+    timeout: 15000
+- takeScreenshot: 05-listed

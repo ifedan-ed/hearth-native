@@ -8,7 +8,7 @@ use crate::payload::{Body, Kind, Payload};
 use crate::{Opened, Result, Talk};
 use hearth_core_store::{TalkMessageRow, TalkOutboxRow, TalkRoomRow};
 use hearth_crypt::talk::kind;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 /// A room's kind.
@@ -110,6 +110,19 @@ pub struct Room {
     pub call: Option<RoomCall>,
     /// How many members.
     pub members: u32,
+    /// A Standard room (the server can read it), not an Encrypted one;
+    /// fixed when the room was made.
+    pub standard: bool,
+    /// The Copilot is in the room: in a Standard room, a message's menu
+    /// offers its draft of a reply (as the web's).
+    pub copilot: bool,
+    /// The person's messages to send later in the room.
+    pub scheduled: u32,
+    /// A direct chat whose other person has a second direct chat with one,
+    /// of the other kind (Hearth keeps one Standard and one Encrypted per
+    /// pair): the list then marks the Encrypted one too, as the web does,
+    /// so the two rows of one name read apart.
+    pub twin: bool,
 }
 
 /// A quoted message.
@@ -119,7 +132,7 @@ pub struct Quote {
     pub seq: i64,
     /// Who wrote it.
     pub sender_name: String,
-    /// The start of its words.
+    /// The start of its words, without their Markdown marks.
     pub text: String,
 }
 
@@ -145,12 +158,18 @@ pub struct Message {
     pub room_id: i64,
     /// Who sent it.
     pub sender_id: i64,
-    /// Their name.
+    /// Their name: a member's, or for what no member wrote the name the
+    /// message carries (a bot's, a guest's, an imported writer's).
     pub sender_name: String,
     /// One's own.
     pub own: bool,
-    /// The Copilot's answer.
+    /// Written by a bot: the Copilot's answer, or in a Standard room a
+    /// webhook's, an outgoing bot's or a command's.
     pub bot: bool,
+    /// Written by a guest by link (Standard rooms).
+    pub guest: bool,
+    /// A bot's refusal: the Copilot could not answer (its words say why).
+    pub refused: bool,
     /// When, Unix ms.
     pub sent_at_ms: i64,
     /// What it says.
@@ -165,6 +184,16 @@ pub struct Message {
     pub edited: bool,
     /// The person may delete it for everyone (their own, numbered).
     pub can_delete_for_everyone: bool,
+    /// A thread's root: its replies (0: no thread).
+    pub replies: u32,
+    /// The thread's replies the person has not read.
+    pub thread_unread: u32,
+    /// Pinned in the chat (for everyone in it).
+    pub pinned: bool,
+    /// The preview of its link, as the sender's device made it.
+    pub preview: Option<crate::payload::LinkCard>,
+    /// Forwarded from whoever wrote it first.
+    pub forwarded_from: Option<String>,
 }
 
 impl Talk {
@@ -173,7 +202,13 @@ impl Talk {
         if let Some(o) = self.lock_opened().get(&(m.room, m.seq)) {
             return o.clone();
         }
-        let payload = self.with_ring(|r| Ok(r.open(&m.body)?)).ok().and_then(|(_, p)| serde_json::from_slice(&p).ok());
+        // The magic says how: a Standard room's message is read as it is
+        // (no keys), a sealed one is verified and opened with the ring.
+        let payload = if crate::plain::is_plain(&m.body) {
+            crate::plain::open(&m.body).ok().and_then(|p| serde_json::from_slice(p.payload).ok())
+        } else {
+            self.with_ring(|r| Ok(r.open(&m.body)?)).ok().and_then(|(_, p)| serde_json::from_slice(&p).ok())
+        };
         let mut opened = Opened { payload };
         // A call's key leaves the payload here: it is only ever handed to
         // LiveKit (calls.rs), never drawn or kept beside the message.
@@ -190,13 +225,18 @@ impl Talk {
     /// The chat list: pinned first, then the newest.
     pub fn rooms(&self) -> Result<Vec<Room>> {
         let people = self.people_map()?;
-        self.store.talk_rooms()?.iter().map(|r| self.room_view(r, &people)).collect()
+        let rows = self.store.talk_rooms()?;
+        let twins = twin_peers(&rows);
+        rows.iter().map(|r| self.room_view(r, &people, &twins)).collect()
     }
 
     /// One room.
     pub fn room(&self, id: i64) -> Result<Option<Room>> {
         let people = self.people_map()?;
-        self.store.talk_room(id)?.map(|r| self.room_view(&r, &people)).transpose()
+        let Some(row) = self.store.talk_room(id)? else { return Ok(None) };
+        // Only a direct chat can have a twin: the list is read for those.
+        let twins = if row.kind == "direct" { twin_peers(&self.store.talk_rooms()?) } else { HashSet::new() };
+        self.room_view(&row, &people, &twins).map(Some)
     }
 
     /// The rooms whose name (or other person's name) has `query` in it,
@@ -215,7 +255,12 @@ impl Talk {
         Ok(self.store.talk_people()?.into_iter().map(|p| (p.user, p)).collect())
     }
 
-    fn room_view(&self, r: &TalkRoomRow, people: &HashMap<i64, hearth_core_store::TalkPersonRow>) -> Result<Room> {
+    fn room_view(
+        &self,
+        r: &TalkRoomRow,
+        people: &HashMap<i64, hearth_core_store::TalkPersonRow>,
+        twins: &HashSet<i64>,
+    ) -> Result<Room> {
         let kind = match r.kind.as_str() {
             "direct" => RoomKind::Direct,
             "self" => RoomKind::Own,
@@ -250,6 +295,10 @@ impl Talk {
                 joined: c.joined,
             }),
             members: r.members.max(0) as u32,
+            standard: r.standard,
+            copilot: r.copilot,
+            scheduled: r.scheduled.max(0) as u32,
+            twin: kind == RoomKind::Direct && twins.contains(&r.peer),
         })
     }
 
@@ -263,11 +312,11 @@ impl Talk {
         let names = people.iter().map(|(k, v)| (*k, v.name.clone())).collect();
         let messages = self.page(r.id, None, 1, &self.read_context(r, names)?)?;
         Ok(messages.into_iter().next_back().map(|m| Preview {
-            sender_name: (kind == RoomKind::Group && !m.own)
-                .then(|| people.get(&m.sender_id).map(|p| p.name.clone()).unwrap_or_default()),
+            // The message's own name: a member's, or a bot's or guest's.
+            sender_name: (kind == RoomKind::Group && !m.own).then(|| m.sender_name.clone()),
             own: m.own,
             kind: m.body.kind(),
-            text: m.body.line(),
+            text: m.body.plain_line(),
             duration_ms: match &m.body {
                 Body::Voice { duration_ms, .. } => *duration_ms,
                 _ => 0,
@@ -289,25 +338,17 @@ impl Talk {
     fn page(&self, room: i64, before_seq: Option<i64>, limit: u32, ctx: &PageContext) -> Result<Vec<Message>> {
         let mut rows = self.store.talk_lines(room, before_seq, limit)?;
         rows.reverse();
-        let refs = self.store.talk_refs(room, &rows.iter().map(|m| m.seq).collect::<Vec<_>>())?;
-        let mut folds: HashMap<i64, Fold> = HashMap::new();
-        for x in &refs {
-            let o = self.open_row(x);
-            folds.entry(x.reference).or_default().take(x, o.payload.as_ref());
-        }
-        let mut out: Vec<Message> = rows
-            .iter()
-            .map(|m| {
-                let o = self.open_row(m);
-                self.numbered_view(m, o.payload.as_ref(), folds.get(&m.seq), ctx)
-            })
-            .collect();
+        let mut out = self.rows_view(room, &rows, ctx)?;
         if before_seq.is_none() {
-            let waiting = self.store.talk_outbox(Some(room))?;
+            // The chat's own sends; a thread's replies wait in the thread.
+            let waiting: Vec<_> = self
+                .store
+                .talk_outbox(Some(room))?
+                .into_iter()
+                .filter(|o| o.kind == kind::MESSAGE as i64 && o.reference == 0)
+                .collect();
             let skip = waiting.len().saturating_sub(limit as usize);
-            out.extend(
-                waiting.iter().skip(skip).filter(|o| o.kind == kind::MESSAGE as i64).map(|o| self.waiting_view(o, ctx)),
-            );
+            out.extend(waiting.iter().skip(skip).map(|o| self.waiting_view(o, ctx)));
             if out.len() > limit as usize {
                 out.drain(..out.len() - limit as usize);
             }
@@ -321,22 +362,65 @@ impl Talk {
             let ctx = self.page_context(room)?;
             return Ok(Some(self.waiting_view(&o, &ctx)));
         }
-        let Some(m) = self.store.talk_message_by_client(room, key)? else { return Ok(None) };
-        Ok(self.messages(room, Some(m.seq + 1), 1)?.into_iter().next())
+        let found = match self.store.talk_message_by_client(room, key)? {
+            Some(m) => Some(m),
+            // A pinned message or a media list's, older than the pages held.
+            None => self
+                .store
+                .talk_pins(room)?
+                .into_iter()
+                .map(|p| p.message)
+                .find(|m| m.client == key)
+                .or_else(|| self.held(room, key)),
+        };
+        let Some(m) = found else { return Ok(None) };
+        let ctx = self.page_context(room)?;
+        Ok(self.rows_view(room, &[m], &ctx)?.into_iter().next())
+    }
+
+    /// Numbered rows as the chat shows them, each with what names it
+    /// (edits, deletions, reactions) folded in.
+    pub(crate) fn rows_view(&self, room: i64, rows: &[TalkMessageRow], ctx: &PageContext) -> Result<Vec<Message>> {
+        let refs = self.store.talk_refs(room, &rows.iter().map(|m| m.seq).collect::<Vec<_>>())?;
+        let mut folds: HashMap<i64, Fold> = HashMap::new();
+        for x in &refs {
+            let o = self.open_row(x);
+            folds.entry(x.reference).or_default().take(x, o.payload.as_ref());
+        }
+        Ok(rows
+            .iter()
+            .map(|m| {
+                let o = self.open_row(m);
+                self.numbered_view(m, o.payload.as_ref(), folds.get(&m.seq), ctx)
+            })
+            .collect())
     }
 
     /// What every message of a page needs: names and read points.
-    fn page_context(&self, room: i64) -> Result<PageContext> {
+    pub(crate) fn page_context(&self, room: i64) -> Result<PageContext> {
         let r = self.store.talk_room(room)?.unwrap_or_default();
         let names = self.people_map()?.into_iter().map(|(k, v)| (k, v.name)).collect();
-        self.read_context(&r, names)
+        let mut ctx = self.read_context(&r, names)?;
+        ctx.threads = self
+            .store
+            .talk_threads(room)?
+            .into_iter()
+            .map(|t| (t.root, (t.replies.max(0) as u32, t.unread.max(0) as u32)))
+            .collect();
+        ctx.pinned = self.store.talk_pins(room)?.into_iter().map(|p| p.message.seq).collect();
+        Ok(ctx)
     }
 
     /// A page's context from the room and names already read. A group's
     /// read points are read only for a group.
     fn read_context(&self, r: &TalkRoomRow, names: HashMap<i64, String>) -> Result<PageContext> {
         if r.kind == "direct" {
-            return Ok(PageContext { names, read_to: r.peer_read });
+            return Ok(PageContext {
+                names,
+                read_to: r.peer_read,
+                threads: HashMap::new(),
+                pinned: Default::default(),
+            });
         }
         let others: Vec<i64> = self
             .store
@@ -347,7 +431,12 @@ impl Talk {
             .collect();
         // A group's read point is the lowest of the others' (read by
         // everyone). Unknown members: none read.
-        Ok(PageContext { names, read_to: others.iter().copied().min().unwrap_or(0) })
+        Ok(PageContext {
+            names,
+            read_to: others.iter().copied().min().unwrap_or(0),
+            threads: HashMap::new(),
+            pinned: Default::default(),
+        })
     }
 
     fn numbered_view(
@@ -371,30 +460,45 @@ impl Talk {
                 };
             }
         }
+        let reactions = fold.map(|f| f.reactions(self.me)).unwrap_or_default();
+        if let Body::Poll { options, .. } = &mut body {
+            count_votes(options, &reactions);
+        }
         let status = if own && m.seq <= ctx.read_to { Status::Read } else { Status::Sent };
+        let writer = Writer::of(m.sender, p);
+        // A deleted message's card goes with its words.
+        let preview = p.and_then(crate::payload::LinkCard::of).filter(|_| matches!(body, Body::Text { .. }));
         Message {
             key: m.client.clone(),
             seq: m.seq,
             room_id: m.room,
             sender_id: m.sender,
-            sender_name: ctx.names.get(&m.sender).cloned().unwrap_or_default(),
+            sender_name: writer.name.unwrap_or_else(|| ctx.names.get(&m.sender).cloned().unwrap_or_default()),
             own,
-            bot: p.and_then(|p| p.bot.as_deref()) == Some("copilot"),
+            bot: writer.bot,
+            guest: writer.guest,
+            refused: writer.refused,
             sent_at_ms: m.at,
             can_delete_for_everyone: own && body != Body::Deleted,
             reply_to: p.and_then(|p| p.reply.as_ref()).map(|q| Quote {
                 seq: q.seq,
                 sender_name: q.from.clone(),
-                text: q.text.clone(),
+                // The quote was cut from the words as typed: shown without marks.
+                text: crate::oneline::plain(&q.text),
             }),
-            reactions: fold.map(|f| f.reactions(self.me)).unwrap_or_default(),
+            reactions,
             body,
             status,
             edited,
+            preview,
+            forwarded_from: p.and_then(|p| p.fwd.as_ref()).map(|f| f.from.clone()),
+            replies: ctx.threads.get(&m.seq).map(|t| t.0).unwrap_or(0),
+            thread_unread: ctx.threads.get(&m.seq).map(|t| t.1).unwrap_or(0),
+            pinned: ctx.pinned.contains(&m.seq),
         }
     }
 
-    fn waiting_view(&self, o: &TalkOutboxRow, ctx: &PageContext) -> Message {
+    pub(crate) fn waiting_view(&self, o: &TalkOutboxRow, ctx: &PageContext) -> Message {
         let p: Option<Payload> = self.open_local(&o.draft).ok().and_then(|d| serde_json::from_slice(&d).ok());
         Message {
             key: o.client.clone(),
@@ -404,12 +508,15 @@ impl Talk {
             sender_name: ctx.names.get(&self.me).cloned().unwrap_or_default(),
             own: true,
             bot: false,
+            guest: false,
+            refused: false,
             sent_at_ms: o.at,
             body: p.as_ref().map(|p| Body::of(o.kind as u8, p)).unwrap_or(Body::Unreadable),
             reply_to: p.as_ref().and_then(|p| p.reply.as_ref()).map(|q| Quote {
                 seq: q.seq,
                 sender_name: q.from.clone(),
-                text: q.text.clone(),
+                // The quote was cut from the words as typed: shown without marks.
+                text: crate::oneline::plain(&q.text),
             }),
             reactions: Vec::new(),
             status: match &o.failed {
@@ -418,14 +525,67 @@ impl Talk {
             },
             edited: false,
             can_delete_for_everyone: false,
+            replies: 0,
+            thread_unread: 0,
+            pinned: false,
+            preview: p.as_ref().and_then(crate::payload::LinkCard::of),
+            forwarded_from: p.as_ref().and_then(|p| p.fwd.as_ref()).map(|f| f.from.clone()),
+        }
+    }
+}
+
+/// Who wrote a message, when that is not simply a member: a bot (the
+/// Copilot, a webhook, an outgoing bot, a command) or a guest, and the
+/// name to show for them.
+struct Writer {
+    /// The name the message carries; None: the member's own name.
+    name: Option<String>,
+    bot: bool,
+    guest: bool,
+    refused: bool,
+}
+
+impl Writer {
+    /// Reads the writer from the header's sender and the payload. Names a
+    /// payload carries (`botName`, `from`) are taken only from what the
+    /// server wrote (sender 0) or a guest's message (below 0): Hearth
+    /// refuses them in a member's message of a Standard room, and an
+    /// Encrypted room's members could write anything, so a member's
+    /// message is always shown under the member's own name. The Copilot's
+    /// answer in an Encrypted room is sent by the asker's device and keeps
+    /// its `bot` mark, as before.
+    fn of(sender: i64, p: Option<&Payload>) -> Writer {
+        let bot_kind = p.and_then(|p| p.bot.as_deref());
+        let by_server = sender <= 0;
+        let bot = bot_kind.is_some_and(|b| by_server || b == "copilot");
+        let name = by_server
+            .then(|| p.and_then(|p| p.bot_name.clone().or_else(|| p.from.clone())))
+            .flatten()
+            .filter(|n| !n.is_empty());
+        Writer { name, bot, guest: sender < 0, refused: bot && p.and_then(|p| p.failed) == Some(true) }
+    }
+}
+
+/// Counts a poll's votes: each option's keycap reaction (payload.rs,
+/// poll_emoji), as folded from the message's reactions.
+fn count_votes(options: &mut [crate::payload::PollOption], reactions: &[Reaction]) {
+    for o in options.iter_mut().filter(|o| !o.emoji.is_empty()) {
+        if let Some(r) = reactions.iter().find(|r| r.emoji == o.emoji) {
+            o.votes = r.count;
+            o.mine = r.mine;
         }
     }
 }
 
 /// Names and read points for one page.
-struct PageContext {
-    names: HashMap<i64, String>,
+pub(crate) struct PageContext {
+    pub(crate) names: HashMap<i64, String>,
     read_to: i64,
+    /// Threads by their root: (replies, unread). Empty for the chat list's
+    /// one line, which shows neither threads nor pins.
+    pub(crate) threads: HashMap<i64, (u32, u32)>,
+    /// The seqs pinned in the chat.
+    pub(crate) pinned: std::collections::HashSet<i64>,
 }
 
 /// What names one message, folded in seq order (oldest first): the
@@ -481,4 +641,17 @@ impl Fold {
         }
         out
     }
+}
+
+/// The people one has more than one direct chat with (a Standard and an
+/// Encrypted one): their chats are told apart in the list.
+fn twin_peers(rows: &[TalkRoomRow]) -> HashSet<i64> {
+    let mut seen = HashSet::new();
+    let mut twins = HashSet::new();
+    for r in rows.iter().filter(|r| r.kind == "direct" && r.peer != 0) {
+        if !seen.insert(r.peer) {
+            twins.insert(r.peer);
+        }
+    }
+    twins
 }

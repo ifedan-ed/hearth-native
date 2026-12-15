@@ -68,7 +68,7 @@ class WebChooserTest {
         lateinit var views: WebViews
         lateinit var place: com.danvics.hearth.links.WebPlace
         compose.runOnUiThread {
-            views = WebViews(context, "example.com")
+            views = WebViews(context, "https://example.com")
             place = views.place("chooser")
         }
         val html = """<!doctype html><meta name=viewport content="width=device-width">

@@ -20,7 +20,6 @@ struct NoteScreen: View {
     @State private var controller: NoteEditorController?
     @State private var failed: String?
     @State private var moveShown = false
-    @State private var deleteAsked = false
     @State private var attach: NoteAttachKind?
     @State private var photos: [PhotosPickerItem] = []
     @Environment(\.colours) private var colours
@@ -74,16 +73,6 @@ struct NoteScreen: View {
             }
             .environment(\.colours, colours)
         }
-        .confirmationDialog("Delete note", isPresented: $deleteAsked) {
-            Button("Delete", role: .destructive) {
-                let page = controller?.session.id ?? id
-                _ = controller?.close()
-                controller = nil
-                Task { await notes.delete(page) }
-                close()
-            }
-            .accessibilityIdentifier("note.delete.confirm")
-        }
         .onAppear(perform: open)
         // The page is left only when the screen goes for good: a drawing,
         // a picker or a sheet over it also makes it disappear for a while.
@@ -117,8 +106,16 @@ struct NoteScreen: View {
             for i in 0..<n {
                 let key = i % 6 == 5 ? " " : "a"
                 #if os(iOS)
-                c.textView.insertText(key)
+                // UIKit's keyboard asks the delegate before it inserts a
+                // key; insertText called from code skips that question,
+                // so the keystroke would never begin. Asked here as the
+                // keyboard asks it, then inserted: the same handling.
+                let tv = c.textView
+                if tv.delegate?.textView?(tv, shouldChangeTextIn: tv.selectedRange, replacementText: key) ?? true {
+                    tv.insertText(key)
+                }
                 #else
+                // AppKit's insertText asks the delegate itself.
                 c.textView.insertText(key, replacementRange: NSRange(location: NSNotFound, length: 0))
                 #endif
                 try? await Task.sleep(for: .milliseconds(40))
@@ -126,9 +123,19 @@ struct NoteScreen: View {
         }
     }
 
+    /// Deletes the open note (to Hearth's trash) and leaves it, at once
+    /// (no question: see NotesList's swipe).
+    private func delete() {
+        let page = controller?.session.id ?? id
+        _ = controller?.close()
+        controller = nil
+        Task { await notes.delete(page) }
+        close()
+    }
+
     /// Something is shown over the note (it comes back after).
     private func presenting(_ c: NoteEditorController) -> Bool {
-        c.drawing != nil || attach != nil || moveShown || deleteAsked
+        c.drawing != nil || attach != nil || moveShown
     }
 
     /// The drawing open in the drawing editor.
@@ -138,6 +145,21 @@ struct NoteScreen: View {
 
     @ToolbarContentBuilder private func bar(_ c: NoteEditorController) -> some ToolbarContent {
         #if os(iOS)
+        // Undo and Redo while the page is edited (or has a step to take),
+        // each dimmed with nothing to take.
+        if c.session.canEdit && (c.editing || c.cellEditing || c.session.canUndo || c.session.canRedo) {
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                Button { c.undo() } label: { Image("ic_undo") }
+                    .disabled(!c.session.canUndo)
+                    .accessibilityLabel("Undo")
+                    .accessibilityIdentifier("note.undo")
+                Button { c.redo() } label: { Image("ic_redo") }
+                    .disabled(!c.session.canRedo)
+                    .accessibilityLabel("Redo")
+                    .accessibilityIdentifier("note.redo")
+            }
+            ToolbarSpacer(.fixed, placement: .topBarTrailing)
+        }
         ToolbarItemGroup(placement: .topBarTrailing) {
             ShareLink(item: c.plainText) { Image("ic_share") }
                 .accessibilityLabel("Share")
@@ -154,6 +176,14 @@ struct NoteScreen: View {
         }
         #else
         ToolbarItemGroup(placement: .primaryAction) {
+            Button { c.undo() } label: { Image("ic_undo") }
+                .disabled(!c.session.canUndo)
+                .accessibilityLabel("Undo")
+                .accessibilityIdentifier("note.undo")
+            Button { c.redo() } label: { Image("ic_redo") }
+                .disabled(!c.session.canRedo)
+                .accessibilityLabel("Redo")
+                .accessibilityIdentifier("note.redo")
             MacFormatTools(controller: c, attach: $attach)
             ShareLink(item: c.plainText) { Image("ic_share") }
                 .accessibilityLabel("Share")
@@ -178,7 +208,7 @@ struct NoteScreen: View {
             }
             .accessibilityIdentifier("note.find")
             Divider()
-            Button(role: .destructive) { deleteAsked = true } label: {
+            Button(role: .destructive) { delete() } label: {
                 Label { Text("Delete") } icon: { Image("ic_delete") }
             }
             .accessibilityIdentifier("note.delete")

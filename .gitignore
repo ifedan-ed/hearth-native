@@ -28,3 +28,5 @@ core/crates/notes/tests/fixtures/core-yjs/
 # Hearth's PDF engine, unpacked by ci/pdf-engine.sh at core/crates/pdf/ENGINE_REV.
 /.engine/
 /desktop/linux/target/
+# Python run on this machine (the live walk's seed.py).
+__pycache__/

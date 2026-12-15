@@ -54,5 +54,10 @@ struct ValueTests {
                                                   pagesRead: 1).line
             == "budget folder-first-rows entries=10000 ms=12.5 view-ms=9.0 pages=1")
         #expect(BudgetMeasurement.floor(.milliseconds(250)).line == "budget floor ms=250.0")
+        // The transfer lines ci/apple/ui-tests.sh reads: a measurement, and
+        // the step a run stopped at when it has none.
+        #expect(BudgetMeasurement.transfer(upload: false, bytes: 64 << 20, .milliseconds(500)).line
+            == "budget transfer down bytes=67108864 ms=500.0 mbs=134.2")
+        #expect(BudgetMeasurement.transferStopped(at: "list").line == "budget transfer-stopped at=list")
     }
 }

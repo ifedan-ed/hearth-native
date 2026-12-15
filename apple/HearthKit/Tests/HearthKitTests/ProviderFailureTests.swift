@@ -29,6 +29,36 @@ struct ProviderFailureTests {
         #expect(refused(502) == .serverUnreachable)
     }
 
+    /// Only an upload Hearth took is reported as saved: one that failed
+    /// (quota, a read-only share) or still waits was once reported as
+    /// saved too.
+    @Test func onlyAFinishedUploadIsSaved() {
+        #expect(ProviderFailure.afterUpload(.done) == nil)
+        #expect(ProviderFailure.afterUpload(.queued) == .serverUnreachable)
+        #expect(ProviderFailure.afterUpload(.failed) == .cannotSynchronize)
+        #expect(ProviderFailure.afterUpload(.conflict) == .cannotSynchronize)
+        #expect(ProviderFailure.afterUpload(.cancelled) == .cannotSynchronize)
+        #expect(ProviderFailure.afterUpload(nil) == .cannotSynchronize)
+    }
+
+    /// A repeated request to create a file finds the upload queued the
+    /// first time (waiting or failed, to that path); anything else, and a
+    /// finished one, is not it.
+    @Test func aRepeatedCreateGoesOnWithItsUpload() {
+        func transfer(_ id: Int64, _ kind: TransferKind, _ remote: String, _ state: TransferState) -> TransferInfo {
+            TransferInfo(id: id, kind: kind, remote: remote, name: "", size: 1, done: 0, state: state, error: "", purpose: "")
+        }
+        let all = [
+            transfer(1, .download, "/a.txt", .queued),
+            transfer(2, .upload, "/a.txt", .done),
+            transfer(3, .upload, "/b.txt", .queued),
+            transfer(4, .upload, "/a.txt", .failed),
+        ]
+        #expect(ProviderRetry.waitingUpload(to: "/a.txt", in: all) == 4)
+        #expect(ProviderRetry.waitingUpload(to: "/b.txt", in: all) == 3)
+        #expect(ProviderRetry.waitingUpload(to: "/c.txt", in: all) == nil)
+    }
+
     @Test func anyOtherErrorIsNotPassedThrough() {
         #expect(ProviderFailure.of(URLError(.badURL)) == .cannotSynchronize)
     }

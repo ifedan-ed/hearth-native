@@ -54,6 +54,9 @@ fun SettingsScreen(
     server: String,
     contentPadding: PaddingValues,
     onSignOut: () -> Unit,
+    settings: com.danvics.hearth.talk.platform.TalkSettings,
+    /** The phone recognises speech on the device (else no transcribe setting). */
+    canTranscribe: Boolean,
 ) {
     val c = talkColours
     val context = LocalContext.current
@@ -76,6 +79,14 @@ fun SettingsScreen(
         }
         Spacer(Modifier.padding(top = 16.dp))
         Row_(R.drawable.ic_notifications, stringResource(R.string.notifications), "settings-notifications") { openNotifications(context) }
+        var previews by remember { mutableStateOf(settings.linkPreviews) }
+        Toggle(R.drawable.ic_link, stringResource(R.string.previews_setting), "settings-previews", previews) { previews = it; settings.linkPreviews = it }
+        if (canTranscribe) {
+            var transcribe by remember { mutableStateOf(settings.transcribe) }
+            Toggle(R.drawable.ic_text_words, stringResource(R.string.transcribe_setting), "settings-transcribe", transcribe) {
+                transcribe = it; settings.transcribe = it
+            }
+        }
         Row_(R.drawable.ic_open, stringResource(R.string.open_hearth), "settings-hearth") { openHearth(context) }
         Row_(R.drawable.ic_logout, stringResource(R.string.sign_out), "settings-sign-out", danger = true) { confirm = true }
         Text(
@@ -109,6 +120,21 @@ private fun Row_(icon: Int, label: String, tag: String, danger: Boolean = false,
         Icon(painterResource(icon), null, tint = if (danger) colour else c.muted)
         Spacer(Modifier.width(20.dp))
         Text(label, style = MaterialTheme.typography.bodyLarge, color = colour)
+    }
+}
+
+/** One 56 dp row with a switch: the icon, the label, the switch. */
+@Composable
+private fun Toggle(icon: Int, label: String, tag: String, on: Boolean, onChange: (Boolean) -> Unit) {
+    val c = talkColours
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable { onChange(!on) }.padding(horizontal = 24.dp).testTag(tag),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(painterResource(icon), null, tint = c.muted)
+        Spacer(Modifier.width(20.dp))
+        Text(label, style = MaterialTheme.typography.bodyLarge, color = c.text, modifier = Modifier.weight(1f))
+        androidx.compose.material3.Switch(on, onChange)
     }
 }
 

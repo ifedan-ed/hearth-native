@@ -59,6 +59,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.danvics.hearth.R
 import com.danvics.hearth.app.Timings
+import com.danvics.hearth.core.NoteFolderKind
 import com.danvics.hearth.core.NoteGroup
 import com.danvics.hearth.core.NoteRow
 import com.danvics.hearth.core.NoteScopeArg
@@ -82,7 +83,9 @@ private val CARD = 20.dp
  *
  * [onFolders] is the way back to the folders (null when they are shown
  * beside); a search field heads the list (Google Keep's). [bottom] is
- * the room the phones' bar takes.
+ * the room the phones' bar takes. [leadBeside]: the Copilot's button
+ * follows the way back (a tablet's two panes, where the list heads
+ * Notes; a phone's folders hold it instead).
  */
 @Composable
 fun NotesList(
@@ -93,6 +96,8 @@ fun NotesList(
     account: (@Composable () -> Unit)?,
     onProblem: (String) -> Unit,
     onNew: (() -> Unit)? = null,
+    onCapture: (() -> Unit)? = null,
+    leadBeside: Boolean = false,
 ) {
     val context = LocalContext.current
     var sheet by remember { mutableStateOf<NoteRow?>(null) }
@@ -111,7 +116,7 @@ fun NotesList(
     val fixed = groupNames()
 
     Column(Modifier.fillMaxSize().testTag("notes-list")) {
-        Head(model, onFolders, account, onNew)
+        Head(model, onFolders, account, onNew, onCapture, leadBeside)
         SearchField(model, Modifier.padding(horizontal = Gutter, vertical = 6.dp))
         if (searching) androidx.activity.compose.BackHandler { model.search(null) }
         if (rows.isEmpty()) {
@@ -130,7 +135,7 @@ fun NotesList(
             contentPadding = PaddingValues(start = Gutter, end = Gutter, bottom = bottom + 16.dp),
         ) {
             for ((group, members) in groups) {
-                groupCard(group, members, fixed, h24, selected, model, onOpen = { Timings.start(NotesModel.OPEN_SPAN); model.openNote(it.id) }, onSheet = { sheet = it })
+                groupCard(group, members, fixed, h24, selected, model, onOpen = { Timings.start(NotesModel.OPEN_SPAN); model.openNote(it.id) }, onSheet = { sheet = it }, onFile = { moving = it })
             }
         }
     }
@@ -176,6 +181,7 @@ private fun LazyListScope.groupCard(
     model: NotesModel,
     onOpen: (NoteRow) -> Unit,
     onSheet: (NoteRow) -> Unit,
+    onFile: (NoteRow) -> Unit,
 ) {
     val name = NoteText.heading(group, fixed)
     item(key = "group:$name", contentType = "head") {
@@ -191,7 +197,7 @@ private fun LazyListScope.groupCard(
             bottomStart = if (i == rows.lastIndex) CARD else 0.dp, bottomEnd = if (i == rows.lastIndex) CARD else 0.dp,
         )
         item(key = "row:${row.id}", contentType = "row") {
-            SwipeRow(row, shape, model) {
+            SwipeRow(row, shape, model, onFile) {
                 NoteRowView(row, h24, i < rows.lastIndex, row.id == selected, { onOpen(row) }, { onSheet(row) })
             }
         }
@@ -200,16 +206,19 @@ private fun LazyListScope.groupCard(
 
 /**
  * A row's swipes: towards the end it is pinned or unpinned (the accent
- * behind, the pin), towards the start it is deleted (the danger colour,
- * the bin). The row springs back after a pin; a deleted one leaves.
+ * behind, the pin), or, in the inbox, filed into a notebook ([onFile]:
+ * the folder colour, the move icon, the sections to pick from); towards
+ * the start it is deleted (the danger colour, the bin). The row springs
+ * back after a pin or a filing; a deleted one leaves.
  */
 @Composable
-private fun SwipeRow(row: NoteRow, shape: Shape, model: NotesModel, content: @Composable () -> Unit) {
+private fun SwipeRow(row: NoteRow, shape: Shape, model: NotesModel, onFile: (NoteRow) -> Unit, content: @Composable () -> Unit) {
     val state = rememberSwipeToDismissBoxState()
+    val inbox = model.inInbox(row)
     LaunchedEffect(state.currentValue) {
         when (state.currentValue) {
             SwipeToDismissBoxValue.StartToEnd -> {
-                model.pin(row, !row.pinned)
+                if (inbox) onFile(row) else model.pin(row, !row.pinned)
                 state.snapTo(SwipeToDismissBoxValue.Settled)
             }
             SwipeToDismissBoxValue.EndToStart -> model.delete(row)
@@ -221,15 +230,22 @@ private fun SwipeRow(row: NoteRow, shape: Shape, model: NotesModel, content: @Co
         modifier = Modifier.clip(shape).testTag("swipe:${row.title}"),
         backgroundContent = {
             val toEnd = state.dismissDirection == SwipeToDismissBoxValue.StartToEnd
-            val colour = if (toEnd) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
+            val colour = if (!toEnd) MaterialTheme.colorScheme.error else if (inbox) hearthColours.folder else MaterialTheme.colorScheme.primary
             Box(
                 Modifier.fillMaxSize().background(if (state.dismissDirection == SwipeToDismissBoxValue.Settled) Color.Transparent else colour).padding(horizontal = 24.dp),
                 contentAlignment = if (toEnd) Alignment.CenterStart else Alignment.CenterEnd,
             ) {
                 if (state.dismissDirection != SwipeToDismissBoxValue.Settled) {
                     Icon(
-                        painterResource(if (!toEnd) R.drawable.ic_delete else if (row.pinned) R.drawable.ic_pin_off else R.drawable.ic_pin),
-                        null, tint = if (toEnd) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onError,
+                        painterResource(
+                            when {
+                                !toEnd -> R.drawable.ic_delete
+                                inbox -> R.drawable.ic_note_move
+                                row.pinned -> R.drawable.ic_pin_off
+                                else -> R.drawable.ic_pin
+                            },
+                        ),
+                        null, tint = if (toEnd) Color.White.takeIf { inbox } ?: MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onError,
                     )
                 }
             }
@@ -289,20 +305,35 @@ private fun NoteRowView(row: NoteRow, h24: Boolean, divider: Boolean, selected: 
     }
 }
 
-/** The list's head: the way back to the folders, the account, New note
- *  (tablets: phones have the shell's round New button); the
- *  folder's name large and how many notes it holds. */
+/** The list's head: the way back to the folders, the Copilot (unless a
+ *  phone's folders hold it), Quick capture, the account, New note
+ *  (tablets: phones have the shell's round New button); the folder's name
+ *  large and how many notes it holds. */
 @Composable
-private fun Head(model: NotesModel, onFolders: (() -> Unit)?, account: (@Composable () -> Unit)?, onNew: (() -> Unit)?) {
+private fun Head(
+    model: NotesModel,
+    onFolders: (() -> Unit)?,
+    account: (@Composable () -> Unit)?,
+    onNew: (() -> Unit)?,
+    onCapture: (() -> Unit)?,
+    leadBeside: Boolean,
+) {
     Column(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = Gutter)) {
-        if (onFolders != null || account != null || onNew != null) {
+        val lead = com.danvics.hearth.ui.LocalLeadButton.current
+        if (onFolders != null || account != null || onNew != null || onCapture != null || lead != null) {
             Row(Modifier.fillMaxWidth().height(52.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (onFolders != null) {
-                    // Every note (the root): the way to the folders, named as
-                    // Apple Notes names it; inside a folder: back to them.
-                    if (model.scope == NoteScopeArg.All) FoldersButton(onFolders) else BarIcon(R.drawable.ic_arrow_back, stringResource(R.string.folders), "notes-folders", onClick = onFolders)
+                    // Back to the folders. On phones the Copilot stays on
+                    // the folders' bar (their first screen of Notes); on a
+                    // tablet's two panes this bar heads Notes, so it
+                    // follows the arrow.
+                    BarIcon(R.drawable.ic_arrow_back, stringResource(R.string.folders), "notes-folders", onClick = onFolders)
+                    if (leadBeside) lead?.invoke()
+                } else {
+                    lead?.invoke()
                 }
                 Spacer(Modifier.weight(1f))
+                if (onCapture != null) BarIcon(R.drawable.ic_note_quick, stringResource(R.string.quick_capture), "notes-capture", onClick = onCapture)
                 account?.invoke()
                 if (onNew != null) BarIcon(R.drawable.ic_compose, stringResource(R.string.new_note), "notes-new", onClick = onNew)
             }
@@ -319,16 +350,6 @@ private fun Head(model: NotesModel, onFolders: (() -> Unit)?, account: (@Composa
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.testTag("notes-count"),
         )
-    }
-}
-
-/** The root's way to the folders: a plain text button with the folder. */
-@Composable
-private fun FoldersButton(onClick: () -> Unit) {
-    androidx.compose.material3.TextButton(onClick = onClick, modifier = Modifier.testTag("notes-folders")) {
-        Icon(painterResource(R.drawable.ic_folder_line), null, Modifier.size(20.dp))
-        Spacer(Modifier.width(8.dp))
-        Text(stringResource(R.string.folders))
     }
 }
 
@@ -364,25 +385,41 @@ private fun SearchField(model: NotesModel, modifier: Modifier) {
 /**
  * The folders (Apple Notes' Folders screen): every note, then each
  * notebook with its sections in a rounded card, each with how many notes
- * it holds; New note and Quick Note to pin to the home screen. [onBack]:
- * phones' way back to the list (null in a pane).
+ * it holds; New note and Quick Note to pin to the home screen. New
+ * notebook in the bar; a long press on a notebook or section opens its
+ * actions (NotesFolders.kt). [onBack]: phones' way back to the list (null
+ * in a pane).
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun FoldersList(model: NotesModel, onPick: (NoteScopeArg) -> Unit, onBack: (() -> Unit)?, account: (@Composable () -> Unit)?) {
-    val scope = model.scope
+fun FoldersList(
+    model: NotesModel,
+    onPick: (NoteScopeArg) -> Unit,
+    onBack: (() -> Unit)?,
+    account: (@Composable () -> Unit)?,
+    root: Boolean = false,
+    onNew: (() -> Unit)? = null,
+    onCapture: (() -> Unit)? = null,
+) {
+    // The open folder is marked where the list is beside (tablets); the
+    // phones' first screen marks none, as Apple Notes' folders.
+    val scope = if (root) null else model.scope
     val context = LocalContext.current
     Column(Modifier.fillMaxSize().testTag("notes-folders-list")) {
         Column(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = Gutter)) {
-            if (onBack != null || account != null) {
-                Row(Modifier.fillMaxWidth().height(52.dp), verticalAlignment = Alignment.CenterVertically) {
-                    if (onBack != null) BarIcon(R.drawable.ic_arrow_back, stringResource(SharedR.string.back), "folders-back", onClick = onBack)
-                    Spacer(Modifier.weight(1f))
-                    account?.invoke()
-                }
+            Row(Modifier.fillMaxWidth().height(52.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (onBack != null) BarIcon(R.drawable.ic_arrow_back, stringResource(SharedR.string.back), "folders-back", onClick = onBack)
+                // The phones' first screen of Notes: the Copilot at its start.
+                if (root) com.danvics.hearth.ui.LocalLeadButton.current?.invoke()
+                Spacer(Modifier.weight(1f))
+                BarIcon(R.drawable.ic_folder_plus, stringResource(R.string.new_notebook), "folders-new") { model.editing = FolderEdit.NewNotebook }
+                if (onCapture != null) BarIcon(R.drawable.ic_note_quick, stringResource(R.string.quick_capture), "notes-capture", onClick = onCapture)
+                account?.invoke()
+                if (onNew != null) BarIcon(R.drawable.ic_compose, stringResource(R.string.new_note), "notes-new", onClick = onNew)
             }
             Text(stringResource(R.string.folders), style = MaterialTheme.typography.displaySmall, modifier = Modifier.padding(top = 4.dp, bottom = 8.dp))
         }
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = Gutter, end = Gutter, bottom = 24.dp)) {
+        LazyColumn(Modifier.fillMaxSize().testTag("folders-rows"), contentPadding = PaddingValues(start = Gutter, end = Gutter, bottom = 24.dp)) {
             item(key = "all") {
                 Column(Modifier.clip(RoundedCornerShape(CARD)).background(hearthColours.fill)) {
                     FolderRow(R.drawable.ic_app_notes, MaterialTheme.colorScheme.primary, stringResource(R.string.all_notes), model.allCount, scope == NoteScopeArg.All, "folder:all") {
@@ -391,18 +428,22 @@ fun FoldersList(model: NotesModel, onPick: (NoteScopeArg) -> Unit, onBack: (() -
                 }
             }
             for (b in model.books) {
+                val book = NoteFolder(NoteFolderKind.NOTEBOOK, b.id, b.name)
                 item(key = "book:${b.id}") {
                     Text(
                         b.name,
                         style = MaterialTheme.typography.headlineSmall,
-                        modifier = Modifier.fillMaxWidth().clickable { onPick(NoteScopeArg.Notebook(b.id)) }.padding(start = 4.dp, top = 20.dp, bottom = 8.dp).testTag("book:${b.name}"),
+                        modifier = Modifier.fillMaxWidth()
+                            .combinedClickable(onLongClick = actionsOf(model, book)) { onPick(NoteScopeArg.Notebook(b.id)) }
+                            .padding(start = 4.dp, top = 20.dp, bottom = 8.dp).testTag("book:${b.name}"),
                     )
                 }
                 item(key = "sections:${b.id}") {
                     Column(Modifier.clip(RoundedCornerShape(CARD)).background(hearthColours.fill)) {
                         for ((i, s) in b.sections.withIndex()) {
                             val on = (scope as? NoteScopeArg.Section)?.id == s.id
-                            FolderRow(R.drawable.ic_folder, sectionColour(s.color), s.name, model.sectionCounts[s.id] ?: 0, on, "folder:${s.name}") {
+                            val section = NoteFolder(NoteFolderKind.SECTION, s.id, s.name)
+                            FolderRow(R.drawable.ic_folder, sectionColour(s.color), s.name, model.sectionCounts[s.id] ?: 0, on, "folder:${s.name}", actionsOf(model, section)) {
                                 onPick(NoteScopeArg.Section(s.id))
                             }
                             if (i < b.sections.lastIndex) HorizontalDivider(Modifier.padding(start = 56.dp), color = MaterialTheme.colorScheme.outlineVariant)
@@ -426,16 +467,22 @@ fun FoldersList(model: NotesModel, onPick: (NoteScopeArg) -> Unit, onBack: (() -
             }
         }
     }
+    FolderDialogs(model)
 }
 
+/** A long press's sheet for [folder], or null when it allows nothing. */
+private fun actionsOf(model: NotesModel, folder: NoteFolder): (() -> Unit)? =
+    if (model.actions(folder).none) null else ({ model.editing = FolderEdit.Sheet(folder) })
+
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun FolderRow(icon: Int, tint: Color, name: String, count: Int?, on: Boolean, tag: String, onClick: () -> Unit) {
+private fun FolderRow(icon: Int, tint: Color, name: String, count: Int?, on: Boolean, tag: String, onLongClick: (() -> Unit)? = null, onClick: () -> Unit) {
     Row(
         Modifier
             .fillMaxWidth()
             .heightIn(min = 52.dp)
             .background(if (on) MaterialTheme.colorScheme.primaryContainer else Color.Transparent)
-            .clickable(onClick = onClick)
+            .combinedClickable(onLongClick = onLongClick, onClick = onClick)
             .padding(horizontal = 16.dp)
             .testTag(tag),
         verticalAlignment = Alignment.CenterVertically,

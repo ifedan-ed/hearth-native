@@ -39,6 +39,9 @@ class TransfersModel(
     /** Bytes done per transfer under way. */
     val progress: StateFlow<Map<Long, Long>> = events.progress
 
+    /** Bytes a second per transfer under way. */
+    val speed: StateFlow<Map<Long, Long>> = events.speed
+
     init {
         reload()
         viewModelScope.launch { events.transfersChanged.collect { reload() } }

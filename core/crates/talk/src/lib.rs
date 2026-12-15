@@ -8,13 +8,33 @@
 //! - [`view`]: what the apps draw, read from the store and opened
 //!   (reactions, edits and deletions folded in, ticks worked out);
 //! - [`send`]: optimistic sends through the outbox, a new key generation
-//!   made when the room needs one;
+//!   made when the room needs one (Encrypted rooms; a Standard room's
+//!   messages go unsealed, [`plain`]);
+//! - [`plain`]: Standard rooms' messages (magic `HRTC`), read and written
+//!   without keys;
 //! - [`media`]: files, pictures and voice notes sealed into a chat, and
 //!   opened from it;
+//! - [`compose`]: the formatting bar's marks and formatted pastes as
+//!   a message's Markdown;
+//! - [`preview`]: link previews made by the sender's device and sent
+//!   inside the message;
+//! - [`stickers`]: the composer's picker (sticker packs, recent stickers,
+//!   GIPHY's GIFs) and the device's own transcripts of voice notes;
 //! - [`events`]: Hearth's live stream into the store, the app told per
 //!   room;
+//! - [`listening`]: voice notes played one after another, and which this
+//!   device has played;
+//! - [`links`]: the links in a message's text (what is drawn, what opens),
+//!   by one set of rules for both apps;
+//! - [`markdown`]: a message's Markdown as the blocks both apps draw;
+//! - [`oneline`]: a message without its marks, on one line (the chat
+//!   list's last line, a reply's quote, the pinned bar);
+//! - [`pins`]: messages pinned for everyone in a chat;
+//! - [`threads`]: a message's thread of replies;
 //! - [`calls`]: a call's key sealed into the room, LiveKit's token from
 //!   Hearth;
+//! - [`meeting`]: a meeting by its link, joined as oneself or as a guest
+//!   under a name, through its lobby;
 //! - [`push`]: the app's VoIP token for calls that ring a closed app,
 //!   and Hearth's call pushes read back;
 //! - [`voice`]: the web's WebM voice messages repackaged for Apple's
@@ -30,20 +50,41 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
+pub mod board;
+pub mod breakouts;
 pub mod calls;
+pub mod compose;
+pub mod details;
 pub mod events;
 pub mod keys;
+pub mod links;
+pub mod listening;
+pub mod markdown;
 pub mod media;
+pub mod meeting;
+pub mod oneline;
 pub mod payload;
+pub mod pins;
+pub mod plain;
+pub mod preview;
 pub mod push;
+pub mod scheduled;
 pub mod send;
+pub mod stickers;
 pub mod sync;
+pub mod threads;
 pub mod view;
 pub mod voice;
 
+pub use board::{Board, BoardPoint, BoardScene, BoardShape};
+pub use breakouts::Breakouts;
 pub use calls::{CallInvite, CallJoin};
-pub use keys::KeyState;
-pub use payload::{Body, Kind, Media};
+pub use details::{MediaKind, Member};
+pub use keys::{KeyState, forget_secrets};
+pub use meeting::{Meeting, MeetingCall, MeetingJoin, MeetingView, Waiter};
+pub use payload::{Body, Kind, Media, PollOption};
+pub use pins::Pinned;
+pub use scheduled::Later;
 pub use view::{Message, Person, Preview, Quote, Reaction, Room, RoomCall, RoomKind, Status};
 
 #[cfg(test)]
@@ -93,6 +134,9 @@ pub trait Observer: Send + Sync {
     fn call_incoming(&self, invite: CallInvite);
     /// A room's call started, changed or ended.
     fn call_changed(&self, room: i64, call: i64, active: bool);
+    /// A call ringing (or that may ring) on this device stops ringing:
+    /// over, answered on another device, or declined on another.
+    fn ring_stopped(&self, room: i64, call: i64);
     /// The call this device is in has a new media key.
     fn call_key(&self, call: i64, key: Vec<u8>, index: u32);
     /// The person's keys changed state (opened, need a passkey).
@@ -133,6 +177,21 @@ pub struct Talk {
     pub(crate) live: Mutex<events::Live>,
     /// One flush of the outbox at a time, so sends go in the order written.
     pub(crate) flushing: tokio::sync::Mutex<()>,
+    /// One read of the room list at a time, asked and taken together. The
+    /// list replaces the store's rooms, so an older answer taken after a
+    /// newer one removed a room made in between (a group made while an
+    /// event's read of the list was still on its way: gone from the list
+    /// until the next read).
+    pub(crate) listing: tokio::sync::Mutex<()>,
+    /// One pass of sealing again the messages to send later whose keys
+    /// moved on (scheduled.rs) at a time.
+    pub(crate) resealing: tokio::sync::Mutex<()>,
+    /// Messages read for a list but kept out of the store (a media page's):
+    /// by (room, client), so their files open.
+    pub(crate) held: Mutex<HashMap<(i64, String), hearth_core_store::TalkMessageRow>>,
+    /// GIPHY's key as Hearth last handed it out (stickers.rs), None while
+    /// the admins have GIFs off or before the picker first asked.
+    pub(crate) giphy: Mutex<Option<String>>,
 }
 
 impl Talk {
@@ -166,6 +225,10 @@ impl Talk {
             opened: Mutex::new(HashMap::new()),
             live: Mutex::new(events::Live::default()),
             flushing: tokio::sync::Mutex::new(()),
+            listing: tokio::sync::Mutex::new(()),
+            resealing: tokio::sync::Mutex::new(()),
+            held: Mutex::new(HashMap::new()),
+            giphy: Mutex::new(None),
         });
         // What this device kept opens without Hearth: the list draws at once.
         talk.open_kept()?;
@@ -183,6 +246,19 @@ impl Talk {
 
     pub(crate) fn lock_opened(&self) -> std::sync::MutexGuard<'_, HashMap<(i64, i64), Arc<Opened>>> {
         self.opened.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Keeps rows read for a list (not the store's) so their files open.
+    pub(crate) fn hold(&self, rows: &[hearth_core_store::TalkMessageRow]) {
+        let mut held = self.held.lock().unwrap_or_else(|e| e.into_inner());
+        for r in rows {
+            held.insert((r.room, r.client.clone()), r.clone());
+        }
+    }
+
+    /// A row kept by [`Talk::hold`].
+    pub(crate) fn held(&self, room: i64, client: &str) -> Option<hearth_core_store::TalkMessageRow> {
+        self.held.lock().unwrap_or_else(|e| e.into_inner()).get(&(room, client.to_string())).cloned()
     }
 
     pub(crate) fn lock_live(&self) -> std::sync::MutexGuard<'_, events::Live> {

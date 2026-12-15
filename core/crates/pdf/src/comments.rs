@@ -1,5 +1,6 @@
-//! Comments in the file (annotations): reading them, and adding
-//! highlights, underlines, ink and notes.
+//! Comments in the file (annotations): reading them, adding highlights,
+//! underlines, ink, notes, shapes and text boxes, and deleting them (the
+//! eraser).
 //!
 //! Each addition is the server's `comment_add` (the engine's automation
 //! tool that Hearth's PDF edits run) step for step: the same shape from
@@ -11,7 +12,7 @@
 
 use crate::geometry::check_finite;
 use crate::{Pdf, PdfError};
-use pdfcraft_annot::{NewAnnotation, NoteIcon, Shape, Style};
+use pdfcraft_annot::{LineEnding, NewAnnotation, NoteIcon, Shape, Style};
 
 /// The kinds of text markup the apps add.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -21,6 +22,35 @@ pub enum Markup {
     /// A line under text.
     Underline,
 }
+
+/// A shape drawn on a page, in view space: the server's `comment_add`
+/// types `rectangle`, `oval`, `line` and `arrow`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum DrawnShape {
+    /// A rectangle in `[x0, y0, x1, y1]`.
+    Rectangle([f64; 4]),
+    /// An oval inside `[x0, y0, x1, y1]`.
+    Oval([f64; 4]),
+    /// A straight line.
+    Line {
+        /// Where it starts.
+        from: [f64; 2],
+        /// Where it ends.
+        to: [f64; 2],
+    },
+    /// A line with an open arrowhead at `to` (the server's arrow without
+    /// `endings`).
+    Arrow {
+        /// Where it starts.
+        from: [f64; 2],
+        /// The point the arrow points at.
+        to: [f64; 2],
+    },
+}
+
+/// The font size of a text box when the call names none (the server's
+/// `comment_add` default).
+const TEXT_BOX_FONT_SIZE: f64 = 12.0;
 
 /// What a call changes of the engine's default look for the shape (its
 /// colour, opacity and line width); `None` keeps the default, exactly as
@@ -157,6 +187,87 @@ impl Pdf {
         self.add_comment(page, Shape::Note { at, icon: NoteIcon::Comment }, style, text, author)
     }
 
+    /// Draws a shape (rectangle, oval, line or arrow). Returns the new
+    /// comment's `/NM`.
+    pub fn add_shape(
+        &mut self,
+        page: u32,
+        shape: DrawnShape,
+        style: CommentStyle,
+        contents: &str,
+        author: &str,
+    ) -> Result<String, PdfError> {
+        let shape = match shape {
+            DrawnShape::Rectangle(r) => Shape::Rectangle { rect: self.rect_to_user(page, r)? },
+            DrawnShape::Oval(r) => Shape::Oval { rect: self.rect_to_user(page, r)? },
+            DrawnShape::Line { from, to } => Shape::Line {
+                from: self.to_user(page, from)?,
+                to: self.to_user(page, to)?,
+                start: LineEnding::None,
+                end: LineEnding::None,
+            },
+            DrawnShape::Arrow { from, to } => Shape::Line {
+                from: self.to_user(page, from)?,
+                to: self.to_user(page, to)?,
+                start: LineEnding::None,
+                end: LineEnding::OpenArrow,
+            },
+        };
+        self.add_comment(page, shape, style, contents, author)
+    }
+
+    /// Places a text box (FreeText) in `rect` showing `text`, at
+    /// `font_size` points (12 when `None`, as the server). Returns the new
+    /// comment's `/NM`.
+    pub fn add_text_box(
+        &mut self,
+        page: u32,
+        rect: [f64; 4],
+        text: &str,
+        font_size: Option<f64>,
+        style: CommentStyle,
+        author: &str,
+    ) -> Result<String, PdfError> {
+        if text.trim().is_empty() {
+            return Err(PdfError::Invalid("a text box needs its text".into()));
+        }
+        let font_size = font_size.unwrap_or(TEXT_BOX_FONT_SIZE);
+        if !(font_size.is_finite() && font_size > 0.0) {
+            return Err(PdfError::Invalid("a text box's font size is above 0".into()));
+        }
+        let rect = self.rect_to_user(page, rect)?;
+        self.add_comment(page, Shape::TextBox { rect, font_size }, style, text, author)
+    }
+
+    /// Deletes the comment at `index` among the page's annotations (as
+    /// [`Pdf::comments`] numbers them), with its pop-up and replies: the
+    /// server's `comment_delete`, the eraser's stroke through a comment.
+    pub fn delete_comment(&mut self, page: u32, index: u32) -> Result<(), PdfError> {
+        self.page(page)?;
+        self.may_change("comments", |p| p.annotate())?;
+        self.change(|next| {
+            pdfcraft_annot::delete_annotation(next, page as usize, index as usize)?;
+            Ok(())
+        })
+    }
+
+    /// The comment the eraser touches at `at` (view space): the topmost
+    /// one whose box, grown by `reach` points each way, holds the point.
+    pub fn comment_at(&self, page: u32, at: [f64; 2], reach: f64) -> Option<Comment> {
+        let [x, y] = at;
+        // Drawn last is drawn on top: the highest place in `/Annots`.
+        self.comments()
+            .into_iter()
+            .filter(|c| {
+                let r = c.rect;
+                c.page == page
+                    && c.in_reply_to.is_none()
+                    && (r[0] - reach..=r[2] + reach).contains(&x)
+                    && (r[1] - reach..=r[3] + reach).contains(&y)
+            })
+            .max_by_key(|c| c.index)
+    }
+
     /// Adds one comment as the engine's `AddAnnotation` edit: refused
     /// unless the document takes comments, made on a copy so a refusal
     /// leaves the document as it was.
@@ -179,9 +290,10 @@ impl Pdf {
             author: author.to_owned(),
         };
         let meta = self.clock.meta();
-        let mut next = self.cos.clone();
-        pdfcraft_annot::add_annotation(&mut next, &new, &meta)?;
-        self.cos = next;
+        self.change(|next| {
+            pdfcraft_annot::add_annotation(next, &new, &meta)?;
+            Ok(())
+        })?;
         Ok(meta.id)
     }
 }

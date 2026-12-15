@@ -48,6 +48,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.danvics.hearth.R
+import com.danvics.hearth.app.words
 import com.danvics.hearth.core.CoreException
 import com.danvics.hearth.core.HearthInterface
 import com.danvics.hearth.core.inkTools
@@ -70,11 +71,13 @@ object InkLatency {
  * redo and Done above it; the pen, highlighter and eraser, the colours
  * and the width below. Saved through the core a moment after drawing
  * stops and on leaving, merged by stroke id with what others drew
- * (`notesSaveInk`); the saves run in [work], so leaving never loses the
- * last stroke.
+ * (`notesSaveInk`, which keeps the change on the device first, so a
+ * drawing made with Hearth out of reach is sent later); the saves run in
+ * [work], so leaving never loses the last stroke. A save Hearth refuses
+ * is told through [onProblem].
  */
 @Composable
-fun InkScreen(core: HearthInterface, files: PageFiles, src: String, work: CoroutineScope, onClose: () -> Unit) {
+fun InkScreen(core: HearthInterface, files: PageFiles, src: String, work: CoroutineScope, onProblem: (String) -> Unit, onClose: () -> Unit) {
     val path = remember(src) { files.path(src) }
     // Drawn here before (its save may still be on its way): as drawn.
     val model by produceState<InkModel?>(null, src) { value = (InkSaves.latest(src) ?: files.ink(src))?.let(::InkModel) }
@@ -98,8 +101,14 @@ fun InkScreen(core: HearthInterface, files: PageFiles, src: String, work: Corout
                 view?.redraw()
             }
         } catch (e: CoreException) {
+            // Hearth refused the write (out of reach is no error: the core
+            // keeps the change and sends it later). The core still holds
+            // what was drawn; the person is told.
             Log.w("hearth.notes", "drawing not saved", e)
-            withContext(Dispatchers.Main) { model.giveBack(added, erased) }
+            withContext(Dispatchers.Main) {
+                model.giveBack(added, erased)
+                onProblem(e.words())
+            }
         }
     }
 

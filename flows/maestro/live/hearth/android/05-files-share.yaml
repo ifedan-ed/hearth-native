@@ -1,0 +1,113 @@
+# Sharing a file: a link made, given a password, deleted; the other
+# person added, their role changed, sharing stopped. Each on Hearth too.
+appId: com.danvics.hearth
+---
+- runFlow: parts/walk-folder.yaml
+- runFlow:
+    file: parts/find.yaml
+    env:
+      ID: "menu:Readme.txt"
+- tapOn:
+    id: "menu:Readme.txt"
+- tapOn: "Sharing"
+- extendedWaitUntil:
+    visible:
+      id: "sharing"
+    timeout: 20000
+- takeScreenshot: 01-sharing-empty
+- tapOn:
+    id: "create-link"
+- extendedWaitUntil:
+    visible:
+      id: "link-0"
+    timeout: 20000
+- runScript:
+    file: ../../api.js
+    env:
+      CHECK: share-link-exists
+      FILE: "/Walk/Readme.txt"
+- takeScreenshot: 02-link-made
+- tapOn:
+    id: "link-0-menu"
+- takeScreenshot: 03-link-menu
+- tapOn: "Copy link"
+- tapOn:
+    id: "link-0-menu"
+- tapOn: "Password · End date"
+- extendedWaitUntil:
+    visible: "Password"
+    timeout: 15000
+- tapOn: "Password"
+- inputText: "walk-link-password"
+- takeScreenshot: 04-link-options
+- tapOn: "Save"
+- extendedWaitUntil:
+    visible:
+      id: "link-0"
+    timeout: 15000
+- takeScreenshot: 05-link-with-password
+
+# The other person, by name.
+- tapOn:
+    id: "recipient-field"
+- inputText: ${NAME_B}
+- extendedWaitUntil:
+    visible:
+      id: "recipient:${NAME_B}"
+    timeout: 20000
+- takeScreenshot: 06-person-found
+- tapOn:
+    id: "recipient:${NAME_B}"
+- extendedWaitUntil:
+    visible:
+      id: "person-0"
+    timeout: 20000
+- runScript:
+    file: ../../api.js
+    env:
+      CHECK: shared-with
+      FILE: "/Walk/Readme.txt"
+      NAME: ${USER_B}
+- hideKeyboard
+- takeScreenshot: 07-person-added
+- tapOn:
+    id: "person-0-role"
+- tapOn: "Can edit"
+- extendedWaitUntil:
+    visible: "Can edit"
+    timeout: 15000
+- takeScreenshot: 08-role-changed
+# The other person now has it under With you.
+- runScript:
+    file: ../../api.js
+    env:
+      CHECK: with-me
+      AS: B
+      NAME: "Readme.txt"
+
+- tapOn:
+    id: "person-0-menu"
+- tapOn: "Stop sharing"
+- extendedWaitUntil:
+    notVisible:
+      id: "person-0"
+    timeout: 20000
+- tapOn:
+    id: "link-0-menu"
+- tapOn: "Delete link"
+- extendedWaitUntil:
+    notVisible:
+      id: "link-0"
+    timeout: 20000
+- runScript:
+    file: ../../api.js
+    env:
+      CHECK: share-link-gone
+      FILE: "/Walk/Readme.txt"
+- takeScreenshot: 09-sharing-ended
+- tapOn:
+    id: "sharing-close"
+- extendedWaitUntil:
+    visible:
+      id: "folder-list"
+    timeout: 15000

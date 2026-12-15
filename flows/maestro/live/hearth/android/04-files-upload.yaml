@@ -1,0 +1,83 @@
+# Uploads from the phone through the system's picker: a file from
+# Downloads and a picture, each seen in the folder and on Hearth; the
+# Transfers screen.
+appId: com.danvics.hearth
+---
+- runFlow: parts/walk-folder.yaml
+- tapOn:
+    id: "plus"
+- tapOn: "Upload files"
+# The system's picker: Downloads from its drawer, then the file.
+- extendedWaitUntil:
+    visible:
+      id: "com.google.android.documentsui:id/toolbar"
+    timeout: 20000
+- takeScreenshot: 01-picker
+- runFlow:
+    when:
+      notVisible: "Phone note.txt"
+    commands:
+      - tapOn: "Show roots"
+      - tapOn: "Downloads"
+- extendedWaitUntil:
+    visible: "Phone note.txt"
+    timeout: 20000
+- tapOn: "Phone note.txt"
+- runScript:
+    file: ../../api.js
+    env:
+      CHECK: file-size-at-least
+      FILE: "/Walk/Phone note.txt"
+      WANT: "30"
+- runFlow:
+    file: parts/find.yaml
+    env:
+      ID: "row:Phone note.txt"
+- takeScreenshot: 02-file-uploaded
+
+- tapOn:
+    id: "plus"
+- tapOn: "Upload photos"
+- extendedWaitUntil:
+    visible:
+      id: "com.google.android.documentsui:id/toolbar"
+    timeout: 20000
+- takeScreenshot: 03-photo-picker
+- runFlow:
+    when:
+      notVisible: "Phone picture.png"
+    commands:
+      - tapOn: "Show roots"
+      - tapOn: "Images"
+      - runFlow:
+          when:
+            visible: "Pictures"
+          commands:
+            - tapOn: "Pictures"
+- extendedWaitUntil:
+    visible: "Phone picture.png"
+    timeout: 20000
+- tapOn: "Phone picture.png"
+- runScript:
+    file: ../../api.js
+    env:
+      CHECK: file-size-at-least
+      FILE: "/Walk/Phone picture.png"
+      WANT: "1000"
+- runFlow:
+    file: parts/find.yaml
+    env:
+      ID: "row:Phone picture.png"
+- takeScreenshot: 04-picture-uploaded
+
+# The transfers just made are listed.
+- tapOn:
+    id: "transfers-open"
+- extendedWaitUntil:
+    visible:
+      id: "transfers"
+    timeout: 15000
+- assertVisible: ".*Phone picture.png.*"
+- takeScreenshot: 05-transfers
+- tapOn:
+    id: "transfers-close"

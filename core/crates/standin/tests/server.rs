@@ -40,9 +40,10 @@ fn standin() -> Standin {
     Standin(child, addr)
 }
 
-/// One keep-alive GET on `c`, its answer read whole (by Content-Length).
+/// One keep-alive GET on `c` for the web's plain page (any path outside
+/// `/api/` and `/standin/`), its answer read whole (by Content-Length).
 fn get(c: &mut TcpStream) -> std::io::Result<u16> {
-    c.write_all(b"GET /standin/link HTTP/1.1\r\nHost: standin\r\nConnection: keep-alive\r\n\r\n")?;
+    c.write_all(b"GET /link HTTP/1.1\r\nHost: standin\r\nConnection: keep-alive\r\n\r\n")?;
     let mut r = BufReader::new(c.try_clone()?);
     let mut status = String::new();
     r.read_line(&mut status)?;

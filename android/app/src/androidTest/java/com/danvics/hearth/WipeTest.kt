@@ -21,7 +21,8 @@ import org.junit.runner.RunWith
  * Hearth's remote wipe (O9): once the stand-in answers 401 `device_wiped`,
  * the next start deletes everything the app holds for the account (the
  * core's store and copies, the secrets file, caches, settings) and shows
- * sign-in. A plain 401 is a sign-out (FilesFlowTest, LiveSignOut).
+ * sign-in. A plain 401 is a sign-out (FilesFlowTest, LiveSignOut), which
+ * clears the web session and the caches too.
  */
 @OptIn(ExperimentalTestApi::class)
 @RunWith(AndroidJUnit4::class)
@@ -60,5 +61,32 @@ class WipeTest {
         assertFalse("the core's account data", core.listFiles().orEmpty().any { it.name.startsWith("account-") })
         assertFalse("the sealed secrets", secrets.exists())
         assertFalse("the app's cache", marker.exists())
+    }
+
+    /**
+     * An ordinary sign-out (no wipe): the web screens' session and the
+     * app's caches go with it, as the core's own data does; the settings
+     * and the secrets' file stay.
+     */
+    @Test
+    fun aSignOutClearsTheWebSessionAndTheCaches() {
+        val ctx = InstrumentationRegistry.getInstrumentation().targetContext
+        val cookies = android.webkit.CookieManager.getInstance()
+        val marker = File(ctx.cacheDir, "camera/marker.jpg")
+        Device.signedInDemo()
+        Device.launch().use { compose.files() }
+        marker.parentFile!!.mkdirs()
+        marker.writeText("x")
+        cookies.setCookie(Device.origin, "hearth_test=1")
+        cookies.flush()
+        assertTrue(cookies.getCookie(Device.origin).orEmpty().contains("hearth_test"))
+
+        Device.signedOut()
+        Device.launch().use {
+            compose.until("login")
+            compose.waitUntil(10_000) { !marker.exists() && cookies.getCookie(Device.origin).isNullOrEmpty() }
+        }
+        assertFalse("the app's cache", marker.exists())
+        assertTrue("a web cookie", cookies.getCookie(Device.origin).isNullOrEmpty())
     }
 }

@@ -1,6 +1,11 @@
 package com.danvics.hearth.talk
 
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasStateDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
@@ -19,13 +24,41 @@ import org.junit.runner.RunWith
 /**
  * Hearth Talk's screens over the sample chats (the mockups' data), with a
  * screenshot of each: the list, a row swiped, the chat with Ada, a sent
- * message, a message's actions, the attach sheet with a photo chosen, a
+ * message, a message's actions, the attach sheet, a
  * photo full screen, the video call, Calls and Settings.
  */
 @OptIn(ExperimentalTestApi::class)
 @RunWith(AndroidJUnit4::class)
 class TalkFlowTest {
     @get:Rule val compose = createEmptyComposeRule()
+
+    /**
+     * A group call the host split into breakout rooms on the web: the app
+     * moves into the room Hearth places it in (Room 2 and its time left),
+     * shows the host's broadcast and the room's whiteboard as the web drew
+     * it (a box, a stroke, a word), and hides the board on its button. The
+     * sample call hands over the web's packets.
+     */
+    @Test
+    fun breakoutAndBoard() {
+        Shots.samples(breakout = 2).use { Shots.guard("breakoutAndBoard") {
+            compose.until("pinned:Family")
+            compose.onNodeWithTag("pinned:Family").performClick()
+            compose.until("voice-call")
+            compose.onNodeWithTag("voice-call").performClick()
+            compose.until("call")
+            compose.until("call-room")
+            compose.onNode(hasTestTag("call-room") and hasText("Room 2", substring = true)).assertExists()
+            compose.until("call-board")
+            compose.onNode(hasTestTag("call-board") and hasStateDescription("3 shapes")).assertExists()
+            compose.waitUntilAtLeastOneExists(hasTestTag("call-said") and hasAnyDescendant(hasText("Five minutes left")), 10_000)
+            Shots.shot("call-breakout-board")
+            compose.onNodeWithTag("call-board-toggle").performClick()
+            compose.waitUntilDoesNotExist(hasTestTag("call-board"), 5_000)
+            compose.onNodeWithTag("call-end").performClick()
+            compose.waitUntilDoesNotExist(hasTestTag("call"), 5_000)
+        } }
+    }
 
     @Test
     fun everyScreen() {
@@ -67,27 +100,34 @@ class TalkFlowTest {
             compose.waitUntilAtLeastOneExists(hasTestTag("reaction:local-1:👍"), 5_000)
 
             // A photo full screen; a tap closes it.
-            // The column can still move after the scroll: the keyboard from
-            // sending is still up, and its last resize settles the list to
-            // its foot, taking the photo out of the tree before the tap (the
-            // Dell's and GitHub's dark look, 2026-12-03). The scroll is
-            // repeated, once idle, until the photo is there to tap.
-            for (attempt in 1..3) {
-                compose.onNodeWithTag("messages").performScrollToNode(hasTestTag("picture:ada-103"))
-                compose.waitForIdle()
-                if (compose.onAllNodes(hasTestTag("picture:ada-103")).fetchSemanticsNodes().isNotEmpty()) break
+            // The keyboard from sending moves the message list as it goes
+            // down (the test machine's and GitHub's dark look, 2026-12-03; EAS's
+            // light look, 2026-12-04; a photo scrolled to and then slid
+            // away, GitHub 2026-12-10): it is put away and waited on until
+            // down and the list still, then the list is scrolled to the
+            // photo, which is waited on until still, and tapped once.
+            Shots.keyboardDown(compose, it, "messages")
+            compose.onNodeWithTag("messages").performScrollToNode(hasTestTag("picture:ada-103"))
+            compose.untilStill("picture:ada-103")
+            // At the largest text the photo can sit partly under the chat's
+            // header (whose photo and name open the details): tapped in the
+            // middle of its part below the header.
+            val header = compose.onNodeWithTag("header-details").fetchSemanticsNode().boundsInRoot
+            val photo = compose.onNodeWithTag("picture:ada-103").fetchSemanticsNode().boundsInRoot
+            val top = maxOf(photo.top, header.bottom)
+            compose.onNodeWithTag("picture:ada-103").performTouchInput {
+                click(Offset(width / 2f, (top + photo.bottom) / 2f - photo.top))
             }
-            compose.onNodeWithTag("picture:ada-103").performClick()
             compose.until("viewer")
             Shots.shot("chat-photo")
             compose.onNodeWithTag("viewer").performClick()
             compose.waitUntilDoesNotExist(hasTestTag("viewer"), 5_000)
 
-            // The attach sheet, the second photo chosen (as the mockups).
+            // The attach sheet: Camera, Photo library, Files (photos come
+            // through the system's photo picker).
             compose.onNodeWithTag("attach").performClick()
             compose.until("attach-sheet")
-            compose.until("recent:scene_food.png")
-            compose.onNodeWithTag("recent:scene_food.png").performClick()
+            for (choice in listOf("attach-camera", "attach-library", "attach-files")) compose.onNodeWithTag(choice).assertExists()
             Shots.shot("attach")
             androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
             compose.waitUntilDoesNotExist(hasTestTag("attach-sheet"), 5_000)
@@ -117,6 +157,32 @@ class TalkFlowTest {
             compose.until("new-chat")
             compose.until("person:Ada Okafor")
             Shots.shot("new-chat")
+        } }
+    }
+
+    /**
+     * A group's call: the others in a grid of pages of four, whoever
+     * speaks on the first page (the sample's fifth person, who speaks,
+     * takes the place of one who has not), the rest a swipe away.
+     */
+    @Test
+    fun groupCallGrid() {
+        Shots.samples().use { Shots.guard("groupCallGrid") {
+            compose.until("pinned:Family")
+            compose.onNodeWithTag("pinned:Family").performClick()
+            compose.until("chat")
+            compose.onNodeWithTag("video-call").performClick()
+            compose.until("call-grid")
+            compose.until("call-tile-s5")
+            compose.onNodeWithTag("call-tile-s5").assertIsDisplayed()
+            compose.until("call-pages")
+            Shots.shot("call-group")
+            compose.onNodeWithTag("call-grid").performTouchInput { swipeLeft() }
+            compose.until("call-tile-s2")
+            compose.waitUntil(5_000) { runCatching { compose.onNodeWithTag("call-tile-s2").assertIsDisplayed() }.isSuccess }
+            Shots.shot("call-group-page-two")
+            compose.onNodeWithTag("call-end").performClick()
+            compose.until("chat")
         } }
     }
 }

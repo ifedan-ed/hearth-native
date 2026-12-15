@@ -1,5 +1,6 @@
 package com.danvics.hearth.notes
 
+import com.danvics.hearth.platform.rememberCameraShot
 import com.danvics.hearth.shared.R as SharedR
 import android.content.Context
 import android.net.Uri
@@ -75,6 +76,7 @@ import com.danvics.hearth.app.words
 import com.danvics.hearth.core.CoreException
 import com.danvics.hearth.core.NoteEditorInterface
 import com.danvics.hearth.core.NoteLineKind
+import com.danvics.hearth.files.Scans
 import com.danvics.hearth.files.rememberScanner
 import com.danvics.hearth.platform.NotesEvents
 import com.danvics.hearth.ui.hearthColours
@@ -99,7 +101,8 @@ private const val FOCUS_FRAMES = 10
  *
  * The page's work (`NoteEditor.run`: sync, sending each edit, others'
  * updates, saves) runs in the process's [NotesEvents.pageWork] from the
- * moment it opens; leaving closes the page and the run ends after
+ * moment it opens, started again while the page is open should it end
+ * ([runWhileOpen]); leaving closes the page and the run ends after
  * sending and saving what is left. [onBack] is null beside the list on a
  * tablet.
  */
@@ -118,14 +121,10 @@ fun NoteEditorScreen(notes: NotesModel, events: NotesEvents, id: String, fresh: 
         return
     }
     DisposableEffect(editor) {
-        val run = events.pageWork.launch {
-            try {
-                editor.run()
-            } catch (e: CoreException) {
-                // Kept on the device; sent by the next refresh.
-            }
-        }
+        val open = java.util.concurrent.atomic.AtomicBoolean(true)
+        val run = events.pageWork.launch { runWhileOpen(open = open::get) { editor.run() } }
         onDispose {
+            open.set(false)
             editor.closePage()
             // The list shows the note as it now is (or without it, dropped empty).
             run.invokeOnCompletion { notes.reloadSoon() }
@@ -223,15 +222,49 @@ private fun Editor(
             }
         }
     }
+    // A paste in the title ([TITLE]) or a line: a picture copied whole is
+    // attached; words are read by the core as the web reads a paste (a
+    // table or Markdown by Hearth, formatted HTML by the web editor's
+    // rules, else and with [plain] the text as it is) and put in where
+    // the selection then is.
+    fun paste(key: Long, clip: Clip, plain: Boolean) {
+        if (!clip.hasWords) return attachUris(clip.files)
+        scope.launch {
+            val lines = notes.core.notesReadPaste(clip.text, if (plain) "" else clip.html, plain)
+            if (key == TITLE) {
+                val sel = title.selection
+                val (words, caret) = page.pasteTitle(title.text.toString(), sel.min, sel.max, lines)
+                title.edit {
+                    replace(0, length, words)
+                    selection = TextRange(caret.coerceIn(0, length))
+                }
+                editor.setTitle(words)
+                notes.titled(editor.id(), words)
+            } else {
+                val sel = fields.stateOrNull(key)?.selection ?: return@launch
+                page.paste(key, sel.min, sel.max, lines, clip.text)
+            }
+        }
+    }
     val photos = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia()) { attachUris(it) }
     val documents = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { attachUris(it) }
-    var shot by remember { mutableStateOf<File?>(null) }
+    var shot by rememberCameraShot()
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
         val f = shot ?: return@rememberLauncherForActivityResult
         shot = null
         if (ok && f.length() > 0) attachUris(listOf(Uri.fromFile(f))) else f.delete()
     }
-    val scanner = rememberScanner(onScanned = { attachUris(listOf(it.pdf)) }, onFailed = { if (it.isNotEmpty()) onProblem(it) })
+    // A scan in a note: its pages as one PDF (the core's), attached.
+    val scanner = rememberScanner(
+        onScanned = { scan ->
+            scope.launch {
+                runCatching { Scans.pdf(context, scan) }
+                    .onSuccess { attachUris(listOf(Uri.fromFile(it))) }
+                    .onFailure { onProblem(it.message.orEmpty()) }
+            }
+        },
+        onFailed = { if (it.isNotEmpty()) onProblem(it) },
+    )
 
     fun newDrawing() {
         val after = target()?.key
@@ -254,6 +287,7 @@ private fun Editor(
             TopBar(
                 onBack = onBack,
                 editing = editing,
+                undo = if (page.canEdit && (editing || page.canUndo || page.canRedo)) page else null,
                 onShare = { shareNote(context, notes.core, rowOf(notes, editor), plainText(title.text.toString(), page.lines)) },
                 onMore = { more = true },
                 onDone = {
@@ -277,12 +311,12 @@ private fun Editor(
                     contentPadding = PaddingValues(bottom = 96.dp),
                 ) {
                     item(key = "title") {
-                        TitleField(title, editor, page, type, titleFocus, onTitle = { notes.titled(editor.id(), it) }) { focused = TITLE }
+                        TitleField(title, editor, page, type, titleFocus, onTitle = { notes.titled(editor.id(), it) }, onPaste = { clip, plain -> paste(TITLE, clip, plain) }) { focused = TITLE }
                     }
                     items(page.lines, key = { it.key }, contentType = { if (it.hasText) 0 else it.kind.ordinal + 1 }) { line ->
                         val n by remember(line.key) { derivedStateOf { numbers.value[line.key] ?: 0 } }
                         if (line.hasText) {
-                            TextLine(line, n, page, fields, type) { focused = it }
+                            TextLine(line, n, page, fields, type, ::paste) { focused = it }
                         } else {
                             BlockLine(line, page, fields, files, type, focused, { focused = it }, onDraw = { drawing = it.src }, onMenu = { blockMenu = it })
                         }
@@ -329,7 +363,7 @@ private fun Editor(
                 focusManager.clearFocus()
                 focused = null
             }
-            InkScreen(notes.core, files, src, events.pageWork) { drawing = null }
+            InkScreen(notes.core, files, src, events.pageWork, onProblem) { drawing = null }
         }
     }
 
@@ -383,12 +417,18 @@ private fun rowOf(notes: NotesModel, editor: NoteEditorInterface): com.danvics.h
  *  accent) while typing. */
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
-private fun TopBar(onBack: (() -> Unit)?, editing: Boolean, onShare: () -> Unit, onMore: () -> Unit, onDone: () -> Unit) {
+private fun TopBar(onBack: (() -> Unit)?, editing: Boolean, undo: PageModel?, onShare: () -> Unit, onMore: () -> Unit, onDone: () -> Unit) {
     val bg = MaterialTheme.colorScheme.background
     androidx.compose.material3.TopAppBar(
         title = {},
         navigationIcon = { if (onBack != null) BarIcon(R.drawable.ic_arrow_back, stringResource(SharedR.string.back), "note-back", onClick = onBack) },
         actions = {
+            // Undo and Redo while the page is edited (or has a step to
+            // take), each dimmed with nothing to take.
+            if (undo != null) {
+                BarIcon(R.drawable.ic_undo, stringResource(R.string.undo), "note-undo", enabled = undo.canUndo) { undo.undo() }
+                BarIcon(R.drawable.ic_redo, stringResource(R.string.redo), "note-redo", enabled = undo.canRedo) { undo.redo() }
+            }
             BarIcon(R.drawable.ic_share, stringResource(R.string.share), "note-share", onClick = onShare)
             BarIcon(R.drawable.ic_more, stringResource(R.string.more), "note-more", onClick = onMore)
             if (editing) BarIcon(R.drawable.ic_check, stringResource(R.string.done), "note-done", tint = MaterialTheme.colorScheme.primary, onClick = onDone)
@@ -420,13 +460,15 @@ private class TitleInput(private val editor: NoteEditorInterface, private val pa
 
 /** The page's first line: its title, in the title style. */
 @Composable
-private fun TitleField(state: TextFieldState, editor: NoteEditorInterface, page: PageModel, type: PageType, focus: FocusRequester, onTitle: (String) -> Unit, onFocus: () -> Unit) {
+private fun TitleField(state: TextFieldState, editor: NoteEditorInterface, page: PageModel, type: PageType, focus: FocusRequester, onTitle: (String) -> Unit, onPaste: (Clip, Boolean) -> Unit, onFocus: () -> Unit) {
     val input = remember(editor) { TitleInput(editor, page, onTitle) }
+    val paste = Modifier.pasteInNote(LocalContext.current, stringResource(R.string.paste_plain), onPaste)
     Box(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 6.dp)) {
         if (state.text.isEmpty()) Text(stringResource(R.string.title), style = type.title.copy(color = type.muted))
         BasicTextField(
             state = state,
-            modifier = Modifier.fillMaxWidth().focusRequester(focus).onFocusChanged { if (it.isFocused) onFocus() }.testTag("note-title"),
+            modifier = Modifier.fillMaxWidth().focusRequester(focus).onFocusChanged { if (it.isFocused) onFocus() }
+                .then(if (page.canEdit) paste else Modifier).testTag("note-title"),
             readOnly = !page.canEdit,
             inputTransformation = input,
             textStyle = type.title,

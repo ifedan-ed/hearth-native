@@ -2,7 +2,14 @@
 // full screen (their photo, dimmed, while there is none), the name and the
 // call's time at the top left, switch camera at the top right, one's own
 // camera in a rounded tile, and one dark glass bar at the foot: mute
-// (white while muted), speaker, video, end (red).
+// (white while muted), speaker, video, end (red). With two or more others
+// (a group's call), a grid of them in pages of four (CallGrid: whoever
+// speaks is on the first page), swiped through. In a call split into
+// breakout rooms (by the host, on the web) the room and its time left
+// stand under the call's time, a host's broadcast over the video, and
+// the room's whiteboard, once someone opens it, between the top and the
+// controls (in the grid's place while shown; hidden and shown again by
+// its own button).
 
 import HearthKit
 import SwiftUI
@@ -10,6 +17,8 @@ import TalkKit
 
 struct CallView: View {
     let call: CallModel
+    /// The person hid the board (it shows again by its button).
+    @State private var boardHidden = false
     @Environment(TalkAppModel.self) private var app
     @Environment(\.calls) private var calls
     @ScaledMetric(relativeTo: .body) private var scaled: CGFloat = 62
@@ -20,9 +29,17 @@ struct CallView: View {
     var body: some View {
         // The name, the time and the controls inside the safe area; the
         // video and its shades full-bleed behind, never sizing the screen.
-        VStack(alignment: .leading, spacing: 0) {
+        VStack(alignment: .leading, spacing: 12) {
             top
-            Spacer()
+            if let said = call.said.last { saidBanner(said) }
+            if let scene = call.board, scene.shown, !boardHidden {
+                BoardView(scene: scene)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if call.people.count >= 2 {
+                grid.padding(.vertical, 12)
+            } else {
+                Spacer()
+            }
             controls
         }
         .padding(.horizontal, 16)
@@ -38,19 +55,112 @@ struct CallView: View {
         }
         .foregroundStyle(.white)
         .environment(\.colorScheme, .dark)
+        // The caller's ringback, while it rings (Ringback: in CallKit's
+        // audio session once it is active).
+        .onChange(of: call.ringing, initial: true) { _, on in Ringback.shared.set(ringing: on) }
+        .onDisappear { Ringback.shared.set(ringing: false) }
+        #if HEARTH_TEST_SEAMS
+        // Whether the ringback plays, for the UI tests (not drawn).
+        .overlay(alignment: .topTrailing) {
+            Color.clear.frame(width: 1, height: 1)
+                .accessibilityElement()
+                .accessibilityLabel(Ringback.shared.playing ? "playing" : "stopped")
+                .accessibilityIdentifier("test.ringback")
+        }
+        #endif
         .onChange(of: call.phase) { _, phase in
+            if case .active = phase { calls?.answered() }
             if phase == .ended {
                 calls?.ended()
-                app.callClosed()
+                // Ended by someone else (the other side hung up, a host
+                // ended it, it rang out or failed): "Call ended" or why
+                // stands a moment first. The person's own press closes it
+                // at once.
+                if call.endedHere && call.error == nil {
+                    app.callClosed()
+                } else {
+                    Task { [call] in
+                        try? await Task.sleep(for: .seconds(1.5))
+                        // Not a call started in the meantime.
+                        if app.call === call { app.callClosed() }
+                    }
+                }
             }
         }
     }
 
     // MARK: Parts
 
+    /// The others in pages of four, two by two; the page's dots under
+    /// them when there are more. Every tile is a quarter of the page,
+    /// whatever its camera's picture or the text size: a page with fewer
+    /// keeps the tiles' size (a tile sized by its content overlapped the
+    /// next and ran under the controls).
+    private var grid: some View {
+        let pages = CallGrid.pages(call.people)
+        let dots = pages.count > 1
+        return TabView {
+            ForEach(Array(pages.enumerated()), id: \.offset) { _, page in
+                GeometryReader { box in
+                    let gap: CGFloat = 8
+                    let size = CGSize(width: (box.size.width - gap) / 2, height: (box.size.height - gap) / 2)
+                    VStack(spacing: gap) {
+                        ForEach(0..<2, id: \.self) { row in
+                            HStack(spacing: gap) {
+                                ForEach(0..<2, id: \.self) { column in
+                                    let at = row * 2 + column
+                                    if at < page.count {
+                                        tile(page[at]).frame(width: size.width, height: size.height)
+                                    } else {
+                                        Color.clear.frame(width: size.width, height: size.height)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                // Room for the page's dots under the tiles.
+                .padding(.bottom, dots ? 28 : 0)
+            }
+        }
+        .tabViewStyle(.page(indexDisplayMode: dots ? .always : .never))
+        .accessibilityIdentifier("call.grid")
+    }
+
+    /// One of the others: their camera, or their initials; a white ring
+    /// while they speak. The ground sizes the tile; the camera and the
+    /// name are laid over it, so neither can make it larger.
+    private func tile(_ person: CallPerson) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
+        return Color(white: 0.15)
+            .overlay {
+                if person.video, let video = calls?.stage?.video(for: person.id) {
+                    video
+                } else {
+                    Initial(name: person.name, tone: Initials.tone(id: Int64(person.name.unicodeScalars.reduce(UInt32(0)) { $0 &+ $1.value })), size: 72)
+                        .clipShape(Circle())
+                }
+            }
+            .overlay(alignment: .bottomLeading) {
+                Text(person.name)
+                    .font(.footnote)
+                    .lineLimit(1)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .background(.black.opacity(0.45), in: RoundedRectangle(cornerRadius: 8))
+                    .padding(8)
+            }
+            .clipShape(shape)
+            .overlay { if person.speaking { shape.stroke(.white, lineWidth: 2) } }
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("call.tile.\(person.id)")
+    }
+
     /// The other side's video, else their picture dimmed and blurred.
     @ViewBuilder private var backdrop: some View {
-        if call.remoteVideo, let video = calls?.stage?.remoteVideo {
+        if call.people.count >= 2 {
+            Color.black
+        } else if call.remoteVideo, let video = calls?.stage?.remoteVideo {
             video
         } else if let chat = try? app.talk?.room(id: call.roomId) {
             ChatAvatar(chat: chat, size: 600)
@@ -69,15 +179,26 @@ struct CallView: View {
                     .font(.title2.weight(.semibold))
                     .lineLimit(1)
                 TimelineView(.periodic(from: .now, by: 1)) { context in
-                    Text(call.elapsed(at: context.date) ?? phaseLabel)
+                    Text(call.reconnecting ? "Reconnecting…" : call.elapsed(at: context.date) ?? phaseLabel)
                         .font(.subheadline.monospacedDigit())
                         .opacity(0.85)
                 }
                 .accessibilityIdentifier("call.time")
+                if call.breakoutRoom > 0 { roomLine }
+                if call.mayEndForEveryone && call.phase != .ended { endForEveryone }
             }
             .shadow(color: .black.opacity(0.3), radius: 6, y: 1)
             Spacer()
             VStack(alignment: .trailing, spacing: 12) {
+                if call.board?.shown == true {
+                    Button { boardHidden.toggle() } label: {
+                        HearthIcon(name: "ic_whiteboard", size: 24).frame(width: 44, height: 44)
+                    }
+                    .buttonStyle(.plain)
+                    .glass(Circle())
+                    .accessibilityLabel(boardHidden ? "Show the whiteboard" : "Hide the whiteboard")
+                    .accessibilityIdentifier("call.boardToggle")
+                }
                 if call.camera {
                     Button { Task { await call.switchCamera() } } label: {
                         HearthIcon(name: "ic_camera_switch", size: 24).frame(width: 44, height: 44)
@@ -100,11 +221,61 @@ struct CallView: View {
         .padding(.top, 8)
     }
 
+    /// A host's End for everyone: red words on glass, under the call's
+    /// lines (the web's sits in the call's top bar).
+    private var endForEveryone: some View {
+        Button { Task { await call.endForEveryone() } } label: {
+            Text("End for everyone")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(Color(red: 1, green: 0.42, blue: 0.38))
+                .padding(.horizontal, 16)
+                .frame(minHeight: 44)
+        }
+        .buttonStyle(.plain)
+        .glass(Capsule())
+        .padding(.top, 10)
+        .accessibilityIdentifier("call.endAll")
+    }
+
+    /// The breakout room this device is in, and the time left on the
+    /// host's timer.
+    private var roomLine: some View {
+        TimelineView(.periodic(from: .now, by: 1)) { context in
+            let left = call.breakoutEnds.map { Durations.clock(seconds: max(0, Int($0.timeIntervalSince(context.date)))) }
+            Text(["Room \(call.breakoutRoom)", left].compactMap { $0 }.joined(separator: " · "))
+                .font(.subheadline.weight(.semibold).monospacedDigit())
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("call.room")
+    }
+
+    /// A host's broadcast to every room, until dismissed.
+    private func saidBanner(_ text: String) -> some View {
+        HStack(alignment: .top, spacing: 8) {
+            Text(text)
+                .font(.body)
+                // A line's height short of the button's 44: a single line
+                // stands level with the close mark, more lines go down.
+                .padding(.vertical, 11)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Button { call.dismissSaid() } label: {
+                HearthIcon(name: "ic_close", size: 18).frame(width: 44, height: 44)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Dismiss")
+        }
+        .padding(.leading, 16)
+        .glass(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("call.said")
+    }
+
     private var phaseLabel: String {
         switch call.phase {
         case .connecting: "Connecting"
         case .calling: "Calling"
-        case .active, .ended: ""
+        case .active: ""
+        case .ended: call.error ?? "Call ended"
         }
     }
 

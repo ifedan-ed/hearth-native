@@ -392,7 +392,7 @@ fn first_rows_of_ten_thousand_in_every_sort_within_budget() {
 
 /// Downloads keeping files offline wait while held (Wi-Fi only on a
 /// metered network); others go; removing every download cancels them;
-/// an unsent upload's file is known as read.
+/// an unsent upload is found by where it goes.
 #[test]
 fn keeps_wait_while_held() {
     let s = Store::in_memory().unwrap();
@@ -416,8 +416,8 @@ fn keeps_wait_while_held() {
     let due = |hold| s.due_transfers(10, hold).unwrap().into_iter().map(|t| t.remote).collect::<Vec<_>>();
     assert_eq!(due(false), ["/kept", "/opened", "/edit"]);
     assert_eq!(due(true), ["/opened", "/edit"]);
-    assert!(s.upload_reads("copies/1/edit").unwrap());
-    assert!(!s.upload_reads("k").unwrap(), "a download's file is not an upload's");
+    assert_eq!(s.pending_uploads("/edit").unwrap().len(), 1);
+    assert!(s.pending_uploads("/kept").unwrap().is_empty(), "a download is not an upload");
     assert_eq!(s.cancel_queued_downloads("keep").unwrap(), 1);
     assert_eq!(due(false), ["/opened", "/edit"]);
 }

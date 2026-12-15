@@ -1,5 +1,6 @@
 // Settings: the account, files kept offline (the room they take, Only on
-// Wi-Fi, Remove all downloads), connecting this device for sync, Contacts
+// Wi-Fi, Remove all downloads), the reader's read aloud (iPhone and iPad:
+// voice and speed), connecting this device for sync, Contacts
 // and Calendar, an update on offer (ad hoc builds), Report a problem,
 // signing out.
 
@@ -24,6 +25,8 @@ struct SettingsView: View {
     /// Failures kept by the app and its extensions (Diagnostics).
     /// Something really failed (Diagnostics.failed), read on appearing.
     @State private var failed = false
+    /// Report a problem's box for the person's words is open.
+    @State private var reporting = false
     /// Report a problem's sending.
     @State private var reporter: ProblemReporter
 
@@ -68,9 +71,30 @@ struct SettingsView: View {
                     .disabled(offline.used == 0)
                     .accessibilityIdentifier("settings.offline.remove")
             }
-            Section("Sync") { syncRow }
+            if let copilot = app.copilot {
+                Section {
+                    NavigationLink {
+                        CopilotSettingsView(chat: copilot)
+                    } label: {
+                        Label { Text("Copilot") } icon: { Image("ic_copilot") }
+                    }
+                    .accessibilityIdentifier("settings.copilot")
+                }
+            }
+            #if os(iOS)
+            ReaderSettingsSection(core: app.core)
+            #endif
+            if showsSync {
+                Section("Sync") { syncRow }
+            }
             if let updates = app.updates, let row = UpdateRow(model: updates) {
                 Section { row }
+            }
+            // Which build this is, as the Android app's Settings say it:
+            // what a person is asked for first when something is wrong.
+            Section {
+                LabeledContent("Version", value: "\(Device.version) (\(Device.build))")
+                    .accessibilityIdentifier("settings.version")
             }
             if let setup = app.contactsSetup {
                 Section {
@@ -82,11 +106,12 @@ struct SettingsView: View {
                     .accessibilityIdentifier("settings.contacts")
                 }
             }
-            // Maintainer (2026-12-01): no log on screen; one "Report a problem"
-            // that sends the report (Diagnostics: kinds and codes, never
-            // names or contents) to Hearth with one tap, and a short line
-            // only when something really failed. With no network, the
-            // share sheet instead.
+            // Maintainer (2026-12-01): no log on screen; "Report a problem"
+            // sends the report (Diagnostics: kinds and codes, never names
+            // or contents) to Hearth, and a short line only when something
+            // really failed. With no network, the share sheet instead.
+            // 2026-12-07: first a box for the person's own words
+            // (ReportSheet), sent with the log.
             Section {
                 if failed {
                     Text("Something went wrong")
@@ -98,14 +123,12 @@ struct SettingsView: View {
                     Label("Sent", systemImage: "checkmark")
                         .accessibilityIdentifier("settings.problems.sent")
                 case .offline:
-                    ShareLink(item: Diagnostics.report()) { SettingsRowLabel { Text("Report a problem") } }
+                    ShareLink(item: reporter.lastText ?? Diagnostics.report()) { SettingsRowLabel { Text("Report a problem") } }
                         .accessibilityIdentifier("settings.problems.share")
                 default:
-                    Button {
-                        Task { await reporter.send(device: Self.deviceKind, text: Diagnostics.report()) }
-                    } label: { SettingsRowLabel { Text("Report a problem") } }
-                    .disabled(reporter.state == .sending)
-                    .accessibilityIdentifier("settings.problems.send")
+                    Button { reporting = true } label: { SettingsRowLabel { Text("Report a problem") } }
+                        .disabled(reporter.state == .sending)
+                        .accessibilityIdentifier("settings.problems.send")
                 }
                 if case .failed(let words) = reporter.state {
                     Text(words).foregroundStyle(Color(colours.danger))
@@ -126,6 +149,11 @@ struct SettingsView: View {
             failed = Diagnostics.failed
             offline.reload()
         }
+        .sheet(isPresented: $reporting) {
+            ReportSheet { words in
+                Task { await reporter.send(device: Self.deviceKind, text: ProblemReporter.report(words: words, diagnostics: Diagnostics.report())) }
+            }
+        }
         .confirmationDialog("Sign out", isPresented: $confirmSignOut) {
             Button("Sign out", role: .destructive) {
                 Task {
@@ -141,6 +169,17 @@ struct SettingsView: View {
                 Button("Done") { dismiss() }.accessibilityIdentifier("settings.done")
             }
         }
+        #endif
+    }
+
+    /// Phones have no Sync section: nothing on a phone uses the device's
+    /// sync token yet (offline files, the Files app's extension and the
+    /// transfers go on the app's session).
+    private var showsSync: Bool {
+        #if os(iOS)
+        UIDevice.current.userInterfaceIdiom != .phone
+        #else
+        true
         #endif
     }
 
@@ -260,5 +299,42 @@ struct SettingsRowLabel<Content: View>: View {
                 .foregroundStyle(.tertiary)
                 .accessibilityHidden(true)
         }
+    }
+}
+
+/// Report a problem's box: the person's own words ("What went wrong?"),
+/// sent with the app's log (Diagnostics) by Send. Label and control only.
+private struct ReportSheet: View {
+    let send: (String) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var words = ""
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                TextField("What went wrong?", text: $words, axis: .vertical)
+                    .lineLimit(4...10)
+                    .accessibilityIdentifier("report.words")
+            }
+            .navigationTitle("Report a problem")
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+            #endif
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Send") {
+                        send(words)
+                        dismiss()
+                    }
+                    .accessibilityIdentifier("report.send")
+                }
+            }
+        }
+        #if os(iOS)
+        .presentationDetents([.medium, .large])
+        #endif
     }
 }

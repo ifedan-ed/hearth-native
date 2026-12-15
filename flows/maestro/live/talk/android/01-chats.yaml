@@ -1,0 +1,168 @@
+# A new Standard chat with the other person (Hearth can read it, so every
+# message is checked on Hearth by its words); messages sent both ways; the
+# list's search.
+appId: com.danvics.hearth.talk
+---
+- runFlow: parts/start.yaml
+- tapOn:
+    id: "new-chat-button"
+- extendedWaitUntil:
+    visible:
+      id: "people-search"
+    timeout: 20000
+- takeScreenshot: 01-new-chat
+- tapOn:
+    id: "kind:standard"
+- inputText: ${NAME_B}
+- extendedWaitUntil:
+    visible:
+      id: "person:${NAME_B}"
+    timeout: 30000
+- takeScreenshot: 02-person-found
+- tapOn:
+    id: "person:${NAME_B}"
+- extendedWaitUntil:
+    visible:
+      id: "messages"
+    timeout: 30000
+- assertVisible:
+    id: "standard-mark"
+- takeScreenshot: 03-standard-chat-empty
+- runScript:
+    file: ../../api.js
+    env:
+      CHECK: talk-room
+      NAME: ${NAME_B}
+      KIND: standard
+- tapOn:
+    id: "field"
+- inputText: "Hello from the walk"
+- tapOn:
+    id: "send"
+- extendedWaitUntil:
+    visible: "Hello from the walk"
+    timeout: 20000
+- runScript:
+    file: ../../api.js
+    env:
+      CHECK: talk-says
+      NAME: ${NAME_B}
+      TEXT: "Hello from the walk"
+# The other person reads it on Hearth and answers from elsewhere.
+- runScript:
+    file: ../../api.js
+    env:
+      CHECK: talk-says
+      AS: B
+      NAME: ${NAME_A}
+      TEXT: "Hello from the walk"
+- runScript:
+    file: ../../api.js
+    env:
+      CHECK: talk-say
+      AS: B
+      NAME: ${NAME_A}
+      TEXT: "An answer from elsewhere"
+      WANT: ${ID_B}
+- extendedWaitUntil:
+    visible: "An answer from elsewhere"
+    timeout: 30000
+- hideKeyboard
+- takeScreenshot: 04-both-ways
+- tapOn:
+    id: "back"
+
+# An Encrypted chat with the same person beside the Standard one (Hearth
+# keeps one of each kind a pair): New chat with Encrypted (the default)
+# opens a chat of its own, sealed on Hearth; the list then marks both
+# rows (the closed lock only beside a Standard twin), and each row opens
+# its own chat.
+- extendedWaitUntil:
+    visible:
+      id: "chat-list"
+    timeout: 20000
+- tapOn:
+    id: "new-chat-button"
+- extendedWaitUntil:
+    visible:
+      id: "people-search"
+    timeout: 20000
+- inputText: ${NAME_B}
+- extendedWaitUntil:
+    visible:
+      id: "person:${NAME_B}"
+    timeout: 30000
+- tapOn:
+    id: "person:${NAME_B}"
+- extendedWaitUntil:
+    visible:
+      id: "messages"
+    timeout: 30000
+- assertNotVisible:
+    id: "standard-mark"
+- runScript:
+    file: ../../api.js
+    env:
+      CHECK: talk-room
+      NAME: ${NAME_B}
+      KIND: encrypted
+- tapOn:
+    id: "field"
+- inputText: "Sealed hello"
+- tapOn:
+    id: "send"
+- extendedWaitUntil:
+    visible: "Sealed hello"
+    timeout: 20000
+- runScript:
+    file: ../../api.js
+    env:
+      CHECK: talk-messages-at-least
+      NAME: ${NAME_B}
+      KIND: encrypted
+      WANT: "1"
+- hideKeyboard
+- takeScreenshot: 05-encrypted-chat
+- tapOn:
+    id: "back"
+- extendedWaitUntil:
+    visible:
+      id: "row:${NAME_B}:encrypted"
+    timeout: 20000
+- assertVisible:
+    id: "row:${NAME_B}"
+- assertVisible:
+    id: "encrypted:${NAME_B}"
+- assertVisible:
+    id: "standard:${NAME_B}"
+- takeScreenshot: 06-two-chats
+# Each row its own chat: the Standard one has the mark and the walk's words.
+- tapOn:
+    id: "row:${NAME_B}"
+- extendedWaitUntil:
+    visible:
+      id: "standard-mark"
+    timeout: 20000
+- assertVisible: "An answer from elsewhere"
+- tapOn:
+    id: "back"
+- tapOn:
+    id: "row:${NAME_B}:encrypted"
+- extendedWaitUntil:
+    visible: "Sealed hello"
+    timeout: 20000
+- assertNotVisible:
+    id: "standard-mark"
+- tapOn:
+    id: "back"
+# The list, and its search.
+- extendedWaitUntil:
+    visible:
+      id: "chat-list"
+    timeout: 20000
+- takeScreenshot: 07-list
+- tapOn:
+    id: "search"
+- inputText: "answer"
+- waitForAnimationToEnd
+- takeScreenshot: 08-search

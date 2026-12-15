@@ -12,6 +12,8 @@ public enum NotesEvent: Sendable, Equatable {
     case pageChanged(id: String)
     /// A page made on the device got Hearth's id.
     case renamed(from: String, to: String)
+    /// A notebook or section made on the device got Hearth's id.
+    case folderMade(from: Int64, to: Int64)
 }
 
 /// The app's `NotesObserver`. The core calls it from any thread; it only
@@ -38,5 +40,9 @@ public final class NotesEvents: NotesObserver, @unchecked Sendable {
 
     public func noteRenamed(from: String, to: String) {
         continuation.yield(.renamed(from: from, to: to))
+    }
+
+    public func noteFolderMade(from: Int64, to: Int64) {
+        continuation.yield(.folderMade(from: from, to: to))
     }
 }

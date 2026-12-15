@@ -152,6 +152,8 @@ public final class FilesModel {
     public var notice: String?
     public let search: SearchModel
     public let transfers: TransfersModel
+    /// Hearth's trash (the Trash place).
+    public let trash: TrashModel
     /// The order of every list but Recent (folders, Favourites, Shared,
     /// Offline, the search).
     public private(set) var filesSort: FileSort
@@ -163,14 +165,19 @@ public final class FilesModel {
     @ObservationIgnored private var homeModels: [Place: PlaceModel] = [:]
     @ObservationIgnored let core: any HearthProtocol
     @ObservationIgnored private let budgets: Budgets
+    /// Told when a place was read again from Hearth (the app model passes
+    /// it on to the system's search index).
+    @ObservationIgnored private let listsRead: @MainActor () -> Void
 
-    init(core: any HearthProtocol, budgets: Budgets) {
+    init(core: any HearthProtocol, budgets: Budgets, listsRead: @escaping @MainActor () -> Void = {}) {
         self.core = core
         self.budgets = budgets
+        self.listsRead = listsRead
         filesSort = (try? core.filesSort(scope: .files)) ?? .byName
         recentSort = (try? core.filesSort(scope: .recent)) ?? FileSort(key: .modified, descending: true, foldersFirst: true)
         search = SearchModel(core: core)
         transfers = TransfersModel(core: core)
+        trash = TrashModel(core: core)
         search.sort = { [weak self] in self?.filesSort ?? .byName }
     }
 
@@ -185,7 +192,7 @@ public final class FilesModel {
     /// A place other than My files, made on first use, in its sort.
     public func place(_ place: Place) -> PlaceModel {
         if let m = placeModels[place] { return m }
-        let m = PlaceModel(core: core, place: place) { [weak self] in self?.sort(for: place) }
+        let m = PlaceModel(core: core, place: place, refreshed: listsRead) { [weak self] in self?.sort(for: place) }
         placeModels[place] = m
         return m
     }
@@ -193,9 +200,26 @@ public final class FilesModel {
     /// A place as Home shows it: in Hearth's order.
     public func homePlace(_ place: Place) -> PlaceModel {
         if let m = homeModels[place] { return m }
-        let m = PlaceModel(core: core, place: place) { nil }
+        let m = PlaceModel(core: core, place: place, refreshed: listsRead) { nil }
         homeModels[place] = m
         return m
+    }
+
+    /// The folders from the top down to `dir`, without the top itself:
+    /// "/A/B" is ["/A", "/A/B"], the top is none. What a folder picker's
+    /// stack holds to open in `dir` with the way back up.
+    public nonisolated static func ancestors(of dir: String) -> [String] {
+        let parts = dir.split(separator: "/")
+        return parts.indices.map { "/" + parts[...$0].joined(separator: "/") }
+    }
+
+    /// A favourite was marked or unmarked here: the Favourites lists that
+    /// are open (the place, Home's) read the device's rows again, then
+    /// Hearth's.
+    func favouritesChanged() async {
+        let open = [placeModels[.favourites], homeModels[.favourites]].compactMap { $0 }
+        for m in open { m.reload() }
+        for m in open { await m.refresh() }
     }
 
     /// The sort `place` is shown in (Recent its own; My files and the

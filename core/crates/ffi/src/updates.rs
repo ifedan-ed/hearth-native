@@ -1,18 +1,16 @@
 //! The in-app updater (hearth-core-updates) for a build installed outside
 //! the stores: the app makes one [`Updater`] with the release key built
 //! into it, asks [`Updater::check`] at start and when it comes back to the
-//! front, and offers what comes back. Android downloads the build through
+//! front (and again after [`Updater::retry_in_ms`] while Hearth gives no
+//! answer), and offers what comes back. Android downloads the build through
 //! [`Updater::download`] and hands the checked file to PackageInstaller;
 //! iOS opens [`Updater::install_link`]. A store build never makes one
 //! (the apps decide that: docs/decisions.md, "In-app updates").
 
 use super::{CoreError, Hearth};
-use hearth_core_updates::{self as updates, Manifest, Running, TrustedKey, Updates};
+use hearth_core_updates::{self as updates, Manifest, Running, Schedule, TrustedKey, Updates};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, SystemTime};
-
-/// How often Hearth is asked again while the app keeps running.
-const CHECK_EVERY: Duration = Duration::from_secs(24 * 60 * 60);
+use std::time::SystemTime;
 
 /// A newer build Hearth offers, checked against its signature.
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
@@ -31,23 +29,14 @@ impl From<&Manifest> for Update {
     }
 }
 
-/// What the updater last learnt.
-#[derive(Default)]
-struct Checked {
-    /// When Hearth was last asked (wall time: a phone's monotonic clock
-    /// stops while it sleeps, and a day is a day to the person).
-    at: Option<SystemTime>,
-    /// The build on offer, checked.
-    offered: Option<Manifest>,
-}
-
 /// The updater: one per start of the app (each asks Hearth at its first
-/// check, then at most once a day).
+/// check, then once a day after an answer; a check that got none is
+/// asked again at the next call).
 #[derive(uniffi::Object)]
 pub struct Updater {
     core: Arc<Hearth>,
     updates: Updates,
-    checked: Mutex<Checked>,
+    schedule: Mutex<Schedule>,
 }
 
 #[uniffi::export(async_runtime = "tokio")]
@@ -66,35 +55,39 @@ impl Updater {
         };
         let running = Running { platform: platform.into(), package: package_name, build: core.config.build.into() };
         let updates = Updates::new(core.session.api().clone(), key, running);
-        Ok(Arc::new(Updater { core, updates, checked: Mutex::new(Checked::default()) }))
+        Ok(Arc::new(Updater { core, updates, schedule: Mutex::new(Schedule::default()) }))
     }
 
-    /// The build on offer, if any. Hearth is asked at the first call and
-    /// then at most once a day; between those the last answer stands.
-    /// Quiet: any failure (offline, no release, a signature or a manifest
-    /// refused) is just no update. Only Hearth ending the session is
-    /// passed on (signed out, wiped), as from every call.
+    /// The build on offer, if any. Hearth is asked at the first call, then
+    /// once a day after it answered; a check that found Hearth unreachable
+    /// or unable to answer (a 5xx while it restarts) is no answer, so the
+    /// next call asks again and the last answer stands meanwhile. Quiet:
+    /// any failure is just no update (a refused offer for the day). Only
+    /// Hearth ending the session is passed on (signed out, wiped), as from
+    /// every call.
     pub async fn check(&self) -> Option<Update> {
         {
-            let c = self.lock();
-            let fresh = c.at.and_then(|at| at.elapsed().ok()).is_some_and(|age| age < CHECK_EVERY);
-            if fresh {
-                return c.offered.as_ref().map(Update::from);
+            let s = self.lock();
+            if !s.due(SystemTime::now()) {
+                return s.offered().map(Update::from);
             }
         }
-        let offered = match self.updates.latest().await {
-            Ok(m) => m,
-            Err(updates::Error::Api(e)) => {
-                // A sign-out or a wipe is acted on; the rest is "no update".
-                let _ = self.core.signed_out_check::<(), _>(Err(e));
-                None
-            }
-            Err(_) => None,
-        };
-        let mut c = self.lock();
-        c.at = Some(SystemTime::now());
-        c.offered = offered;
-        c.offered.as_ref().map(Update::from)
+        let outcome = self.updates.latest().await;
+        if let Err(updates::Error::Api(e)) = &outcome {
+            // A sign-out or a wipe is acted on; the rest is the schedule's.
+            let _ = self.core.signed_out_check::<(), _>(Err(e.clone()));
+        }
+        let mut s = self.lock();
+        s.take(SystemTime::now(), outcome);
+        s.offered().map(Update::from)
+    }
+
+    /// After a check that got no answer from Hearth: milliseconds the app
+    /// waits, while it stays in front, before checking again by itself
+    /// (15 s, doubled with each miss in a row, at most 15 minutes). None
+    /// once Hearth has answered.
+    pub fn retry_in_ms(&self) -> Option<u64> {
+        self.lock().retry_in().map(|d| d.as_millis() as u64)
     }
 
     /// Android: downloads the build on offer into `dir` (the updater's own
@@ -117,12 +110,12 @@ impl Updater {
 }
 
 impl Updater {
-    fn lock(&self) -> std::sync::MutexGuard<'_, Checked> {
-        self.checked.lock().unwrap_or_else(|e| e.into_inner())
+    fn lock(&self) -> std::sync::MutexGuard<'_, Schedule> {
+        self.schedule.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     fn offered(&self) -> Result<Manifest, CoreError> {
-        self.lock().offered.clone().ok_or_else(|| CoreError::Internal { message: "no update on offer".into() })
+        self.lock().offered().cloned().ok_or_else(|| CoreError::Internal { message: "no update on offer".into() })
     }
 }
 

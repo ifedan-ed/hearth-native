@@ -16,6 +16,8 @@ enum TalkStartup {
     /// What the app runs on once started.
     struct Ready {
         let app: TalkAppModel
+        /// The core, for a meeting's link on this server (MeetingLink).
+        let core: Hearth
         /// The server the core was made with.
         let origin: URL
         let calls: CallCenter
@@ -38,15 +40,27 @@ enum TalkStartup {
             let samples = Samples.asked
             let app = TalkAppModel(core: core, coreEvents: events.stream) { _ in
                 if samples {
-                    let talk = FakeTalk(sample: Samples.url)
+                    let talk = FakeTalk(long: Samples.long, sample: Samples.url)
+                    talk.breakoutRoom = Samples.breakoutRoom
                     return (talk, talk.events)
                 }
-                let talk = try CoreTalk(core: core)
+                let talk = try CoreTalk(core: core, emojiNames: EmojiNames.words)
                 return (talk, talk.events)
             }
             app.onUnread = { count in Badge.set(count) }
+            // Voice notes' words on this device; the samples' fixed words
+            // where simulators recognise nothing.
+            app.recognizer = samples ? SampleRecognizer() : DeviceRecognizer()
+            if samples { Ringback.shared.noCallKit() }
+            // The session ended: what Talk holds outside the core goes
+            // (TalkWipe; a wiped device loses everything).
+            app.onSignedOut = { wiped in TalkWipe.sessionEnded(wiped: wiped) }
             let calls = CallCenter(app: app, useCallKit: !samples) { () -> any CallMedia & CallStage in
-                if samples { return SampleMedia(sample: Samples.url) }
+                if samples {
+                    return SampleMedia(sample: Samples.url, breakout: Samples.breakoutRoom > 0) { id in
+                        (try? app.talk?.room(id: id))?.kind == .group
+                    }
+                }
                 return LiveKitMedia()
             }
             if !samples { Badge.ask() }
@@ -62,7 +76,7 @@ enum TalkStartup {
                 Task { push.handle(payload: payload) }
             }
             #endif
-            return .ready(Ready(app: app, origin: origin, calls: calls, photos: samples ? SamplePhotos() : LibraryPhotos(),
+            return .ready(Ready(app: app, core: core, origin: origin, calls: calls, photos: samples ? SamplePhotos() : LibraryPhotos(),
                                 push: push))
         } catch LaunchSettings.Failure.noServer {
             return .server
@@ -96,8 +110,42 @@ enum Samples {
         #endif
     }
 
+    /// How many messages the samples' long chat holds
+    /// (HEARTH_TEST_TALK_LONG, for the scrolling measurements); 0: none.
+    static var long: Int {
+        #if HEARTH_TEST_SEAMS
+        ProcessInfo.processInfo.environment["HEARTH_TEST_TALK_LONG"].flatMap(Int.init) ?? 0
+        #else
+        0
+        #endif
+    }
+
+    /// The breakout room a sample call is placed in (HEARTH_TEST_BREAKOUT,
+    /// TalkUITests.testBreakoutAndBoard); 0: none.
+    static var breakoutRoom: UInt32 {
+        #if HEARTH_TEST_SEAMS
+        UInt32(ProcessInfo.processInfo.environment["HEARTH_TEST_BREAKOUT"] ?? "") ?? 0
+        #else
+        0
+        #endif
+    }
+
+    /// A sample's file by its name; a PNG unless the name gives its type
+    /// ("sticker_wave.webp", "voice_sample.wav").
+    /// A sample call's other side answers after this many seconds (test
+    /// builds' HEARTH_TEST_ANSWER_AFTER, TalkUITests.testRingback); 0: at once.
+    static var answerAfter: Double {
+        #if HEARTH_TEST_SEAMS
+        Double(ProcessInfo.processInfo.environment["HEARTH_TEST_ANSWER_AFTER"] ?? "") ?? 0
+        #else
+        0
+        #endif
+    }
+
     @Sendable static func url(_ name: String) -> URL? {
-        Bundle.main.url(forResource: name, withExtension: "png", subdirectory: "TalkSamples")
+        let ext = (name as NSString).pathExtension
+        return Bundle.main.url(forResource: ext.isEmpty ? name : (name as NSString).deletingPathExtension,
+                               withExtension: ext.isEmpty ? "png" : ext, subdirectory: "TalkSamples")
     }
 }
 

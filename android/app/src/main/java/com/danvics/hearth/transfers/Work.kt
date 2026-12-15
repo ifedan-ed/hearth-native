@@ -17,7 +17,8 @@ import java.util.concurrent.TimeUnit
  * closed and comes back after a reboot:
  *   - "transfers": sends the core's queued uploads and downloads
  *     ([TransferWorker]), expedited when it can be, whenever a network is
- *     there; enqueued when a transfer is added;
+ *     there; enqueued when a transfer is added, and when the app comes
+ *     to the front with none under way (what an ended run left);
  *   - "catch-up": the changes made offline, kept folders listed again and
  *     their files fetched ([CatchUpWorker]); once when the app starts or a
  *     run found Hearth unreachable (it then waits for a network), and
@@ -32,15 +33,22 @@ object Work {
 
     /** Sends the queued transfers now (or as soon as there is a network). */
     fun transfers(context: Context) {
-        val req = OneTimeWorkRequestBuilder<TransferWorker>()
-            .setConstraints(network)
-            .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
-            .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 10, TimeUnit.SECONDS)
-            .build()
         // A run under way takes the new transfer in its next round; one more
         // run queued after it covers a transfer added at its very end.
-        WorkManager.getInstance(context).enqueueUniqueWork(TRANSFERS, ExistingWorkPolicy.APPEND_OR_REPLACE, req)
+        WorkManager.getInstance(context).enqueueUniqueWork(TRANSFERS, ExistingWorkPolicy.APPEND_OR_REPLACE, request())
     }
+
+    /** The app came to the front: a run for what an earlier one left
+     *  (Android ended it, or it failed), unless one is under way or waiting. */
+    fun resume(context: Context) {
+        WorkManager.getInstance(context).enqueueUniqueWork(TRANSFERS, ExistingWorkPolicy.KEEP, request())
+    }
+
+    private fun request() = OneTimeWorkRequestBuilder<TransferWorker>()
+        .setConstraints(network)
+        .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
+        .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 10, TimeUnit.SECONDS)
+        .build()
 
     /** Brings the device up to date with Hearth when a network is there. */
     fun catchUp(context: Context) {

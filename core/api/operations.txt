@@ -28,6 +28,13 @@ app-handoff-exchange
 # The server's API version and the oldest builds it serves
 apps-native
 apps-native-report
+# The person's notifications (the web bell): the list with the unread
+# count (also the app icon's badge), marked read one by one or all,
+# deleted one by one or all (up to the newest one listed)
+notifications
+notifications-read
+notification-delete
+notifications-clear
 
 # Connecting the device for sync (docs/sync-api.md in Hearth, section 3)
 sync-hello
@@ -46,6 +53,12 @@ files-recent
 files-search
 favourite
 favourites
+# The trash: what was deleted, put back, deleted for good one by one or
+# all at once
+trash
+trash-restore
+trash-delete
+trash-empty
 # A file's bytes, sent by the core or the platform's background transfer
 files-download stream
 files-upload stream
@@ -55,6 +68,12 @@ uploads-status
 uploads-chunk stream
 uploads-finish both
 uploads-abort
+
+# Office: a new document, spreadsheet or presentation made in a folder
+# (blank in the admins' format, or from a shared template), and the
+# templates offered on New
+office-new
+office-templates
 
 # Sharing (roles are permission bits, read and written in hearth-core-files)
 shares-of
@@ -84,10 +103,15 @@ native-release-install-link
 # Notes (crates/notes): notebooks and sections, pages, a page's document
 # and its co-editing state (Yjs updates relayed by Hearth), presence (so
 # Hearth sends this device the page's updates), a file added to a page,
-# and search
+# search, and notebooks and sections made, renamed, moved and deleted
 notes-notebooks
+notes-default
 notes-notebook-create
+notes-notebook-update
+notes-notebook-delete
 notes-section-create
+notes-section-update
+notes-section-delete
 notes-pages
 notes-page-create
 notes-page
@@ -101,6 +125,7 @@ notes-page-updates
 notes-page-join
 notes-page-leave
 notes-search
+notes-paste
 # Talk (crates/talk; docs/plans/talk-core.md). The person's keys: the
 # sealed copy, the passkeys' wraps, making the first keys, others' keys
 talk-unlock
@@ -120,19 +145,164 @@ talk-read
 talk-typing
 talk-presence
 talk-favourite
+talk-mute
+# Leaving a group (one's own member row), pinned messages, threads;
+# a chat's details: adding people, its name, picture and media; the
+# Copilot's draft of a reply (streamed)
+talk-add-members
+talk-about
+talk-put-picture stream
+talk-delete-picture
+talk-media-page
+talk-copilot-draft sse
+talk-remove-member
+talk-pins
+talk-pin
+talk-unpin
+talk-thread
+talk-thread-read
+# Messages to send later (crates/talk scheduled.rs).
+talk-schedule
+talk-scheduled
+talk-schedule-edit
+talk-schedule-now
+talk-schedule-delete
+me-timezone
 # Sealed files in a chat (attachments) and comics
 talk-put-attachment stream
 talk-attachment stream
 talk-xkcd
 talk-xkcd-picture stream
+talk-set-sticker stream
+# The composer's picker (crates/talk stickers.rs): the person's sticker
+# packs and their small stills, the admins' packs (sealed into the chat
+# when sent) and whether GIPHY's GIFs are on, with its key
+talk-sticker-sets
+talk-set-sticker-thumb stream
+talk-media
+talk-sticker stream
 talk-picture stream
 # Calls (LiveKit's address and token from Hearth; the key from the room)
 talk-call-start
 talk-call-join
 talk-call-key
+talk-call-leave
 talk-call-decline
+# End for everyone (a host: the starter or a group's owners)
+talk-call-end
+# Breakout rooms: the plan, and a token into the room one belongs in
+talk-breakouts
+talk-breakouts-join
+# Meetings by their link (/meet/<token>): the meeting, a guest's name,
+# its call (the lobby answers 409 while waiting), leaving, and for the
+# organiser and the event's Hearth people the lobby and the door
+talk-meeting
+talk-meeting-guest
+talk-meeting-call
+talk-meeting-leave
+talk-meeting-lobby
+talk-meeting-door
+talk-meeting-end
+talk-meeting-call-end
 # The live event stream (server-sent events), read by the core
 events stream
 # Calls ringing a closed Talk app: its VoIP token (PushKit on Apple, its
 # FCM token on Android), pushed to straight from Hearth
 push-register
+# Signing a PDF oneself (the PDF screen's Sign): the person's saved
+# signatures, adding one drawn or typed, its picture, the certificates
+# to sign with, and the signing (PAdES on Hearth, which holds the keys)
+signing-marks
+signing-mark-add
+signing-mark-png stream
+signing-certificates
+signing-sign
+# A signature's picture put into a form's own signature field (the PDF
+# editor's change sign_field: filling the field, which a form locked
+# against changes still allows)
+pdf-edit
+# Copilot (crates/copilot): the chats and a chat's turns; a turn's events
+# (a question, an answer again, an answer gone on with, a proposal
+# decided); stop; the person's settings (Show steps) and the models
+# offered; files attached from Files; the results' bytes and states
+copilot-chats
+copilot-chat
+copilot-chat-delete
+copilot-chat-stop
+copilot-send sse
+copilot-regenerate sse
+copilot-continue sse
+copilot-decide sse
+me-copilot
+me-copilot-set
+copilot-models
+copilot-attach
+copilot-unattach
+copilot-page stream
+copilot-picture stream
+copilot-presentation
+copilot-report
+copilot-infographic
+# The history: a chat renamed, pinned, moved, archived, shared; the
+# folders and projects; a shared chat read; the version or answer shown
+copilot-chat-change
+copilot-chat-share
+copilot-shared
+copilot-chat-branch
+copilot-folders
+copilot-folder-create
+copilot-folder-change
+copilot-folder-delete
+copilot-folder-project
+# A device's file attached; an attached picture's preview
+copilot-upload stream
+copilot-attachment-preview stream
+# An answer saved to Files or read aloud (and the voices to choose from)
+copilot-answer-save
+copilot-speech stream
+reader-models
+# What the Copilot made: saved to Files, a presentation's theme, its
+# slides, a poster, the files behind Download
+copilot-presentation-save
+copilot-report-save
+copilot-infographic-save
+copilot-picture-save
+copilot-page-save
+copilot-presentation-theme
+copilot-presentation-slide stream
+copilot-infographic-picture stream
+copilot-presentation-file stream
+copilot-report-file stream
+copilot-infographic-file stream
+# Tasks (crates/tasks): the task lists and their sections, the tasks,
+# the Inbox and default list, a task made (also from a quick-add line,
+# read by Hearth as it is typed), changed, completed, moved and deleted
+task-lists
+tasks
+task-settings
+task-sections
+task-create
+task-quick
+task-parse
+task-update
+task-complete
+task-move
+task-delete
+# The Library and the reader (internal/reader): the shelf, shelves, a file
+# opened with its place and highlights, an EPUB's chapters as clean HTML
+# (their text is what positions, highlights and read aloud count in), the
+# place saved
+reader-library
+reader-shelves
+reader-shelf-add
+reader-shelf-rename
+reader-shelf-delete
+reader-shelve
+reader-unshelve
+reader-forget
+reader-open
+reader-chapter
+reader-progress
+reader-mark-add
+reader-mark-change
+reader-mark-delete

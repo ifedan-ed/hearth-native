@@ -12,7 +12,7 @@ use crate::{Result, Talk};
 use hearth_core_api::{Error as ApiError, types};
 use hearth_core_store::now_ms;
 use serde::Deserialize;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -38,6 +38,16 @@ pub(crate) struct Live {
     /// The calls this device is in: call id -> (room, the call notice's
     /// seq, the key's place now).
     pub(crate) joined: HashMap<i64, (i64, i64, u32)>,
+    /// Rooms where this device is starting a call now: Hearth tells the
+    /// call's start to every member's live stream, the starter's own
+    /// included, possibly before the start's answer is back.
+    pub(crate) starting: HashSet<i64>,
+    /// How many call events the live stream has told, and per room the
+    /// count at its last one: a chat list asked for before a room's last
+    /// call event is older than that event, and its word on the call is
+    /// not taken over the event's ([Talk::call_stamp], take_list).
+    pub(crate) calls_told: u64,
+    pub(crate) call_told: HashMap<i64, u64>,
 }
 
 /// A `talk` event's data (Hearth's internal/talk event).
@@ -62,7 +72,36 @@ pub(crate) struct TalkEvent {
     pub(crate) ring: bool,
     #[serde(default)]
     pub(crate) rekey: bool,
+    /// With `call`: the person who declined it (their other devices stop
+    /// ringing).
+    #[serde(default)]
+    pub(crate) declined: i64,
+    /// With `typing`: the one writing is the server's ("copilot", in a
+    /// Standard room) rather than a person; `user` is then 0.
+    #[serde(default)]
+    pub(crate) bot: Option<String>,
+    /// With a reply in a thread: the thread's count; with a reply's
+    /// deletion, the count without it (`root` names the thread).
+    #[serde(default)]
+    pub(crate) replies: i64,
+    /// With a reply: who is in its thread (its unread counts for them).
+    #[serde(default)]
+    pub(crate) following: Vec<i64>,
+    /// With a reply's deletion, and `thread_read`: the thread's root.
+    #[serde(default)]
+    pub(crate) root: i64,
 }
+
+/// Whether a call event ends its ring on this person's devices: the call
+/// is over, the person is in it (answered elsewhere, or started it), or
+/// they declined it on another device.
+pub(crate) fn ring_over(c: &types::TalkCall, active: bool, declined: i64, me: i64) -> bool {
+    !active || declined == me || c.people.contains(&me)
+}
+
+/// The typing line's name for the Copilot answering in a Standard room
+/// (Hearth's own name for it, as the answer's `botName`).
+const COPILOT: &str = "Copilot";
 
 impl Talk {
     /// Starts the live stream (the app in the foreground); nothing when
@@ -143,6 +182,20 @@ impl Talk {
                     // A call's key is taken out as the notice opens.
                     self.open_row(&row);
                 }
+                if row.kind == hearth_crypt::talk::kind::MESSAGE as i64 && row.reference > 0 && ev.replies > 0 {
+                    // A reply: its thread's count, and one more unread for
+                    // someone else's reply in a thread the person is in.
+                    let theirs = row.sender != self.me && ev.following.contains(&self.me);
+                    self.thread_moved(row.room, row.reference, ev.replies, theirs)?;
+                }
+                if row.kind == hearth_crypt::talk::kind::DELETE as i64 {
+                    if ev.root > 0 {
+                        self.thread_moved(row.room, ev.root, ev.replies, false)?;
+                    }
+                    // Hearth takes the pin too and says so; the bar loses
+                    // it at once here.
+                    self.store.delete_talk_pin(row.room, row.reference)?;
+                }
                 self.stop_typing(row.room, row.sender);
                 if !known {
                     self.spawn_sync();
@@ -164,7 +217,10 @@ impl Talk {
                     self.observer.room_changed(ev.room);
                 }
             }
-            "typing" if ev.user != self.me => {
+            // The Copilot answering is told as user 0 (no one's id), so it
+            // stops typing when its answer (sender 0) arrives, as people
+            // do; another 0 has no name to show and is left out.
+            "typing" if ev.user != self.me && (ev.user != 0 || ev.bot.as_deref() == Some("copilot")) => {
                 let until = now_ms() + TYPING_MS;
                 {
                     let mut live = self.lock_live();
@@ -191,8 +247,16 @@ impl Talk {
                 let Some(c) = ev.call else { return Ok(()) };
                 let active = c.ended_at.is_none();
                 let json = serde_json::to_string(&c).ok().filter(|_| active);
+                {
+                    // Stamped before the write: a list asked for from now
+                    // on is at least as new as this event.
+                    let mut live = self.lock_live();
+                    live.calls_told += 1;
+                    let n = live.calls_told;
+                    live.call_told.insert(c.room, n);
+                }
                 self.store.set_talk_call(c.room, json.as_deref())?;
-                if ev.ring && active && c.started_by != self.me {
+                if ev.ring && active && !self.started_here(&c) {
                     let caller_name = self
                         .store
                         .talk_people()?
@@ -214,12 +278,47 @@ impl Talk {
                     self.spawn_rekey(c.room, c.id);
                 }
                 self.observer.call_changed(c.room, c.id, active);
+                // The ring stops on every device of the person once the
+                // call is over, they are in it (answered on another
+                // device) or they said no on another: the live stream's
+                // word, beside the push's, so a lost push never leaves a
+                // phone ringing.
+                if ring_over(&c, active, ev.declined, self.me) {
+                    self.observer.ring_stopped(c.room, c.id);
+                }
                 self.observer.rooms_changed();
             }
-            "room" | "keys" => self.spawn_sync(),
+            // A message to send later kept, changed, sent or gone stale:
+            // the counts again (and a stale one sealed again).
+            "room" | "keys" | "scheduled" => self.spawn_sync(),
+            // The chat's pins changed (pinned, unpinned, a pinned message
+            // deleted): the list again.
+            "pins" => {
+                let me = self.clone();
+                let room = ev.room;
+                self.rt.spawn(async move {
+                    let _ = me.sync_pins(room).await;
+                });
+            }
+            // The person read a thread on another device.
+            "thread_read" if ev.root > 0 => {
+                if let Some(t) = self.store.talk_threads(ev.room)?.into_iter().find(|t| t.root == ev.root) {
+                    self.store.put_talk_threads(ev.room, &[hearth_core_store::TalkThreadRow { unread: 0, ..t }])?;
+                    self.observer.room_changed(ev.room);
+                }
+            }
             _ => {}
         }
         Ok(())
+    }
+
+    /// The call is this person's own or this device's: it never rings
+    /// here. Started by me (on any device), or by this device (being
+    /// started in its room, or already joined), whatever the event says
+    /// of its starter.
+    fn started_here(&self, c: &types::TalkCall) -> bool {
+        let live = self.lock_live();
+        c.started_by == self.me || live.starting.contains(&c.room) || live.joined.contains_key(&c.id)
     }
 
     /// Reads the list again in the background.
@@ -263,6 +362,12 @@ impl Talk {
             return Vec::new();
         }
         let people = self.store.talk_people().unwrap_or_default();
-        users.iter().filter_map(|u| people.iter().find(|p| p.user == *u).map(|p| p.name.clone())).collect()
+        users
+            .iter()
+            .filter_map(|u| match u {
+                0 => Some(COPILOT.to_string()),
+                _ => people.iter().find(|p| p.user == *u).map(|p| p.name.clone()),
+            })
+            .collect()
     }
 }

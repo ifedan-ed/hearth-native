@@ -53,10 +53,17 @@ struct ContactsSetupContent: View {
             }
         case .downloaded:
             StepsSection(steps: ContactsSteps.install, id: "contacts.steps.install")
-            MailboxesSection(setup: setup)
-            Section {
-                settingsButton
-                addButton.accessibilityIdentifier("contacts.add.again")
+            // Add again only once the download's address has run out: the
+            // downloaded profile is the one to install until then, and a
+            // new one each tap would make a password each time.
+            TimelineView(.everyMinute) { context in
+                if !setup.downloadWaits(at: context.date) { MailboxesSection(setup: setup) }
+                Section {
+                    settingsButton
+                    if !setup.downloadWaits(at: context.date) {
+                        addButton.accessibilityIdentifier("contacts.add.again")
+                    }
+                }
             }
             Section { removeButton }
         case .added:
@@ -267,8 +274,8 @@ extension ContactsSetupModel.State {
     var label: String {
         switch self {
         case .notAdded, .removed, .failed, .working: "Not added"
-        case .downloaded: "Downloaded"
-        case .added: "Added"
+        case .downloaded: "Waiting to sign in"
+        case .added: "Signed in"
         }
     }
 }

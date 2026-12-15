@@ -42,8 +42,14 @@ public final class TalkAppModel {
     @ObservationIgnored public var onIncoming: @MainActor (IncomingCall) -> Void = { _ in }
     /// Told when the unread count changes (the app's badge).
     @ObservationIgnored public var onUnread: @MainActor (UInt32) -> Void = { _ in }
-    /// Told when a pushed call stops ringing (answered elsewhere, or over).
+    /// Told when a call stops ringing here: answered or declined
+    /// elsewhere, over (the push's word or the live stream's), or rung
+    /// for ``ringFor`` unanswered.
     @ObservationIgnored public var onRingEnded: @MainActor (_ callId: Int64) -> Void = { _ in }
+    /// How long a call rings here before it stops by itself, as the web's
+    /// ring: a lost "stop" never leaves a phone ringing.
+    @ObservationIgnored public var ringFor: Duration = .seconds(45)
+    @ObservationIgnored private var ringTimer: Task<Void, Never>?
     /// The device's VoIP token and APNs environment, once the system gave
     /// them: registered with Hearth now and after every sign-in.
     @ObservationIgnored private var pushToken: (token: String, environment: String)?
@@ -90,8 +96,58 @@ public final class TalkAppModel {
         guard let talk else { return nil }
         if let chat, chat.roomId == roomId { return chat }
         let model = ChatModel(talk: talk, roomId: roomId)
+        model.recognizer = recognizer
+        model.transcribesByItself = transcribesVoiceNotes
+        model.makesPreviews = makesLinkPreviews
         chat = model
         return model
+    }
+
+    // MARK: Voice notes' words
+
+    /// The device's own speech recognition (the app's; nil in tests that
+    /// leave it out). Transcribe and its setting show only where it is
+    /// available.
+    @ObservationIgnored public var recognizer: (any VoiceRecognizer)?
+    /// Where the setting is kept (the app's own defaults).
+    @ObservationIgnored public var settings: UserDefaults = .standard
+    static let transcribeKey = "talk.transcribeVoiceNotes"
+
+    /// Voice notes are transcribed on this device as they show (the
+    /// person's setting; off until they turn it on).
+    public var transcribesVoiceNotes: Bool {
+        get {
+            access(keyPath: \.transcribesVoiceNotes)
+            return settings.bool(forKey: Self.transcribeKey)
+        }
+        set {
+            withMutation(keyPath: \.transcribesVoiceNotes) { settings.set(newValue, forKey: Self.transcribeKey) }
+            chat?.transcribesByItself = newValue
+        }
+    }
+
+    static let previewsKey = "talk.linkPreviews"
+
+    /// Links in one's messages get a preview made by this device (the
+    /// person's setting; on until they turn it off).
+    public var makesLinkPreviews: Bool {
+        get {
+            access(keyPath: \.makesLinkPreviews)
+            return settings.object(forKey: Self.previewsKey) as? Bool ?? true
+        }
+        set {
+            withMutation(keyPath: \.makesLinkPreviews) { settings.set(newValue, forKey: Self.previewsKey) }
+            chat?.makesPreviews = newValue
+        }
+    }
+
+    /// Whether this device recognises speech on the device itself.
+    public var canTranscribe: Bool { recognizer?.available == true }
+
+    /// A thread of a chat, opened over it.
+    public func thread(roomId: Int64, rootKey: String) -> ThreadModel? {
+        guard let talk else { return nil }
+        return ThreadModel(talk: talk, roomId: roomId, rootKey: rootKey)
     }
 
     /// The open chat was closed.
@@ -105,6 +161,9 @@ public final class TalkAppModel {
     public func startCall(roomId: Int64, title: String, video: Bool, media: any CallMedia) async {
         guard let talk, call == nil else { return }
         let model = CallModel(talk: talk, media: media, roomId: roomId, title: title, video: video)
+        model.ringFor = ringFor
+        model.endsUnanswered = (try? talk.room(id: roomId))?.kind == .direct
+        model.direct = model.endsUnanswered
         call = model
         await model.start()
     }
@@ -113,8 +172,10 @@ public final class TalkAppModel {
     public func answer(media: any CallMedia) async {
         guard let talk, let invite = incoming else { return }
         incoming = nil
+        ringTimer?.cancel()
         let title = (try? talk.room(id: invite.roomId))?.name ?? invite.callerName
         let model = CallModel(talk: talk, media: media, roomId: invite.roomId, title: title, video: invite.video)
+        model.direct = (try? talk.room(id: invite.roomId))?.kind == .direct
         call = model
         await model.answer(callId: invite.callId)
     }
@@ -122,6 +183,7 @@ public final class TalkAppModel {
     public func decline() async {
         guard let talk, let invite = incoming else { return }
         incoming = nil
+        ringTimer?.cancel()
         try? await talk.declineCall(roomId: invite.roomId, callId: invite.callId)
     }
 
@@ -147,12 +209,32 @@ public final class TalkAppModel {
             guard self.call == nil, incoming?.callId != call.callId else { return }
             let invite = IncomingCall(callId: call.callId, roomId: call.roomId, callerId: 0, callerName: call.callerName,
                                       video: call.video)
-            incoming = invite
-            onIncoming(invite)
+            ring(invite)
         case .answered, .end:
-            if incoming?.callId == call.callId { incoming = nil }
-            onRingEnded(call.callId)
+            ringStopped(call.callId)
         }
+    }
+
+    /// A call rings here (the live stream or a push): the system's call
+    /// screen, and its own end after ``ringFor``.
+    private func ring(_ invite: IncomingCall) {
+        incoming = invite
+        onIncoming(invite)
+        ringTimer?.cancel()
+        ringTimer = Task { [weak self, ringFor] in
+            try? await Task.sleep(for: ringFor)
+            guard !Task.isCancelled, let self, self.incoming?.callId == invite.callId else { return }
+            self.ringStopped(invite.callId)
+        }
+    }
+
+    /// `callId` stops ringing here (the system's call screen is told).
+    private func ringStopped(_ callId: Int64) {
+        if incoming?.callId == callId {
+            incoming = nil
+            ringTimer?.cancel()
+        }
+        onRingEnded(callId)
     }
 
     private func registerPush() async {
@@ -252,11 +334,14 @@ public final class TalkAppModel {
             list?.reload()
         case .callIncoming(let invite):
             guard call == nil else { return }
-            incoming = invite
-            onIncoming(invite)
+            ring(invite)
         case .callChanged(_, let callId, let active):
-            if !active, incoming?.callId == callId { incoming = nil }
+            if !active, incoming?.callId == callId { ringStopped(callId) }
             Task { await call?.callChanged(callId: callId, active: active) }
+        case .ringStopped(_, let callId):
+            // The live stream's word beside the push's: answered or
+            // declined on another device, or over.
+            ringStopped(callId)
         case .callKey(let callId, let key, let index):
             call?.keyChanged(callId: callId, key: key, index: index)
         case .keyState(let state):

@@ -29,6 +29,7 @@
     <string name="sign_in">Sign in</string>
     <string name="sign_in_here">Sign in here</string>
     <string name="sign_in_passkey">Sign in with a passkey</string>
+    <string name="create_account">Create account</string>
     <string name="use_passkey">Use passkey</string>
     <string name="verify">Verify</string>
 </resources>

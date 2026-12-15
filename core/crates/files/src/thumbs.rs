@@ -4,6 +4,8 @@
 
 use super::{Error, Files, normal};
 use hearth_core_api::Client;
+use hearth_core_store::Entry;
+use std::collections::HashMap;
 use std::path::PathBuf;
 
 impl Files {
@@ -13,16 +15,13 @@ impl Files {
         let path = normal(path);
         // The folder's row, or a list's (a photo on Home's Recent whose
         // folder was never opened had no picture: build 14).
-        let e = match self.store.entry(&path)? {
-            Some(e) => e,
-            None => self.store.listed_entry(&path)?.ok_or(Error::NotCached)?,
-        };
+        let e = self.known_entry(&path)?.ok_or(Error::NotCached)?;
         if !e.has_preview {
             return Ok(None);
         }
         let px = px.clamp(16, 4096);
         let dir = self.dir.join("thumbs");
-        let name = format!("{}-{}-{px}", e.id, short(&e.etag));
+        let name = format!("{}{px}", stem(&e));
         let file = dir.join(&name);
         if file.exists() {
             return Ok(Some(file));
@@ -50,6 +49,39 @@ impl Files {
         }
         Ok(Some(file))
     }
+
+    /// The thumbnails already on the device for `paths`, one answer each
+    /// in their order: the largest kept of the file as it is now (its
+    /// id and etag), or None. Hearth is never asked: this is for the
+    /// system's search index, which shows a picture only where a list
+    /// has already fetched one. The folder of thumbnails is read once
+    /// for all of them.
+    pub fn thumbnails_kept(&self, paths: &[String]) -> Result<Vec<Option<PathBuf>>, Error> {
+        let dir = self.dir.join("thumbs");
+        // Each kept picture by its name without the size, with its size.
+        let mut kept: HashMap<String, u32> = HashMap::new();
+        for f in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
+            let n = f.file_name().to_string_lossy().to_string();
+            let Some((stem, px)) = n.rsplit_once('-') else { continue };
+            let Ok(px) = px.parse::<u32>() else { continue };
+            let largest = kept.entry(format!("{stem}-")).or_insert(px);
+            *largest = (*largest).max(px);
+        }
+        paths
+            .iter()
+            .map(|p| {
+                let Some(e) = self.known_entry(&normal(p))? else { return Ok(None) };
+                let stem = stem(&e);
+                Ok(kept.get(&stem).map(|px| dir.join(format!("{stem}{px}"))))
+            })
+            .collect()
+    }
+}
+
+/// A thumbnail's file name without its size: the file's id and etag, so
+/// a changed file gets a new picture.
+fn stem(e: &Entry) -> String {
+    format!("{}-{}-", e.id, short(&e.etag))
 }
 
 /// An etag as a short file-name part.

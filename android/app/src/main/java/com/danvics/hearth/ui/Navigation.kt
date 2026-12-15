@@ -101,6 +101,7 @@ fun NewButton(label: String, tag: String, onClick: () -> Unit, modifier: Modifie
  */
 @Composable
 fun TopSearchBar(onClick: () -> Unit, modifier: Modifier = Modifier, end: @Composable () -> Unit) {
+    val lead = LocalLeadButton.current
     Surface(
         onClick = onClick,
         modifier = modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 16.dp, vertical = 8.dp)
@@ -108,9 +109,15 @@ fun TopSearchBar(onClick: () -> Unit, modifier: Modifier = Modifier, end: @Compo
         shape = CircleShape,
         color = hearthColours.fill,
     ) {
-        Row(Modifier.padding(start = 18.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(painterResource(R.drawable.ic_search), null, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-            Spacer(Modifier.width(14.dp))
+        Row(Modifier.padding(start = if (lead != null) 6.dp else 18.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            // The bar's leading button (the Copilot) in the search icon's place.
+            if (lead != null) {
+                lead()
+                Spacer(Modifier.width(4.dp))
+            } else {
+                Icon(painterResource(R.drawable.ic_search), null, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.width(14.dp))
+            }
             Text(
                 stringResource(R.string.search), style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f),
@@ -121,10 +128,16 @@ fun TopSearchBar(onClick: () -> Unit, modifier: Modifier = Modifier, end: @Compo
     }
 }
 
+/** The sidebar's width with its labels, and as a rail of icons. */
+val SidebarWidth = 264.dp
+val RailWidth = 80.dp
+
 /**
  * The tablets' sidebar: Hearth's name, [main] (the places of the phones'
  * pill), [footer] (Settings) at the foot. The open place has the accent's
- * soft fill and a filled icon.
+ * soft fill and a filled icon. As a [rail] (a narrow tablet: Material's
+ * navigation rail) it is the icons alone, each with its name under it,
+ * and leaves the width to the place.
  */
 @Composable
 fun Sidebar(
@@ -132,15 +145,63 @@ fun Sidebar(
     main: List<NavItem>,
     footer: List<NavItem>,
     selected: String,
+    rail: Boolean,
     onSelect: (NavItem) -> Unit,
 ) {
-    Column(Modifier.width(264.dp).fillMaxHeight().statusBarsPadding().padding(horizontal = 12.dp).testTag("sidebar")) {
+    if (rail) {
+        Column(Modifier.width(RailWidth).fillMaxHeight().statusBarsPadding().padding(top = 12.dp).testTag("sidebar"), horizontalAlignment = Alignment.CenterHorizontally) {
+            Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+                main.forEach { RailItem(it, it.key == selected, onSelect) }
+            }
+            footer.forEach { RailItem(it, it.key == selected, onSelect) }
+            Spacer(Modifier.height(12.dp))
+        }
+        return
+    }
+    Column(Modifier.width(SidebarWidth).fillMaxHeight().statusBarsPadding().padding(horizontal = 12.dp).testTag("sidebar")) {
         Text(title, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(start = 12.dp, top = 16.dp, bottom = 12.dp))
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
             main.forEach { SideItem(it, it.key == selected, onSelect) }
         }
         footer.forEach { SideItem(it, it.key == selected, onSelect) }
         Spacer(Modifier.height(12.dp))
+    }
+}
+
+/** A place on the rail: its icon in the accent's soft fill when open,
+ *  its name under it (one line, cut when the text size leaves no room). */
+@Composable
+private fun RailItem(item: NavItem, on: Boolean, onSelect: (NavItem) -> Unit) {
+    Column(
+        Modifier
+            .width(RailWidth)
+            .heightIn(min = 64.dp)
+            .clickable { onSelect(item) }
+            .semantics(mergeDescendants = true) { this.selected = on }
+            .padding(vertical = 6.dp, horizontal = 4.dp)
+            .testTag(item.tag),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(
+            Modifier.size(width = 56.dp, height = 32.dp).clip(RoundedCornerShape(16.dp))
+                .background(if (on) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.background),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                painterResource(if (on) item.iconOn else item.icon), null, Modifier.size(22.dp),
+                tint = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        // The name grows with the system's text size only as far as the
+        // rail's width holds the longest of them ("Settings") whole: at
+        // twice the size "Library" and "Settings" were cut to "Libra…".
+        val density = androidx.compose.ui.platform.LocalDensity.current
+        val size = with(density) { (12.dp * density.fontScale.coerceAtMost(1.3f)).toSp() }
+        Text(
+            item.label, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelMedium.copy(fontSize = size),
+            color = if (on) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 4.dp),
+        )
     }
 }
 
@@ -170,3 +231,10 @@ private fun SideItem(item: NavItem, on: Boolean, onSelect: (NavItem) -> Unit) {
         )
     }
 }
+
+/**
+ * The button on the leading side of a main place's bar (Home, Files,
+ * Notes, the Library): the Copilot (plan section 0). The shell provides it
+ * around those places only; null elsewhere.
+ */
+val LocalLeadButton = androidx.compose.runtime.staticCompositionLocalOf<(@Composable () -> Unit)?> { null }

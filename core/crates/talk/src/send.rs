@@ -5,14 +5,16 @@
 //! key) and shown at once: the app is told before anything touches the
 //! network. The outbox is then flushed in the order written, one flush at
 //! a time: each message is sealed in the room's current key generation
-//! (made first when the room has none, or someone left), posted, and
-//! moved to the room's messages with Hearth's seq in one transaction. A
+//! (made first when the room has none, or someone left) or, in a Standard
+//! room, written unsealed with generation 0 (plain.rs; no keys, nothing
+//! to rotate), posted, and moved to the room's messages with Hearth's seq
+//! in one transaction. A
 //! network failure leaves it waiting for the next flush (the stream's
 //! hello, the next open); a refusal marks it failed; `talk_stale_keys`
 //! (the generation moved on meanwhile) takes the list again and tries
 //! once more.
 
-use crate::payload::{Body, Payload, Reply};
+use crate::payload::{Body, FileRef, Forwarded, Gif, PackSticker, Payload, Reply, StickerMark, Voice, Xkcd};
 use crate::view::Message;
 use crate::{Error, Result, Talk, b64, hex, unb64};
 use hearth_core_api::{Error as ApiError, types};
@@ -23,6 +25,17 @@ use std::sync::Arc;
 /// How long the typing signal lasts on Hearth's side before it is sent
 /// again (as the web's).
 const TYPING_EVERY_MS: i64 = 3000;
+
+/// A message sealed for a room (seal_for): its bytes, the next key
+/// generation when it was made for it (Hearth keeps it with the message),
+/// and what after_generation needs.
+pub(crate) struct Sealed {
+    pub body: Vec<u8>,
+    pub generation: Option<types::TalkNewGeneration>,
+    pub g: i64,
+    next: bool,
+    joinable: bool,
+}
 
 /// What posting one send came to.
 enum Posted {
@@ -65,7 +78,9 @@ impl Talk {
         payload: &Payload,
         file: Option<String>,
     ) -> Result<Message> {
-        if self.key_state() != crate::KeyState::Ready {
+        // A Standard room needs no Talk keys: its messages go unsealed.
+        let standard = self.store.talk_room(room)?.is_some_and(|r| r.standard);
+        if !standard && self.key_state() != crate::KeyState::Ready {
             return Err(Error::Locked);
         }
         let client = hex(&rand::random::<[u8; 16]>());
@@ -81,10 +96,14 @@ impl Talk {
             failed: None,
         };
         self.store.put_talk_outbox(&row)?;
+        // The message as it waits, read before the flush starts: read after,
+        // a quick Hearth had numbered it already and the send came back as
+        // Sent, never shown as Sending (the test machine's core lane, 2026-12-11).
+        let waiting = self.message(room, &client)?.ok_or(Error::Missing("the message"))?;
         self.observer.room_changed(room);
         self.observer.rooms_changed();
         self.spawn_flush();
-        self.message(room, &client)?.ok_or(Error::Missing("the message"))
+        Ok(waiting)
     }
 
     /// Starts a flush on the core's runtime.
@@ -173,8 +192,9 @@ impl Talk {
     }
 
     /// Seals a payload in the room's current generation (making the next
-    /// one first when due) and posts it: Hearth's seq and time, the sealed
-    /// bytes and the generation used.
+    /// one first when due), or in a Standard room writes it unsealed, and
+    /// posts it: Hearth's seq and time, the bytes sent and the generation
+    /// used (0 in a Standard room).
     pub(crate) async fn seal_and_send(
         &self,
         room: i64,
@@ -184,41 +204,69 @@ impl Talk {
         payload: &Payload,
         media: &str,
     ) -> Result<(i64, i64, Vec<u8>, i64)> {
-        let r = self.store.talk_room(room)?.ok_or(Error::Missing("the chat"))?;
-        let next = r.generation < 1 || r.rotate;
-        let g = if next { r.generation + 1 } else { r.generation };
-        let generation = if next { Some(self.make_generation(room, g).await?) } else { None };
-        let json = serde_json::to_vec(payload).map_err(|_| Error::Crypto)?;
-        let body =
-            self.with_ring(|ring| Ok(ring.seal(kind, room as u64, g as u32, reference as u64, client, &json)?))?;
+        let mut s = self.seal_for(room, kind, reference, client, payload).await?;
         let sent = self
             .api
             .talk_send(
                 room,
                 &types::TalkSendInputBody {
-                    body: b64(&body),
-                    generation,
+                    body: b64(&s.body),
+                    generation: s.generation.take(),
                     media: (!media.is_empty()).then(|| media.to_string()),
                 },
             )
             .await?;
-        if next {
-            self.store.set_talk_gen(room, g)?;
-            // An open conversation keeps a sealed copy of each generation
-            // for people who join by themselves (as the web's putCopies).
-            if r.joinable
-                && let Ok(key) = self.with_ring(|ring| Ok(ring.export_room_key(room as u64, g as u32)?))
-            {
-                let _ = self
-                    .api
-                    .talk_copies(
-                        room,
-                        &types::TalkCopiesInputBody { keys: vec![types::TalkGenKey { r#gen: g, key: b64(&*key) }] },
-                    )
-                    .await;
-            }
+        self.after_generation(room, &s).await?;
+        Ok((sent.seq, crate::ms(&sent.at), s.body, s.g))
+    }
+
+    /// Seals a payload for a room now: in its current generation, or the
+    /// next one (made here, handed to Hearth with the message) when the
+    /// room has none or someone left; in a Standard room unsealed. Shared
+    /// by a send and a message to send later (scheduled.rs).
+    pub(crate) async fn seal_for(
+        &self,
+        room: i64,
+        kind: u8,
+        reference: i64,
+        client: [u8; 16],
+        payload: &Payload,
+    ) -> Result<Sealed> {
+        let r = self.store.talk_room(room)?.ok_or(Error::Missing("the chat"))?;
+        let json = serde_json::to_vec(payload).map_err(|_| Error::Crypto)?;
+        if r.standard {
+            let body = crate::plain::build(kind, room, self.me, reference, client, &json)?;
+            return Ok(Sealed { body, generation: None, g: 0, next: false, joinable: false });
         }
-        Ok((sent.seq, crate::ms(&sent.at), body, g))
+        let next = r.generation < 1 || r.rotate;
+        let g = if next { r.generation + 1 } else { r.generation };
+        let generation = if next { Some(self.make_generation(room, g).await?) } else { None };
+        let body =
+            self.with_ring(|ring| Ok(ring.seal(kind, room as u64, g as u32, reference as u64, client, &json)?))?;
+        Ok(Sealed { body, generation, g, next, joinable: r.joinable })
+    }
+
+    /// Once Hearth took a message sealed in a generation this device just
+    /// made: the room is in it now, and an open conversation keeps a
+    /// sealed copy of it for people who join by themselves (as the web's
+    /// putCopies).
+    pub(crate) async fn after_generation(&self, room: i64, s: &Sealed) -> Result<()> {
+        if !s.next {
+            return Ok(());
+        }
+        self.store.set_talk_gen(room, s.g)?;
+        if s.joinable
+            && let Ok(key) = self.with_ring(|ring| Ok(ring.export_room_key(room as u64, s.g as u32)?))
+        {
+            let _ = self
+                .api
+                .talk_copies(
+                    room,
+                    &types::TalkCopiesInputBody { keys: vec![types::TalkGenKey { r#gen: s.g, key: b64(&*key) }] },
+                )
+                .await;
+        }
+        Ok(())
     }
 
     /// A room's next key generation, wrapped for every member with keys
@@ -345,10 +393,23 @@ impl Talk {
         Ok(())
     }
 
-    /// Mutes a room on this device or not.
-    pub fn set_muted(&self, room: i64, on: bool) -> Result<()> {
+    /// Leaves a group (Hearth refuses a direct chat or Note to self): the
+    /// room goes from the list once Hearth's list comes back without it.
+    pub async fn leave(&self, room: i64) -> Result<()> {
+        self.api.talk_remove_member(room, self.me).await?;
+        self.sync_rooms().await
+    }
+
+    /// Mutes a room for the person or not: shown at once, kept by Hearth
+    /// so it follows them to every device (and a refusal puts it back).
+    pub async fn set_muted(&self, room: i64, on: bool) -> Result<()> {
         self.store.set_talk_muted(room, on)?;
         self.observer.rooms_changed();
+        if let Err(e) = self.api.talk_mute(room, &types::TalkFavouriteInputBody { on }).await {
+            self.store.set_talk_muted(room, !on)?;
+            self.observer.rooms_changed();
+            return Err(e.into());
+        }
         Ok(())
     }
 
@@ -358,58 +419,141 @@ impl Talk {
         Ok(())
     }
 
-    /// Sends a message on to other rooms: its words or its file again,
-    /// sealed afresh for each room (an attachment belongs to its room, so
-    /// a file is opened here and sealed into each).
+    /// Sends a message on to other rooms, marked as forwarded from its
+    /// writer (or from whoever the original was forwarded from): its words
+    /// as written, a GIF or a pack's sticker by reference again, or its
+    /// file sealed afresh for each room (an attachment belongs to its
+    /// room, so the file is opened here and sealed into each).
     pub async fn forward(self: &Arc<Self>, room: i64, key: &str, to: &[i64]) -> Result<()> {
         let m = self.message(room, key)?.ok_or(Error::Missing("the message"))?;
+        let from = m.forwarded_from.clone().unwrap_or_else(|| m.sender_name.clone());
+        let by_reference = matches!(&m.body, Body::Gif { .. })
+            || matches!(&m.body, Body::Sticker { media } if media.pack_sticker.is_some());
         let file = match m.body.media() {
-            Some(_) => Some(self.attachment(room, key).await?),
-            None => None,
+            Some(_) if !by_reference => Some(self.attachment(room, key).await?),
+            _ => None,
         };
         for &dest in to {
-            match (&m.body, &file) {
-                (Body::Voice { media, duration_ms, waveform }, Some(path)) => {
-                    self.send_voice(dest, path, &media.mime, *duration_ms, waveform)?;
-                }
-                (body, Some(path)) => {
-                    let media = body.media().expect("a body with a file");
-                    let caption = match body {
-                        Body::Photo { caption, .. } | Body::Video { caption, .. } | Body::File { caption, .. } => {
-                            caption.as_str()
-                        }
-                        _ => "",
-                    };
-                    self.send_file(dest, path, &media.mime, &media.name, media.width, media.height, caption, None)?;
-                }
-                (body, None) => {
-                    self.send_text(dest, &body.line(), None)?;
-                }
-            }
+            let (mut payload, staged) = self.forwarded(&m.body, file.as_deref())?;
+            payload.v = Some(1);
+            payload.fwd = Some(Forwarded { from: from.clone() });
+            self.enqueue(dest, kind::MESSAGE, 0, &payload, staged)?;
         }
         Ok(())
     }
 
-    /// Opens a direct chat with someone (Hearth finds the one that exists).
-    pub async fn open_direct(&self, user: i64) -> Result<i64> {
+    /// A message's content as a new payload, its file (if any) staged
+    /// under a fresh key.
+    fn forwarded(&self, body: &Body, file: Option<&str>) -> Result<(Payload, Option<String>)> {
+        let staged = |path: &str| self.stage(std::path::Path::new(path));
+        Ok(match (body, file) {
+            (Body::Gif { url, width, height, title }, _) => {
+                let gif = Gif {
+                    kind: "gif".into(),
+                    title: title.clone(),
+                    webp: url.clone(),
+                    w: *width,
+                    h: *height,
+                    ..Default::default()
+                };
+                (Payload { gif: Some(gif), ..Default::default() }, None)
+            }
+            (Body::Sticker { media }, _) if media.pack_sticker.is_some() => {
+                let pic = FileRef {
+                    mime: media.mime.clone(),
+                    name: media.name.clone(),
+                    w: Some(media.width),
+                    h: Some(media.height),
+                    ..Default::default()
+                };
+                let mark =
+                    StickerMark::Pack(PackSticker { id: media.pack_sticker.unwrap_or(0), set: 0, animated: None });
+                (Payload { pic: Some(pic), sticker: Some(mark), ..Default::default() }, None)
+            }
+            (Body::Voice { media, duration_ms, waveform }, Some(path)) => {
+                let (s, k, _) = staged(path)?;
+                let voice = Voice {
+                    id: 0,
+                    key: b64(&k),
+                    mime: media.mime.clone(),
+                    dur: *duration_ms as f64 / 1000.0,
+                    wave: b64(waveform),
+                };
+                (Payload { voice: Some(voice), ..Default::default() }, Some(s))
+            }
+            (Body::Sticker { media } | Body::Xkcd { media, .. }, Some(path)) => {
+                let (s, k, size) = staged(path)?;
+                let pic = FileRef {
+                    id: 0,
+                    key: b64(&k),
+                    mime: media.mime.clone(),
+                    name: media.name.clone(),
+                    size: size as i64,
+                    w: Some(media.width).filter(|w| *w > 0),
+                    h: Some(media.height).filter(|h| *h > 0),
+                };
+                let xkcd = match body {
+                    Body::Xkcd { num, title, alt, .. } => {
+                        Some(Xkcd { num: *num, title: title.clone(), alt: alt.clone() })
+                    }
+                    _ => None,
+                };
+                let sticker = xkcd.is_none().then_some(StickerMark::Sealed(true));
+                (Payload { pic: Some(pic), xkcd, sticker, ..Default::default() }, Some(s))
+            }
+            (body, Some(path)) => {
+                let media = body.media().ok_or(Error::Missing("a file"))?;
+                let (s, k, size) = staged(path)?;
+                let caption = match body {
+                    Body::Photo { caption, .. } | Body::Video { caption, .. } | Body::File { caption, .. } => {
+                        caption.clone()
+                    }
+                    _ => String::new(),
+                };
+                let f = FileRef {
+                    id: 0,
+                    key: b64(&k),
+                    mime: media.mime.clone(),
+                    name: media.name.clone(),
+                    size: size as i64,
+                    w: Some(media.width).filter(|w| *w > 0),
+                    h: Some(media.height).filter(|h| *h > 0),
+                };
+                (
+                    Payload { text: (!caption.is_empty()).then_some(caption), file: Some(f), ..Default::default() },
+                    Some(s),
+                )
+            }
+            (body, None) => (Payload { text: Some(body.line()), ..Default::default() }, None),
+        })
+    }
+
+    /// Opens a direct chat with someone (Hearth finds the one that exists,
+    /// whose kind stays as it was made). `standard`: made as a Standard
+    /// room rather than an Encrypted one; the app's choice, Encrypted
+    /// unless the person picks Standard.
+    pub async fn open_direct(&self, user: i64, standard: bool) -> Result<i64> {
         self.create(types::TalkCreateInputBody {
             description: None,
             kind: "direct".into(),
             members: vec![user],
             name: None,
             open: None,
+            standard: Some(standard),
         })
         .await
     }
 
-    /// Makes a group with these people.
-    pub async fn create_group(&self, name: &str, users: Vec<i64>) -> Result<i64> {
+    /// Makes a group with these people, Standard or Encrypted (fixed once
+    /// made; the app offers Standard first for a group).
+    pub async fn create_group(&self, name: &str, users: Vec<i64>, standard: bool) -> Result<i64> {
         self.create(types::TalkCreateInputBody {
             description: None,
             kind: "group".into(),
             members: users,
             name: Some(name.to_string()),
             open: None,
+            standard: Some(standard),
         })
         .await
     }

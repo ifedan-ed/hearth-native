@@ -9,6 +9,7 @@ import com.danvics.hearth.platform.CoreEvents
 import com.danvics.hearth.platform.KeystoreSealer
 import com.danvics.hearth.platform.SealedSecretStore
 import java.io.File
+import kotlinx.coroutines.launch
 
 /**
  * The process: holds the one core (plan 2.2, one per process). It is made
@@ -22,9 +23,20 @@ class HearthApplication : Application() {
     /** The secret store, made with the process so it can be read early. */
     private val secrets by lazy { SealedSecretStore(File(noBackupFilesDir, "secrets.bin"), KeystoreSealer()) }
 
+    /** Firebase's values of this build (hearth.push). */
+    private val pushSettings = com.danvics.hearth.platform.Push.Settings(
+        BuildConfig.PUSH_APP_ID, BuildConfig.PUSH_API_KEY, BuildConfig.PUSH_PROJECT_ID, BuildConfig.PUSH_SENDER_ID,
+    )
+
     override fun onCreate() {
         super.onCreate()
         Timings.mark("start-app")
+        // A crash leaves its line for Report a problem.
+        com.danvics.hearth.platform.Diagnostics.recordCrashes(this)
+        // Push, before anything else of Firebase runs (a push starts the
+        // process at its messaging service): set up from the build's
+        // values; a build without them has none.
+        if (com.danvics.hearth.platform.Push.start(this, pushSettings)) com.danvics.hearth.push.Notifications.channel(this)
         warmUp()
     }
 
@@ -83,6 +95,13 @@ class HearthApplication : Application() {
             Timings.mark("start-core")
             val services = CoreServices(hearth, events, origin) { key -> com.danvics.hearth.core.Updater(hearth, key, packageName) }
             events.onFolderChanged = { path -> com.danvics.hearth.provider.DocumentsNotify.folder(this, path) }
+            // The shade follows the bell for the whole process, a screen
+            // shown or not: after every change of Hearth's notifications
+            // on the device, what Android still shows of ones read or
+            // gone is taken off (Notifications.follow).
+            services.bell.work.launch {
+                services.bell.changed.collect { com.danvics.hearth.push.Notifications.follow(this@HearthApplication, hearth) }
+            }
             // A wiped device: the app deletes its own data (DeviceWipe).
             events.onWiped = { com.danvics.hearth.platform.DeviceWipe.run(this, secrets) }
             // Only on Wi-Fi: the core hears whether the network is metered;

@@ -1,0 +1,86 @@
+# Settings, every row: the account, Hearth in the Files app, Offline,
+# the Copilot's settings, the Reader's, Contacts and Calendar's page, a
+# problem report.
+appId: com.danvics.hearth
+---
+- runFlow: parts/start.yaml
+- tapOn:
+    id: "settings.open"
+- extendedWaitUntil:
+    visible:
+      id: "settings.done"
+    timeout: 15000
+- assertVisible: ${NAME_A}
+- assertVisible: ".*${USER_A}.*"
+- takeScreenshot: 01-settings-top
+- tapOn:
+    id: "settings.offline.wifi"
+    point: "90%,50%"
+- takeScreenshot: 02-wifi-only-changed
+- tapOn:
+    id: "settings.offline.wifi"
+    point: "90%,50%"
+- scrollUntilVisible:
+    element:
+      id: "settings.version"
+    direction: DOWN
+- assertVisible:
+    id: "settings.version"
+- takeScreenshot: 02b-version
+- scrollUntilVisible:
+    element:
+      id: "settings.account"
+    direction: UP
+- scrollUntilVisible:
+    element:
+      id: "settings.copilot"
+    direction: DOWN
+- tapOn:
+    id: "settings.copilot"
+- waitForAnimationToEnd
+- takeScreenshot: 03-copilot-settings
+- scroll
+- takeScreenshot: 04-copilot-settings-end
+- tapOn:
+    id: "BackButton"
+- scrollUntilVisible:
+    element:
+      id: "settings.reader.voice"
+    direction: DOWN
+- takeScreenshot: 05-reader-settings
+- scrollUntilVisible:
+    element:
+      id: "settings.contacts"
+    direction: DOWN
+- tapOn:
+    id: "settings.contacts"
+- waitForAnimationToEnd
+- takeScreenshot: 06-contacts-calendar
+- tapOn:
+    id: "BackButton"
+
+# A problem report, sent.
+- scrollUntilVisible:
+    element:
+      id: "settings.problems.send"
+    direction: DOWN
+- takeScreenshot: 07-settings-end
+- tapOn:
+    id: "settings.problems.send"
+- extendedWaitUntil:
+    visible:
+      id: "report.words"
+    timeout: 15000
+- tapOn:
+    id: "report.words"
+- inputText: "Sent by the live walk's temporary account; nothing is wrong."
+- takeScreenshot: 08-report
+- tapOn:
+    id: "report.send"
+- extendedWaitUntil:
+    visible:
+      id: "settings.problems.sent"
+    timeout: 30000
+- takeScreenshot: 09-report-sent
+- tapOn:
+    id: "settings.done"

@@ -33,12 +33,38 @@ if [ "${HN_LOCK:-}" = 1 ]; then
   cp Cargo.lock "$out/Cargo.lock"
 fi
 [ -d ../.engine/pdfcraft/crates ] || { echo "no PDF engine at .engine/pdfcraft: run ci/pdf-engine.sh unpack" >&2; exit 1; }
+# HN_FMT=write: format the core and hand the Rust sources formatting
+# changed back in $HN_OUT/fmt.tar (unpack it over core/ on a machine with
+# no cargo; fmt.list names them), then go on with the checks. Only those:
+# unpacked over a checkout edited meanwhile, an unchanged file must not
+# take back the edits.
+if [ "${HN_FMT:-}" = write ]; then
+  step formatting written
+  sums() { find crates -name '*.rs' -exec md5sum {} + | sort -k2; }
+  before=$(sums)
+  cargo fmt --all
+  diff <(echo "$before") <(sums) | sed -n 's/^> [0-9a-f]*  //p' > "$out/fmt.list" || true
+  tar -cf "$out/fmt.tar" -T "$out/fmt.list"
+fi
 step formatting
 cargo fmt --all --check
 step clippy
 cargo clippy --workspace --all-targets --locked -j "$jobs" -- -D warnings
+# The FFI with the speed lane's test switch too (the Android lane builds it).
+cargo clippy -p hearth-core-ffi --all-targets --features speed-lane --locked -j "$jobs" -- -D warnings
 step tests
 cargo test --workspace --locked -j "$jobs"
+# HN_MEASURE_BIN=1: the transfers crate's tests built for release and
+# handed back as $HN_OUT/transfer-measure, to run the rig measurement
+# (measure_against_a_real_hearth, docs/development.md, "Transfer speed, measured")
+# where the rig is, with no Rust there.
+if [ "${HN_MEASURE_BIN:-}" = 1 ]; then
+  step measurement binary
+  bin=$(cargo test -p hearth-core-transfers --release --locked -j "$jobs" --no-run --message-format=json |
+    sed -n 's/.*"executable":"\([^"]*\/hearth_core_transfers-[^"]*\)".*/\1/p' | tail -1)
+  [ -n "$bin" ] || { echo "no test binary of hearth-core-transfers" >&2; exit 1; }
+  cp "$bin" "$out/transfer-measure"
+fi
 [ "${1:-}" = quick ] && exit 0
 
 # The engine's lock file is not in GitHub's copy of the engine (its

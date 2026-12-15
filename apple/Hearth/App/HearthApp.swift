@@ -48,11 +48,42 @@ struct HearthApp: App {
                     .task {
                         if let id = LaunchSettings.testOpenNote { NoteRequests.shared.ask(id == "list" ? .show : .open(id)) }
                     }
+                    // Test builds: a PDF opened at start (its budgets).
+                    .task { await PdfBudget.openIfAsked(app) }
                     // The updater asks at start, at a sign-in and whenever
-                    // the app comes to the front (the core asks Hearth at
-                    // most once a day); only signed in, as Hearth answers.
+                    // the app comes to the front (the core asks Hearth once
+                    // a day after it answered; the model tries again by
+                    // itself while it has not); only signed in.
                     .task(id: UpdateMoment(active: phase == .active, account: app.account?.userId)) {
                         if phase == .active, app.account != nil { await app.updates?.check() }
+                    }
+                    // Hearth's notifications. In front and signed in, the
+                    // bell is kept in step with Hearth (NotificationsModel:
+                    // the list read at once, then live), which sets the
+                    // icon's badge and withdraws what the phone shows of
+                    // notifications read or gone; behind, it rests.
+                    .task(id: UpdateMoment(active: phase == .active, account: app.account?.userId)) {
+                        guard phase == .active else {
+                            app.bell?.pause()
+                            return
+                        }
+                        #if os(iOS)
+                        // Hearth's own notifications: the token given to
+                        // Hearth at every start, sign-in and return.
+                        if app.account != nil {
+                            HearthPush.start { token in
+                                Task { try? await app.core.registerPush(token: token, apnsEnvironment: HearthPush.environment) }
+                            }
+                        } else {
+                            HearthPush.stop()
+                        }
+                        #endif
+                        if let bell = app.bell {
+                            bell.resume()
+                        } else if app.account == nil {
+                            // Signed out: no number on the icon.
+                            await PhoneBell().setBadge(0)
+                        }
                     }
             case .server:
                 ServerView(title: "Hearth", handoff: nil) { startup = Startup.start() }

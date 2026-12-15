@@ -6,6 +6,8 @@
 // Settings (Gradle properties, -P):
 //   hearth.abis  the device ABIs, comma-separated (as ../app)
 
+import java.net.URI
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
@@ -16,8 +18,8 @@ plugins {
 evaluationDependsOn(":app")
 val hearthOrigin = project(":app").extra["hearthOrigin"] as String
 // The version; talkBuild only goes up (an installed build must stay below).
-val talkVersion = "0.1.0"
-val talkBuild = 1
+val talkVersion = "0.2.4"
+val talkBuild = 13
 
 evaluationDependsOn(":shared")
 val hostLibDir: File = project(":shared").extra["coreHostLibDir"] as File
@@ -36,6 +38,15 @@ android {
         versionCode = talkBuild
         versionName = talkVersion
         buildConfigField("String", "HEARTH_ORIGIN", "\"$hearthOrigin\"")
+        // Firebase's values for this app (hearth.push, read in ../app).
+        @Suppress("UNCHECKED_CAST")
+        (project(":app").extra["pushFields"] as (com.android.build.api.dsl.VariantDimension, List<String>) -> Unit)(
+            this, (project(":app").extra["pushValues"] as (String) -> List<String>)("com.danvics.hearth.talk"),
+        )
+        buildConfigField("String", "HEARTH_PUBLIC_ORIGIN", "\"https://${project(":app").extra["hearthPublicHost"]}\"")
+        // The hosts whose meeting links Talk opens (App Links, the manifest).
+        manifestPlaceholders["hearthHost"] = URI(hearthOrigin).host
+        manifestPlaceholders["hearthPublicHost"] = project(":app").extra["hearthPublicHost"] as String
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         ndk { abiFilters += deviceAbis }
     }
@@ -91,7 +102,10 @@ android {
 
     testOptions {
         unitTests.all {
+            // The chat's tests read links through the core (the host's
+            // library, as Hearth's tests).
             it.systemProperty("jna.library.path", hostLibDir.path)
+            it.dependsOn(":shared:coreHost")
             // The sample pictures, for the models' tests.
             it.systemProperty("talk.samples", rootDir.resolve("../design/talk-samples").path)
         }
@@ -113,7 +127,10 @@ dependencies {
     // The core, sign-in, the session and Hearth's theme.
     implementation(project(":shared"))
     implementation(libs.livekit.android)
+    // A web link in a message opens in a browser tab over Talk.
+    implementation(libs.androidx.browser)
 
+    testImplementation(libs.jna)
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
 

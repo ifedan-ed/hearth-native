@@ -10,13 +10,24 @@ import com.danvics.hearth.core.TalkInterface
 import com.danvics.hearth.core.TalkKeyState
 import com.danvics.hearth.core.TalkKind
 import com.danvics.hearth.core.TalkMedia
+import com.danvics.hearth.core.TalkMediaKind
 import com.danvics.hearth.core.TalkMessage
 import com.danvics.hearth.core.TalkObserver
 import com.danvics.hearth.core.TalkPerson
 import com.danvics.hearth.core.TalkPreview
+import com.danvics.hearth.core.TalkLater
 import com.danvics.hearth.core.TalkRoom
 import com.danvics.hearth.core.TalkRoomKind
 import com.danvics.hearth.core.TalkStatus
+import com.danvics.hearth.core.TalkComic
+import com.danvics.hearth.core.TalkEmojiNames
+import com.danvics.hearth.core.TalkGif
+import com.danvics.hearth.core.TalkGifKind
+import com.danvics.hearth.core.TalkLinkPreview
+import com.danvics.hearth.core.TalkPackState
+import com.danvics.hearth.core.TalkSticker
+import com.danvics.hearth.core.TalkStickerPack
+import com.danvics.hearth.core.talkSearchStickers
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -64,6 +75,7 @@ class CoreTalk private constructor(private val talk: TalkInterface, private val 
             flow.tryEmit(TalkEvent.CallIncoming(CallInvite(invite.callId, invite.roomId, invite.callerId, invite.callerName, invite.video)))
         }
         override fun callChanged(roomId: Long, callId: Long, active: Boolean) { flow.tryEmit(TalkEvent.CallChanged(roomId, callId, active)) }
+        override fun ringStopped(roomId: Long, callId: Long) { flow.tryEmit(TalkEvent.RingStopped(roomId, callId)) }
         override fun callKey(callId: Long, key: ByteArray, keyIndex: UInt) { flow.tryEmit(TalkEvent.CallKey(callId, key, keyIndex.toInt())) }
         override fun keyState(state: TalkKeyState) { flow.tryEmit(TalkEvent.KeyChanged(state.app())) }
     }
@@ -99,6 +111,17 @@ class CoreTalk private constructor(private val talk: TalkInterface, private val 
     override suspend fun forward(roomId: Long, key: String, to: List<Long>) = talk.forward(roomId, key, to)
     override suspend fun attachment(roomId: Long, key: String) = talk.attachment(roomId, key)
 
+    override fun pins(roomId: Long) = read("pins", emptyList()) {
+        talk.pins(roomId).map { Pinned(it.message.app(), it.pinnedBy, it.pinnedAtMs) }
+    }
+    override suspend fun syncPins(roomId: Long) = talk.syncPins(roomId)
+    override suspend fun setMessagePinned(roomId: Long, key: String, on: Boolean) = talk.setMessagePinned(roomId, key, on)
+
+    override fun thread(roomId: Long, rootKey: String) = read("thread", emptyList()) { talk.thread(roomId, rootKey).map { it.app() } }
+    override suspend fun syncThread(roomId: Long, rootKey: String) = talk.syncThread(roomId, rootKey)
+    override suspend fun markThreadRead(roomId: Long, rootKey: String) = talk.markThreadRead(roomId, rootKey)
+    override fun sendThreadReply(roomId: Long, rootKey: String, text: String) = talk.sendThreadReply(roomId, rootKey, text).app()
+
     override fun markRead(roomId: Long) {
         scope.launch { runCatching { talk.markRead(roomId) }.onFailure { Log.w(TAG, "markRead", it) } }
     }
@@ -106,19 +129,94 @@ class CoreTalk private constructor(private val talk: TalkInterface, private val 
         scope.launch { runCatching { talk.typing(roomId) } }
     }
     override suspend fun setPinned(roomId: Long, on: Boolean) = talk.setPinned(roomId, on)
-    override fun setMuted(roomId: Long, on: Boolean) = talk.setMuted(roomId, on)
+    override suspend fun setMuted(roomId: Long, on: Boolean) = talk.setMuted(roomId, on)
+
+    override fun me() = talk.me()
+    override suspend fun members(roomId: Long) = talk.members(roomId).map { Member(it.userId, it.name, it.username, it.owner, it.pending, it.guest) }
+    override suspend fun addMembers(roomId: Long, userIds: List<Long>) = talk.addMembers(roomId, userIds)
+    override suspend fun removeMember(roomId: Long, userId: Long) = talk.removeMember(roomId, userId)
+    override suspend fun setAbout(roomId: Long, name: String, description: String) = talk.setAbout(roomId, name, description)
+    override suspend fun setPicture(roomId: Long, path: String?, mime: String) = talk.setPicture(roomId, path, mime)
+    override suspend fun media(roomId: Long, kind: MediaKind, beforeSeq: Long?) = talk.media(
+        roomId, when (kind) { MediaKind.Media -> TalkMediaKind.MEDIA; MediaKind.File -> TalkMediaKind.FILE; MediaKind.Voice -> TalkMediaKind.VOICE }, beforeSeq,
+    ).map { it.app() }
+    override fun find(roomId: Long, query: String) = read("find", emptyList()) { talk.find(roomId, query).map { it.app() } }
+    override suspend fun draftReply(roomId: Long, key: String) = talk.draftReply(roomId, key)
+    override suspend fun schedule(roomId: Long, text: String, atMs: Long, thread: Long) = talk.schedule(roomId, text, atMs, thread).app()
+    override suspend fun timeZone() = talk.timeZone()
+    override suspend fun scheduled(roomId: Long) = talk.scheduled(roomId).map { it.app() }
+    override suspend fun editLater(roomId: Long, id: Long, text: String?, atMs: Long?) = talk.editLater(roomId, id, text, atMs)
+    override suspend fun sendLaterNow(roomId: Long, id: Long) = talk.sendLaterNow(roomId, id)
+    override suspend fun deleteLater(roomId: Long, id: Long) = talk.deleteLater(roomId, id)
+    override suspend fun leave(roomId: Long) = talk.leave(roomId)
 
     override suspend fun people(query: String) = talk.people(query).map { it.app() }
-    override suspend fun openDirect(userId: Long) = talk.openDirect(userId)
-    override suspend fun createGroup(name: String, userIds: List<Long>) = talk.createGroup(name, userIds)
+    override suspend fun openDirect(userId: Long, standard: Boolean) = talk.openDirect(userId, standard)
+    override suspend fun createGroup(name: String, userIds: List<Long>, standard: Boolean) =
+        talk.createGroup(name, userIds, standard)
 
     override suspend fun startCall(roomId: Long, video: Boolean) = talk.startCall(roomId, video).app()
     override suspend fun joinCall(roomId: Long, callId: Long) = talk.joinCall(roomId, callId).app()
     override suspend fun declineCall(roomId: Long, callId: Long) = talk.declineCall(roomId, callId)
     override fun leftCall(callId: Long) = talk.leftCall(callId)
+    override suspend fun hangUpCall(callId: Long) = talk.hangUpCall(callId)
+    override suspend fun breakouts(roomId: Long, callId: Long) =
+        talk.breakouts(roomId, callId).let { CallBreakouts(it.open, it.room.toInt(), it.endsAtMs, it.host) }
+    override suspend fun endCall(roomId: Long, callId: Long) = talk.endCall(roomId, callId)
+    override suspend fun breakoutJoin(roomId: Long, callId: Long, room: Int) =
+        talk.breakoutJoin(roomId, callId, room.toUInt()).let { it.url to it.token }
     // Android passes no APNs environment.
     override suspend fun registerPush(token: String) = talk.registerPush(token, null)
+
+    // The composer's picker, link previews and voice notes' words.
+    override suspend fun stickerPicker() = talk.stickerPicker().let { p ->
+        StickerPicker(p.packs.map { it.app() }, p.recent.map { it.app() }, p.gifs)
+    }
+    override suspend fun stickerPicture(sticker: PickerSticker, still: Boolean) = talk.stickerPicture(sticker.core(), still)
+    override suspend fun sendSticker(roomId: Long, sticker: PickerSticker) = talk.sendSticker(roomId, sticker.core()).app()
+    override fun searchStickers(packs: List<StickerPack>, query: String) =
+        talkSearchStickers(packs.map { it.core() }, query, UnicodeNames).map { it.app() }
+    override suspend fun gifSearch(stickers: Boolean, query: String) =
+        talk.gifSearch(if (stickers) TalkGifKind.STICKERS else TalkGifKind.GIFS, query).map { it.app() }
+    override suspend fun gifPicture(url: String) = talk.gifPicture(url)
+    override fun sendGif(roomId: Long, gif: GifItem) = talk.sendGif(roomId, gif.core()).app()
+    override suspend fun xkcd(query: String) = talk.xkcd(query).map { Comic(it.num, it.title, it.alt) }
+    override suspend fun sendXkcd(roomId: Long, comic: Comic) = talk.sendXkcd(roomId, TalkComic(comic.num, comic.title, comic.alt)).app()
+    override suspend fun linkPreview(text: String) =
+        talk.linkPreview(text)?.let { LinkPreviewDraft(it.url, it.title, it.text, it.site, it.picture) }
+    override fun sendText(roomId: Long, text: String, replyTo: String?, preview: LinkPreviewDraft) =
+        talk.sendTextWithPreview(roomId, text, replyTo, TalkLinkPreview(preview.url, preview.title, preview.text, preview.site, preview.picture)).app()
+    override suspend fun previewPicture(roomId: Long, key: String) = talk.previewPicture(roomId, key)
+    override fun voicePlayed(roomId: Long, key: String) = talk.voicePlayed(roomId, key)
+    // A mark that could not be written shows the note as not played.
+    override fun markVoicePlayed(roomId: Long, key: String) {
+        runCatching { talk.markVoicePlayed(roomId, key) }
+    }
+    override fun transcript(roomId: Long, key: String) = talk.transcript(roomId, key)
+    // The cache is the words' only home: a failed write leaves them to be recognised again.
+    override fun keepTranscript(roomId: Long, key: String, text: String) {
+        runCatching { talk.keepTranscript(roomId, key, text) }
+    }
 }
+
+/** Unicode's names of an emoji's code points, for the picker's search in words ("heart"). */
+private object UnicodeNames : TalkEmojiNames {
+    override fun name(emoji: String): String =
+        emoji.codePoints().toArray().joinToString(" ") { Character.getName(it) ?: "" }
+}
+
+private fun TalkSticker.app() = PickerSticker(id, set, emoji, width.toInt(), height.toInt(), animated, sealed, mime)
+private fun PickerSticker.core() = TalkSticker(stickerId, set, emoji, width.toUInt(), height.toUInt(), animated, sealed, mime)
+private fun TalkStickerPack.app() = StickerPack(
+    id, title, stickers.map { it.app() }, fetching = state is TalkPackState.Fetching, failed = (state as? TalkPackState.Failed)?.reason,
+)
+private fun StickerPack.core() = TalkStickerPack(
+    id, title,
+    when { failed != null -> TalkPackState.Failed(failed); fetching -> TalkPackState.Fetching; else -> TalkPackState.Ready },
+    stickers.size.toLong(), stickers.map { it.core() },
+)
+private fun TalkGif.app() = GifItem(kind, id, title, webp, width.toInt(), height.toInt(), page, preview)
+private fun GifItem.core() = TalkGif(kind, id, title, webp, width.toUInt(), height.toUInt(), page, preview)
 
 // --- The core's records in the app's types ----------------------------------
 
@@ -152,6 +250,7 @@ private fun TalkKind.app() = when (this) {
     TalkKind.CARD -> Kind.Card
     TalkKind.CALL -> Kind.Call
     TalkKind.NOTICE -> Kind.Notice
+    TalkKind.POLL -> Kind.Poll
     TalkKind.DELETED -> Kind.Deleted
     TalkKind.UNREADABLE -> Kind.Unreadable
 }
@@ -161,7 +260,10 @@ private fun TalkPreview.app() = Preview(senderName, own, kind.app(), text, durat
 private fun TalkRoom.app() = Room(
     id, when (kind) { TalkRoomKind.DIRECT -> RoomKind.Direct; TalkRoomKind.GROUP -> RoomKind.Group; TalkRoomKind.OWN -> RoomKind.Own },
     name, picture, peer?.app(), last?.app(), lastAtMs, unread.toInt(), pinned, muted, typing, online, call?.app(), members.toInt(),
+    standard, copilot, scheduled.toInt(), twin,
 )
+
+private fun TalkLater.app() = Later(id, atMs, stale, text, thread)
 
 private fun TalkMedia.app() = Media(mime, name, size, width.toInt(), height.toInt())
 
@@ -177,6 +279,7 @@ private fun TalkBody.app(): Body = when (this) {
     is TalkBody.Card -> Body.Card(kind, title, sub, url)
     is TalkBody.Call -> Body.Call(hasVideo)
     is TalkBody.Notice -> Body.Notice(line)
+    is TalkBody.Poll -> Body.Poll(question, options.map { PollOption(it.text, it.emoji, it.votes.toInt(), it.mine) })
     TalkBody.Deleted -> Body.Deleted
     TalkBody.Unreadable -> Body.Unreadable
 }
@@ -185,7 +288,9 @@ private fun TalkMessage.app() = Message(
     key, seq, roomId, senderId, senderName, own, bot, sentAtMs, body.app(),
     replyTo?.let { Quote(it.seq, it.senderName, it.text) },
     reactions.map { Reaction(it.emoji, it.count.toInt(), it.mine) },
-    status.app(), edited, canDeleteForEveryone,
+    status.app(), edited, canDeleteForEveryone, guest, refused,
+    replies.toInt(), threadUnread.toInt(), pinned,
+    preview?.let { LinkCard(it.url, it.title, it.text, it.site, it.hasPicture) }, forwardedFrom,
 )
 
 private fun com.danvics.hearth.core.CallJoin.app() = CallJoin(callId, roomId, url, token, key, keyIndex.toInt(), video)

@@ -5,8 +5,16 @@ import com.danvics.hearth.talk.chat.ChatModel
 import com.danvics.hearth.talk.chat.Presence
 import com.danvics.hearth.talk.model.Body
 import com.danvics.hearth.talk.model.Day
+import com.danvics.hearth.talk.model.Link
 import com.danvics.hearth.talk.model.Message
 import com.danvics.hearth.talk.model.Status
+import com.danvics.hearth.talk.model.MdAlign
+import com.danvics.hearth.talk.model.MdBlock
+import com.danvics.hearth.talk.model.MdKind
+import com.danvics.hearth.talk.model.MdSpan
+import com.danvics.hearth.talk.model.plainText
+import java.time.DayOfWeek
+import com.danvics.hearth.talk.samples.SampleTalk
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -35,6 +43,100 @@ class ChatModelTest {
         val reply = b.first { it.message.replyTo != null }
         assertTrue(reply.quoted?.body is Body.Photo)
         assertEquals(Presence.Online, m.ui.value.presence)
+    }
+
+    /** The chat with the sample links: each message's words are runs of
+     *  plain text and links by the core's rules; a tracking link is drawn
+     *  shortened and opens whole; names with underscores stay words, and
+     *  what is typed between two pairs of underscores is bold. */
+    @Test fun links_are_found_and_long_ones_shortened() {
+        val m = ChatModel(Samples.talk(), Samples.times, SampleTalk.LINKS_ROOM)
+        val b = bubbles(m).associateBy { it.message.key }
+        fun words(key: String) = b.getValue(key).blocks.flatMap { it.spans }.map { it.text }
+        val guide = Link("https://example.com/guide", "https://example.com/guide", "https://example.com/guide")
+        assertEquals(listOf(MdBlock(spans = listOf(MdSpan("https://example.com/guide", link = guide)))), b.getValue("link-1").blocks)
+        assertTrue(SampleTalk.LONG_LINK.length > 300)
+        assertEquals(listOf(SampleTalk.LONG_LINK), b.getValue("link-2").links.map { it.address })
+        assertEquals(listOf("shop.example.com/track/click…9f8e7d6c5b4a"), words("link-2"))
+        assertEquals(listOf("The notes are at ", "https://example.com/wiki/Trip_(2026)?tab=plan&day=2", ", have a look."), words("link-3"))
+        assertEquals(listOf("mailto:ada@example.com", "https://www.example.org/contact"), b.getValue("link-4").links.map { it.address })
+        assertEquals(listOf("ada@example.com", "https://www.example.org/contact"), b.getValue("link-4").links.map { it.copy })
+        assertTrue(b.getValue("link-5").links.isEmpty())
+        assertEquals(listOf("Rename trip_plan_final_v2.txt to trip_plan.txt, not ", "draft"), words("link-5"))
+        assertEquals(listOf(false, true), b.getValue("link-5").blocks[0].spans.map { it.bold })
+        assertEquals(listOf("+234-800-555-0100"), b.getValue("link-7").links.map { it.copy })
+        assertEquals(Presence.Members(5), m.ui.value.presence)
+    }
+
+    /** The rules of a run (docs/design.md, Hearth Talk, "Bubbles"), in the
+     *  samples' group that holds one of everything: a member's name once
+     *  at the head of their run, their picture and the tail once at its
+     *  foot; one's own bubbles have the tail alone; a direct chat has
+     *  neither names nor pictures; a pill for each day. */
+    @Test fun a_run_has_one_name_one_picture_and_one_tail() {
+        val m = ChatModel(Samples.talk(), Samples.times, SampleTalk.TRIP_ROOM)
+        val b = bubbles(m).associateBy { it.message.key }
+        fun marks(n: Int) = b.getValue("trip-$n").let { (if (it.showsName) "name " else "") + (if (it.showsAvatar) "picture " else "") + (if (it.last) "tail" else "") }
+        // Grace's two (one run), Sam's reply, one's own card and words
+        // (one run), Tunde's call.
+        assertEquals(listOf("name ", "picture tail", "name picture tail", "", "tail", "name picture tail"), (1..6).map(::marks))
+        assertEquals(listOf(Day.Weekday(DayOfWeek.MONDAY), Day.Weekday(DayOfWeek.TUESDAY)), m.ui.value.items.filterIsInstance<ChatItem.DayLine>().map { it.day })
+        // The day's first message starts a run whoever wrote the last one.
+        assertEquals("name picture tail", marks(7))
+
+        val direct = bubbles(ChatModel(Samples.talk(), Samples.times, ada))
+        assertTrue(direct.none { it.showsName || it.showsAvatar })
+        assertEquals(listOf(true, true, true, true, false, true, false, false, true, false, true), direct.map { it.last })
+    }
+
+    /** Messages further apart than five minutes are two runs, each with
+     *  its own tail, though one person wrote both. */
+    @Test fun a_pause_ends_a_run() {
+        val said = { key: String, minutes: Int ->
+            Message(key, 1, 1, 3, "Grace Bello", false, false, Samples.now + minutes * 60_000L, Body.Text("x"), null, emptyList(), Status.Read, false, false)
+        }
+        val items = ChatModel.fold(listOf(said("p1", 0), said("p2", 4), said("p3", 10)), Samples.times, group = true).filterIsInstance<ChatItem.Bubble>()
+        assertEquals(listOf("p1 name", "p2 tail", "p3 name tail"), items.map { it.message.key + (if (it.showsName) " name" else "") + (if (it.last) " tail" else "") })
+    }
+
+    /** A call's line stands alone: never in a run with the bubbles or the
+     *  calls around it, so the gap between runs stands above it and above
+     *  the line after it. */
+    @Test fun a_call_line_stands_alone() {
+        val mine = { key: String, minutes: Int, body: Body ->
+            Message(key, 1, 1, 1, "Me", true, false, Samples.now + minutes * 60_000L, body, null, emptyList(), Status.Read, false, false)
+        }
+        val items = ChatModel.fold(
+            listOf(mine("c1", 0, Body.Call(false)), mine("v1", 1, Body.Text("a")), mine("v2", 1, Body.Text("b")),
+                mine("c2", 2, Body.Call(false)), mine("c3", 3, Body.Call(true)), mine("t1", 4, Body.Text("c"))),
+            Samples.times, group = false,
+        ).filterIsInstance<ChatItem.Bubble>()
+        assertEquals(
+            listOf("c1 first last", "v1 first", "v2 last", "c2 first last", "c3 first last", "t1 first last"),
+            items.map { it.message.key + (if (it.first) " first" else "") + (if (it.last) " last" else "") },
+        )
+    }
+
+    /** A message's Markdown is the core's blocks (one reader for both
+     *  apps), and where a message shows as one line it has no marks. */
+    @Test fun markdown_is_blocks_and_one_line_has_no_marks() {
+        val m = ChatModel(Samples.talk(), Samples.times, SampleTalk.TRIP_ROOM)
+        val b = bubbles(m).associateBy { it.message.key }
+        assertEquals(
+            listOf(MdKind.Heading(2), MdKind.Item(1, null), MdKind.Item(2, null), MdKind.Item(3, null), MdKind.Item(null, true), MdKind.Item(null, false)),
+            b.getValue("trip-7").blocks.map { it.kind },
+        )
+        assertEquals(listOf<MdKind>(MdKind.Table), b.getValue("trip-9").blocks.map { it.kind })
+        assertEquals(listOf(MdKind.Paragraph, MdKind.Code, MdKind.Paragraph), b.getValue("trip-10").blocks.map { it.kind })
+        assertEquals("=SUM(B2:B8) / COUNT(B2:B8)", b.getValue("trip-10").blocks[1].text)
+        assertEquals(listOf(1, 0), b.getValue("trip-8").blocks.map { it.quote })
+        assertEquals(listOf("https://example.org/roads/a1_(north)"), b.getValue("trip-8").links.map { it.address })
+        val table = b.getValue("trip-9").blocks[0]
+        assertEquals(3, table.rows.size)
+        assertEquals(listOf(MdAlign.Left, MdAlign.Left, MdAlign.Right), table.aligns)
+        assertEquals(listOf("trip-7"), m.ui.value.pins.map { it.message.key })
+        assertEquals("Plan Leave at 7:30 Breakfast in Ibadan Abeokuta There by noon Fuel Snacks", plainText(SampleTalk.TRIP_PLAN))
+        assertEquals("bold and code in a link", plainText("**bold** and `code` in [a link](https://example.org)"))
     }
 
     @Test fun sending_shows_at_once_and_clears_the_reply() {
@@ -81,15 +183,86 @@ class ChatModelTest {
                 Samples.now - (10_000 - i) * 60_000L, Body.Text("message $i"), null, emptyList(), Status.Read, false, true,
             )
         }
-        repeat(20) { ChatModel.fold(messages.takeLast(50), Samples.times) } // warm up
+        repeat(20) { ChatModel.fold(messages.takeLast(50), Samples.times, group = false) } // warm up
         val t50 = System.nanoTime()
-        ChatModel.fold(messages.takeLast(50), Samples.times)
+        ChatModel.fold(messages.takeLast(50), Samples.times, group = false)
         val ms50 = (System.nanoTime() - t50) / 1e6
         assertTrue("50 messages folded in $ms50 ms (budget 16)", ms50 < 16)
         val t10k = System.nanoTime()
-        val folded = ChatModel.fold(messages, Samples.times)
+        val folded = ChatModel.fold(messages, Samples.times, group = false)
         val ms10k = (System.nanoTime() - t10k) / 1e6
         assertTrue("10,000 messages folded in $ms10k ms (budget 100)", ms10k < 100)
         assertEquals(10_000, folded.count { it is ChatItem.Bubble })
+    }
+
+    @Test fun editing_changes_ones_own_words() {
+        val m = ChatModel(Samples.talk(), Samples.times, ada)
+        m.setDraft("Running late")
+        m.send()
+        val mine = bubbles(m).last().message
+        m.edit(mine)
+        assertEquals("Running late", m.ui.value.draft)
+        m.setDraft("Running ten minutes late")
+        m.send()
+        val after = bubbles(m).first { it.message.key == mine.key }.message
+        assertEquals(Body.Text("Running ten minutes late"), after.body)
+        assertTrue(after.edited)
+        assertNull(m.ui.value.editing)
+        // Someone else's message is never edited.
+        val theirs = bubbles(m).first { !it.message.own && it.message.body is Body.Text }.message
+        m.edit(theirs)
+        assertNull(m.ui.value.editing)
+    }
+
+    @Test fun pins_show_in_the_bar_and_go_on_unpin() {
+        val m = ChatModel(Samples.talk(), Samples.times, ada)
+        val first = bubbles(m).first { it.message.body is Body.Text }.message
+        val photo = bubbles(m).first { it.message.body is Body.Photo }.message
+        m.pin(first, true)
+        m.pin(photo, true)
+        assertEquals(2, m.ui.value.pins.size)
+        assertTrue(bubbles(m).first { it.message.key == first.key }.message.pinned)
+        assertEquals(0, m.ui.value.pinShown)
+        m.nextPin()
+        assertEquals(1, m.ui.value.pinShown)
+        m.nextPin()
+        assertEquals(0, m.ui.value.pinShown)
+        m.pin(first, false)
+        assertEquals(listOf(photo.key), m.ui.value.pins.map { it.message.key })
+    }
+
+    @Test fun selecting_copies_and_deletes_the_chosen() {
+        val m = ChatModel(Samples.talk(), Samples.times, ada)
+        val texts = bubbles(m).map { it.message }.filter { it.body is Body.Text }
+        m.startSelect(texts[0])
+        m.toggleSelect(texts[1])
+        assertEquals(setOf(texts[0].key, texts[1].key), m.ui.value.selected)
+        assertEquals(2, m.selectedText().lines().size)
+        m.toggleSelect(texts[1])
+        m.toggleSelect(texts[0])
+        assertNull("the last one unchosen ends selecting", m.ui.value.selected)
+        m.startSelect(texts[0])
+        val before = bubbles(m).size
+        m.deleteSelected(forEveryone = false)
+        assertNull(m.ui.value.selected)
+        assertEquals(before - 1, bubbles(m).size)
+    }
+
+    @Test fun a_thread_opens_over_the_chat_and_counts_its_replies() {
+        val talk = Samples.talk()
+        val m = ChatModel(talk, Samples.times, ada)
+        val root = bubbles(m).first { it.message.body is Body.Text }.message
+        m.openThread(root)
+        val t = com.danvics.hearth.talk.chat.ThreadModel(talk, Samples.times, ada, root.key)
+        t.setDraft("About that")
+        t.send()
+        val thread = t.ui.value.items.filterIsInstance<ChatItem.Bubble>().map { it.message }
+        assertEquals(root.key, thread.first().key)
+        assertEquals(Body.Text("About that"), thread.last().body)
+        assertEquals(2, thread.size)
+        assertEquals(1, bubbles(m).first { it.message.key == root.key }.message.replies)
+        assertEquals(root.key, m.ui.value.thread?.key)
+        m.openThread(null)
+        assertNull(m.ui.value.thread)
     }
 }

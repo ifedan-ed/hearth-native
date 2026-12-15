@@ -60,7 +60,9 @@ object Flows {
             waitUntil(WAIT) {
                 if (onAllNodes(hasTestTag("places")).fetchSemanticsNodes().isNotEmpty()) return@waitUntil true
                 if (onAllNodes(hasTestTag("nav:files")).fetchSemanticsNodes().size == 1) {
-                    onNodeWithTag("nav:files").performClick()
+                    // The pill can go between the look and the tap (a
+                    // keyboard coming up): the loop looks again.
+                    runCatching { onNodeWithTag("nav:files").performClick() }
                 } else if (keyboardShown()) {
                     shell("input keyevent 4")
                 }
@@ -88,6 +90,19 @@ object Flows {
             throw e
         }
         onNodeWithTag(tag).performClick()
+    }
+
+    /** Notes' every-note list: phones open Notes on the folders (as Apple
+     *  Notes does), All Notes is pushed from there; tablets show the list
+     *  at once. */
+    fun ComposeTestRule.toAllNotes() {
+        goTo("nav:notes")
+        waitUntil(WAIT) {
+            onAllNodes(hasTestTag("notes-list")).fetchSemanticsNodes().isNotEmpty() ||
+                onAllNodes(hasTestTag("folder:all")).fetchSemanticsNodes().isNotEmpty()
+        }
+        if (onAllNodes(hasTestTag("notes-list")).fetchSemanticsNodes().isEmpty()) onNodeWithTag("folder:all").performClick()
+        waitUntil(WAIT) { onAllNodes(hasTestTag("notes-list")).fetchSemanticsNodes().isNotEmpty() }
     }
 
     /** Whether the system's keyboard is shown (the input method service's own state). */
@@ -202,7 +217,8 @@ object Flows {
     }
 
     /** Waits for the web screen to show the page at [path] (its frame's
-     *  WebPath): each place's own page, never another's. */
+     *  WebPath: path and query, as loaded): each place's own page, never
+     *  another's. */
     fun ComposeTestRule.webPage(path: String) {
         try {
             waitUntil(WAIT) {

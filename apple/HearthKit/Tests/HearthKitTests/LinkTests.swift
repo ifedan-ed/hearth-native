@@ -30,8 +30,16 @@ struct LinkTests {
         #expect(route("https://hearth.test/app/signin/other") == nil)
     }
 
-    @Test func screensNotNativeYet() {
-        #expect(route("https://hearth.test/files/library") == .webScreen("/files/library"))
+    @Test func screensByPath() {
+        // The Library and the reader are native; the highlights hub is not.
+        #expect(route("https://hearth.test/files/library") == .library)
+        #expect(route("hearth:///files/library") == .library)
+        #expect(route("https://hearth.test/files/library/highlights") == .webScreen("/files/library/highlights"))
+        #expect(route("https://hearth.test/reader/60") == .book(60))
+        #expect(route("https://hearth.test/reader/60?at=3") == .book(60))
+        #expect(route("hearth:///reader/61") == .book(61))
+        #expect(route("https://hearth.test/reader") == .library)
+        #expect(route("https://hearth.test/reader/abc") == .library)
         // Talk is Hearth Talk's: handed to that app, never a screen here.
         #expect(route("https://hearth.test/talk/r/42?m=7") == .talk("/talk/r/42?m=7"))
         #expect(LinkRouter.talkAppURL("/talk/r/42")?.absoluteString == "hearthtalk:///talk/r/42")
@@ -39,6 +47,25 @@ struct LinkTests {
         // Mail is the phone's own app: its links are the browser's.
         #expect(route("https://hearth.test/mail?open=1:abc") == nil)
         #expect(route("https://hearth.test/calendar/week/2026-11-28") == .webScreen("/calendar/week/2026-11-28"))
+    }
+
+    @Test func theSystemsActionsAreTheAppsSchemeOnly() {
+        #expect(route("hearth:///file/Documents/Report.pdf") == .file("/Documents/Report.pdf"))
+        #expect(route("hearth:///search?q=annual%20report") == .search("annual report"))
+        #expect(route("hearth:///search") == .search(""))
+        #expect(route("hearth:///scan") == .scan)
+        #expect(route("hearth:///file") == nil)
+        // No pages of Hearth's: an https link never reaches them.
+        #expect(route("https://hearth.test/file/Documents/Report.pdf") == nil)
+        #expect(route("https://hearth.test/search?q=a") == nil)
+        #expect(route("https://hearth.test/scan") == nil)
+    }
+
+    @Test func aLinkToAFileOrFolderReadsBackAsItsRoute() {
+        let odd = "/My files/Café 100% #1?.pdf"
+        #expect(LinkRouter.link(to: odd, isDir: false).flatMap(router.route) == .file(odd))
+        #expect(LinkRouter.link(to: "/My files/Café", isDir: true).flatMap(router.route) == .folder("/My files/Café"))
+        #expect(LinkRouter.link(to: "/a.txt", isDir: false)?.scheme == "hearth")
     }
 
     @Test func webAddresses() {
@@ -52,6 +79,43 @@ struct LinkTests {
         #expect(route("https://hearth.test/admin") == nil)
         #expect(route("https://hearth.test/signin/code") == nil)
         #expect(route("https://hearth.test/api/v1/files/list") == nil)
+    }
+
+    /// A path that climbs, stays or carries a backslash, however encoded,
+    /// is no link of the app's: nothing later resolves it to another page.
+    @Test func pathsThatClimbAreNotTheApps() {
+        for path in [
+            "/files/all/../x", "/calendar/../api/v1/admin", "/calendar/%2e%2e/admin", "/calendar/%2E%2E/admin",
+            "/calendar/./week", "/talk/..", "/files/library/..%5Cx", "/s/..", "/reader/a%5C..%5Cb",
+        ] {
+            #expect(route("https://hearth.test" + path) == nil, "\(path)")
+            #expect(route("hearth://" + path) == nil, "hearth: \(path)")
+        }
+        // A name with dots in it is a name.
+        #expect(route("https://hearth.test/files/all/a..b/...") == .folder("/a..b/..."))
+    }
+
+    /// The web screen's path starts with one slash: "//host" would be
+    /// another site's address to whatever read it.
+    @Test func aWebPathIsMadeAgainFromItsNames() {
+        #expect(route("https://hearth.test//calendar//evil.test/") == .webScreen("/calendar/evil.test"))
+        #expect(route("hearth:////calendar//evil.test") == .webScreen("/calendar/evil.test"))
+        #expect(route("https://hearth.test/talk//r/42?m=7") == .talk("/talk/r/42?m=7"))
+    }
+
+    /// Hearth is its origin, not its host: what the signed-in web views
+    /// keep (the same host over http or on another port is elsewhere).
+    @Test func hearthIsItsOrigin() throws {
+        func holds(_ s: String) throws -> Bool { router.holds(try #require(URL(string: s))) }
+        #expect(try holds("https://hearth.test/mail"))
+        #expect(try holds("https://HEARTH.test:443/x"))
+        #expect(try !holds("http://hearth.test/mail"))
+        #expect(try !holds("https://hearth.test:8443/mail"))
+        #expect(try !holds("https://elsewhere.test/"))
+        #expect(try !holds("file:///etc/hosts"))
+        let standin = LinkRouter(origin: try #require(URL(string: "http://127.0.0.1:18990")))
+        #expect(standin.holds(try #require(URL(string: "http://127.0.0.1:18990/calendar"))))
+        #expect(!standin.holds(try #require(URL(string: "http://127.0.0.1:18991/calendar"))))
     }
 
     @Test func folderChain() {

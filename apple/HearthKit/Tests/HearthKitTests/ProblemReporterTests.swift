@@ -25,4 +25,10 @@ struct ProblemReporterTests {
         await r.send(device: "iPad", text: "x")
         #expect(r.state == .failed("Too large"))
     }
+
+    /// The person's words first, then the log; none written, the log alone.
+    @Test func theWordsComeFirstThenTheLog() {
+        #expect(ProblemReporter.report(words: "  It froze \n", diagnostics: "log") == "It froze\n\nlog")
+        #expect(ProblemReporter.report(words: "   ", diagnostics: "log") == "log")
+    }
 }

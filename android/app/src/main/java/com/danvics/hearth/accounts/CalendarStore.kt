@@ -4,6 +4,8 @@ import android.accounts.Account
 import android.content.ContentProviderClient
 import android.content.ContentProviderOperation
 import android.content.ContentUris
+import android.content.ContentValues
+import android.content.OperationApplicationException
 import android.database.Cursor
 import android.graphics.Color
 import android.net.Uri
@@ -73,12 +75,47 @@ class CalendarStore(private val provider: ContentProviderClient, private val acc
 
     override fun changes(col: DavCollection, cols: List<DavCollection>, sync: DavSyncInterface): List<DavLocalChange> {
         val cal = calendars()[col.href] ?: return emptyList()
+        // Every dirty row is marked as being sent (SYNC_DATA2) and made
+        // clean before any is read: an edit from here on makes its row
+        // dirty again.
+        provider.update(
+            adapter(Events.CONTENT_URI),
+            ContentValues().apply { put(Events.DIRTY, 0); put(Events.SYNC_DATA2, SENDING) },
+            "${Events.CALENDAR_ID} = ? AND ${Events.DIRTY} = 1", arrayOf(cal.toString()),
+        )
         // Each changed row stands for its series: a changed occurrence
         // sends the master and all its occurrences again.
-        val dirty = query(Events.CONTENT_URI, arrayOf(Events._ID, Events.ORIGINAL_ID), "${Events.CALENDAR_ID} = ? AND ${Events.DIRTY} = 1", arrayOf(cal.toString())) { c ->
+        val marked = query(Events.CONTENT_URI, arrayOf(Events._ID, Events.ORIGINAL_ID), "${Events.CALENDAR_ID} = ? AND ${Events.SYNC_DATA2} = ?", arrayOf(cal.toString(), SENDING)) { c ->
             if (c.isNull(1)) c.getLong(0) else c.getLong(1)
         }.distinct()
-        return dirty.mapNotNull { masterId -> changeOf(masterId, sync) }
+        // An event not yet on Hearth is given its UID in its row, once
+        // and before it is sent.
+        for (id in marked) {
+            provider.update(
+                adapter(Events.CONTENT_URI), ContentValues().apply { put(Events.UID_2445, newUid()) },
+                "${Events._ID} = ? AND ${Events._SYNC_ID} IS NULL AND ${Events.UID_2445} IS NULL AND ${Events.DELETED} = 0", arrayOf(id.toString()),
+            )
+        }
+        return marked.mapNotNull { masterId -> changeOf(masterId, sync) }
+    }
+
+    /** Passes only while the series of master [id] has no edit Hearth
+     *  has not got: no row of it dirty or marked. First in a batch, it
+     *  fails the whole batch otherwise. */
+    private fun untouched(id: Long): ContentProviderOperation =
+        ContentProviderOperation.newAssertQuery(adapter(Events.CONTENT_URI))
+            .withSelection(
+                "(${Events._ID} = ? OR ${Events.ORIGINAL_ID} = ?) AND (${Events.DIRTY} = 1 OR ${Events.SYNC_DATA2} IS NOT NULL)",
+                arrayOf(id.toString(), id.toString()),
+            ).withExpectedCount(0).build()
+
+    /** Applies [ops] to the series of master [id] only if it is
+     *  [untouched], in one transaction; whether it was. */
+    private fun applyIfUntouched(id: Long, ops: List<ContentProviderOperation>): Boolean = try {
+        provider.applyBatch(ArrayList(listOf(untouched(id)) + ops))
+        true
+    } catch (e: OperationApplicationException) {
+        false
     }
 
     /** The change of the series whose master row is [id]. */
@@ -105,42 +142,54 @@ class CalendarStore(private val provider: ContentProviderClient, private val acc
         return DavLocalChange(id, href, etag, DavItem.Events(listOf(event) + occurrences))
     }
 
-    override fun apply(col: DavCollection, outcome: DavOutcome) {
-        val cal = calendars()[col.href] ?: return
+    override fun apply(col: DavCollection, outcome: DavOutcome): List<String> {
+        val cal = calendars()[col.href] ?: return emptyList()
+        val keptBack = ArrayList<String>()
         val ops = ArrayList<ContentProviderOperation>()
         for (u in outcome.uploaded) {
+            // Hearth has what was sent: the marks go. The dirty flags
+            // are left alone: one set is an edit made since.
             ops += ContentProviderOperation.newUpdate(adapter(ContentUris.withAppendedId(Events.CONTENT_URI, u.localId)))
-                .withValue(Events._SYNC_ID, u.href).withValue(Events.SYNC_DATA1, u.etag).withValue(Events.DIRTY, 0).build()
-            // Its occurrences are clean too; deleted ones go for good.
+                .withValue(Events._SYNC_ID, u.href).withValue(Events.SYNC_DATA1, u.etag).withValue(Events.SYNC_DATA2, null).build()
+            // Its occurrences' too; those deleted before it was sent
+            // (deleted and not dirty again) go for good.
             ops += ContentProviderOperation.newUpdate(adapter(Events.CONTENT_URI))
-                .withSelection("${Events.ORIGINAL_ID} = ?", arrayOf(u.localId.toString())).withValue(Events.DIRTY, 0).build()
+                .withSelection("${Events.ORIGINAL_ID} = ?", arrayOf(u.localId.toString())).withValue(Events.SYNC_DATA2, null).build()
             ops += ContentProviderOperation.newDelete(adapter(Events.CONTENT_URI))
-                .withSelection("${Events.ORIGINAL_ID} = ? AND ${Events.DELETED} = 1", arrayOf(u.localId.toString())).build()
+                .withSelection("${Events.ORIGINAL_ID} = ? AND ${Events.DELETED} = 1 AND ${Events.DIRTY} = 0", arrayOf(u.localId.toString())).build()
         }
         for (id in outcome.deleted + outcome.dropped) ops += deleteSeries(id)
-        for (href in outcome.removed) masterId(cal, href)?.let { ops += deleteSeries(it) }
         apply(ops)
+        // Removed on Hearth; a series with an edit of its own stays, and
+        // the next sync makes it on Hearth again.
+        for (href in outcome.removed) masterId(cal, href)?.let { applyIfUntouched(it, deleteSeries(it)) }
         val merged = outcome.uploaded.filter { it.merged }.map { Triple(it.href, it.etag, it.item) }
         for ((href, etag, item) in merged + outcome.changed.map { Triple(it.href, it.etag, it.item) }) {
             val events = (item as? DavItem.Events)?.events ?: continue
-            write(cal, href, etag, events)
+            if (!write(cal, href, etag, events)) keptBack += href
         }
+        return keptBack
     }
 
     /** Writes a resource's series: the master in place (or new), its
-     *  reminders, attendees and occurrences replaced. */
-    private fun write(cal: Long, href: String, etag: String, events: List<DavEvent>) {
+     *  reminders, attendees and occurrences replaced. A series already
+     *  here is written only while it has no edit of its own waiting;
+     *  whether it was written. */
+    private fun write(cal: Long, href: String, etag: String, events: List<DavEvent>): Boolean {
         val master = events.firstOrNull { it.recurrenceId == null } ?: events.first()
         val ops = ArrayList<ContentProviderOperation>()
         val id = masterId(cal, href)
         val at: Int
         if (id != null) {
+            // First in the batch (the occurrences below refer to their
+            // rows by place in it): nothing is written over an edit.
+            ops += untouched(id)
             ops += ContentProviderOperation.newDelete(adapter(Events.CONTENT_URI)).withSelection("${Events.ORIGINAL_ID} = ?", arrayOf(id.toString())).build()
             ops += ContentProviderOperation.newDelete(adapter(Reminders.CONTENT_URI)).withSelection("${Reminders.EVENT_ID} = ?", arrayOf(id.toString())).build()
             ops += ContentProviderOperation.newDelete(adapter(Attendees.CONTENT_URI)).withSelection("${Attendees.EVENT_ID} = ?", arrayOf(id.toString())).build()
             val b = ContentProviderOperation.newUpdate(adapter(ContentUris.withAppendedId(Events.CONTENT_URI, id)))
             for ((k, v) in rows.valuesOf(master)) b.withValue(k, v)
-            ops += b.withValue(Events.SYNC_DATA1, etag).withValue(Events.DIRTY, 0).build()
+            ops += b.withValue(Events.SYNC_DATA1, etag).build()
             at = -1
         } else {
             at = ops.size
@@ -163,7 +212,17 @@ class CalendarStore(private val provider: ContentProviderClient, private val acc
             ops += b.build()
             children(ops, x) { cb, colName -> cb.withValueBackReference(colName, xat) }
         }
-        apply(ops)
+        if (id == null) {
+            apply(ops)
+            return true
+        }
+        return try {
+            // One transaction: the check and the writes together.
+            provider.applyBatch(ops)
+            true
+        } catch (e: OperationApplicationException) {
+            false
+        }
     }
 
     /** The reminders and attendees of [e], tied to their event by [owner]. */

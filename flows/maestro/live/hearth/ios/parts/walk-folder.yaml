@@ -1,0 +1,19 @@
+# The app started and Files open in the walk's folder (/Walk, seed.py).
+appId: com.danvics.hearth
+---
+- runFlow: start.yaml
+- tapOn: "Files"
+- extendedWaitUntil:
+    visible:
+      id: "file.Walk"
+    timeout: 30000
+- runFlow:
+    file: find.yaml
+    env:
+      ID: "file.Walk"
+- tapOn:
+    id: "file.Walk"
+- extendedWaitUntil:
+    visible:
+      id: "file.Inner"
+    timeout: 30000
