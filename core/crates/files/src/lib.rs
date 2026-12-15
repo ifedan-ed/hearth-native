@@ -87,12 +87,16 @@ pub struct Files {
     transfers: Arc<Transfers>,
     /// The account's folder: copies, thumbnails, staging.
     dir: PathBuf,
+    /// Held while the queued changes are sent: one sender at a time, so
+    /// two refreshes at once (the app's and the live connection's) never
+    /// send a change twice.
+    sending: tokio::sync::Mutex<()>,
 }
 
 impl Files {
     /// Files over an account's store, transfers and folder.
     pub fn new(store: Arc<Store>, transfers: Arc<Transfers>, dir: PathBuf) -> Self {
-        Files { store, transfers, dir }
+        Files { store, transfers, dir, sending: tokio::sync::Mutex::new(()) }
     }
 
     /// The store, for the readers the apps call directly.

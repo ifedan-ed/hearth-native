@@ -85,6 +85,7 @@ impl Files {
     /// want of Hearth. Answers the folders to list again (those touched by
     /// a change Hearth refused, and those a sent change touched).
     pub async fn send_pending(&self, api: &Client) -> Result<Vec<String>, Error> {
+        let _one = self.sending.lock().await;
         let mut touched = Vec::new();
         while let Some(p) = self.store.next_pending()? {
             match send(api, &p.op).await {
