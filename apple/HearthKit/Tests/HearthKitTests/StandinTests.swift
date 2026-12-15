@@ -35,7 +35,11 @@ func makeCore(_ secrets: MemorySecrets, events: CoreEvents = CoreEvents(), dir: 
     let dir = dir ?? FileManager.default.temporaryDirectory.appendingPathComponent("hearthkit-\(UUID().uuidString)")
     let config = CoreConfig(origin: origin ?? standin!, dataDir: dir.path, platform: "ios", build: 1, version: "0.1.0",
                             deviceName: "Test iPhone")
-    return (try Hearth(config: config, secrets: secrets, observer: events), dir)
+    let core = try Hearth(config: config, secrets: secrets, observer: events)
+    // The app in front, as HearthApp tells the core at start: the account's
+    // live connection opens once someone signs in.
+    core.liveFront(front: true)
+    return (core, dir)
 }
 
 @MainActor
