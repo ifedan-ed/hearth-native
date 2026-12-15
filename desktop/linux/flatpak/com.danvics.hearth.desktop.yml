@@ -16,9 +16,13 @@ id: com.danvics.hearth.desktop
 runtime: org.gnome.Platform
 runtime-version: '49'
 sdk: org.gnome.Sdk
-sdk-extensions:
-  - org.freedesktop.Sdk.Extension.rust-stable
 command: hearth-desktop
+# The Rust both programs are pinned to (core/rust-toolchain.toml, and
+# hearth-sync's own): the SDK's rust-stable extension trails it, so the
+# first module installs that exact toolchain into /app/rust, and the
+# finished app leaves it out.
+cleanup:
+  - /rust
 finish-args:
   - --share=network
   - --share=ipc
@@ -30,13 +34,18 @@ finish-args:
   # The tray icon, where the desktop has a StatusNotifierItem host.
   - --talk-name=org.kde.StatusNotifierWatcher
 build-options:
-  append-path: /usr/lib/sdk/rust-stable/bin
+  append-path: /app/rust/cargo/bin
   build-args:
     - --share=network
   env:
-    CARGO_HOME: /run/build/cargo-home
-    CARGO_NET_GIT_FETCH_WITH_CLI: 'false'
+    CARGO_HOME: /app/rust/cargo
+    RUSTUP_HOME: /app/rust/rustup
 modules:
+  - name: rust
+    buildsystem: simple
+    build-commands:
+      - curl -sSf https://sh.rustup.rs -o rustup-init.sh
+      - sh rustup-init.sh -y --no-modify-path --profile minimal --default-toolchain 1.100.0
   - name: hearth-sync
     buildsystem: simple
     build-commands:
