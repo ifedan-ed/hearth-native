@@ -72,6 +72,16 @@ at its test in apple/HearthUITests/HearthUITests.swift). From runs
   stall sample shows) and every test then passed, but the mode counts as
   failed. Marked "Known problem" at the tests in
   apple/TalkUITests/TalkUITests.swift.
+- Talk, testOwnCallNeverRings (run 49483656818, iPhone and iPad once
+  each, passed on retry; run 49151083141 twice): "Failed to terminate
+  com.danvics.hearth.talk" at launch(), as testLinks' launch in run
+  49134322062. Same run: the iPad's keyboard flake in testReplyAndCancel
+  and testFormatAndPreview again, and on the iPhone testFormatAndPreview
+  once "Failed to get matching snapshot: Timed out while evaluating UI
+  query". Marked "Known problem" at the test.
+- Run 49483656818 (main, live-events): the full job on iPhone and iPad
+  ran into GitHub's six-hour limit with no log kept (cancelled at
+  14:17 and 14:31 UTC); run again on the next main run.
 - iPad, testPdf's contents (pdf.outline.1), all four modes: the
   simulator's software keyboard covers the lower half and the More menu
   is still open; the test's blind tap to close the menu (dx 0.5, dy 0.9)
