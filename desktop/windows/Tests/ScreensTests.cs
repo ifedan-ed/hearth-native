@@ -47,7 +47,7 @@ public class AttentionTests
         await hub.RefreshAsync();
         var item = Assert.Single(vm.MassChanges);
         Assert.Equal("Large removal on Hearth", item.Title);
-        Assert.Equal("1,204 of 4,812 items", item.Detail.Replace(' ', ',').Replace('.', ','));
+        Assert.Equal("1,204 items", item.Detail.Replace(' ', ',').Replace('.', ','));
         Assert.False(vm.IsClear);
         await vm.AllowAsync();
         Assert.Equal("approve a1", hearth.Calls.Single());

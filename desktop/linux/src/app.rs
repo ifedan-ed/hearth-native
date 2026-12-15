@@ -146,7 +146,9 @@ impl Shared {
         // by default: a first start after installing turns it on). A
         // test run leaves the runner's login alone.
         #[cfg(not(feature = "test-seams"))]
-        if let Err(e) = shared.hub.settings().map_err(|e| said(&e)).and_then(|s| crate::autostart::apply(s.start_at_login)) {
+        if let Err(e) =
+            shared.hub.settings().map_err(|e| said(&e)).and_then(|s| crate::autostart::apply(s.start_at_login))
+        {
             eprintln!("hearth-desktop: start at login cannot be set: {e}");
         }
         Shared::keep_asking(&shared);

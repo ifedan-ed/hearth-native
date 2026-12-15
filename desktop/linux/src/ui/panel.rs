@@ -360,12 +360,7 @@ mod tests {
         r.state = State::Stopped;
         r.stopped = Some("The synced folder was replaced".into());
         assert_eq!(attention_summary(&r).as_deref(), Some("The synced folder was replaced"));
-        r.mass_change.push(MassChangeLine {
-            mount: "m".into(),
-            side: "Hearth".into(),
-            count: 1204,
-            examples: vec![],
-        });
+        r.mass_change.push(MassChangeLine { mount: "m".into(), side: "Hearth".into(), count: 1204, examples: vec![] });
         assert_eq!(attention_summary(&r).as_deref(), Some("1,204 items to remove"));
     }
 
