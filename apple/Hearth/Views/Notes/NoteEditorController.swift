@@ -42,9 +42,20 @@ final class NoteTextView: UITextView {
     /// Paste asked of the view (`plain`: Paste and Match Style, the
     /// clipboard's text as it is): true when the editor took it.
     var pasteHandler: ((_ plain: Bool) -> Bool)?
+    /// The keyboard was asked for before the view was in its window (a
+    /// new note): it takes it on arriving there.
+    var focusOnWindow = false
 
     override func paste(_ sender: Any?) {
         if pasteHandler?(false) != true { super.paste(sender) }
+    }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if focusOnWindow, window != nil {
+            focusOnWindow = false
+            becomeFirstResponder()
+        }
     }
 
     /// The system's own "paste as plain text", offered whenever there is
@@ -79,9 +90,20 @@ final class NoteTextView: NSTextView {
     /// Paste asked of the view (`plain`: Paste and Match Style): true
     /// when the editor took it.
     var pasteHandler: ((_ plain: Bool) -> Bool)?
+    /// The keyboard was asked for before the view was in its window (a
+    /// new note, opened beside the list): it takes it on arriving there.
+    var focusOnWindow = false
 
     override func paste(_ sender: Any?) {
         if pasteHandler?(false) != true { super.paste(sender) }
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if focusOnWindow, let window {
+            focusOnWindow = false
+            window.makeFirstResponder(self)
+        }
     }
 
     override func pasteAsPlainText(_ sender: Any?) {
@@ -337,9 +359,22 @@ final class NoteEditorController: NSObject {
     func focusTitle() {
         guard session.canEdit else { return }
         #if os(iOS)
-        textView.becomeFirstResponder()
+        // Not in its window yet: the view takes the keyboard on arriving.
+        if textView.window == nil {
+            textView.focusOnWindow = true
+        } else {
+            textView.becomeFirstResponder()
+        }
         #else
-        textView.window?.makeFirstResponder(textView)
+        // A new note's view may not be in its window yet when this runs
+        // (more so while the live connection redraws the list): asked of
+        // no window, the keyboard stayed with nothing and what the person
+        // typed went nowhere. The view takes it on arriving instead.
+        if let window = textView.window {
+            window.makeFirstResponder(textView)
+        } else {
+            textView.focusOnWindow = true
+        }
         #endif
         selectedRange = NSRange(location: 0, length: 0)
     }

@@ -64,6 +64,33 @@ at its test in apple/HearthUITests/HearthUITests.swift). From runs
   stall sample shows) and every test then passed, but the mode counts as
   failed. Marked "Known problem" at the tests in
   apple/TalkUITests/TalkUITests.swift.
+- HearthKit on Linux (GitHub's linux job, run 49624991044):
+  TalkStandinTests demoTalksWithBen found Ben's chat with no unread
+  message (0, not 1) once; the same code passed the lane before and on
+  the rerun. Suspected: another suite on the shared stand-in read the
+  chat first. Marked "Known problem" at the test.
+- iPhone, testNotes (run 49624991044, light default once): the tap on
+  New note after going back from the note made no note and opened
+  nothing within 15 s (failed-note.text: the list as it was). The other
+  three modes, and all four in run 49521495222, passed the step.
+  Suspected: the tap landed while the back navigation was still
+  settling. Check whether a tap on New during the pop is lost in the
+  app too.
+- Talk, testOwnCallNeverRings (run 49483656818, iPhone and iPad once
+  each, passed on retry; run 49151083141 twice): "Failed to terminate
+  com.danvics.hearth.talk" at launch(), as testLinks' launch in run
+  49134322062. Same run: the iPad's keyboard flake in testReplyAndCancel
+  and testFormatAndPreview again, and on the iPhone testFormatAndPreview
+  once "Failed to get matching snapshot: Timed out while evaluating UI
+  query". Marked "Known problem" at the test.
+- The full job on iPhone and iPad ran into GitHub's six-hour limit with
+  no log kept on main's runs since 2026-12-13 (49057911199, 49160048855,
+  49483656818), before the live connection. ui-tests.sh now stops a
+  mode after HN_UI_MODE_MINUTES (90) and names the test it was in,
+  samples a quiet app, and prints progress every 10 minutes; the steps
+  end inside six hours so the logs are uploaded. The next main run
+  names the culprit. Also seen meanwhile: macOS jobs cancelled after
+  15 minutes with no runner given (runs 49570280184, 49624991044).
 - iPad, testPdf's contents (pdf.outline.1), all four modes: the
   simulator's software keyboard covers the lower half and the More menu
   is still open; the test's blind tap to close the menu (dx 0.5, dy 0.9)

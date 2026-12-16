@@ -37,12 +37,6 @@ on:
       modes:
         description: The full job's modes, e.g. "light:default dark:xxxl"
         default: ""
-      # The app's threads sampled through each run (ci/apple/ui-tests.sh's
-      # HN_UI_SAMPLE), for a run whose app stops answering.
-      sample:
-        description: Sample the app's threads during the UI tests
-        type: boolean
-        default: false
       # The speed budgets in a run narrowed to some tests too.
       budgets:
         description: Run the speed budgets in a narrowed run
@@ -241,15 +235,19 @@ jobs:
           ci/apple/use-core.sh
           brew install xcodegen
           (cd apple && xcodegen generate)
+      # Each step ends well inside GitHub's six hours, so the uploads
+      # below always run and a hang leaves its logs (ui-tests.sh also
+      # stops a mode after HN_UI_MODE_MINUTES and names its test).
       - name: UI tests and screenshots
+        timeout-minutes: 280
         env:
           HN_UI_TESTS: ${{ inputs.tests }}
           HN_UI_MODES: ${{ inputs.modes }}
-          HN_UI_SAMPLE: ${{ inputs.sample && '1' || '' }}
         run: ci/apple/ui-tests.sh ${{ matrix.device }} ui
       - name: Speed budgets
         # Not in a run narrowed to some tests, unless it asks for them.
         if: always() && (!inputs.tests || inputs.budgets)
+        timeout-minutes: 45
         run: ci/apple/ui-tests.sh ${{ matrix.device }} budgets
       - if: always()
         uses: actions/upload-artifact@v4
