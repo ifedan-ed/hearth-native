@@ -457,9 +457,22 @@ class LiveTalkMatrix {
             return JSONObject().put("actor", me).put("scenario", id).put("events", events)
                 .put("joinMs", joinMs).put("endedSeenAt", endedSeenAt)
                 .put("reconnecting", JSONObject().put("times", times).put("ms", secs))
-                .put("lines", JSONArray(lines.map { it.second }.distinct().take(30)))
+                .put("lines", JSONArray(changes()))
                 .put("shown", JSONArray(shownWhile.map { it.second }.distinct()))
                 .put("figures", figs)
+        }
+
+        /** How the call's line went: each change with its time from the
+         *  scenario's start (seconds), the running clock as one "live". */
+        fun changes(): List<String> {
+            val out = ArrayList<String>()
+            var last = ""
+            for ((t, l) in lines) {
+                val said = if (live(l)) "live" else l
+                if (said != last) out += "+${(t - start) / 100 / 10.0}s $said"
+                last = said
+            }
+            return out.take(40)
         }
 
         /** The debug build's HearthCall lines of this scenario as rates. */
