@@ -1397,7 +1397,7 @@ final class HearthUITests: XCTestCase {
             XCTAssertTrue(poll(seconds: 15) { self.turnCount() == want }, "More did not load \(want) turns: \(turnCount())")
             assertAnswering("after More (\(want) turns)")
         }
-        XCTAssertFalse(element("copilot.more").exists, "More stayed with every turn loaded")
+        XCTAssertTrue(element("copilot.more").waitForNonExistence(timeout: 10), "More stayed with every turn loaded")
         shot("copilot", "14-long-chat")
         let options = XCTMeasureOptions()
         options.iterationCount = 5

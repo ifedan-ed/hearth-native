@@ -2,22 +2,14 @@
 
 Work agreed but not started, newest first.
 
-## Copilot follow on Apple
-
-Branch copilot-follow ported the web's follow-only-at-the-end rule to
-iPhone and iPad (HearthKit's ChatFollow, CopilotView following from each
-change of the scroll's geometry). Left out of Hearth 30 (2026-12-14): on
-GitHub's iPhone, at the default text size, a flick up while an answer
-was written with the keyboard up hung the app's main thread for good
-(testCopilotFollowsOnlyAtTheEnd, runs 49151083141, 49185377204,
-49264201047: no copilot-update after the flick, the UI queries timed
-out). Asking for the end only when it moved and not making the stack
-the scroll's targets cleared the largest text size but not the default.
-Android has the rule (Hearth 30). The branch keeps the work; the next
-step is a run with the main thread's stack sampled at the hang.
-
 ## Test stability (later)
 
+- Apple, iPhone light xxxl (run 49655860386, branch copilot-follow-apple,
+  2026-12-16): testCopilotFollowsAfterContinue ran out of time because
+  the app never went idle from Home on ("App animations complete
+  notification not received" at every step, 60 s each); the other three
+  modes and the iPad passed it. Something on Home kept animating once;
+  not seen again yet.
 - HearthKit on Linux (the test machine's swift lane, 2026-12-15, branch
   live-events): SystemRouteTests theIndexHearsOfTheStartSignInChanges-
   AndListsReadAgain (heard 1, not 2, after a fixed 50 ms) and
