@@ -9,6 +9,7 @@
 
 import LiveKit
 import Observation
+import os
 import SwiftUI
 import TalkKit
 
@@ -41,7 +42,16 @@ final class LiveKitMedia: CallMedia, CallStage {
     /// The tracks LiveKit was asked to measure (receivedBytes).
     @ObservationIgnored private var measured = Set<ObjectIdentifier>()
 
-    var remoteVideo: AnyView? { remoteTrack.map { AnyView(SwiftUIVideoView($0, layoutMode: .fill)) } }
+    /// The other side's picture, named for VoiceOver (and the live
+    /// check): their shared screen or their camera.
+    var remoteVideo: AnyView? {
+        remoteTrack.map { track in
+            AnyView(SwiftUIVideoView(track, layoutMode: track.source == .screenShareVideo ? .fit : .fill)
+                .accessibilityElement()
+                .accessibilityLabel(track.source == .screenShareVideo ? "Shared screen" : "Camera")
+                .accessibilityIdentifier("call.remote"))
+        }
+    }
     var localVideo: AnyView? { localTrack.map { AnyView(SwiftUIVideoView($0, layoutMode: .fill, mirrorMode: .mirror)) } }
     func video(for id: String) -> AnyView? { cameras[id].map { AnyView(SwiftUIVideoView($0, layoutMode: .fill)) } }
 
@@ -120,8 +130,42 @@ final class LiveKitMedia: CallMedia, CallStage {
             bytes = (bytes ?? 0) + stats.inboundRtpStream.reduce(0) { $0 + ($1.bytesReceived ?? 0) }
             if let t = stats.transportStats, transports.insert(t.id).inserted { bytes = (bytes ?? 0) + (t.bytesReceived ?? 0) }
         }
+        #if HEARTH_TEST_SEAMS
+        samples += 1
+        if samples % 4 == 1 { figures(room) }
+        #endif
         return bytes
     }
+
+    #if HEARTH_TEST_SEAMS
+    /// The samples taken, for the test builds' figures.
+    @ObservationIgnored private var samples = 0
+    private static let log = Logger(subsystem: "com.danvics.hearth.talk", category: "figures")
+
+    /// Test builds only: what the call carried so far, every two seconds,
+    /// one line in the log (subsystem com.danvics.hearth.talk, category
+    /// figures) for the live check (ci/apple/talk-live.sh streams it): the
+    /// others' sound and pictures received and this phone's sent, in
+    /// bytes, the picture's size and frames a second, the sources
+    /// subscribed, as LiveKitEngine's HearthCall line on Android.
+    private func figures(_ room: Room) {
+        let theirs = room.remoteParticipants.values.flatMap { $0.trackPublications.values }.filter(\.isSubscribed)
+        let mine = room.localParticipant.trackPublications.values
+        func inbound(_ kind: Track.Kind) -> [InboundRtpStreamStatistics] {
+            theirs.filter { $0.kind == kind }.compactMap(\.track?.statistics).flatMap(\.inboundRtpStream)
+        }
+        func sent(_ kind: Track.Kind) -> UInt64 {
+            mine.filter { $0.kind == kind }.compactMap(\.track?.statistics).flatMap(\.outboundRtpStream).reduce(0) { $0 + ($1.bytesSent ?? 0) }
+        }
+        let video = inbound(.video).max { ($0.frameWidth ?? 0) < ($1.frameWidth ?? 0) }
+        let sources = theirs.map { "\($0.source)" }.sorted().joined(separator: ",")
+        let line = "fig ain=\(inbound(.audio).reduce(0) { $0 + ($1.bytesReceived ?? 0) }) aout=\(sent(.audio))"
+            + " vin=\(inbound(.video).reduce(0) { $0 + ($1.bytesReceived ?? 0) }) vout=\(sent(.video))"
+            + " w=\(video?.frameWidth ?? 0) h=\(video?.frameHeight ?? 0) fps=\(video?.framesPerSecond ?? 0)"
+            + " src=\(sources.isEmpty ? "-" : sources)"
+        Self.log.notice("\(line, privacy: .public)")
+    }
+    #endif
 
     func leave() async {
         // Let go first, as move does: the room's own leaving is then not
@@ -166,10 +210,21 @@ final class LiveKitMedia: CallMedia, CallStage {
     /// The other side joined, left, or turned their camera on or off;
     /// and everyone else, for a group call's grid.
     fileprivate func remoteChanged(_ participant: RemoteParticipant?) {
-        let video = participant?.videoTracks.first { $0.isSubscribed && !$0.isMuted }?.track as? VideoTrack
+        let video = participant.flatMap(Self.picture(of:))
         remoteTrack = video
         changed?(.remote(present: participant != nil, video: video != nil))
         peopleChanged()
+    }
+
+    /// The picture of someone to show: their shared screen while they share
+    /// one (the web's Share screen), else their camera. The first
+    /// subscribed video was taken before, so a shared screen showed or not
+    /// by the order LiveKit happened to list the tracks in.
+    private static func picture(of p: RemoteParticipant) -> VideoTrack? {
+        func from(_ source: Track.Source) -> VideoTrack? {
+            p.videoTracks.first { $0.source == source && $0.isSubscribed && !$0.isMuted }?.track as? VideoTrack
+        }
+        return from(.screenShareVideo) ?? from(.camera)
     }
 
     fileprivate func peopleChanged() {
@@ -178,7 +233,7 @@ final class LiveKitMedia: CallMedia, CallStage {
         var found: [String: VideoTrack] = [:]
         let people = others.map { p in
             let id = p.identity?.stringValue ?? ""
-            let camera = p.videoTracks.first { $0.source == .camera && $0.isSubscribed && !$0.isMuted }?.track as? VideoTrack
+            let camera = Self.picture(of: p)
             if let camera { found[id] = camera }
             return CallPerson(id: id, name: p.name.flatMap { $0.isEmpty ? nil : $0 } ?? id, video: camera != nil,
                               speaking: p.isSpeaking, lastSpokeAt: p.lastSpokeAt)
