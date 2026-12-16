@@ -105,7 +105,9 @@ class LiveTalkMatrix {
         it.config.getOrNull(SemanticsProperties.TestTag)?.startsWith(prefix) == true
     }
 
-    private fun exists(tag: String) = compose.onAllNodes(hasTestTag(tag)).fetchSemanticsNodes().isNotEmpty()
+    /** Whether a node is on the screen now (false with the app behind:
+     *  no composition to ask). */
+    private fun exists(tag: String) = runCatching { compose.onAllNodes(hasTestTag(tag)).fetchSemanticsNodes().isNotEmpty() }.getOrDefault(false)
 
     private fun tags(prefix: String): List<String> = runCatching {
         compose.onAllNodes(tagStarts(prefix), useUnmergedTree = true).fetchSemanticsNodes()
@@ -256,7 +258,12 @@ class LiveTalkMatrix {
     /** Back to the chat list. */
     private fun toList() {
         repeat(6) {
-            if (exists("new-chat-button")) return
+            // The app in front first (a step may have left the shade, Recents
+            // or the home screen), then back until the list shows; a back
+            // only once the list has had its moment, so one never leaves
+            // the app from the list itself.
+            if (device.currentPackageName != ctx.packageName) back()
+            if (runCatching { compose.waitUntilAtLeastOneExists(hasTestTag("new-chat-button"), 3_000) }.isSuccess) return
             device.pressBack()
             pause(500)
         }
