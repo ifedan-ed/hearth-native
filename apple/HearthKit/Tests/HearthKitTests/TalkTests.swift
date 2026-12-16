@@ -534,10 +534,20 @@ struct CallModelTests {
         #expect(own.endedHere)
     }
 
-    /// Hanging up reaches Hearth though leaving LiveKit reports the room
-    /// gone: Maintainer's call of 2026-12-13 never told Hearth (the report,
-    /// taken for a lost connection, forgot the call first), and the other
-    /// side was left waiting for him to come back.
+    /// The other side gone from a live call for a while (a network drop)
+    /// leaves it live with its clock: never "Calling" again, never 0:00.
+    @Test func theOtherSideGoneForAWhileKeepsTheCallLive() async {
+        let media = FakeMedia()
+        let call = CallModel(talk: samples(), media: media, roomId: 5, title: "Ada", video: false)
+        await call.answer(callId: 77)
+        media.changed?(.remote(present: true, video: false))
+        guard case .active(let since) = call.phase else { Issue.record("not live: \(call.phase)"); return }
+        media.changed?(.remote(present: false, video: false))
+        #expect(call.phase == .active(since: since))
+        media.changed?(.remote(present: true, video: false))
+        #expect(call.phase == .active(since: since))
+    }
+
     /// A camera that cannot start leaves the call going with the camera
     /// shown off (the video button), never ends it.
     @Test func aCameraThatFailsIsShownOff() async {
@@ -549,6 +559,10 @@ struct CallModelTests {
         #expect(!call.camera && call.phase != .ended)
     }
 
+    /// Hanging up reaches Hearth though leaving LiveKit reports the room
+    /// gone: Maintainer's call of 2026-12-13 never told Hearth (the report,
+    /// taken for a lost connection, forgot the call first), and the other
+    /// side was left waiting for him to come back.
     @Test func hangingUpTellsHearthFirst() async {
         let media = FakeMedia()
         media.reportsLeaving = true
