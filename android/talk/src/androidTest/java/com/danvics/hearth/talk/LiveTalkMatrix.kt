@@ -131,13 +131,34 @@ class LiveTalkMatrix {
                 for (i in 0 until scenarios.length()) {
                     val s = scenarios.getJSONObject(i)
                     val mine = steps(s).filter { it.getString("who") == me }
-                    if (mine.isNotEmpty()) runScenario(s, mine, t0 + s.getLong("at") * 1000)
+                    // The closed app's scenarios run after this test (fromNotification).
+                    if (mine.isNotEmpty() && !s.optBoolean("after")) runScenario(s, mine, t0 + s.getLong("at") * 1000)
                 }
             }
             runCatching { scenario.close() }
         } finally {
-            ctx.getSharedPreferences("server", Context.MODE_PRIVATE).edit().clear().commit()
+            // The server and the session stay: the closed app's scenario
+            // (fromNotification) opens it again from a notification.
             shell("cmd connectivity airplane-mode disable")
+        }
+        assertTrue("failed steps:\n" + failures.joinToString("\n"), failures.isEmpty())
+    }
+
+    /**
+     * The closed app's scenarios ("after" in the plan), run by the lane
+     * once [matrix] ended and took the app's process with it, and once
+     * the lane saw the chat's notification come while the app was closed:
+     * its tap starts the app on the chat, which shows the message.
+     */
+    @Test
+    fun fromNotification() {
+        plan = JSONObject(shell("cat /data/local/tmp/hearth-plan"))
+        val t0 = plan.getLong("t0") * 1000
+        val scenarios = plan.getJSONArray("scenarios")
+        for (i in 0 until scenarios.length()) {
+            val s = scenarios.getJSONObject(i)
+            val mine = steps(s).filter { it.getString("who") == me && it.getString("do") != "close" }
+            if (mine.isNotEmpty() && s.optBoolean("after")) runScenario(s, mine, t0 + s.getLong("at") * 1000)
         }
         assertTrue("failed steps:\n" + failures.joinToString("\n"), failures.isEmpty())
     }
@@ -425,14 +446,27 @@ class LiveTalkMatrix {
                     }
                     event("read")
                 }
-                "waitNotification" -> {
+                "tapNotification" -> {
+                    // The chat's notification: its name over "New message"
+                    // (never the words), in the shade; its tap opens the chat.
                     device.openNotification()
-                    val got = device.wait(Until.hasObject(By.textContains(s.getString("text"))), 60_000)
+                    val name = title(chat)
+                    val came = device.wait(Until.hasObject(By.textStartsWith("New message")), 60_000) == true
+                    val shown = if (came) device.findObject(By.text(name)) else null
                     Shots.shot("$id-notification")
-                    device.pressBack()
-                    check(got == true) { "no notification with \"${s.getString("text")}\"" }
+                    if (shown == null) {
+                        device.pressBack()
+                        error("no notification of $name")
+                    }
                     event("notified")
+                    shown.click()
+                    away = false
+                    chatOpen = null
+                    compose.waitUntilAtLeastOneExists(hasTestTag("field"), 30_000)
+                    chatOpen = name
+                    event("opened")
                 }
+                "close" -> Unit
                 else -> error("unknown step $d")
             }
         }

@@ -352,10 +352,33 @@ final class TalkLiveTests: XCTestCase {
                 Thread.sleep(forTimeInterval: 0.5)
             }
             event(r, "read")
-        case "waitNotification":
-            // The simulator gets no remote notifications (APNs): not
-            // provable here.
-            event(r, "skipped", ["why": "no APNs on the simulator"])
+        case "close":
+            app.terminate()
+            r.away = true
+        case "tapNotification":
+            // The chat's notification from Hearth (APNs), its name over
+            // "New message" (never the words): a banner over the home
+            // screen, else in the notification centre; its tap starts or
+            // brings Talk on the chat.
+            let name = title(chat)
+            let banner = springboard.descendants(matching: .any)
+                .matching(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS 'New message'", name)).firstMatch
+            if !banner.waitForExistence(timeout: 45) {
+                let top = springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.01))
+                top.press(forDuration: 0.1, thenDragTo: springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.7)))
+            }
+            guard banner.waitForExistence(timeout: 15) else {
+                shot("\(r.id)-no-notification")
+                throw Failure("no notification of \(name)")
+            }
+            event(r, "notified")
+            shot("\(r.id)-notification")
+            banner.tap()
+            r.away = false
+            r.chatOpen = nil
+            guard element("composer.field").waitForExistence(timeout: 30) else { throw Failure("the tap opened no chat") }
+            r.chatOpen = name
+            event(r, "opened")
         default:
             throw Failure("unknown step \(s["do"] ?? "")")
         }

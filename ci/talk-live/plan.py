@@ -45,7 +45,12 @@ Steps (the clients' own words, "do"):
   transcribe {chat}    Transcribe on the newest voice note: its words or
                        "No words heard" (emulators hear silence)
   waitRead {chat, text}  one's own message shown read
-  waitNotification {text}  (app, in the background) the notification
+  tapNotification {chat}  (app, in the background or closed) the chat's
+                       notification (its name, "New message"), tapped: the
+                       chat opens
+  close                (app) its process ended, as the system ends a
+                       closed app (Android: the end of LiveTalkMatrix's
+                       main run; scenarios marked "after" run then)
   openChat {chat}      just open it (a step before others in it)
 
 A chat is named by the other actor ("web", "android"...) for a direct
@@ -151,16 +156,33 @@ def messages(app, web):
         step(130, w, "waitText", chat=a, text=q4),
         step(140, a, "waitRead", chat=w, text=q4),
         step(140, w, "waitRead", chat=a, text=q1),
+        # In the background: the chat's notification (who wrote, never the
+        # words), its tap opens the chat with the message.
         step(160, a, "background"),
         step(175, w, "send", chat=a, text=q9),
-        step(175, a, "waitNotification", text=q9),
-        step(215, a, "foreground"),
-        step(220, a, "waitText", chat=w, text=q9),
+        step(175, a, "tapNotification", chat=w),
+        step(175, a, "waitText", chat=w, text=q9),
+    ]}
+
+
+def closed(app, web):
+    """The app closed (its process gone, as the system ends it): the
+    chat's notification still comes, and its tap starts the app on the
+    chat. Android: after LiveTalkMatrix's main run, whose end takes the
+    app's process with it; the lane checks the notification came while
+    closed, then LiveTalkMatrix#fromNotification taps it. iPhone: the UI
+    test ends the app itself."""
+    q10 = "q10 while closed"
+    return {"id": f"closed-{app}-{web}", "len": 150, "after": app == "android", "steps": [
+        step(0, app, "close"),
+        step(20, web, "send", chat=app, text=q10),
+        step(20, app, "tapNotification", chat=web),
+        step(20, app, "waitText", chat=web, text=q10),
     ]}
 
 
 def plan(mode, t0):
-    chats, scenarios = [], []
+    chats, scenarios, closing = [], [], []
     actors = set()
 
     def with_web(app):
@@ -168,6 +190,7 @@ def plan(mode, t0):
         chats.append({"by": app, "with": ["web"]})
         scenarios.extend(pair_calls(app, "web", web=True))
         scenarios.append(messages(app, "web"))
+        closing.append(closed(app, "web"))
 
     if mode in ("android-web", "all"):
         with_web("android")
@@ -185,6 +208,8 @@ def plan(mode, t0):
         scenarios.append(group_call("web", ["android", "iphone"]))
     if not scenarios:
         sys.exit(f"unknown mode {mode}")
+    # The app closed last: on Android it is closed by the end of its test.
+    scenarios.extend(closing)
     # One scenario after another, 20 s apart (a call's last screens close,
     # the ring of the next is not taken for the last's).
     at = 0

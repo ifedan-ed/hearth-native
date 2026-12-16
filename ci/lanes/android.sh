@@ -1840,12 +1840,51 @@ live_talk_call() {
   printf '%s' "$HN_TALK_PLAN" > "$root/.work/hearth-plan"
   adb push "$root/.work/hearth-plan" /data/local/tmp/hearth-plan >/dev/null
   mode light
-  origin=$HN_LIVE_ORIGIN use_runner=$talk_runner instrument live-talk-call -e class com.danvics.hearth.talk.LiveTalkMatrix
+  origin=$HN_LIVE_ORIGIN use_runner=$talk_runner instrument live-talk-call -e class com.danvics.hearth.talk.LiveTalkMatrix#matrix
   adb shell rm -f /data/local/tmp/hearth-live
+  talk_closed
+
   adb logcat -d -v time -s HearthCall:D Callq:I > "$out/live-talk-call-figures.txt" 2>/dev/null || true
   pull_shots
   halt
   if [ ${#failed[@]} -gt 0 ]; then echo "failed: ${failed[*]}" >&2; return 1; fi
+}
+
+# The plan's closed-app scenarios for Android ("after": the app's process
+# ended with LiveTalkMatrix's main run, as the system ends a closed app):
+# at each one's tap time the chat's notification must be there, posted
+# while no process of Talk ran (Firebase started it for the push); the
+# time it was first seen goes to shots/callq-closed.txt. Then
+# LiveTalkMatrix#fromNotification taps it.
+talk_closed() {
+  local steps
+  steps=$(python3 - "$root/.work/hearth-plan" <<'PY'
+import json, sys
+p = json.load(open(sys.argv[1]))
+for s in p["scenarios"]:
+    if not s.get("after"):
+        continue
+    for st in s["steps"]:
+        if st["who"] == "android" and st["do"] == "tapNotification":
+            print(p["t0"] + s["at"] + st["at"], s["id"], p["names"][st["chat"]])
+PY
+)
+  [ -n "$steps" ] || return 0
+  mkdir -p "$shots"
+  while read -r at id name; do
+    local seen=0 until=$((at + 60))
+    while [ "$(date +%s)" -lt "$until" ]; do
+      if adb shell dumpsys notification --noredact 2>/dev/null | tr -d '\r' |
+        awk -v pkg="pkg=$talk_pkg" '/NotificationRecord/ {on = index($0, pkg) > 0} on' | grep -q "android.title=String ($name)"; then
+        seen=$(date +%s%3N); break
+      fi
+      sleep 1
+    done
+    local running
+    running=$(adb shell pidof "$talk_pkg" 2>/dev/null | tr -d '\r')
+    echo "callq {\"actor\":\"android-lane\",\"scenario\":\"$id\",\"notifiedAt\":$seen,\"processAtCheck\":\"${running:-none}\"}" | tee -a "$shots/callq-closed.txt"
+  done <<<"$steps"
+  origin=$HN_LIVE_ORIGIN use_runner=$talk_runner instrument live-talk-closed -e class com.danvics.hearth.talk.LiveTalkMatrix#fromNotification
 }
 
 # live, HN_ONLY=walk: only the signed release APK walked against live
