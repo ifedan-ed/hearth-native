@@ -1,6 +1,6 @@
 #!/bin/bash
 # ci/apple/talk-live.sh - Hearth Talk's live check on an iPhone simulator
-# (.github/workflows/talk-live.yml): TalkLiveTests against a real Hearth,
+# (.github/workflows/apple.yml, job talk-live): TalkLiveTests against a real Hearth,
 # beside the web and the Android app on the plan's clock
 # (ci/talk-live/plan.py; this client is "iphone").
 #
