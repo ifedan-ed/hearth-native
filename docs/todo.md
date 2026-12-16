@@ -84,6 +84,12 @@ at its test in apple/HearthUITests/HearthUITests.swift). From runs
   Suspected: the tap landed while the back navigation was still
   settling. Check whether a tap on New during the pop is lost in the
   app too.
+- Notes on iPhone and iPad, an improvement (not a test problem): at
+  start the lists are read from Hearth twice, the list screen's own
+  refresh (refreshIfStale) and the live connection's opening read
+  (Resumed), a request per section each. The opening's read could stand
+  for the screen's when the connection opens within a few seconds of it.
+  testNotesFolderNewAndDelete now counts after both have settled.
 - Talk, testOwnCallNeverRings (run 49483656818, iPhone and iPad once
   each, passed on retry; run 49151083141 twice): "Failed to terminate
   com.danvics.hearth.talk" at launch(), as testLinks' launch in run

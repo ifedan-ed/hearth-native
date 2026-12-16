@@ -799,12 +799,19 @@ final class HearthUITests: XCTestCase {
         // read and the opening would be missed): that read is right, and
         // the count starts after it. It once fell after the count (run
         // 49679496703, iPhone light default: 6, not 5).
+        // Both reads (the list's own and the opening's, a request per
+        // section each) take a while on a slow runner: the count is taken
+        // once it has held for 5 s (run 49789545784: 3 mid-read, then 6).
         let opened = Date()
         while asked("GET /api/v1/events") < 1 && Date().timeIntervalSince(opened) < 20 {
             Thread.sleep(forTimeInterval: 0.5)
         }
-        Thread.sleep(forTimeInterval: 3)
-        let listed = asked("GET /api/v1/notes/sections")
+        var listed = asked("GET /api/v1/notes/sections"), held = Date()
+        while Date().timeIntervalSince(held) < 5 && Date().timeIntervalSince(opened) < 60 {
+            Thread.sleep(forTimeInterval: 1)
+            let now = asked("GET /api/v1/notes/sections")
+            if now != listed { listed = now; held = Date() }
+        }
         print("notes lists read \(listed), event streams \(asked("GET /api/v1/events"))")
         XCTAssertGreaterThan(listed, 0, "the lists were read once")
         // A folder: its list from the device, Hearth not asked again so soon.
