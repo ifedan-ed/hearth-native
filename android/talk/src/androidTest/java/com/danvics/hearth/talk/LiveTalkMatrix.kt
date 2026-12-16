@@ -172,19 +172,26 @@ class LiveTalkMatrix {
     private val t0File get() = java.io.File(ctx.getExternalFilesDir("shots"), "t0.txt")
 
     /**
-     * The plan's T0 in milliseconds. A plan with T0 0 starts when this
-     * client is ready (the emulator comes when the machine is free): two
-     * and a half minutes from now, said to the web in their chat ("callq
-     * start <seconds>", which talk-matrix.spec.ts waits for).
+     * The plan's T0 in milliseconds. A plan with T0 0 starts when every
+     * client is ready (each gets its machine when it does): this one says
+     * "callq ready <tag>" in its chat with the web, and the web, once every
+     * app said so, answers "callq start <tag> <seconds>" (up to ten hours).
      */
     private fun startTime(): Long {
         val planned = plan.getLong("t0")
         if (planned != 0L) return planned * 1000
-        val t0 = now() / 1000 + 150
+        val tag = plan.getString("tag")
         val r = Run("start", now(), now() + 60_000)
         r.openChat("web")
-        compose.onNodeWithTag("field").performTextInput("callq start $t0")
+        compose.onNodeWithTag("field").performTextInput("callq ready $tag")
         Shots.send(compose)
+        val start = Regex("""callq start $tag (\d{10})""")
+        compose.waitUntil(36_000_000) {
+            compose.onAllNodes(hasText("callq start $tag", substring = true)).fetchSemanticsNodes().isNotEmpty()
+        }
+        val said = compose.onAllNodes(hasText("callq start $tag", substring = true)).fetchSemanticsNodes()
+            .flatMap { it.config.getOrNull(SemanticsProperties.Text).orEmpty() }.joinToString(" ") { it.text }
+        val t0 = start.find(said)?.groupValues?.get(1)?.toLong() ?: error("no start in \"$said\"")
         t0File.writeText("$t0")
         toList()
         return t0 * 1000
@@ -224,7 +231,7 @@ class LiveTalkMatrix {
             val c = chats.getJSONObject(i)
             if (c.getString("by") != me || c.has("name")) continue
             val name = title(c.getJSONArray("with").getString(0))
-            val until = now() + 1_500_000
+            val until = now() + 36_000_000
             // A chat made before (an earlier run) comes with the list's
             // first sync: waited for before making it again.
             runCatching { compose.waitUntilAtLeastOneExists(hasTestTag("row:$name"), 30_000) }
@@ -238,7 +245,7 @@ class LiveTalkMatrix {
                 val found = runCatching { compose.waitUntilAtLeastOneExists(hasTestTag("person:$name"), 20_000) }.isSuccess
                 if (found) compose.onNodeWithTag("person:$name").performClick()
                 if (found && runCatching { compose.waitUntilAtLeastOneExists(hasTestTag("voice-call"), 20_000) }.isSuccess) break
-                check(now() < until) { "no chat with $name in 25 minutes" }
+                check(now() < until) { "no chat with $name in ten hours" }
                 pause(15_000)
             }
             emit(JSONObject().put("actor", me).put("event", "chat").put("with", name).put("t", now()))

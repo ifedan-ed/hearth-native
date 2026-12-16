@@ -113,21 +113,25 @@ final class TalkLiveTests: XCTestCase {
         XCTAssertTrue(failures.isEmpty, "failed steps:\n" + failures.joined(separator: "\n"))
     }
 
-    /// The plan's T0 in milliseconds. A plan with T0 0 starts when this
-    /// client is ready (a macOS runner comes when it comes): two minutes
-    /// from now, said to the web in their chat ("callq start <seconds>",
-    /// which talk-matrix.spec.ts waits for) and written beside the shots
-    /// for ci/apple/talk-live.sh's network steps.
+    /// The plan's T0 in milliseconds. A plan with T0 0 starts when every
+    /// client is ready (a macOS runner comes when it comes): this one says
+    /// "callq ready <tag>" in its chat with the web, and the web, once
+    /// every app said so, answers "callq start <tag> <seconds>" (up to ten
+    /// hours). The start is written beside the shots for
+    /// ci/apple/talk-live.sh's network steps.
     private func startTime() throws -> Double {
         let planned = plan["t0"] as! Double
         guard planned == 0 else { return planned * 1000 }
-        let t0 = (Date().timeIntervalSince1970 + 120).rounded()
+        let tag = plan["tag"] as! String
         let r = Run(id: "start")
         try openChat(r, "web")
         let field = element("composer.field")
         field.tap()
-        field.typeText("callq start \(Int(t0))")
+        field.typeText("callq ready \(tag)")
         element("composer.send").tap()
+        let said = try message("callq start \(tag) ", timeout: 36_000).label
+        guard let range = said.range(of: #"callq start \#(tag) (\d{10})"#, options: .regularExpression),
+              let t0 = Double(said[range].split(separator: " ").last ?? "") else { throw Failure("no start in \(said)") }
         if let dir = env["HN_SHOTS"] {
             try? "\(Int(t0))".write(toFile: dir + "/t0.txt", atomically: true, encoding: .utf8)
         }
@@ -141,7 +145,7 @@ final class TalkLiveTests: XCTestCase {
     private func makeChats() throws {
         for c in plan["chats"] as! [[String: Any]] where c["by"] as? String == me && c["name"] == nil {
             let name = title((c["with"] as! [String])[0])
-            let until = now + 1_500_000
+            let until = now + 36_000_000
             while true {
                 toList()
                 if chatRow(name).exists { break }
@@ -157,7 +161,7 @@ final class TalkLiveTests: XCTestCase {
                 } else if app.buttons["Cancel"].exists {
                     app.buttons["Cancel"].firstMatch.tap()
                 }
-                guard now < until else { throw XCTSkip("no chat with \(name) in 25 minutes") }
+                guard now < until else { throw XCTSkip("no chat with \(name) in ten hours") }
                 Thread.sleep(forTimeInterval: 15)
             }
             emit(["actor": me, "event": "chat", "with": name, "t": now])
