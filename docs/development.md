@@ -229,7 +229,7 @@ notification while in the background).
     ci/talk-live/plan.py all $t0 > plan.json
     # Android: HN_LIVE_ORIGIN, HN_LIVE_USER, HN_LIVE_PASSWORD, HN_ONLY=talk-call,
     #   HN_TALK_PLAN="$(cat plan.json)", HN_PUSH (google-services.json), then
-    x86run native <checkout> android live
+    testrun native <checkout> android live
     # iPhone: repository secrets HN_LIVE_ORIGIN, HN_TALKQ_USER, HN_TALKQ_PASSWORD
     #   set for the run and deleted after, then
     gh workflow run apple.yml -R ifedan-ed/hearth-native --ref <branch> -f talk_plan="$(cat plan.json)"
