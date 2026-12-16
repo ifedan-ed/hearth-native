@@ -894,7 +894,12 @@ pub struct ChatPush {
 /// object (a closed app woken by the push).
 #[uniffi::export]
 pub fn chat_push(payload: String) -> Option<ChatPush> {
-    core_talk::push::chat_push(&payload).map(|p| ChatPush { room_id: p.room_id, title: p.title, body: p.body, read: p.read })
+    core_talk::push::chat_push(&payload).map(|p| ChatPush {
+        room_id: p.room_id,
+        title: p.title,
+        body: p.body,
+        read: p.read,
+    })
 }
 
 /// What Talk tells the app, from any thread.
