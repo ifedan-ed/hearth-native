@@ -419,8 +419,16 @@ final class TalkLiveTests: XCTestCase {
         let r = Run(id: id)
         event(r, "start")
         for st in mine {
-            waitTick(r, until: start + (st["at"] as! Double) * 1000)
+            let at = start + (st["at"] as! Double) * 1000
+            waitTick(r, until: at)
             let name = st["do"] as! String
+            // A step whose time is long gone (an earlier one held up) is
+            // not done: the plan's clock is what the other clients follow.
+            if now > at + 30_000 {
+                event(r, "failed", ["step": name, "why": "late"])
+                failures.append("\(id): \(name): late")
+                continue
+            }
             event(r, name)
             do {
                 try step(r, st, end: end)
