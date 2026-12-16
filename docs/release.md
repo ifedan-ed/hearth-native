@@ -1,7 +1,6 @@
 # Release builds
 
-How release builds are made, signed and published. Moved here from the
-README on 2026-12-13.
+How release builds are made, signed and published.
 
 Release builds run on GitHub's runners with fastlane
 (`.github/workflows/release.yml`, started by hand from `main` only):
