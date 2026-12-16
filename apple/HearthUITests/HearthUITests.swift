@@ -1383,14 +1383,18 @@ final class HearthUITests: XCTestCase {
         if element("copilot.list").waitForExistence(timeout: 3) { tap("copilot.list") }
         tap("copilot.chat.Long chat")
         let turns = element("copilot.turns")
-        XCTAssertTrue(poll(seconds: 15) { self.turnFrames().count == 10 }, "the chat did not open with ten turns: \(turnFrames().count)")
+        XCTAssertTrue(poll(seconds: 15) { self.turnCount() == 10 }, "the chat did not open with ten turns: \(turnCount())")
         // Up to the top and More, twice: 10, then 30, then all 45.
         for want in [30, 45] {
             let more = element("copilot.more")
-            for _ in 0..<80 where !(more.exists && more.isHittable) { turns.swipeDown(velocity: .fast) }
+            var swipes = 0
+            while !(more.exists && more.isHittable), swipes < 60 {
+                turns.swipeDown(velocity: XCUIGestureVelocity(6000))
+                swipes += 1
+            }
             XCTAssertTrue(more.isHittable, "More did not come into view")
             more.tap()
-            XCTAssertTrue(poll(seconds: 15) { self.turnFrames().count == want }, "More did not load \(want) turns: \(turnFrames().count)")
+            XCTAssertTrue(poll(seconds: 15) { self.turnCount() == want }, "More did not load \(want) turns: \(turnCount())")
             assertAnswering("after More (\(want) turns)")
         }
         XCTAssertFalse(element("copilot.more").exists, "More stayed with every turn loaded")
@@ -1407,13 +1411,20 @@ final class HearthUITests: XCTestCase {
     }
 
     #if os(iOS)
-    /// The app answers a query within five seconds: its main thread is not
-    /// stuck (a stuck one times the query out).
+    /// The app answers a query within 30 seconds: its main thread is not
+    /// stuck (a stuck one times every query out). Not less: one query on
+    /// GitHub's busy runners took 4 s with the app idle.
     private func assertAnswering(_ when: String, file: StaticString = #filePath, line: UInt = #line) {
         let start = Date()
-        let found = element("copilot.field").waitForExistence(timeout: 5)
+        let found = element("copilot.field").waitForExistence(timeout: 30)
         let took = Date().timeIntervalSince(start)
-        XCTAssertTrue(found && took < 5, "the app did not answer \(when) (\(took) s); \(followTrace())", file: file, line: line)
+        XCTAssertTrue(found, "the app did not answer \(when) (\(took) s); \(followTrace())", file: file, line: line)
+    }
+
+    /// How many turns the chat holds (one query: reading each turn's frame
+    /// took a second a turn on GitHub's runners).
+    private func turnCount() -> Int {
+        app.descendants(matching: .any).matching(identifier: "copilot.turn").count
     }
     #endif
 
@@ -1447,8 +1458,9 @@ final class HearthUITests: XCTestCase {
         Thread.sleep(forTimeInterval: 2)
         tap("copilot.stop")
         wait("copilot.goOn", timeout: 20)
-        // The continuation slow enough to read and flick during it.
-        _ = standinCall("POST", "/standin/copilot", #"{"delay_ms":150}"#)
+        // The continuation slow enough to read and drag during it (at
+        // 150 ms it ended on GitHub's iPad before the drag was done).
+        _ = standinCall("POST", "/standin/copilot", #"{"delay_ms":300}"#)
         tap("copilot.goOn")
         wait("copilot.stop")
         Thread.sleep(forTimeInterval: 2)
