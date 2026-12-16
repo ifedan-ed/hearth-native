@@ -309,7 +309,7 @@ class LiveTalkMatrix {
                     away = true
                 }
                 "foreground" -> {
-                    shell("monkey -p ${ctx.packageName} -c android.intent.category.LAUNCHER 1")
+                    back()
                     away = false
                     waitTick(1500)
                 }
@@ -531,10 +531,21 @@ class LiveTalkMatrix {
             runCatching { compose.onNodeWithTag("call-end").performClick() }
             Thread.sleep(3000)
         }
-        if (run.away) shell("monkey -p ${ctx.packageName} -c android.intent.category.LAUNCHER 1")
+        if (run.away) back()
         shell("cmd connectivity airplane-mode disable")
         emit(run.summary())
         runCatching { toList() }
+    }
+
+    /** The app back in front as a person brings it: Recents, its card
+     *  (the newest, in the middle). The launcher's icon would start a new
+     *  task beside the test's, which the test cannot reach (run of
+     *  2026-12-16: "No compose hierarchies" after it). */
+    private fun back() {
+        device.pressRecentApps()
+        Thread.sleep(1500)
+        device.click(device.displayWidth / 2, device.displayHeight / 2)
+        Thread.sleep(1500)
     }
 
     private fun emit(o: JSONObject) {
