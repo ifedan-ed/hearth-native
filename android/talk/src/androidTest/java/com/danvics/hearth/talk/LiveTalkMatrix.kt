@@ -295,7 +295,13 @@ class LiveTalkMatrix {
                     event("live")
                 }
                 if (endedSeenAt == 0L && l == "Call ended") endedSeenAt = now()
-                shownWhile += now() to shown()
+                val showing = shown()
+                // The first moment of each picture, kept as a screenshot
+                // (what the person saw: the camera, the shared screen).
+                if (showing.isNotEmpty() && shownWhile.none { it.second == showing }) {
+                    runCatching { Shots.shot("$id-${showing.lowercase().replace(' ', '-')}") }
+                }
+                shownWhile += now() to showing
             }
         }
 
