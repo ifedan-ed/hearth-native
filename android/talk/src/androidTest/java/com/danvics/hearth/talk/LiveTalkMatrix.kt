@@ -501,10 +501,12 @@ class LiveTalkMatrix {
                     openChat(chat)
                     val key = tags("transcribe:").lastOrNull()?.removePrefix("transcribe:") ?: error("no Transcribe on a voice note")
                     compose.onNodeWithTag("transcribe:$key", useUnmergedTree = true).performClick()
-                    val until = now() + 60_000
+                    // The device's recogniser has a minute (OnDeviceSpeech's
+                    // limit), then "No words heard" shows.
+                    val until = now() + 90_000
                     var words: String? = null
                     while (words == null) {
-                        check(now() < until) { "no words for $key in 60 s" }
+                        check(now() < until) { "no words for $key in 90 s" }
                         words = runCatching {
                             compose.onNodeWithTag("transcript:$key", useUnmergedTree = true).fetchSemanticsNode()
                                 .config.getOrNull(SemanticsProperties.Text)?.joinToString("") { it.text }
@@ -631,6 +633,12 @@ class LiveTalkMatrix {
             val at = start + step.getLong("at") * 1000
             while (now() < at) run.waitTick(minOf(500L, at - now()))
             val name = step.getString("do")
+            // A step whose time is long gone (an earlier one held up) is
+            // not done: the plan's clock is what the other clients follow.
+            if (now() > at + 30_000) {
+                run.fail(name, "late")
+                continue
+            }
             run.event(name)
             try {
                 run.step(step)
