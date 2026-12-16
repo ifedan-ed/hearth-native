@@ -49,7 +49,7 @@ Steps (the clients' own words, "do"):
   openChat {chat}      just open it (a step before others in it)
 
 A chat is named by the other actor ("web", "android"...) for a direct
-chat, or "group" for the group "Callq Three" (made by its `by` actor).
+chat, or "group" for the run's group chat (GROUPS, made by its `by` actor).
 
 Each step's "at" is seconds after its scenario's start; a scenario starts
 at T0 + its own "at". Calls are measured while they last by every client
@@ -60,7 +60,9 @@ import json
 import sys
 
 NAMES = {"android": "Callq Ada", "iphone": "Callq Cy", "web": "Callq Ben", "web2": "Callq Dee"}
-GROUP = "Callq Three"
+# The group chat of a run, one per mode (a later run of another mode must
+# not find the last run's group, whose members differ).
+GROUPS = {"android-web": "Callq Three A", "iphone-web": "Callq Three I", "apps": "Callq Three X", "all": "Callq Three X"}
 
 
 def step(at, who, do, **kw):
@@ -173,12 +175,12 @@ def plan(mode, t0):
         with_web("iphone")
     if mode in ("android-web", "iphone-web"):
         app = "android" if mode == "android-web" else "iphone"
-        chats.append({"by": "web", "with": [app, "web2"], "name": GROUP})
+        chats.append({"by": "web", "with": [app, "web2"], "name": GROUPS[mode]})
         scenarios.append(group_call("web", [app, "web2"]))
     if mode in ("apps", "all"):
         actors.update({"android", "iphone", "web"})
         chats.append({"by": "android", "with": ["iphone"]})
-        chats.append({"by": "web", "with": ["android", "iphone"], "name": GROUP})
+        chats.append({"by": "web", "with": ["android", "iphone"], "name": GROUPS[mode]})
         scenarios.extend(pair_calls("android", "iphone", web=False))
         scenarios.append(group_call("web", ["android", "iphone"]))
     if not scenarios:
@@ -190,7 +192,7 @@ def plan(mode, t0):
         s["at"] = at
         at += s["len"] + 20
     return {"t0": t0, "mode": mode, "names": {k: v for k, v in NAMES.items() if k in actors},
-            "group": GROUP, "chats": chats, "scenarios": scenarios, "end": at}
+            "group": GROUPS[mode], "chats": chats, "scenarios": scenarios, "end": at}
 
 
 if __name__ == "__main__":

@@ -538,6 +538,17 @@ struct CallModelTests {
     /// gone: Maintainer's call of 2026-12-13 never told Hearth (the report,
     /// taken for a lost connection, forgot the call first), and the other
     /// side was left waiting for him to come back.
+    /// A camera that cannot start leaves the call going with the camera
+    /// shown off (the video button), never ends it.
+    @Test func aCameraThatFailsIsShownOff() async {
+        let media = FakeMedia()
+        let call = CallModel(talk: samples(), media: media, roomId: 5, title: "Ada", video: true)
+        await call.answer(callId: 77)
+        #expect(call.camera)
+        media.changed?(.cameraFailed)
+        #expect(!call.camera && call.phase != .ended)
+    }
+
     @Test func hangingUpTellsHearthFirst() async {
         let media = FakeMedia()
         media.reportsLeaving = true

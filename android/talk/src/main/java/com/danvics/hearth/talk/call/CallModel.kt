@@ -47,6 +47,9 @@ interface CallEngine {
      *  LiveKit gave up mending it, the room closed, or the person joined
      *  from another device. Set by the call's model. */
     var onLost: () -> Unit
+    /** Called when the camera could not start (another app holds it, or it
+     *  is not allowed): the call goes on without it. Set by the call's model. */
+    var onCameraFailed: () -> Unit
     suspend fun leave()
     /** Moves to another of the call's LiveKit rooms (a breakout room, or
      *  back to the main room): a new connection with the same key, the
@@ -159,6 +162,8 @@ class CallModel(
         // "live", its clock counting, with no sound. Not a hang-up: the
         // call may go on for the others, or on the person's other device.
         engine.onLost = { viewModelScope.launch { end(null) } }
+        // A camera that cannot start is shown off; the call goes on.
+        engine.onCameraFailed = { state.update { it.copy(camera = false) } }
         viewModelScope.launch { connect() }
         viewModelScope.launch {
             engine.people.collect { people ->

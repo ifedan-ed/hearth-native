@@ -71,7 +71,10 @@ final class LiveKitMedia: CallMedia, CallStage {
         cameraOn = camera
         try await room.connect(url: url, token: token)
         try await room.localParticipant.setMicrophone(enabled: microphone)
-        if camera { try await setCameraOn(true) }
+        // A camera that cannot start never fails the call: before, a video
+        // call ended at once where the camera was taken or missing (another
+        // app holding it, or a simulator).
+        if camera { await setCamera(true) }
         // Someone already there (answering a call): shown at once.
         remoteChanged(room.remoteParticipants.values.first)
     }
@@ -185,7 +188,13 @@ final class LiveKitMedia: CallMedia, CallStage {
     }
 
     func setCamera(_ on: Bool) async {
-        try? await setCameraOn(on)
+        do {
+            try await setCameraOn(on)
+        } catch {
+            cameraOn = false
+            localTrack = nil
+            if on { changed?(.cameraFailed) }
+        }
     }
 
     func setSpeaker(_ on: Bool) {

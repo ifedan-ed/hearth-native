@@ -57,6 +57,9 @@ public enum CallMediaChange: Sendable, Equatable {
     case reconnecting(Bool)
     /// Everyone else, in LiveKit's order (a group call's grid).
     case people([CallPerson])
+    /// The camera could not start (taken by another app, not allowed, or
+    /// none at all): the call goes on without it, shown off.
+    case cameraFailed
 }
 
 @MainActor
@@ -361,6 +364,8 @@ public final class CallModel {
             say()
         case .people(let list):
             people = CallGrid.arrange(previous: people.map(\.id), people: list)
+        case .cameraFailed:
+            camera = false
         }
     }
 

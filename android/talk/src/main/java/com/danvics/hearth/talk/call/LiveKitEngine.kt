@@ -271,10 +271,16 @@ class LiveKitEngine(context: Context) : CallEngine, CallVideo {
     /** The samples taken, for the debug builds' figures. */
     private var samples = 0
 
+    override var onCameraFailed: () -> Unit = {}
+
+    /** The camera on or off. One that cannot start never fails the call:
+     *  before, a video call failed at once where another app held the
+     *  camera; now the call goes on with the camera shown off. */
     private suspend fun setCameraNow(on: Boolean) {
-        cameraOn = on
-        room.localParticipant.setCameraEnabled(on)
-        local.value = if (on) room.localParticipant.getTrackPublication(Track.Source.CAMERA)?.track as? LocalVideoTrack else null
+        val done = runCatching { room.localParticipant.setCameraEnabled(on) }.getOrDefault(false)
+        cameraOn = on && done
+        local.value = if (cameraOn) room.localParticipant.getTrackPublication(Track.Source.CAMERA)?.track as? LocalVideoTrack else null
+        if (on && !done) onCameraFailed()
     }
 
     override fun setMicrophone(on: Boolean) {
