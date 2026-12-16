@@ -80,6 +80,23 @@ class LiveTalkMatrix {
 
     private fun now() = System.currentTimeMillis()
 
+    /**
+     * Waits [ms] through the composition's clock: under the test rule the
+     * app's composition runs on a test dispatcher whose time moves only
+     * while the test waits on it, so a plain sleep held the app's own
+     * timers (the call screen's "Call ended" moment never ran out: run of
+     * 2026-12-16). With no composition on the screen (the app behind)
+     * there is nothing of it to run, and the time is slept.
+     */
+    private fun pause(ms: Long) {
+        val until = now() + ms
+        try {
+            compose.waitUntil(ms + 5_000) { now() >= until }
+        } catch (_: IllegalStateException) {
+            Thread.sleep(maxOf(0L, until - now()))
+        }
+    }
+
     /** A chat's title here: the other's display name, or the group's. */
     private fun title(chat: String): String =
         if (chat == "group") plan.getString("group") else plan.getJSONObject("names").getString(chat)
@@ -222,7 +239,7 @@ class LiveTalkMatrix {
                 if (found) compose.onNodeWithTag("person:$name").performClick()
                 if (found && runCatching { compose.waitUntilAtLeastOneExists(hasTestTag("voice-call"), 20_000) }.isSuccess) break
                 check(now() < until) { "no chat with $name in 25 minutes" }
-                Thread.sleep(15_000)
+                pause(15_000)
             }
             emit(JSONObject().put("actor", me).put("event", "chat").put("with", name).put("t", now()))
             toList()
@@ -234,7 +251,7 @@ class LiveTalkMatrix {
         repeat(6) {
             if (exists("new-chat-button")) return
             device.pressBack()
-            Thread.sleep(500)
+            pause(500)
         }
         compose.waitUntilAtLeastOneExists(hasTestTag("new-chat-button"), 10_000)
     }
@@ -279,7 +296,7 @@ class LiveTalkMatrix {
             val until = now() + ms
             while (now() < until) {
                 tick()
-                Thread.sleep(minOf(500L, maxOf(1L, until - now())))
+                pause(minOf(500L, maxOf(1L, until - now())))
             }
         }
 
@@ -291,7 +308,7 @@ class LiveTalkMatrix {
             compose.onNodeWithTag("row:$name").performClick()
             compose.until("field")
             chatOpen = name
-            Thread.sleep(1500)
+            pause(1500)
             seen += tags("picture:") + tags("play:")
         }
 
@@ -331,15 +348,17 @@ class LiveTalkMatrix {
                     val until = minOf(end, now() + 120_000)
                     while (Calls.connection.value?.state != Connection.STATE_RINGING) {
                         check(now() < until) { "no ring" }
-                        Thread.sleep(200)
+                        pause(200)
                     }
                     event("ringing")
                     // The call's notification (heads-up, or in the shade): its Answer.
-                    var answer = device.wait(Until.findObject(By.text("Answer")), 8_000)
+                    val word = java.util.regex.Pattern.compile("(?i)answer")
+                    var answer = device.wait(Until.findObject(By.text(word)), 15_000)
                     if (answer == null) {
                         device.openNotification()
-                        answer = device.wait(Until.findObject(By.text("Answer")), 8_000)
+                        answer = device.wait(Until.findObject(By.text(word)), 15_000)
                     }
+                    event("answerShown") { put("found", answer != null) }
                     checkNotNull(answer) { "the ring's Answer not shown" }.click()
                     answerTapped = now()
                     event("answered")
@@ -359,6 +378,7 @@ class LiveTalkMatrix {
                     back()
                     away = false
                     waitTick(1500)
+                    check(device.currentPackageName == ctx.packageName) { "not back in front: ${device.currentPackageName}" }
                 }
                 "hangup" -> compose.onNodeWithTag("call-end").performClick()
                 "endAll" -> compose.onNodeWithTag("call-end-all").performClick()
@@ -367,7 +387,7 @@ class LiveTalkMatrix {
                     while (exists("call")) {
                         check(now() < until) { "the call did not end: ${lines.takeLast(3)}" }
                         tick()
-                        Thread.sleep(100)
+                        pause(100)
                     }
                     event("closed")
                     check(endedSeenAt > 0) { "closed without Call ended: ${lines.takeLast(3)}" }
@@ -414,7 +434,7 @@ class LiveTalkMatrix {
                     compose.waitUntilAtLeastOneExists(tagStarts(item), 30_000)
                     compose.onAllNodes(tagStarts(item))[0].performClick()
                     event("sent")
-                    Thread.sleep(1000)
+                    pause(1000)
                     seen += tags("picture:")
                 }
                 "waitPicture" -> {
@@ -432,10 +452,10 @@ class LiveTalkMatrix {
                         up()
                     }
                     compose.until("locked")
-                    Thread.sleep(3_000)
+                    pause(3_000)
                     compose.onNodeWithTag("send-voice").performClick()
                     event("sent")
-                    Thread.sleep(1000)
+                    pause(1000)
                     seen += tags("play:")
                 }
                 "waitVoice" -> {
@@ -455,7 +475,7 @@ class LiveTalkMatrix {
                             compose.onNodeWithTag("transcript:$key", useUnmergedTree = true).fetchSemanticsNode()
                                 .config.getOrNull(SemanticsProperties.Text)?.joinToString("") { it.text }
                         }.getOrNull()?.takeIf { it.isNotBlank() }
-                        Thread.sleep(500)
+                        pause(500)
                     }
                     event("transcript") { put("words", words) }
                 }
@@ -468,7 +488,7 @@ class LiveTalkMatrix {
                             .mapNotNull { it.config.getOrNull(SemanticsProperties.StateDescription) }
                         if (metas.lastOrNull() == "Read") break
                         check(now() < until) { "own newest message not Read: ${metas.takeLast(3)}" }
-                        Thread.sleep(500)
+                        pause(500)
                     }
                     event("read")
                 }
@@ -537,8 +557,10 @@ class LiveTalkMatrix {
 
         /** The debug build's HearthCall lines of this scenario as rates. */
         fun figures(): JSONObject {
-            val rx = Regex("""fig ain=(\d+) aout=(\d+) vin=(\d+) vout=(\d+) w=(\d+) h=(\d+) fps=([\d.]+) src=(\S+) path=(\S+)""")
-            val rows = shell("logcat -d -s HearthCall:D").lines().mapNotNull { rx.find(it)?.groupValues }
+            // This scenario's lines alone (the log is kept whole, for the lane).
+            val rx = Regex("""^\s*(\d+)\.\d+.*fig ain=(\d+) aout=(\d+) vin=(\d+) vout=(\d+) w=(\d+) h=(\d+) fps=([\d.]+) src=(\S+) path=(\S+)""")
+            val rows = shell("logcat -d -v epoch -s HearthCall:D").lines().mapNotNull { rx.find(it)?.groupValues }
+                .filter { it[1].toLong() * 1000 >= start }.map { it.drop(1) }
             val out = JSONObject().put("samples", rows.size)
             if (rows.size < 2) return out
             // A line every two seconds: the rate over the whole call, and
@@ -568,8 +590,7 @@ class LiveTalkMatrix {
             failures += "$id: started after its end"
             return
         }
-        while (now() < start - 200) Thread.sleep(minOf(1000L, start - now()))
-        shell("logcat -c")
+        while (now() < start - 200) pause(minOf(1000L, start - now()))
         val run = Run(id, start, end)
         run.event("start")
         for (step in mine) {
@@ -582,6 +603,12 @@ class LiveTalkMatrix {
             } catch (e: Throwable) {
                 runCatching { Shots.shot("fail-$id-$name") }
                 run.fail(name, e.message ?: e.toString())
+                // The shade or Recents left open by the step closed, so the
+                // next steps find the app.
+                if (device.currentPackageName != ctx.packageName && !run.away) {
+                    device.pressBack()
+                    pause(500)
+                }
             }
         }
         // The scenario's time out, still reading the call.
@@ -589,14 +616,14 @@ class LiveTalkMatrix {
         if (exists("call")) {
             run.fail("end", "still in the call at the scenario's end")
             runCatching { compose.onNodeWithTag("call-end").performClick() }
-            Thread.sleep(3000)
+            pause(3000)
         }
         if (run.away) back()
         shell("cmd connectivity airplane-mode disable")
         // What the system still holds once the scenario is over: the
         // call's Connection, and the app's notifications (an ongoing call's
         // left behind shows in the status bar).
-        Thread.sleep(2000)
+        pause(2000)
         val held = JSONObject()
             .put("connection", Calls.connection.value?.state ?: JSONObject.NULL)
             .put("notifications", JSONArray(ctx.getSystemService(android.app.NotificationManager::class.java).activeNotifications.map { "${it.id}:${it.notification.channelId}" }))
@@ -610,9 +637,9 @@ class LiveTalkMatrix {
      *  2026-12-16: "No compose hierarchies" after it). */
     private fun back() {
         device.pressRecentApps()
-        Thread.sleep(1500)
+        pause(1500)
         device.click(device.displayWidth / 2, device.displayHeight / 2)
-        Thread.sleep(1500)
+        pause(1500)
     }
 
     private fun emit(o: JSONObject) {

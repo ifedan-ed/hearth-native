@@ -1842,9 +1842,10 @@ live_talk_call() {
   mode light
   origin=$HN_LIVE_ORIGIN use_runner=$talk_runner instrument live-talk-call -e class com.danvics.hearth.talk.LiveTalkMatrix#matrix
   adb shell rm -f /data/local/tmp/hearth-live
+  # The main run's figures, before the closed app's run clears the log.
+  adb logcat -d -v time -s HearthCall:D Callq:I > "$out/live-talk-call-figures.txt" 2>/dev/null || true
   talk_closed
 
-  adb logcat -d -v time -s HearthCall:D Callq:I > "$out/live-talk-call-figures.txt" 2>/dev/null || true
   pull_shots
   halt
   if [ ${#failed[@]} -gt 0 ]; then echo "failed: ${failed[*]}" >&2; return 1; fi
