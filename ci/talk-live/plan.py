@@ -145,10 +145,9 @@ def messages(app, web):
         step(25, w, "waitText", chat=a, text=q2e),
         step(35, w, "send", chat=a, text=q3),
         step(35, a, "waitText", chat=w, text="q3 a link", preview=True),
-        step(50, w, "gif", chat=a),
-        step(50, a, "waitPicture", chat=w),
-        step(65, a, "sticker", chat=w),
-        step(65, w, "waitPicture", chat=a),
+        # No GIF or sticker here: the live Hearth has no GIPHY key and no
+        # sticker packs (the picker shows nothing to send); the apps' UI
+        # tests send them through the stand-in.
         step(80, a, "voice", chat=w),
         step(80, w, "waitVoice", chat=a),
         step(100, w, "voice", chat=a),
