@@ -205,22 +205,49 @@ jobs:
   # branch's push runs its area's tests (the test rule: the full suite
   # runs nightly), so the macOS runners go to the change at hand.
   full:
+    name: full (${{ matrix.device }} ${{ matrix.mode.tag }})
     if: github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
     needs: quick
     runs-on: macos-26
+    # One job per device and mode: a device's four modes in one job came
+    # to more than GitHub's six hours (each mode 90 minutes and more on
+    # iPhone and iPad, run 49679496703), and the job was cut with no log.
+    # The Mac has its two modes. A run by hand narrowed to some modes
+    # (inputs.modes) leaves the other jobs empty (the want step).
     strategy:
       fail-fast: false
       matrix:
         device: ${{ fromJSON(inputs.devices || '["iphone", "ipad", "mac"]') }}
+        mode:
+          - { modes: "light:default", tag: light-default }
+          - { modes: "dark:default", tag: dark-default }
+          - { modes: "light:xxxl", tag: light-xxxl }
+          - { modes: "dark:xxxl", tag: dark-xxxl }
+        exclude:
+          - device: mac
+            mode: { modes: "light:xxxl", tag: light-xxxl }
+          - device: mac
+            mode: { modes: "dark:xxxl", tag: dark-xxxl }
     steps:
-      - uses: actions/checkout@v4
-      - uses: ./.github/actions/pdf-engine
-      - uses: ./.github/actions/readium
-      - uses: actions/download-artifact@v4
+      - id: want
+        env:
+          WANT: ${{ inputs.modes }}
+          MODE: ${{ matrix.mode.modes }}
+        run: |
+          if [ -z "$WANT" ] || [[ " $WANT " == *" $MODE "* ]]; then echo run=true; else echo run=false; fi >>"$GITHUB_OUTPUT"
+      - if: steps.want.outputs.run == 'true'
+        uses: actions/checkout@v4
+      - if: steps.want.outputs.run == 'true'
+        uses: ./.github/actions/pdf-engine
+      - if: steps.want.outputs.run == 'true'
+        uses: ./.github/actions/readium
+      - if: steps.want.outputs.run == 'true'
+        uses: actions/download-artifact@v4
         with:
           name: apple-core
           path: .work/apple-core
       - name: Set up
+        if: steps.want.outputs.run == 'true'
         run: |
           sudo xcode-select -s "$XCODE"
           ci/apple/use-core.sh
@@ -230,28 +257,31 @@ jobs:
       # below always run and a hang leaves its logs (ui-tests.sh also
       # stops a mode after HN_UI_MODE_MINUTES and names its test).
       - name: UI tests and screenshots
+        if: steps.want.outputs.run == 'true'
         timeout-minutes: 280
         env:
           HN_UI_TESTS: ${{ inputs.tests }}
-          HN_UI_MODES: ${{ inputs.modes }}
+          HN_UI_MODES: ${{ matrix.mode.modes }}
+          HN_UI_MODE_MINUTES: 150
         run: ci/apple/ui-tests.sh ${{ matrix.device }} ui
       - name: Speed budgets
-        # Not in a run narrowed to some tests.
-        if: always() && !inputs.tests
+        # Once per device (its light default job), not in a run narrowed
+        # to some tests.
+        if: always() && steps.want.outputs.run == 'true' && !inputs.tests && matrix.mode.tag == 'light-default'
         timeout-minutes: 45
         run: ci/apple/ui-tests.sh ${{ matrix.device }} budgets
-      - if: always()
+      - if: always() && steps.want.outputs.run == 'true'
         uses: actions/upload-artifact@v4
         with:
-          name: apple-shots-${{ matrix.device }}
+          name: apple-shots-${{ matrix.device }}-${{ matrix.mode.tag }}
           path: |
             .work/apple-ui/shots
             .work/apple-ui/budgets-*.txt
           retention-days: 14
-      - if: always()
+      - if: always() && steps.want.outputs.run == 'true'
         uses: actions/upload-artifact@v4
         with:
-          name: apple-results-${{ matrix.device }}
+          name: apple-results-${{ matrix.device }}-${{ matrix.mode.tag }}
           path: |
             .work/apple-ui/results
             .work/apple-ui/logs

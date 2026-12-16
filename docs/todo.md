@@ -93,12 +93,13 @@ at its test in apple/HearthUITests/HearthUITests.swift). From runs
   query". Marked "Known problem" at the test.
 - The full job on iPhone and iPad ran into GitHub's six-hour limit with
   no log kept on main's runs since 2026-12-13 (49057911199, 49160048855,
-  49483656818), before the live connection. ui-tests.sh now stops a
-  mode after HN_UI_MODE_MINUTES (90) and names the test it was in,
-  samples a quiet app, and prints progress every 10 minutes; the steps
-  end inside six hours so the logs are uploaded. The next main run
-  names the culprit. Also seen meanwhile: macOS jobs cancelled after
-  15 minutes with no runner given (runs 49570280184, 49624991044).
+  49483656818), before the live connection. Not a hang: run 49679496703,
+  with each mode stopped at 90 minutes and its test named, showed every
+  mode still walking the suite in order (testShare..., testStalled...,
+  testUpload... at 90 minutes); four modes of 90 minutes and more do not
+  fit one job. The full job now runs one job per device and mode. Also
+  seen: macOS jobs cancelled after 15 minutes with no runner given (runs
+  49570280184, 49624991044), passed on a rerun.
 - iPad, testPdf's contents (pdf.outline.1), all four modes: the
   simulator's software keyboard covers the lower half and the More menu
   is still open; the test's blind tap to close the menu (dx 0.5, dy 0.9)

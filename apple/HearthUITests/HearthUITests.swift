@@ -794,6 +794,15 @@ final class HearthUITests: XCTestCase {
         wait("home")
         toNotes()
         find("note.row.Groceries")
+        // The live connection's opening reads the lists on screen again
+        // (Hearth keeps no event cursor, so what changed between the first
+        // read and the opening would be missed): that read is right, and
+        // the count starts after it. It once fell after the count (run
+        // 49679496703, iPhone light default: 6, not 5).
+        let opened = Date()
+        while asked("GET /api/v1/events") < 1 && Date().timeIntervalSince(opened) < 20 {
+            Thread.sleep(forTimeInterval: 0.5)
+        }
         Thread.sleep(forTimeInterval: 3)
         let listed = asked("GET /api/v1/notes/sections")
         XCTAssertGreaterThan(listed, 0, "the lists were read once")
