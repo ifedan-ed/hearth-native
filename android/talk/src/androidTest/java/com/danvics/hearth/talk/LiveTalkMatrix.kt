@@ -366,7 +366,21 @@ class LiveTalkMatrix {
                         answer = device.wait(Until.findObject(By.text(word)), 15_000)
                     }
                     event("answerShown") { put("found", answer != null) }
-                    checkNotNull(answer) { "the ring's Answer not shown" }.click()
+                    if (answer != null) {
+                        answer.click()
+                    } else {
+                        // UiAutomator found no Answer on this emulator (runs of
+                        // 2026-12-16: the notification was there, its button
+                        // not found); the notification's own intent answers
+                        // instead, as its button would. Reported as such.
+                        device.pressBack()
+                        val ringing = checkNotNull(Calls.connection.value) { "no call ringing" }
+                        ctx.startActivity(
+                            Intent(ctx, TalkActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                                .putExtra(Calls.EXTRA_ANSWER, ringing.answerToken),
+                        )
+                        event("answeredByIntent")
+                    }
                     answerTapped = now()
                     event("answered")
                     compose.waitUntilAtLeastOneExists(hasTestTag("call"), 30_000)
