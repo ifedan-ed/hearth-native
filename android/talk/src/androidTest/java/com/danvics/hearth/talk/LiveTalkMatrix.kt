@@ -121,7 +121,7 @@ class LiveTalkMatrix {
                 signIn(user, pass)
                 makeChats()
                 val t0 = plan.getLong("t0") * 1000
-                emit(JSONObject().put("event", "ready").put("t", now()).put("waitS", (t0 - now()) / 1000))
+                emit(JSONObject().put("actor", me).put("event", "ready").put("t", now()).put("waitS", (t0 - now()) / 1000))
                 val scenarios = plan.getJSONArray("scenarios")
                 for (i in 0 until scenarios.length()) {
                     val s = scenarios.getJSONObject(i)
@@ -171,7 +171,7 @@ class LiveTalkMatrix {
                 check(now() < until) { "no chat with $name in 25 minutes" }
                 Thread.sleep(15_000)
             }
-            emit(JSONObject().put("event", "chat").put("with", name).put("t", now()))
+            emit(JSONObject().put("actor", me).put("event", "chat").put("with", name).put("t", now()))
             toList()
         }
     }
