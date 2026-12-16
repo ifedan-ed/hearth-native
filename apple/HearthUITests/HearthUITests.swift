@@ -794,8 +794,25 @@ final class HearthUITests: XCTestCase {
         wait("home")
         toNotes()
         find("note.row.Groceries")
-        Thread.sleep(forTimeInterval: 3)
-        let listed = asked("GET /api/v1/notes/sections")
+        // The live connection's opening reads the lists on screen again
+        // (Hearth keeps no event cursor, so what changed between the first
+        // read and the opening would be missed): that read is right, and
+        // the count starts after it. It once fell after the count (run
+        // 49679496703, iPhone light default: 6, not 5).
+        // Both reads (the list's own and the opening's, a request per
+        // section each) take a while on a slow runner: the count is taken
+        // once it has held for 5 s (run 49789545784: 3 mid-read, then 6).
+        let opened = Date()
+        while asked("GET /api/v1/events") < 1 && Date().timeIntervalSince(opened) < 20 {
+            Thread.sleep(forTimeInterval: 0.5)
+        }
+        var listed = asked("GET /api/v1/notes/sections"), held = Date()
+        while Date().timeIntervalSince(held) < 5 && Date().timeIntervalSince(opened) < 60 {
+            Thread.sleep(forTimeInterval: 1)
+            let now = asked("GET /api/v1/notes/sections")
+            if now != listed { listed = now; held = Date() }
+        }
+        print("notes lists read \(listed), event streams \(asked("GET /api/v1/events"))")
         XCTAssertGreaterThan(listed, 0, "the lists were read once")
         // A folder: its list from the device, Hearth not asked again so soon.
         toFolders()
@@ -804,10 +821,19 @@ final class HearthUITests: XCTestCase {
         // pull it down, which asks Hearth as a person's pull does.
         wait("note.row.Weekend in Lisbon")
         Thread.sleep(forTimeInterval: 2)
-        XCTAssertEqual(asked("GET /api/v1/notes/sections"), listed, "opening a folder asked for every list again")
+        // What could have had the lists read again, in the messages: the
+        // live connection opened again (each opening reads them) or a
+        // change in files (each one does, while a list shows).
+        func why() -> String {
+            let writes = ["POST", "PUT", "PATCH", "DELETE"].map { asked("\($0) /api/v1/files") }.reduce(0, +)
+            return "event streams \(asked("GET /api/v1/events")), writes to files \(writes)"
+        }
+        XCTAssertEqual(asked("GET /api/v1/notes/sections"), listed,
+                       "opening a folder asked for every list again (\(why()))")
         // Idle: the lists are not asked for again.
         Thread.sleep(forTimeInterval: 12)
-        XCTAssertEqual(asked("GET /api/v1/notes/sections"), listed, "the lists were asked for again while idle")
+        XCTAssertEqual(asked("GET /api/v1/notes/sections"), listed,
+                       "the lists were asked for again while idle (\(why()))")
         // A new note here is in this folder, on Hearth too.
         tap("notes.new")
         wait("note.text")
