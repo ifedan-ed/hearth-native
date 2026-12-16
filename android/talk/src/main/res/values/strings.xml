@@ -32,7 +32,6 @@
     <string name="unmute">Unmute</string>
     <string name="mark_read">Read</string>
     <string name="status_read">Read</string>
-    <string name="messages_channel">Messages</string>
     <string name="status_sent">Sent</string>
     <string name="muted">Muted</string>
     <string name="no_chats">No chats</string>
