@@ -533,7 +533,14 @@ class LiveTalkMatrix {
         }
         if (run.away) back()
         shell("cmd connectivity airplane-mode disable")
-        emit(run.summary())
+        // What the system still holds once the scenario is over: the
+        // call's Connection, and the app's notifications (an ongoing call's
+        // left behind shows in the status bar).
+        Thread.sleep(2000)
+        val held = JSONObject()
+            .put("connection", Calls.connection.value?.state ?: JSONObject.NULL)
+            .put("notifications", JSONArray(ctx.getSystemService(android.app.NotificationManager::class.java).activeNotifications.map { "${it.id}:${it.notification.channelId}" }))
+        emit(run.summary().put("after", held))
         runCatching { toList() }
     }
 
