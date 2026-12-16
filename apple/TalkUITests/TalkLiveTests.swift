@@ -328,7 +328,8 @@ final class TalkLiveTests: XCTestCase {
         case "voice":
             try openChat(r, chat)
             let mic = element("composer.mic")
-            mic.press(forDuration: 0.6, thenDragTo: mic.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: -4)))
+            let start = mic.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            start.press(forDuration: 0.8, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -160)), withVelocity: .slow, thenHoldForDuration: 0.6)
             guard element("composer.locked").waitForExistence(timeout: 10) else { throw Failure("recording not locked") }
             Thread.sleep(forTimeInterval: 3)
             element("composer.sendVoice").tap()
@@ -418,11 +419,17 @@ final class TalkLiveTests: XCTestCase {
             if on && was == nil { times += 1; was = t }
             if !on, let w = was { ms += t - w; was = nil }
         }
-        var distinct: [String] = []
-        for (_, l) in r.lines where distinct.last != l { distinct.append(l) }
+        // How the line went: each change with its time from the start, the
+        // running clock as one "live".
+        var changes: [String] = []
+        var last = ""
+        for (t, l) in r.lines {
+            let said = live(l) ? "live" : l
+            if said != last { changes.append(String(format: "+%.1fs %@", (t - start) / 1000, said)) }
+            last = said
+        }
         emit(["actor": me, "scenario": id, "events": r.events, "joinMs": r.joinMs, "endedSeenAt": r.endedSeenAt,
-              "reconnecting": ["times": times, "ms": ms], "lines": Array(Set(distinct)).sorted().prefix(30).map { $0 },
-              "shown": Array(r.shown)])
+              "reconnecting": ["times": times, "ms": ms], "lines": Array(changes.prefix(40)), "shown": Array(r.shown)])
         toList()
     }
 }
