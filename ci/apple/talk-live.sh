@@ -77,15 +77,23 @@ net() {  # net off|on
   fi
   echo "callq {\"actor\":\"iphone-host\",\"event\":\"net-$1\",\"t\":$(python3 -c 'import time;print(int(time.time()*1000))')}" | tee -a "$out/shots/callq-iphone.txt"
 }
-python3 - "$HN_TALK_PLAN" > "$out/logs/net-steps.txt" <<'PY'
+# The network steps' times once T0 is known: the plan's, or with a plan
+# whose T0 is 0 the one the UI test chose when it was ready (shots/t0.txt).
+(
+  t0=$(python3 -c 'import json,sys;print(json.loads(sys.argv[1])["t0"])' "$HN_TALK_PLAN")
+  if [ "$t0" = 0 ]; then
+    until [ -s "$out/shots/t0.txt" ]; do sleep 1; done
+    t0=$(cat "$out/shots/t0.txt")
+  fi
+  python3 - "$HN_TALK_PLAN" "$t0" > "$out/logs/net-steps.txt" <<'PY'
 import json, sys
 p = json.loads(sys.argv[1])
+t0 = int(sys.argv[2])
 for s in p["scenarios"]:
     for st in s["steps"]:
         if st["who"] == "iphone" and st["do"] in ("netOff", "netOn"):
-            print(p["t0"] + s["at"] + st["at"], "off" if st["do"] == "netOff" else "on")
+            print(t0 + s["at"] + st["at"], "off" if st["do"] == "netOff" else "on")
 PY
-(
   while read -r at what; do
     while [ "$(date +%s)" -lt "$at" ]; do sleep 0.2; done
     net "$what"
@@ -94,7 +102,7 @@ PY
 netter=$!
 trap 'kill $logger $netter 2>/dev/null; sudo pfctl -a com.apple/talkq -F rules >/dev/null 2>&1' EXIT
 
-step "TalkLiveTests (T0 $(python3 -c 'import json,sys,time;print(time.strftime("%H:%M:%S",time.gmtime(json.loads(sys.argv[1])["t0"])))' "$HN_TALK_PLAN") UTC)"
+step "TalkLiveTests"
 env TEST_RUNNER_HN_TALK_PLAN="$HN_TALK_PLAN" TEST_RUNNER_HN_LIVE_ORIGIN="$HN_LIVE_ORIGIN" \
   TEST_RUNNER_HN_LIVE_USER="$HN_LIVE_USER" TEST_RUNNER_HN_LIVE_PASSWORD="$HN_LIVE_PASSWORD" TEST_RUNNER_HN_SHOTS="$out/shots" \
   "${xcb[@]}" test-without-building -test-timeouts-enabled NO -resultBundlePath "$out/results/live.xcresult" \

@@ -9,7 +9,9 @@ and the web in Chromium (Hearth's web/golive/talk-matrix.spec.ts, run from
 the test machine). They run on different machines and start at different
 times, so they meet on a clock: every client reads this plan, waits for
 T0 (seconds since 1970, UTC; every machine keeps NTP time) and does its
-own steps at the plan's times. Nothing waits on another client except
+own steps at the plan's times. T0 0 (iphone-web): the iPhone, once ready,
+chooses T0 two minutes on and says "callq start <T0>" in its chat with the
+web, which waits for it (a macOS runner comes when it comes). Nothing waits on another client except
 through what the call or the chat shows (a ring, a message), so one
 client failing a step costs that scenario alone.
 

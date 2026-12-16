@@ -103,7 +103,7 @@ final class TalkLiveTests: XCTestCase {
         element("signin.submit").tap()
         XCTAssertTrue(element("chats.new").waitForExistence(timeout: 120), "signed in to Talk")
         try makeChats()
-        let t0 = (plan["t0"] as! Double) * 1000
+        let t0 = try startTime()
         emit(["actor": me, "event": "ready", "t": now, "waitS": Int((t0 - now) / 1000)])
         for s in plan["scenarios"] as! [[String: Any]] {
             let mine = (s["steps"] as! [[String: Any]]).filter { $0["who"] as? String == me }
@@ -111,6 +111,28 @@ final class TalkLiveTests: XCTestCase {
             if !mine.isEmpty { run(s, mine, start: t0 + (s["at"] as! Double) * 1000) }
         }
         XCTAssertTrue(failures.isEmpty, "failed steps:\n" + failures.joined(separator: "\n"))
+    }
+
+    /// The plan's T0 in milliseconds. A plan with T0 0 starts when this
+    /// client is ready (a macOS runner comes when it comes): two minutes
+    /// from now, said to the web in their chat ("callq start <seconds>",
+    /// which talk-matrix.spec.ts waits for) and written beside the shots
+    /// for ci/apple/talk-live.sh's network steps.
+    private func startTime() throws -> Double {
+        let planned = plan["t0"] as! Double
+        guard planned == 0 else { return planned * 1000 }
+        let t0 = (Date().timeIntervalSince1970 + 120).rounded()
+        let r = Run(id: "start")
+        try openChat(r, "web")
+        let field = element("composer.field")
+        field.tap()
+        field.typeText("callq start \(Int(t0))")
+        element("composer.send").tap()
+        if let dir = env["HN_SHOTS"] {
+            try? "\(Int(t0))".write(toFile: dir + "/t0.txt", atomically: true, encoding: .utf8)
+        }
+        toList()
+        return t0 * 1000
     }
 
     /// The direct chats this client makes: New chat, the person found by
