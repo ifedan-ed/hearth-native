@@ -117,7 +117,12 @@ class LiveTalkMatrix {
         ctx.getSharedPreferences("server", Context.MODE_PRIVATE).edit().clear().commit()
         ServerChoice.choose(ctx, Shots.origin)
         try {
-            ActivityScenario.launch<TalkActivity>(Intent(ctx, TalkActivity::class.java)).use { Shots.guard("matrix") {
+            // Not closed by use: the app sent to the background and brought
+            // back by the launcher leaves the scenario's own activity in a
+            // state its close() cannot read, which would hide the steps'
+            // results (run of 2026-12-16).
+            val scenario = ActivityScenario.launch<TalkActivity>(Intent(ctx, TalkActivity::class.java))
+            Shots.guard("matrix") {
                 signIn(user, pass)
                 makeChats()
                 val t0 = plan.getLong("t0") * 1000
@@ -128,7 +133,8 @@ class LiveTalkMatrix {
                     val mine = steps(s).filter { it.getString("who") == me }
                     if (mine.isNotEmpty()) runScenario(s, mine, t0 + s.getLong("at") * 1000)
                 }
-            } }
+            }
+            runCatching { scenario.close() }
         } finally {
             ctx.getSharedPreferences("server", Context.MODE_PRIVATE).edit().clear().commit()
             shell("cmd connectivity airplane-mode disable")
