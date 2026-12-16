@@ -9,7 +9,6 @@ import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
 import com.danvics.hearth.talk.platform.ChatNotifications
-import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -35,14 +34,18 @@ class ChatNotificationsTest {
 
     @Test
     fun oneNotificationPerChatOpensItAndGoesWhenRead() {
-        instrumentation.uiAutomation.executeShellCommand("pm grant ${ctx.packageName} android.permission.POST_NOTIFICATIONS").close()
+        // (Read to its end: the grant is done when the command is.)
+        android.os.ParcelFileDescriptor.AutoCloseInputStream(
+            instrumentation.uiAutomation.executeShellCommand("pm grant ${ctx.packageName} android.permission.POST_NOTIFICATIONS"),
+        ).use { it.readBytes() }
         Shots.samples().use { Shots.guard("chat-notifications") {
             compose.until("row:Grace Bello")
             device.pressHome()
             // Two pushes of one chat: one notification, brought up to date.
             push("""{"kind":"chat","room":"4","title":"Grace Bello","body":"New message"}""")
             push("""{"kind":"chat","room":"4","title":"Grace Bello","body":"2 new messages"}""")
-            assertEquals(setOf(4L), ChatNotifications.shown(ctx))
+            // (The system posts a notification a moment after notify().)
+            compose.waitUntil(5_000) { ChatNotifications.shown(ctx) == setOf(4L) }
             device.openNotification()
             val n = device.wait(Until.findObject(By.text("2 new messages")), 10_000)
             assertNotNull("the chat's notification in the shade", n)
@@ -55,12 +58,13 @@ class ChatNotificationsTest {
             compose.waitUntil(5_000) { 4L !in ChatNotifications.shown(ctx) }
             // The chat on the screen gets none.
             push("""{"kind":"chat","room":"4","title":"Grace Bello","body":"New message"}""")
+            Thread.sleep(1_000)
             assertTrue(4L !in ChatNotifications.shown(ctx))
             // Another chat's (one the list does not hold), read on another device: gone.
             push("""{"kind":"chat","room":"999","title":"Family","body":"New message from Mum"}""")
-            assertTrue(999L in ChatNotifications.shown(ctx))
+            compose.waitUntil(5_000) { 999L in ChatNotifications.shown(ctx) }
             push("""{"kind":"chat-read","room":"999"}""")
-            assertTrue(999L !in ChatNotifications.shown(ctx))
+            compose.waitUntil(5_000) { 999L !in ChatNotifications.shown(ctx) }
             // A call push is no chat push.
             assertTrue(!ChatNotifications.received(ctx, """{"kind":"call","room":"7","call":"3","state":"end"}"""))
         } }
