@@ -1857,10 +1857,14 @@ live_talk_call() {
 # time it was first seen goes to shots/callq-closed.txt. Then
 # LiveTalkMatrix#fromNotification taps it.
 talk_closed() {
-  local steps
-  steps=$(python3 - "$root/.work/hearth-plan" <<'PY'
+  local steps t0
+  # A plan with T0 0: the one the test chose when it was ready.
+  t0=$(adb shell cat "/sdcard/Android/data/$talk_pkg/files/shots/t0.txt" 2>/dev/null | tr -d '\r')
+  steps=$(python3 - "$root/.work/hearth-plan" "${t0:-0}" <<'PY'
 import json, sys
 p = json.load(open(sys.argv[1]))
+if p["t0"] == 0:
+    p["t0"] = int(sys.argv[2])
 for s in p["scenarios"]:
     if not s.get("after"):
         continue

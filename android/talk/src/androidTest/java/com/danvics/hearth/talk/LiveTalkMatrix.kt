@@ -125,7 +125,7 @@ class LiveTalkMatrix {
             Shots.guard("matrix") {
                 signIn(user, pass)
                 makeChats()
-                val t0 = plan.getLong("t0") * 1000
+                val t0 = startTime()
                 emit(JSONObject().put("actor", me).put("event", "ready").put("t", now()).put("waitS", (t0 - now()) / 1000))
                 val scenarios = plan.getJSONArray("scenarios")
                 for (i in 0 until scenarios.length()) {
@@ -150,10 +150,33 @@ class LiveTalkMatrix {
      * the lane saw the chat's notification come while the app was closed:
      * its tap starts the app on the chat, which shows the message.
      */
+    /** Where the T0 this client chose is kept (beside the shots), for
+     *  [fromNotification] and the lane. */
+    private val t0File get() = java.io.File(ctx.getExternalFilesDir("shots"), "t0.txt")
+
+    /**
+     * The plan's T0 in milliseconds. A plan with T0 0 starts when this
+     * client is ready (the emulator comes when the machine is free): two
+     * and a half minutes from now, said to the web in their chat ("callq
+     * start <seconds>", which talk-matrix.spec.ts waits for).
+     */
+    private fun startTime(): Long {
+        val planned = plan.getLong("t0")
+        if (planned != 0L) return planned * 1000
+        val t0 = now() / 1000 + 150
+        val r = Run("start", now(), now() + 60_000)
+        r.openChat("web")
+        compose.onNodeWithTag("field").performTextInput("callq start $t0")
+        Shots.send(compose)
+        t0File.writeText("$t0")
+        toList()
+        return t0 * 1000
+    }
+
     @Test
     fun fromNotification() {
         plan = JSONObject(shell("cat /data/local/tmp/hearth-plan"))
-        val t0 = plan.getLong("t0") * 1000
+        val t0 = (plan.getLong("t0").takeIf { it != 0L } ?: t0File.readText().trim().toLong()) * 1000
         val scenarios = plan.getJSONArray("scenarios")
         for (i in 0 until scenarios.length()) {
             val s = scenarios.getJSONObject(i)

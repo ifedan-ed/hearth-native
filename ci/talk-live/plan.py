@@ -64,7 +64,11 @@ in them; each client prints one "callq {...}" JSON line per scenario and
 event (ci/talk-live/report.py joins them).
 """
 import json
+import os
 import sys
+
+# A short mark of this plan, in every message it sends.
+TAG = os.urandom(3).hex()
 
 NAMES = {"android": "Callq Ada", "iphone": "Callq Cy", "web": "Callq Ben", "web2": "Callq Dee"}
 # The group chat of a run, one per mode (a later run of another mode must
@@ -134,8 +138,10 @@ def group_call(host, others):
 def messages(app, web):
     """Messages between an app and the web in their Encrypted chat."""
     a, w = app, web
-    q1, q2, q2e = "q1 hello from the web", "q2 reply from the phone", "q2 reply from the phone, edited"
-    q3, q4, q9 = "q3 a link https://en.wikipedia.org/wiki/Lagos", "q4 hello from the phone", "q9 while away"
+    # Each plan's words its own (a chat keeps an earlier run's messages).
+    t = TAG
+    q1, q2, q2e = f"q1 hello from the web {t}", f"q2 reply from the phone {t}", f"q2 reply from the phone {t}, edited"
+    q3, q4, q9 = f"q3 {t} a link https://en.wikipedia.org/wiki/Lagos", f"q4 hello from the phone {t}", f"q9 while away {t}"
     return {"id": f"messages-{a}-{w}", "len": 240, "steps": [
         step(0, w, "send", chat=a, text=q1),
         step(0, a, "waitText", chat=w, text=q1),
@@ -144,7 +150,7 @@ def messages(app, web):
         step(25, a, "edit", chat=w, text=q2, to=q2e),
         step(25, w, "waitText", chat=a, text=q2e),
         step(35, w, "send", chat=a, text=q3),
-        step(35, a, "waitText", chat=w, text="q3 a link", preview=True),
+        step(35, a, "waitText", chat=w, text=f"q3 {t} a link", preview=True),
         # No GIF or sticker here: the live Hearth has no GIPHY key and no
         # sticker packs (the picker shows nothing to send); the apps' UI
         # tests send them through the stand-in.
@@ -173,7 +179,7 @@ def closed(app, web):
     app's process with it; the lane checks the notification came while
     closed, then LiveTalkMatrix#fromNotification taps it. iPhone: the UI
     test ends the app itself."""
-    q10 = "q10 while closed"
+    q10 = f"q10 while closed {TAG}"
     return {"id": f"closed-{app}-{web}", "len": 150, "after": app == "android", "steps": [
         step(0, app, "close"),
         step(20, web, "send", chat=app, text=q10),
