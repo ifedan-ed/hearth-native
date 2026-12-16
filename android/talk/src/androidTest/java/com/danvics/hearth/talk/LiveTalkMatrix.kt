@@ -208,6 +208,9 @@ class LiveTalkMatrix {
             if (c.getString("by") != me || c.has("name")) continue
             val name = title(c.getJSONArray("with").getString(0))
             val until = now() + 1_500_000
+            // A chat made before (an earlier run) comes with the list's
+            // first sync: waited for before making it again.
+            runCatching { compose.waitUntilAtLeastOneExists(hasTestTag("row:$name"), 30_000) }
             while (true) {
                 toList()
                 if (exists("row:$name")) break
