@@ -65,6 +65,12 @@ class ChatNotificationsTest {
             compose.waitUntil(5_000) { 999L in ChatNotifications.shown(ctx) }
             push("""{"kind":"chat-read","room":"999"}""")
             compose.waitUntil(5_000) { 999L !in ChatNotifications.shown(ctx) }
+            // The chat left open when the app goes behind: its new messages
+            // are notified again (only a chat on the screen gets none).
+            device.pressHome()
+            push("""{"kind":"chat","room":"4","title":"Grace Bello","body":"New message"}""")
+            compose.waitUntil(5_000) { 4L in ChatNotifications.shown(ctx) }
+            ChatNotifications.clear(ctx, 4)
             // A call push is no chat push.
             assertTrue(!ChatNotifications.received(ctx, """{"kind":"call","room":"7","call":"3","state":"end"}"""))
         } }
