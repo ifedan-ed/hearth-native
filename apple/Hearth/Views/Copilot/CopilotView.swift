@@ -201,7 +201,7 @@ private struct ChatView: View {
             VStack(alignment: .leading, spacing: 20) {
                 if model.more {
                     Button("More") { Task { await model.older() } }.frame(maxWidth: .infinity)
-                        .accessibilityIdentifier("copilot.more")
+                        .accessibilityIdentifier("copilot.older")
                 }
                 ForEach(model.turns, id: \.key) { t in
                     TurnView(model: model, aloud: aloud, turn: t, isLast: t.key == model.turns.last?.key, link: link)

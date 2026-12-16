@@ -1386,7 +1386,7 @@ final class HearthUITests: XCTestCase {
         XCTAssertTrue(poll(seconds: 15) { self.turnCount() == 10 }, "the chat did not open with ten turns: \(turnCount())")
         // Up to the top and More, twice: 10, then 30, then all 45.
         for want in [30, 45] {
-            let more = element("copilot.more")
+            let more = element("copilot.older")
             var swipes = 0
             while !(more.exists && more.isHittable), swipes < 60 {
                 turns.swipeDown(velocity: XCUIGestureVelocity(6000))
@@ -1397,7 +1397,7 @@ final class HearthUITests: XCTestCase {
             XCTAssertTrue(poll(seconds: 15) { self.turnCount() == want }, "More did not load \(want) turns: \(turnCount())")
             assertAnswering("after More (\(want) turns)")
         }
-        XCTAssertTrue(element("copilot.more").waitForNonExistence(timeout: 10), "More stayed with every turn loaded")
+        XCTAssertTrue(element("copilot.older").waitForNonExistence(timeout: 10), "More stayed with every turn loaded")
         shot("copilot", "14-long-chat")
         let options = XCTMeasureOptions()
         options.iterationCount = 5
