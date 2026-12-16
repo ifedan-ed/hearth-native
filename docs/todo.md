@@ -4,6 +4,14 @@ Work agreed but not started, newest first.
 
 ## Test stability (later)
 
+- Talk (Android), ChatActionsTest.sendLater (the test machine, phone dark,
+  2026-12-16, once in six modes; light, large and the tablet's three
+  passed): the hold on Send right after the text was typed opened no Send
+  later menu (later-menu never came; the screenshot shows the text in the
+  field, the keyboard up). Test timing, not the app: a person's hold
+  opens it. Next: wait for the keyboard to settle before the hold, or
+  repeat with HN_UI_REPEAT=20 to see how often.
+
 - Apple, iPhone light xxxl (run 49655860386, branch copilot-follow-apple,
   2026-12-16): testCopilotFollowsAfterContinue ran out of time because
   the app never went idle from Home on ("App animations complete

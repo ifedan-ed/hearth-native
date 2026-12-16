@@ -150,6 +150,9 @@ class ChatActionsTest {
             compose.onNodeWithTag("pinned:Ada Okafor").performClick()
             compose.until("messages")
             compose.onNodeWithTag("field").performTextInput("Happy birthday!")
+            // Known problem (the test machine, phone dark, 2026-12-16, once in six
+            // modes): the hold on Send just after typing opened no menu,
+            // the keyboard still up and the text unsent (docs/todo.md).
             compose.onNodeWithTag("send").performTouchInput { longClick() }
             compose.until("later-menu")
             Shots.shot("chat-send-later")
