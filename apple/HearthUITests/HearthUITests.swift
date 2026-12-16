@@ -805,6 +805,7 @@ final class HearthUITests: XCTestCase {
         }
         Thread.sleep(forTimeInterval: 3)
         let listed = asked("GET /api/v1/notes/sections")
+        print("notes lists read \(listed), event streams \(asked("GET /api/v1/events"))")
         XCTAssertGreaterThan(listed, 0, "the lists were read once")
         // A folder: its list from the device, Hearth not asked again so soon.
         toFolders()
@@ -813,10 +814,19 @@ final class HearthUITests: XCTestCase {
         // pull it down, which asks Hearth as a person's pull does.
         wait("note.row.Weekend in Lisbon")
         Thread.sleep(forTimeInterval: 2)
-        XCTAssertEqual(asked("GET /api/v1/notes/sections"), listed, "opening a folder asked for every list again")
+        // What could have had the lists read again, in the messages: the
+        // live connection opened again (each opening reads them) or a
+        // change in files (each one does, while a list shows).
+        func why() -> String {
+            let writes = ["POST", "PUT", "PATCH", "DELETE"].map { asked("\($0) /api/v1/files") }.reduce(0, +)
+            return "event streams \(asked("GET /api/v1/events")), writes to files \(writes)"
+        }
+        XCTAssertEqual(asked("GET /api/v1/notes/sections"), listed,
+                       "opening a folder asked for every list again (\(why()))")
         // Idle: the lists are not asked for again.
         Thread.sleep(forTimeInterval: 12)
-        XCTAssertEqual(asked("GET /api/v1/notes/sections"), listed, "the lists were asked for again while idle")
+        XCTAssertEqual(asked("GET /api/v1/notes/sections"), listed,
+                       "the lists were asked for again while idle (\(why()))")
         // A new note here is in this folder, on Hearth too.
         tap("notes.new")
         wait("note.text")
