@@ -874,6 +874,29 @@ pub fn call_push(payload: String) -> Option<CallPush> {
     })
 }
 
+/// A chat push from Hearth, read: a chat's new messages (the notification's
+/// title and text; never the words), or that the chat was read on some
+/// device (`read`: take its notifications away).
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct ChatPush {
+    /// The chat.
+    pub room_id: i64,
+    /// The group's name, or who wrote.
+    pub title: String,
+    /// "New message", "New message from …", "3 new messages".
+    pub body: String,
+    /// The chat was read.
+    pub read: bool,
+}
+
+/// Reads a push's payload (APNs' JSON, or FCM's data map as JSON): the
+/// chat it is about, or None for any other push. Works without a Talk
+/// object (a closed app woken by the push).
+#[uniffi::export]
+pub fn chat_push(payload: String) -> Option<ChatPush> {
+    core_talk::push::chat_push(&payload).map(|p| ChatPush { room_id: p.room_id, title: p.title, body: p.body, read: p.read })
+}
+
 /// What Talk tells the app, from any thread.
 #[uniffi::export(with_foreign)]
 pub trait TalkObserver: Send + Sync {
@@ -1034,6 +1057,13 @@ impl Talk {
     /// whenever the platform hands out a new token.
     pub async fn register_push(&self, token: String, apns_environment: Option<String>) -> Result<(), CoreError> {
         self.check(self.inner.register_push(&self.platform, &token, apns_environment.as_deref()).await)
+    }
+
+    /// Registers an iPhone's alert token for Talk's notifications of new
+    /// messages with its APNs environment (Android's Talk token,
+    /// register_push, carries them already).
+    pub async fn register_chat_push(&self, token: String, apns_environment: String) -> Result<(), CoreError> {
+        self.check(self.inner.register_chat_push(&token, &apns_environment).await)
     }
 
     /// Starts the live stream (the app in the foreground).

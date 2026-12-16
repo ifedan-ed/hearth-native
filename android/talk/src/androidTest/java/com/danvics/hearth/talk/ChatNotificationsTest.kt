@@ -1,0 +1,68 @@
+package com.danvics.hearth.talk
+
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.uiautomator.By
+import androidx.test.uiautomator.UiDevice
+import androidx.test.uiautomator.Until
+import com.danvics.hearth.talk.platform.ChatNotifications
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/**
+ * Talk's notifications of new messages, fed the payloads Hearth's FCM
+ * sender writes (internal/push chat.go) as TalkPushService hands them on:
+ * one notification per chat brought up to date, its tap opens the chat,
+ * a chat on the screen gets none, a chat read elsewhere loses its own.
+ */
+@OptIn(ExperimentalTestApi::class)
+@RunWith(AndroidJUnit4::class)
+class ChatNotificationsTest {
+    @get:Rule val compose = createEmptyComposeRule()
+
+    private val instrumentation = InstrumentationRegistry.getInstrumentation()
+    private val ctx get() = instrumentation.targetContext
+    private val device = UiDevice.getInstance(instrumentation)
+
+    private fun push(json: String) = assertTrue(ChatNotifications.received(ctx, json))
+
+    @Test
+    fun oneNotificationPerChatOpensItAndGoesWhenRead() {
+        instrumentation.uiAutomation.executeShellCommand("pm grant ${ctx.packageName} android.permission.POST_NOTIFICATIONS").close()
+        Shots.samples().use { Shots.guard("chat-notifications") {
+            compose.until("row:Grace Bello")
+            device.pressHome()
+            // Two pushes of one chat: one notification, brought up to date.
+            push("""{"kind":"chat","room":"4","title":"Grace Bello","body":"New message"}""")
+            push("""{"kind":"chat","room":"4","title":"Grace Bello","body":"2 new messages"}""")
+            assertEquals(setOf(4L), ChatNotifications.shown(ctx))
+            device.openNotification()
+            val n = device.wait(Until.findObject(By.text("2 new messages")), 10_000)
+            assertNotNull("the chat's notification in the shade", n)
+            Shots.shot("chat-notification")
+            n.click()
+            // The tap opens Grace's chat, and its notification goes.
+            compose.waitUntilAtLeastOneExists(hasText("Grace Bello"), 15_000)
+            compose.until("field")
+            Shots.shot("chat-notification-opened")
+            compose.waitUntil(5_000) { 4L !in ChatNotifications.shown(ctx) }
+            // The chat on the screen gets none.
+            push("""{"kind":"chat","room":"4","title":"Grace Bello","body":"New message"}""")
+            assertTrue(4L !in ChatNotifications.shown(ctx))
+            // Another chat's (one the list does not hold), read on another device: gone.
+            push("""{"kind":"chat","room":"999","title":"Family","body":"New message from Mum"}""")
+            assertTrue(999L in ChatNotifications.shown(ctx))
+            push("""{"kind":"chat-read","room":"999"}""")
+            assertTrue(999L !in ChatNotifications.shown(ctx))
+            // A call push is no chat push.
+            assertTrue(!ChatNotifications.received(ctx, """{"kind":"call","room":"7","call":"3","state":"end"}"""))
+        } }
+    }
+}

@@ -274,6 +274,10 @@ public final class CoreTalk: TalkService, @unchecked Sendable {
 
     // MARK: Push
 
+    public func registerChatPush(token: String, apnsEnvironment: String) async throws {
+        try await talk.registerChatPush(token: token, apnsEnvironment: apnsEnvironment)
+    }
+
     public func registerPush(token: String, apnsEnvironment: String) async throws {
         try await talk.registerPush(token: token, apnsEnvironment: apnsEnvironment)
     }

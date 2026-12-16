@@ -625,6 +625,17 @@ struct TalkAppModelTests {
         #expect(model.incoming == nil && ended == [40])
     }
 
+    /// The alert token for notifications of new messages is registered as
+    /// it comes, beside the VoIP token.
+    @Test func theChatTokenIsRegistered() async throws {
+        let core = FakeCore()
+        core.kept = account()
+        let talk = samples()
+        let model = app(core, talk)
+        await model.received(chatToken: "cd34", environment: "production")
+        #expect(talk.chatTokens == ["production:cd34"] && talk.pushTokens.isEmpty)
+    }
+
     @Test func aRingStopsOnTheLiveStreamsWordAndByItself() async throws {
         let core = FakeCore()
         core.kept = account()

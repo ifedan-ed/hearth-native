@@ -456,6 +456,11 @@ public final class FakeTalk: TalkService, @unchecked Sendable {
 
     /// The push tokens registered, in order (the tests read them).
     public private(set) var pushTokens: [String] = []
+    /// The alert tokens registered for notifications of new messages.
+    public private(set) var chatTokens: [String] = []
+    public func registerChatPush(token: String, apnsEnvironment: String) async throws {
+        lock.withLock { chatTokens.append("\(apnsEnvironment):\(token)") }
+    }
     public func registerPush(token: String, apnsEnvironment: String) async throws {
         lock.withLock { pushTokens.append("\(apnsEnvironment):\(token)") }
     }

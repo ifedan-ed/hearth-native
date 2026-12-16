@@ -20,6 +20,9 @@ public final class TalkAppModel {
     public private(set) var keyState: KeyState = .ready
     /// The open chat, kept so the live stream reaches it.
     public private(set) var chat: ChatModel?
+    /// A chat asked to open from outside the screens (a notification's
+    /// tap): the screens open it and set this back to nil.
+    public var askedChat: Int64?
     /// A call someone started, until answered or declined.
     public private(set) var incoming: IncomingCall?
     /// The call one is in.
@@ -53,6 +56,8 @@ public final class TalkAppModel {
     /// The device's VoIP token and APNs environment, once the system gave
     /// them: registered with Hearth now and after every sign-in.
     @ObservationIgnored private var pushToken: (token: String, environment: String)?
+    /// The device's alert token for notifications of new messages, the same way.
+    @ObservationIgnored private var chatToken: (token: String, environment: String)?
     /// Told when the session ends (`wiped`: Hearth wiped this device): the
     /// platform deletes what it holds.
     @ObservationIgnored public var onSignedOut: @MainActor (_ wiped: Bool) -> Void = { _ in }
@@ -201,6 +206,13 @@ public final class TalkAppModel {
         await registerPush()
     }
 
+    /// The system handed out an alert token (notifications of new
+    /// messages): kept, and registered with Hearth while signed in.
+    public func received(chatToken token: String, environment: String) async {
+        chatToken = (token, environment)
+        await registerChatPush()
+    }
+
     /// A call push arrived (PushKit): Ring rings (as Talk's own
     /// call_incoming does); Answered and End stop the ringing.
     public func pushed(_ call: PushedCall) {
@@ -241,6 +253,15 @@ public final class TalkAppModel {
         guard let talk, let pushToken else { return }
         do {
             try await talk.registerPush(token: pushToken.token, apnsEnvironment: pushToken.environment)
+        } catch {
+            notice = CoreErrors.message(error)
+        }
+    }
+
+    private func registerChatPush() async {
+        guard let talk, let chatToken else { return }
+        do {
+            try await talk.registerChatPush(token: chatToken.token, apnsEnvironment: chatToken.environment)
         } catch {
             notice = CoreErrors.message(error)
         }
@@ -293,9 +314,10 @@ public final class TalkAppModel {
             keyState = talk.keyState()
             list = ChatListModel(talk: talk)
             if inFront { talk.start() }
-            // A new sign-in: the device's VoIP token (when the system gave
-            // one already) for this session.
+            // A new sign-in: the device's VoIP and alert tokens (when the
+            // system gave them already) for this session.
             if pushToken != nil { Task { await registerPush() } }
+            if chatToken != nil { Task { await registerChatPush() } }
             updateUnread()
             listening?.cancel()
             listening = Task { [weak self] in
