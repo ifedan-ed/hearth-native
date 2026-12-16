@@ -37,6 +37,11 @@ on:
       modes:
         description: The full job's modes, e.g. "light:default dark:xxxl"
         default: ""
+      # The speed budgets in a run narrowed to some tests too.
+      budgets:
+        description: Run the speed budgets in a narrowed run
+        type: boolean
+        default: false
 
 concurrency:
   group: apple-${{ github.ref }}
@@ -150,6 +155,8 @@ jobs:
   # process of its own (provider-probe), beside the other lanes.
   provider:
     needs: core
+    # Not in a run narrowed to some of the full job's tests.
+    if: ${{ !inputs.tests }}
     runs-on: macos-26
     steps:
       - uses: actions/checkout@v4
@@ -171,6 +178,8 @@ jobs:
   # against the stand-in (ci/apple/maestro.sh).
   maestro:
     needs: core
+    # Not in a run narrowed to some of the full job's tests.
+    if: ${{ !inputs.tests }}
     runs-on: macos-26
     steps:
       - uses: actions/checkout@v4
@@ -236,8 +245,8 @@ jobs:
           HN_UI_MODES: ${{ inputs.modes }}
         run: ci/apple/ui-tests.sh ${{ matrix.device }} ui
       - name: Speed budgets
-        # Not in a run narrowed to some tests.
-        if: always() && !inputs.tests
+        # Not in a run narrowed to some tests, unless it asks for them.
+        if: always() && (!inputs.tests || inputs.budgets)
         timeout-minutes: 45
         run: ci/apple/ui-tests.sh ${{ matrix.device }} budgets
       - if: always()
@@ -259,6 +268,8 @@ jobs:
 
   talk:
     needs: quick
+    # Not in a run narrowed to some of the full job's tests.
+    if: ${{ !inputs.tests }}
     runs-on: macos-26
     strategy:
       fail-fast: false
