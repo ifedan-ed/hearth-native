@@ -1,0 +1,526 @@
+package com.danvics.hearth.talk
+
+import android.content.Context
+import android.content.Intent
+import android.os.ParcelFileDescriptor
+import android.telecom.Connection
+import android.util.Log
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
+import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.performTextClearance
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
+import androidx.test.core.app.ActivityScenario
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.uiautomator.By
+import androidx.test.uiautomator.UiDevice
+import androidx.test.uiautomator.Until
+import com.danvics.hearth.signin.ServerChoice
+import com.danvics.hearth.talk.app.TalkActivity
+import com.danvics.hearth.talk.platform.Calls
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/**
+ * Not part of the suite: Hearth Talk's live check on Android (the lane's
+ * `live` step with HN_ONLY=talk-call), against a real Hearth (runner
+ * argument hearthOrigin) with a temporary account read from
+ * /data/local/tmp/hearth-live (user and password; the lane removes it
+ * after) and the plan from /data/local/tmp/hearth-plan
+ * (ci/talk-live/plan.py: the scenarios, their times, the other clients).
+ * The others are the web (Hearth's web/golive/talk-matrix.spec.ts) and the
+ * iPhone app (TalkLiveTests), run beside this on their own machines; they
+ * all meet on the plan's clock.
+ *
+ * This client is "android" in the plan. It signs in, makes the chats the
+ * plan gives it (an Encrypted direct chat, tried again until the other's
+ * Talk is set up), waits for T0, then does its steps of each scenario at
+ * their times. While a call lasts its line is read every half second
+ * (Reconnecting, Call ended) and the debug build's figures come from the
+ * log (LiveKitEngine's HearthCall lines, every two seconds). Each
+ * scenario ends in one "callq" JSON line (files/shots/callq-*.txt and
+ * the log tag Callq): its events with their times, the Reconnecting
+ * episodes, the sound and pictures both ways, the time to join and to
+ * hear the call end; ci/talk-live/report.py joins them with the others'.
+ * A step that fails is recorded and the scenario goes on; the test fails
+ * at the end naming every failed step.
+ */
+@OptIn(ExperimentalTestApi::class)
+@RunWith(AndroidJUnit4::class)
+class LiveTalkMatrix {
+    @get:Rule val compose = createEmptyComposeRule()
+
+    private val instrumentation = InstrumentationRegistry.getInstrumentation()
+    private val device = UiDevice.getInstance(instrumentation)
+    private val ctx: Context get() = instrumentation.targetContext
+    private val me = "android"
+    private lateinit var plan: JSONObject
+    private val failures = ArrayList<String>()
+
+    private fun shell(cmd: String): String {
+        val fd = instrumentation.uiAutomation.executeShellCommand(cmd)
+        return ParcelFileDescriptor.AutoCloseInputStream(fd).use { it.readBytes() }.toString(Charsets.UTF_8)
+    }
+
+    private fun now() = System.currentTimeMillis()
+
+    /** A chat's title here: the other's display name, or the group's. */
+    private fun title(chat: String): String =
+        if (chat == "group") plan.getString("group") else plan.getJSONObject("names").getString(chat)
+
+    private fun tagStarts(prefix: String) = SemanticsMatcher("tag starts $prefix") {
+        it.config.getOrNull(SemanticsProperties.TestTag)?.startsWith(prefix) == true
+    }
+
+    private fun exists(tag: String) = compose.onAllNodes(hasTestTag(tag)).fetchSemanticsNodes().isNotEmpty()
+
+    private fun tags(prefix: String): List<String> = runCatching {
+        compose.onAllNodes(tagStarts(prefix), useUnmergedTree = true).fetchSemanticsNodes()
+            .mapNotNull { it.config.getOrNull(SemanticsProperties.TestTag) }
+    }.getOrDefault(emptyList())
+
+    /** The call's line as drawn (the time, Calling, Reconnecting, Call ended), or null with no call screen. */
+    private fun line(): String? = runCatching {
+        compose.onNodeWithTag("call-time").fetchSemanticsNode().config.getOrNull(SemanticsProperties.Text)?.joinToString("") { it.text }
+    }.getOrNull()
+
+    /** What fills the call screen: "Shared screen", "Camera", or "" (their photo). */
+    private fun shown(): String = runCatching {
+        compose.onNodeWithTag("call-remote", useUnmergedTree = true).fetchSemanticsNode()
+            .config.getOrNull(SemanticsProperties.ContentDescription)?.joinToString("") ?: ""
+    }.getOrDefault("")
+
+    private fun live(l: String?) = l?.matches(Regex("""\d+:\d\d(:\d\d)?""")) == true
+
+    @Test
+    fun matrix() {
+        plan = JSONObject(shell("cat /data/local/tmp/hearth-plan"))
+        val (user, pass) = shell("cat /data/local/tmp/hearth-live").lines()
+        val pkg = ctx.packageName
+        for (p in listOf("RECORD_AUDIO", "CAMERA", "POST_NOTIFICATIONS")) shell("pm grant $pkg android.permission.$p")
+        ctx.getSharedPreferences("server", Context.MODE_PRIVATE).edit().clear().commit()
+        ServerChoice.choose(ctx, Shots.origin)
+        try {
+            ActivityScenario.launch<TalkActivity>(Intent(ctx, TalkActivity::class.java)).use { Shots.guard("matrix") {
+                signIn(user, pass)
+                makeChats()
+                val t0 = plan.getLong("t0") * 1000
+                emit(JSONObject().put("event", "ready").put("t", now()).put("waitS", (t0 - now()) / 1000))
+                val scenarios = plan.getJSONArray("scenarios")
+                for (i in 0 until scenarios.length()) {
+                    val s = scenarios.getJSONObject(i)
+                    val mine = steps(s).filter { it.getString("who") == me }
+                    if (mine.isNotEmpty()) runScenario(s, mine, t0 + s.getLong("at") * 1000)
+                }
+            } }
+        } finally {
+            ctx.getSharedPreferences("server", Context.MODE_PRIVATE).edit().clear().commit()
+            shell("cmd connectivity airplane-mode disable")
+        }
+        assertTrue("failed steps:\n" + failures.joinToString("\n"), failures.isEmpty())
+    }
+
+    private fun steps(s: JSONObject): List<JSONObject> {
+        val a: JSONArray = s.getJSONArray("steps")
+        return (0 until a.length()).map(a::getJSONObject).sortedBy { it.getInt("at") }
+    }
+
+    private fun signIn(user: String, pass: String) {
+        compose.until("login")
+        compose.onNodeWithTag("login").performTextInput(user)
+        compose.onNodeWithTag("password").performTextInput(pass)
+        compose.onNodeWithTag("password").performImeAction()
+        compose.waitUntilAtLeastOneExists(hasTestTag("new-chat-button"), 90_000)
+    }
+
+    /** The direct chats this client makes: New chat, the person, until the
+     *  chat opens (their Talk is set up once their client opened it). */
+    private fun makeChats() {
+        val chats = plan.getJSONArray("chats")
+        for (i in 0 until chats.length()) {
+            val c = chats.getJSONObject(i)
+            if (c.getString("by") != me || c.has("name")) continue
+            val name = title(c.getJSONArray("with").getString(0))
+            val until = now() + 1_500_000
+            while (true) {
+                toList()
+                if (exists("row:$name")) break
+                compose.onNodeWithTag("new-chat-button").performClick()
+                compose.until("people-search")
+                compose.onNodeWithTag("people-search").performTextClearance()
+                compose.onNodeWithTag("people-search").performTextInput(name)
+                val found = runCatching { compose.waitUntilAtLeastOneExists(hasTestTag("person:$name"), 20_000) }.isSuccess
+                if (found) compose.onNodeWithTag("person:$name").performClick()
+                if (found && runCatching { compose.waitUntilAtLeastOneExists(hasTestTag("voice-call"), 20_000) }.isSuccess) break
+                check(now() < until) { "no chat with $name in 25 minutes" }
+                Thread.sleep(15_000)
+            }
+            emit(JSONObject().put("event", "chat").put("with", name).put("t", now()))
+            toList()
+        }
+    }
+
+    /** Back to the chat list. */
+    private fun toList() {
+        repeat(6) {
+            if (exists("new-chat-button")) return
+            device.pressBack()
+            Thread.sleep(500)
+        }
+        compose.waitUntilAtLeastOneExists(hasTestTag("new-chat-button"), 10_000)
+    }
+
+    /** One scenario: its run in a loop of half-second ticks until its end. */
+    private inner class Run(val id: String, val start: Long, val end: Long) {
+        val events = JSONArray()
+        val lines = ArrayList<Pair<Long, String>>()
+        val shownWhile = ArrayList<Pair<Long, String>>()
+        var away = false
+        var chatOpen: String? = null
+        var seen = HashSet<String>()
+        var answerTapped = 0L
+        var joinMs = -1L
+        var endedSeenAt = 0L
+
+        fun event(what: String, extra: JSONObject.() -> Unit = {}) {
+            events.put(JSONObject().put("t", now()).put("what", what).apply(extra))
+        }
+
+        fun fail(step: String, why: String) {
+            event("failed") { put("step", step).put("why", why) }
+            failures += "$id: $step: $why"
+        }
+
+        /** One reading of the call screen, as the person would see it. */
+        fun tick() {
+            if (away) return
+            val l = line()
+            if (l != null) {
+                lines += now() to l
+                if (answerTapped > 0 && joinMs < 0 && live(l)) {
+                    joinMs = now() - answerTapped
+                    event("live")
+                }
+                if (endedSeenAt == 0L && l == "Call ended") endedSeenAt = now()
+                shownWhile += now() to shown()
+            }
+        }
+
+        fun waitTick(ms: Long) {
+            val until = now() + ms
+            while (now() < until) {
+                tick()
+                Thread.sleep(minOf(500L, maxOf(1L, until - now())))
+            }
+        }
+
+        fun openChat(chat: String) {
+            val name = title(chat)
+            if (chatOpen == name && exists("field")) return
+            toList()
+            compose.waitUntilAtLeastOneExists(hasTestTag("row:$name"), 120_000)
+            compose.onNodeWithTag("row:$name").performClick()
+            compose.until("field")
+            chatOpen = name
+            Thread.sleep(1500)
+            seen += tags("picture:") + tags("play:")
+        }
+
+        /** A message's node by its words (inside the bubble's merged node). */
+        fun message(text: String): SemanticsNodeInteraction {
+            compose.waitUntilAtLeastOneExists(hasText(text, substring = true), 90_000)
+            return compose.onAllNodes(hasText(text, substring = true)).let { all ->
+                all[all.fetchSemanticsNodes().size - 1]
+            }
+        }
+
+        fun newTag(prefix: String, timeout: Long): String {
+            val until = now() + timeout
+            while (now() < until) {
+                val fresh = tags(prefix).firstOrNull { it !in seen }
+                if (fresh != null) {
+                    seen += fresh
+                    return fresh
+                }
+                waitTick(500)
+            }
+            error("no new $prefix in ${timeout / 1000} s")
+        }
+
+        fun step(s: JSONObject) {
+            val chat = s.optString("chat")
+            when (val d = s.getString("do")) {
+                "call" -> {
+                    openChat(chat)
+                    compose.onNodeWithTag(if (s.optBoolean("video")) "video-call" else "voice-call").performClick()
+                    event("tapped")
+                    compose.waitUntilAtLeastOneExists(hasTestTag("call"), 30_000)
+                    answerTapped = now()
+                    chatOpen = null
+                }
+                "answer" -> {
+                    val until = minOf(end, now() + 120_000)
+                    while (Calls.connection.value?.state != Connection.STATE_RINGING) {
+                        check(now() < until) { "no ring" }
+                        Thread.sleep(200)
+                    }
+                    event("ringing")
+                    // The call's notification (heads-up, or in the shade): its Answer.
+                    var answer = device.wait(Until.findObject(By.text("Answer")), 8_000)
+                    if (answer == null) {
+                        device.openNotification()
+                        answer = device.wait(Until.findObject(By.text("Answer")), 8_000)
+                    }
+                    checkNotNull(answer) { "the ring's Answer not shown" }.click()
+                    answerTapped = now()
+                    event("answered")
+                    compose.waitUntilAtLeastOneExists(hasTestTag("call"), 30_000)
+                    chatOpen = null
+                }
+                "mute", "unmute" -> compose.onNodeWithTag("call-mic").performClick()
+                "cameraOn", "cameraOff" -> compose.onNodeWithTag("call-camera").performClick()
+                "flip" -> compose.onNodeWithTag("self-view").performClick()
+                "netOff" -> shell("cmd connectivity airplane-mode enable")
+                "netOn" -> shell("cmd connectivity airplane-mode disable")
+                "background" -> {
+                    device.pressHome()
+                    away = true
+                }
+                "foreground" -> {
+                    shell("monkey -p ${ctx.packageName} -c android.intent.category.LAUNCHER 1")
+                    away = false
+                    waitTick(1500)
+                }
+                "hangup" -> compose.onNodeWithTag("call-end").performClick()
+                "endAll" -> compose.onNodeWithTag("call-end-all").performClick()
+                "expectEnded" -> {
+                    val until = now() + 45_000
+                    while (exists("call")) {
+                        check(now() < until) { "the call did not end: ${lines.takeLast(3)}" }
+                        tick()
+                        Thread.sleep(100)
+                    }
+                    event("closed")
+                    check(endedSeenAt > 0) { "closed without Call ended: ${lines.takeLast(3)}" }
+                }
+                "send" -> {
+                    openChat(chat)
+                    s.optString("reply").takeIf { it.isNotEmpty() }?.let { r ->
+                        message(r).performTouchInput { longClick() }
+                        compose.until("action-reply")
+                        compose.onNodeWithTag("action-reply").performClick()
+                        compose.until("reply-bar")
+                    }
+                    compose.onNodeWithTag("field").performTextInput(s.getString("text"))
+                    Shots.send(compose)
+                    event("sent") { put("text", s.getString("text")) }
+                }
+                "edit" -> {
+                    openChat(chat)
+                    message(s.getString("text")).performTouchInput { longClick() }
+                    compose.until("action-edit")
+                    compose.onNodeWithTag("action-edit").performClick()
+                    compose.until("edit-bar")
+                    compose.onNodeWithTag("field").performTextClearance()
+                    compose.onNodeWithTag("field").performTextInput(s.getString("to"))
+                    Shots.send(compose)
+                    event("edited")
+                }
+                "waitText" -> {
+                    openChat(chat)
+                    message(s.getString("text"))
+                    event("arrived") { put("text", s.getString("text")) }
+                    if (s.optBoolean("preview")) {
+                        newTag("linkcard:", 60_000)
+                        event("preview")
+                    }
+                }
+                "sticker", "gif" -> {
+                    openChat(chat)
+                    compose.onNodeWithTag("stickers").performClick()
+                    compose.until("picker")
+                    val tab = if (d == "gif") "Gifs" else "Stickers"
+                    if (exists("picker-tab:$tab")) compose.onNodeWithTag("picker-tab:$tab").performClick()
+                    val item = if (d == "gif") "picker-gif:" else "picker-sticker:"
+                    compose.waitUntilAtLeastOneExists(tagStarts(item), 30_000)
+                    compose.onAllNodes(tagStarts(item))[0].performClick()
+                    event("sent")
+                    Thread.sleep(1000)
+                    seen += tags("picture:")
+                }
+                "waitPicture" -> {
+                    openChat(chat)
+                    newTag("picture:", 90_000)
+                    event("arrived")
+                }
+                "voice" -> {
+                    openChat(chat)
+                    compose.onNodeWithTag("mic").performTouchInput {
+                        down(center)
+                        advanceEventTime(600)
+                        moveBy(Offset(0f, -300f), 400)
+                        advanceEventTime(400)
+                        up()
+                    }
+                    compose.until("locked")
+                    Thread.sleep(3_000)
+                    compose.onNodeWithTag("send-voice").performClick()
+                    event("sent")
+                    Thread.sleep(1000)
+                    seen += tags("play:")
+                }
+                "waitVoice" -> {
+                    openChat(chat)
+                    newTag("play:", 90_000)
+                    event("arrived")
+                }
+                "transcribe" -> {
+                    openChat(chat)
+                    val key = tags("transcribe:").lastOrNull()?.removePrefix("transcribe:") ?: error("no Transcribe on a voice note")
+                    compose.onNodeWithTag("transcribe:$key", useUnmergedTree = true).performClick()
+                    val until = now() + 60_000
+                    var words: String? = null
+                    while (words == null) {
+                        check(now() < until) { "no words for $key in 60 s" }
+                        words = runCatching {
+                            compose.onNodeWithTag("transcript:$key", useUnmergedTree = true).fetchSemanticsNode()
+                                .config.getOrNull(SemanticsProperties.Text)?.joinToString("") { it.text }
+                        }.getOrNull()?.takeIf { it.isNotBlank() }
+                        Thread.sleep(500)
+                    }
+                    event("transcript") { put("words", words) }
+                }
+                "waitRead" -> {
+                    openChat(chat)
+                    message(s.getString("text"))
+                    val until = now() + 90_000
+                    while (true) {
+                        val metas = compose.onAllNodes(tagStarts("meta:"), useUnmergedTree = true).fetchSemanticsNodes()
+                            .mapNotNull { it.config.getOrNull(SemanticsProperties.StateDescription) }
+                        if (metas.lastOrNull() == "Read") break
+                        check(now() < until) { "own newest message not Read: ${metas.takeLast(3)}" }
+                        Thread.sleep(500)
+                    }
+                    event("read")
+                }
+                "waitNotification" -> {
+                    device.openNotification()
+                    val got = device.wait(Until.hasObject(By.textContains(s.getString("text"))), 60_000)
+                    Shots.shot("$id-notification")
+                    device.pressBack()
+                    check(got == true) { "no notification with \"${s.getString("text")}\"" }
+                    event("notified")
+                }
+                else -> error("unknown step $d")
+            }
+        }
+
+        fun summary(): JSONObject {
+            // Reconnecting: each time the line turns to it, and for how long.
+            var times = 0
+            var secs = 0L
+            var was: Long? = null
+            for ((t, l) in lines) {
+                val on = "Reconnecting" in l
+                if (on && was == null) {
+                    times++
+                    was = t
+                }
+                if (!on && was != null) {
+                    secs += t - was
+                    was = null
+                }
+            }
+            val figs = figures()
+            return JSONObject().put("actor", me).put("scenario", id).put("events", events)
+                .put("joinMs", joinMs).put("endedSeenAt", endedSeenAt)
+                .put("reconnecting", JSONObject().put("times", times).put("ms", secs))
+                .put("lines", JSONArray(lines.map { it.second }.distinct().take(30)))
+                .put("shown", JSONArray(shownWhile.map { it.second }.distinct()))
+                .put("figures", figs)
+        }
+
+        /** The debug build's HearthCall lines of this scenario as rates. */
+        fun figures(): JSONObject {
+            val rx = Regex("""fig ain=(\d+) aout=(\d+) vin=(\d+) vout=(\d+) w=(\d+) h=(\d+) fps=([\d.]+) src=(\S+) path=(\S+)""")
+            val rows = shell("logcat -d -s HearthCall:D").lines().mapNotNull { rx.find(it)?.groupValues }
+            val out = JSONObject().put("samples", rows.size)
+            if (rows.size < 2) return out
+            // A line every two seconds: the rate over the whole call, and
+            // the slowest ten-second stretch (a stall shows there).
+            fun kbps(i: Int): Long {
+                val v = rows.map { it[i].toLong() }
+                return (v.last() - v.first()) * 8 / maxOf(1, (rows.size - 1) * 2) / 1000
+            }
+            fun minStretch(i: Int): Long {
+                val v = rows.map { it[i].toLong() }
+                return (5 until v.size).minOfOrNull { (v[it] - v[it - 5]) * 8 / 10 / 1000 } ?: -1
+            }
+            out.put("audioInKbps", kbps(1)).put("audioOutKbps", kbps(2)).put("videoInKbps", kbps(3)).put("videoOutKbps", kbps(4))
+                .put("audioInMinKbps10s", minStretch(1)).put("audioOutMinKbps10s", minStretch(2))
+                .put("videoSizes", JSONArray(rows.map { "${it[5]}x${it[6]}" }.distinct().take(8)))
+                .put("fps", JSONArray(rows.map { it[7] }.distinct().take(8)))
+                .put("sources", JSONArray(rows.map { it[8] }.distinct()))
+                .put("paths", JSONArray(rows.map { it[9] }.distinct()))
+            return out
+        }
+    }
+
+    private fun runScenario(s: JSONObject, mine: List<JSONObject>, start: Long) {
+        val id = s.getString("id")
+        val end = start + s.getLong("len") * 1000
+        if (now() > end) {
+            failures += "$id: started after its end"
+            return
+        }
+        while (now() < start - 200) Thread.sleep(minOf(1000L, start - now()))
+        shell("logcat -c")
+        val run = Run(id, start, end)
+        run.event("start")
+        for (step in mine) {
+            val at = start + step.getLong("at") * 1000
+            while (now() < at) run.waitTick(minOf(500L, at - now()))
+            val name = step.getString("do")
+            run.event(name)
+            try {
+                run.step(step)
+            } catch (e: Throwable) {
+                runCatching { Shots.shot("fail-$id-$name") }
+                run.fail(name, e.message ?: e.toString())
+            }
+        }
+        // The scenario's time out, still reading the call.
+        while (now() < end && exists("call")) run.waitTick(500)
+        if (exists("call")) {
+            run.fail("end", "still in the call at the scenario's end")
+            runCatching { compose.onNodeWithTag("call-end").performClick() }
+            Thread.sleep(3000)
+        }
+        if (run.away) shell("monkey -p ${ctx.packageName} -c android.intent.category.LAUNCHER 1")
+        shell("cmd connectivity airplane-mode disable")
+        emit(run.summary())
+        runCatching { toList() }
+    }
+
+    private fun emit(o: JSONObject) {
+        val line = "callq " + o.toString()
+        Log.i("Callq", line)
+        Shots.note("callq", line)
+    }
+}

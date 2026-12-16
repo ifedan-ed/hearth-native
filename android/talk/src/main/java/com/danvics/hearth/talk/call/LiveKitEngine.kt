@@ -6,6 +6,9 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.viewinterop.AndroidView
 import com.danvics.hearth.talk.BuildConfig
 import com.danvics.hearth.talk.model.CallJoin
@@ -82,6 +85,8 @@ class LiveKitEngine(context: Context) : CallEngine, CallVideo {
         LiveKitOverrides(audioOptions = AudioOptions(audioHandler = NoAudioHandler())),
     )
     private val remote = MutableStateFlow<VideoTrack?>(null)
+    /** The full-screen picture is a shared screen (its description says so). */
+    private val remoteIsScreen = MutableStateFlow(false)
     private val local = MutableStateFlow<LocalVideoTrack?>(null)
     private val hasRemote = MutableStateFlow(false)
     override val remoteVideo: StateFlow<Boolean> = hasRemote.asStateFlow()
@@ -167,11 +172,16 @@ class LiveKitEngine(context: Context) : CallEngine, CallVideo {
         room.localParticipant.publishData(data, topic = topic)
     }
 
-    /** Everyone else and their cameras; the first camera coming is the
-     *  one a call of two shows full screen. */
+    /** Everyone else and their pictures; the first coming is the one a
+     *  call of two shows full screen. A person sharing their screen (the
+     *  web's Share screen) shows the screen in place of their camera: the
+     *  camera alone was taken before, so a screen shared from the web
+     *  never showed on the phone. */
     private fun findRemote() {
         val camera = { p: io.livekit.android.room.participant.Participant ->
-            p.videoTrackPublications.firstOrNull { (pub, _) -> pub.source == Track.Source.CAMERA && !pub.muted }?.second as? VideoTrack
+            fun from(source: Track.Source) =
+                p.videoTrackPublications.firstOrNull { (pub, _) -> pub.source == source && !pub.muted }?.second as? VideoTrack
+            from(Track.Source.SCREEN_SHARE) ?: from(Track.Source.CAMERA)
         }
         val list = room.remoteParticipants.values.toList()
         cameras.value = list.mapNotNull { p -> camera(p)?.let { (p.identity?.value ?: "") to it } }.toMap()
@@ -181,6 +191,7 @@ class LiveKitEngine(context: Context) : CallEngine, CallVideo {
         }
         val track = list.firstNotNullOfOrNull(camera)
         remote.value = track
+        remoteIsScreen.value = track != null && list.any { p -> p.videoTrackPublications.any { (pub, t) -> t === track && pub.source == Track.Source.SCREEN_SHARE } }
         hasRemote.value = track != null
     }
 
@@ -203,16 +214,34 @@ class LiveKitEngine(context: Context) : CallEngine, CallVideo {
         fun bytes(s: livekit.org.webrtc.RTCStats) = (s.members["bytesReceived"] as? Number)?.toLong() ?: 0L
         val subscriber = report(room::getSubscriberRTCStats)
         val publisher = report(room::getPublisherRTCStats)
-        if (BuildConfig.DEBUG && samples++ % 20 == 0) {
-            // Debug builds only: the others' sound received so far and what
-            // this phone sent, every ten seconds, for the live call check
-            // (LiveTalkCall reads them from the log).
-            val heard = subscriber.filter { it.type == "inbound-rtp" && it.members["kind"] == "audio" }.sumOf(::bytes)
-            val sent = publisher.filter { it.type == "outbound-rtp" && it.members["kind"] == "audio" }
-                .sumOf { (it.members["bytesSent"] as? Number)?.toLong() ?: 0L }
-            android.util.Log.d("HearthCall", "audio in=$heard out=$sent")
-        }
+        if (BuildConfig.DEBUG && samples++ % 4 == 0) figures(subscriber, publisher)
         return (subscriber + publisher).sumOf { s -> if (s.type == "transport" || s.type == "inbound-rtp") bytes(s) else 0L }
+    }
+
+    /**
+     * Debug builds only: what the call carried so far, every two seconds
+     * (one line of the log tag HearthCall), for the live check
+     * (LiveTalkMatrix reads it): the others' sound and pictures received
+     * and this phone's sent, in bytes; the picture's size and frames a
+     * second as decoded; the remote sources subscribed; and how the media
+     * travels (the selected candidate: host, srflx or relay).
+     */
+    private fun figures(subscriber: Collection<livekit.org.webrtc.RTCStats>, publisher: Collection<livekit.org.webrtc.RTCStats>) {
+        fun num(s: livekit.org.webrtc.RTCStats, k: String) = (s.members[k] as? Number)?.toLong() ?: 0L
+        fun sum(from: Collection<livekit.org.webrtc.RTCStats>, type: String, kind: String, k: String) =
+            from.filter { it.type == type && it.members["kind"] == kind }.sumOf { num(it, k) }
+        val video = subscriber.filter { it.type == "inbound-rtp" && it.members["kind"] == "video" }.maxByOrNull { num(it, "frameWidth") }
+        val pair = subscriber.firstOrNull { it.type == "candidate-pair" && it.members["nominated"] == true && it.members["state"] == "succeeded" }
+        val local = pair?.let { p -> subscriber.firstOrNull { it.id == p.members["localCandidateId"] } }
+        val sources = room.remoteParticipants.values.flatMap { p -> p.trackPublications.values.filter { it.subscribed }.map { it.source.name.lowercase() } }
+        android.util.Log.d(
+            "HearthCall",
+            "fig ain=${sum(subscriber, "inbound-rtp", "audio", "bytesReceived")} aout=${sum(publisher, "outbound-rtp", "audio", "bytesSent")}" +
+                " vin=${sum(subscriber, "inbound-rtp", "video", "bytesReceived")} vout=${sum(publisher, "outbound-rtp", "video", "bytesSent")}" +
+                " w=${video?.let { num(it, "frameWidth") } ?: 0} h=${video?.let { num(it, "frameHeight") } ?: 0}" +
+                " fps=${(video?.members?.get("framesPerSecond") as? Number)?.toDouble() ?: 0.0}" +
+                " src=${sources.sorted().joinToString(",").ifEmpty { "-" }} path=${local?.members?.get("candidateType") ?: "-"}/${local?.members?.get("protocol") ?: "-"}",
+        )
     }
 
     /**
@@ -239,7 +268,7 @@ class LiveKitEngine(context: Context) : CallEngine, CallVideo {
         for (pub in me.trackPublications.values) pub.track?.let { t -> runCatching { e.removePublishedTrack(t, pub, me, room) } }
     }
 
-    /** The samples taken, for the debug builds' audio line. */
+    /** The samples taken, for the debug builds' figures. */
     private var samples = 0
 
     private suspend fun setCameraNow(on: Boolean) {
@@ -288,7 +317,11 @@ class LiveKitEngine(context: Context) : CallEngine, CallVideo {
     @Composable
     override fun Remote(modifier: Modifier) {
         val track by remote.collectAsState()
-        track?.let { Renderer(it, modifier) }
+        val screen by remoteIsScreen.collectAsState()
+        val said = androidx.compose.ui.res.stringResource(if (screen) com.danvics.hearth.talk.R.string.shared_screen else com.danvics.hearth.talk.R.string.camera)
+        track?.let {
+            Renderer(it, modifier.testTag("call-remote").semantics { contentDescription = said })
+        }
     }
 
     @Composable

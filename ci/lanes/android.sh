@@ -377,6 +377,11 @@ boot() {
   # call's audio is captured and sent; otherwise none at all.
   local audio=(-no-audio)
   [ -n "${HN_EMU_AUDIO:-}" ] && { audio=(); export QEMU_AUDIO_DRV=none; }
+  # HN_EMU_CAMERA=1 (the live call check): both cameras emulated (a moving
+  # test picture drawn by the emulator, no host camera), so a video call
+  # sends a real picture.
+  local camera=()
+  [ -n "${HN_EMU_CAMERA:-}" ] && camera=(-camera-back emulated -camera-front emulated)
   # HN_EMU_DNS (optional, comma-separated addresses): the device's DNS
   # servers instead of the host's. A host whose resolver is a local stub
   # (127.0.0.53) can leave the device's lookups refused: its network is
@@ -384,7 +389,7 @@ boot() {
   # which wait for a validated network, never run.
   local dns=()
   [ -n "${HN_EMU_DNS:-}" ] && dns=(-dns-server "$HN_EMU_DNS")
-  emulator -avd "$name" -no-window "${audio[@]}" "${dns[@]}" -no-boot-anim -no-snapshot -gpu "${HN_GPU:-swiftshader_indirect}" \
+  emulator -avd "$name" -no-window "${audio[@]}" "${camera[@]}" "${dns[@]}" -no-boot-anim -no-snapshot -gpu "${HN_GPU:-swiftshader_indirect}" \
     -accel on -cores 4 > "$out/emulator-$name.log" 2>&1 &
   emu_pid=$!
   timeout 120 adb wait-for-device
@@ -527,8 +532,8 @@ talk_tests() {
   for m in light dark large; do
     mode $m
     instrument "handoff-$name-$m" -e class com.danvics.hearth.HandoffSide#signIn
-    # LiveTalkPresence and LiveTalkCall run against live Hearth only (live, HN_ONLY=talk-presence, talk-call).
-    use_runner=$talk_runner instrument "talk-$name-$m" -e notClass com.danvics.hearth.talk.LiveTalkPresence,com.danvics.hearth.talk.LiveTalkCall
+    # LiveTalkPresence and LiveTalkMatrix run against live Hearth only (live, HN_ONLY=talk-presence, talk-call).
+    use_runner=$talk_runner instrument "talk-$name-$m" -e notClass com.danvics.hearth.talk.LiveTalkPresence,com.danvics.hearth.talk.LiveTalkMatrix
   done
   mode light
   talk_scroll "$name"
@@ -1809,27 +1814,35 @@ live_talk_presence() {
   if [ ${#failed[@]} -gt 0 ]; then echo "failed: ${failed[*]}" >&2; return 1; fi
 }
 
-# live, HN_ONLY=talk-call: a Talk call between the app and a browser
-# against live Hearth (LiveTalkCall): the app signed in as one temporary
-# account (HN_LIVE_USER, "Callq Ada"), the browser as the other, run beside
-# it by Hearth's scripts/golive-dell.sh with web/golive/app-call.spec.ts.
-# HN_CALL_SECONDS: the long call's length (default 300). The test's audio
-# figures and lines land in shots/live-call-*.txt.
+# live, HN_ONLY=talk-call: Hearth Talk's live check (LiveTalkMatrix) on a
+# phone against live Hearth: calls and messages with the web and the
+# iPhone app on the plan's clock (ci/talk-live/plan.py; HN_TALK_PLAN, the
+# plan's JSON). The app signs in as HN_LIVE_USER ("Callq Ada"); the web
+# runs beside it from Hearth's scripts/golive-dell.sh with
+# web/golive/talk-matrix.spec.ts, the iPhone on GitHub
+# (ci/apple/talk-live.sh). The emulator keeps its sound devices (silence)
+# and has emulated cameras (a moving picture) for the video calls; HN_PUSH
+# (Firebase's google-services.json in the checkout) gives the build push,
+# for the notification of a message while the app is in the background.
+# Each scenario's figures land in shots/callq-*.txt (ci/talk-live/report.py).
 live_talk_call() {
+  : "${HN_TALK_PLAN:?the plan, from ci/talk-live/plan.py}"
   build
   rm -rf "$shots"
   adb start-server >/dev/null
   local secret=$root/.work/hearth-live
-  HN_EMU_AUDIO=1 boot phone pixel_7
+  HN_EMU_AUDIO=1 HN_EMU_CAMERA=1 boot phone pixel_7
   adb install -r -t "$talk_apks/debug/talk-debug.apk" >/dev/null
   adb install -r -t "$talk_apks/androidTest/debug/talk-debug-androidTest.apk" >/dev/null
   ( umask 077; printf '%s\n%s\n' "$HN_LIVE_USER" "$HN_LIVE_PASSWORD" > "$secret" )
   adb push "$secret" /data/local/tmp/hearth-live >/dev/null
   rm -f "$secret"
+  printf '%s' "$HN_TALK_PLAN" > "$root/.work/hearth-plan"
+  adb push "$root/.work/hearth-plan" /data/local/tmp/hearth-plan >/dev/null
   mode light
-  origin=$HN_LIVE_ORIGIN use_runner=$talk_runner instrument live-talk-call -e class com.danvics.hearth.talk.LiveTalkCall \
-    -e callSeconds "${HN_CALL_SECONDS:-300}"
+  origin=$HN_LIVE_ORIGIN use_runner=$talk_runner instrument live-talk-call -e class com.danvics.hearth.talk.LiveTalkMatrix
   adb shell rm -f /data/local/tmp/hearth-live
+  adb logcat -d -v time -s HearthCall:D Callq:I > "$out/live-talk-call-figures.txt" 2>/dev/null || true
   pull_shots
   halt
   if [ ${#failed[@]} -gt 0 ]; then echo "failed: ${failed[*]}" >&2; return 1; fi

@@ -52,6 +52,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
@@ -580,7 +582,17 @@ private fun Meta(m: Message, time: String, c: TalkColours, onMedia: Boolean = fa
         m.own -> c.ownMeta
         else -> c.otherMeta
     }
-    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.testTag("meta:${m.key}")) {
+    // The ticks drawn say nothing to a screen reader: the row says Sent or
+    // Read itself (and the live check reads it).
+    val status = when (m.status) {
+        Status.Read -> stringResource(R.string.status_read)
+        Status.Sent -> stringResource(R.string.status_sent)
+        else -> null
+    }
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.testTag("meta:${m.key}").semantics { if (m.own && status != null) stateDescription = status },
+    ) {
         if (m.edited) Text("✎ ", fontSize = 11.5.sp, color = colour)
         Text(time, fontSize = 11.5.sp, color = colour, letterSpacing = 0.sp)
         if (m.own) {
