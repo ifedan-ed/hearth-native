@@ -110,6 +110,12 @@ env TEST_RUNNER_HN_TALK_PLAN="$HN_TALK_PLAN" TEST_RUNNER_HN_LIVE_ORIGIN="$HN_LIV
 rc=$?
 grep -E "^callq |Test Case .*(passed|failed)|error:" "$out/logs/live.log" | sed 's/^/  /'
 grep -c " fig " "$out/logs/app-log.txt" | sed 's/^/  figure lines: /'
-for f in "$HOME"/Library/Logs/DiagnosticReports/HearthTalk*.ips; do [ -f "$f" ] && mv "$f" "$out/shots/"; done
+# Whatever ended the app: crash reports of the run (any name; the host's
+# and the simulator's own folder), and the app's log as the simulator kept
+# it (the stream above has missed it before).
+find "$HOME/Library/Logs/DiagnosticReports" "$HOME/Library/Developer/CoreSimulator/Devices/$udid/data/Library/Logs" \
+  -newer "$out/logs/net-steps.txt" -type f \( -name '*.ips' -o -name '*.crash' \) -exec cp {} "$out/shots/" \; 2>/dev/null
+xcrun simctl spawn "$udid" log show --last 40m --style compact \
+  --predicate 'process == "HearthTalk" OR subsystem == "com.danvics.hearth.talk"' > "$out/logs/app-log-show.txt" 2>&1 || true
 xcrun simctl io "$udid" screenshot "$out/shots/talkq-end.png" >/dev/null 2>&1
 exit $rc
