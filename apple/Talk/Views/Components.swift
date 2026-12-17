@@ -150,6 +150,20 @@ struct Ticks: View {
     var height: CGFloat = 11
 
     var body: some View {
+        // What the drawing means, for VoiceOver (a drawn tick says nothing).
+        mark.accessibilityElement().accessibilityLabel(said)
+    }
+
+    private var said: String {
+        switch status {
+        case .sending: "Sending"
+        case .failed: "Not sent"
+        case .sent: "Sent"
+        case .read: "Read"
+        }
+    }
+
+    @ViewBuilder private var mark: some View {
         switch status {
         case .sending:
             HearthIcon(name: "ic_clock", size: height + 2).foregroundStyle(colour)

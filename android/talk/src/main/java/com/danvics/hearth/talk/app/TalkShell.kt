@@ -158,6 +158,26 @@ private fun Shell(parts: TalkParts, server: String, locked: Boolean, onSignOut: 
             }
         }
     }
+    // A message notification's tap: its chat opens.
+    LaunchedEffect(Unit) {
+        com.danvics.hearth.talk.platform.ChatNotifications.opened.collect { id ->
+            if (id != null) {
+                open = id
+                place = Place.Chats
+                newChat = false
+                com.danvics.hearth.talk.platform.ChatNotifications.opened.value = null
+            }
+        }
+    }
+    // A chat read (here, or on another device while the app is open) loses
+    // its notification: the push of its reading reaches a closed app.
+    val listed by list.ui.collectAsState()
+    LaunchedEffect(listed) {
+        val shown = com.danvics.hearth.talk.platform.ChatNotifications.shown(context)
+        for (r in listed.pinned + listed.rows) {
+            if (r.room.unread == 0 && r.room.id in shown) com.danvics.hearth.talk.platform.ChatNotifications.clear(context, r.room.id)
+        }
+    }
     val request by Calls.requests.collectAsState()
     LaunchedEffect(request) {
         when (val r = request) {
@@ -205,6 +225,15 @@ private fun Shell(parts: TalkParts, server: String, locked: Boolean, onSignOut: 
                     it.recognizer = parts.recognizer
                     it.transcribesByItself = settings.transcribe
                     it.makesPreviews = settings.linkPreviews
+                }
+            }
+            // On the screen while the app is in front: no notification for
+            // it, and the one it had goes.
+            androidx.lifecycle.compose.LifecycleResumeEffect(id) {
+                com.danvics.hearth.talk.platform.ChatNotifications.onScreen = id
+                com.danvics.hearth.talk.platform.ChatNotifications.clear(context, id)
+                onPauseOrDispose {
+                    if (com.danvics.hearth.talk.platform.ChatNotifications.onScreen == id) com.danvics.hearth.talk.platform.ChatNotifications.onScreen = null
                 }
             }
             BackHandler(enabled = showBack) { open = null }

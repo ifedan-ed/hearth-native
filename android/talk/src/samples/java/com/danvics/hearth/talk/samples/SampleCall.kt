@@ -48,6 +48,7 @@ class SampleCall(
     private var video = false
     private var bytes = 0L
     override var onLost: () -> Unit = {}
+    override var onCameraFailed: () -> Unit = {}
     private var answering: kotlinx.coroutines.Job? = null
 
     override suspend fun connect(join: CallJoin, video: Boolean) {

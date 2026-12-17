@@ -24,7 +24,9 @@ Self-hosters: full documentation at https://docs.hearthsuite.cloud
   with Markdown, threads, pins, stickers, GIFs and link previews; voice
   messages that lock while recording, play in a row and can be
   transcribed on the device, each under its own message; calls shown as the phone's own calls, group
-  calls, breakout rooms and the call's whiteboard; meetings by their link.
+  calls, breakout rooms and the call's whiteboard; meetings by their link;
+  a notification per chat for new messages (who wrote and where, never the
+  words), cleared once the chat is read on any device.
 - Live: while an app is in front it holds one event connection per
   signed-in account. The folder on screen, the notes lists, the bell,
   tasks, the Copilot and an open note read again when Hearth says they

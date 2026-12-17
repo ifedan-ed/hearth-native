@@ -937,7 +937,12 @@ impl State {
                 } else {
                     body["environment"].is_null()
                 };
-                if !matches!(kind, "alert" | "voip") || !(ios || body["platform"] == "android") || !env_ok {
+                // A chat token (Talk's notifications of messages) is an iPhone's alone.
+                if !matches!(kind, "alert" | "voip" | "chat")
+                    || (kind == "chat" && !ios)
+                    || !(ios || body["platform"] == "android")
+                    || !env_ok
+                {
                     return problem(400, "bad_device", "Unknown platform, environment, kind or token");
                 }
                 self.talk.register_push(kind, body["token"].as_str().unwrap_or(""));

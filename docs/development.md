@@ -200,3 +200,48 @@ its end) and `walk/failed/` (the screen when a flow failed).
 What the walk cannot do: a call answered by the other account (it has no
 device), sounds, the camera, push notifications, and anything that needs
 a real phone's hardware.
+
+## Talk's live check
+
+Calls and messages between real clients on a real Hearth: Hearth Talk on
+an Android emulator (`LiveTalkMatrix`, the Android lane's `live` step
+with `HN_ONLY=talk-call`), Hearth Talk on an iPhone simulator
+(`TalkLiveTests`, `ci/apple/talk-live.sh`, the apple workflow run by hand
+with `talk_plan`) and the web in Chromium (Hearth's
+`web/golive/talk-matrix.spec.ts`, run from the test machine by its
+`scripts/golive-dell.sh`). They run on different machines, so they meet
+on a clock: `ci/talk-live/plan.py MODE T0` writes the plan every client
+reads (the scenarios, each step's time after T0, who does it), with
+temporary accounts whose display names are Callq Ada (Android), Callq Cy
+(iPhone), Callq Ben and Callq Dee (the web's two pages).
+
+The scenarios, for each app with the web and for the two apps together:
+a voice call with a mute and the web's camera turned on; a call the app
+answers, with its network gone for 15 s and the app in the background
+for 20 s; a video call with the other camera and the web's shared
+screen; hang-up from each side; a group video call of three ended for
+everyone; and messages both ways (text, a reply, an edit, a link and its
+preview, a GIF, a sticker, voice notes, a transcript, read ticks, a
+notification while in the background).
+
+    t0=$(( $(date +%s) + 3000 ))
+    ci/talk-live/plan.py all $t0 > plan.json
+    # Android: HN_LIVE_ORIGIN, HN_LIVE_USER, HN_LIVE_PASSWORD, HN_ONLY=talk-call,
+    #   HN_TALK_PLAN="$(cat plan.json)", HN_PUSH (google-services.json), then
+    testrun native <checkout> android live
+    # iPhone: repository secrets HN_LIVE_ORIGIN, HN_TALKQ_USER, HN_TALKQ_PASSWORD
+    #   set for the run and deleted after, then
+    gh workflow run apple.yml -R ifedan-ed/hearth-native --ref <branch> -f talk_plan="$(cat plan.json)"
+    # Web (Hearth's checkout): GOLIVE_B, GOLIVE_D, GOLIVE_PASSWORD, TALKQ_PLAN in a file, then
+    scripts/golive-dell.sh https://<hearth> <file> talk-matrix.spec.ts --project desktop
+
+Every client prints one `callq {...}` JSON line per scenario: its steps
+with their times, the call's line as it changed, Reconnecting (times and
+seconds), the time to join, when it saw Call ended, and the media both
+ways (the apps' debug and test builds log their figures every two
+seconds: Android's log tag HearthCall, the iPhone's subsystem
+com.danvics.hearth.talk, category figures). `ci/talk-live/report.py
+plan.json <files>` joins them: the ring's way from one to the other, each
+hang-up to Call ended at the other end, the network's return. The
+simulator has no camera and gets no APNs pushes: the iPhone sends no
+picture and its notification step is skipped.

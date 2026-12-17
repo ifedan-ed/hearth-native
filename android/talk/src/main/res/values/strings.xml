@@ -31,6 +31,8 @@
     <string name="mute">Mute</string>
     <string name="unmute">Unmute</string>
     <string name="mark_read">Read</string>
+    <string name="status_read">Read</string>
+    <string name="status_sent">Sent</string>
     <string name="muted">Muted</string>
     <string name="no_chats">No chats</string>
     <string name="no_results">No results</string>
@@ -143,6 +145,7 @@
     <string name="microphone">Microphone</string>
     <string name="speaker">Speaker</string>
     <string name="camera_on">Camera</string>
+    <string name="shared_screen">Shared screen</string>
     <string name="flip_camera">Flip camera</string>
     <string name="connecting">Connecting…</string>
     <string name="calling">Calling…</string>

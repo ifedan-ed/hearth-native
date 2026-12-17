@@ -13,6 +13,8 @@ import TalkKit
 
 @main
 struct TalkApp: App {
+    /// UIKit's side: the alert token and the notifications of new messages.
+    @UIApplicationDelegateAdaptor(ChatPushes.self) private var pushes
     @State private var startup = TalkStartup.start()
     /// Hearth's handoff code, kept across a start over the server it came
     /// with, then exchanged for Talk's session.

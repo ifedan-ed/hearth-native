@@ -100,7 +100,10 @@ fun CallScreen(model: CallModel, video: CallVideo, pictureKey: String?, picture:
                 val words = 84.dp + (if (ui.breakoutRoom > 0) 24.dp else 0.dp) + (if (ui.said != null) 64.dp else 0.dp)
                 Grid(ui.people, video, top = if (ui.camera) maxOf(196.dp, words) else words)
             }
-        } else if (remote && ui.video) {
+        } else if (remote) {
+            // The other's picture whenever it comes: a voice call where they
+            // turn their camera on or share their screen shows it (it was
+            // shown in video calls alone, so the phone kept their photo).
             video.Remote(Modifier.fillMaxSize())
         } else {
             Avatar(ui.name, 160.dp, pictureKey, picture, Modifier.align(Alignment.Center))

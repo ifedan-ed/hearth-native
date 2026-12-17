@@ -109,7 +109,11 @@ struct ChatView: View {
             }
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { toolbar }
-            .task { await chat.opened() }
+            .task {
+                // Its notifications go once it is on the screen.
+                await ChatPushes.clear(room: chat.roomId)
+                await chat.opened()
+            }
             .onDisappear {
                 voicePlayer.pause()
                 app.closed(chat: chat.roomId)

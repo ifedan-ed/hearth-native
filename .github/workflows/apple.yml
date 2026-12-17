@@ -13,6 +13,11 @@
 #          text size; the screenshots as an artifact (apple-shots-talk-*)
 #   live   (run by hand) the sign-in and Files list against a real Hearth,
 #          from repository secrets set for the run and deleted after
+#   talk-live (run by hand with talk_plan; nothing else but the core runs)
+#          Hearth Talk's live check on an iPhone simulator beside the web
+#          and the Android app on the plan's clock (ci/talk-live/plan.py,
+#          ci/apple/talk-live.sh), its temporary account from repository
+#          secrets set for the run and deleted after
 name: apple
 
 on:
@@ -42,9 +47,16 @@ on:
         description: Run the speed budgets in a narrowed run
         type: boolean
         default: false
+      # Hearth Talk's live check alone (the plan's JSON; it holds no
+      # address or account, only display names and times).
+      talk_plan:
+        description: Run only Talk's live check, with this plan (ci/talk-live/plan.py)
+        default: ""
 
 concurrency:
-  group: apple-${{ github.ref }}
+  # Talk's live check runs beside the branch's own run, never cancelling it
+  # (github.event.inputs: the inputs context is not read at this level).
+  group: apple-${{ github.ref }}${{ github.event.inputs.talk_plan && '-talk-live' || '' }}
   cancel-in-progress: true
 
 env:
@@ -54,6 +66,7 @@ env:
 
 jobs:
   linux:
+    if: ${{ !inputs.talk_plan }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -104,6 +117,7 @@ jobs:
 
   quick:
     needs: core
+    if: ${{ !inputs.talk_plan }}
     runs-on: macos-26
     steps:
       - uses: actions/checkout@v4
@@ -156,7 +170,7 @@ jobs:
   provider:
     needs: core
     # Not in a run narrowed to some of the full job's tests.
-    if: ${{ !inputs.tests }}
+    if: ${{ !inputs.tests && !inputs.talk_plan }}
     runs-on: macos-26
     steps:
       - uses: actions/checkout@v4
@@ -179,7 +193,7 @@ jobs:
   maestro:
     needs: core
     # Not in a run narrowed to some of the full job's tests.
-    if: ${{ !inputs.tests }}
+    if: ${{ !inputs.tests && !inputs.talk_plan }}
     runs-on: macos-26
     steps:
       - uses: actions/checkout@v4
@@ -372,4 +386,40 @@ jobs:
         with:
           name: apple-live-${{ matrix.device }}
           path: .work/apple-ui/shots
+          retention-days: 1
+
+  talk-live:
+    if: github.event_name == 'workflow_dispatch' && inputs.talk_plan
+    needs: core
+    runs-on: macos-26
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/readium
+      - uses: actions/download-artifact@v4
+        with:
+          name: apple-core
+          path: .work/apple-core
+      - name: Set up
+        run: |
+          sudo xcode-select -s "$XCODE"
+          ci/apple/use-core.sh
+          brew install xcodegen
+          (cd apple && xcodegen generate)
+      - name: Talk with the web and Android, live
+        env:
+          HN_TALK_PLAN: ${{ inputs.talk_plan }}
+          HN_LIVE_ORIGIN: ${{ secrets.HN_LIVE_ORIGIN }}
+          HN_LIVE_USER: ${{ secrets.HN_TALKQ_USER }}
+          HN_LIVE_PASSWORD: ${{ secrets.HN_TALKQ_PASSWORD }}
+        run: ci/apple/talk-live.sh
+      # The screens and logs of a temporary account: kept one day, fetched
+      # and deleted by whoever ran the check.
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: talk-live
+          path: |
+            .work/talk-live/shots
+            .work/talk-live/logs
           retention-days: 1

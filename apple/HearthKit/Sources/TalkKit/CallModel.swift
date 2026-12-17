@@ -57,6 +57,9 @@ public enum CallMediaChange: Sendable, Equatable {
     case reconnecting(Bool)
     /// Everyone else, in LiveKit's order (a group call's grid).
     case people([CallPerson])
+    /// The camera could not start (taken by another app, not allowed, or
+    /// none at all): the call goes on without it, shown off.
+    case cameraFailed
 }
 
 @MainActor
@@ -340,14 +343,15 @@ public final class CallModel {
         switch change {
         case .remote(let present, let video):
             remoteVideo = present && video
-            if present, case .active = phase { return }
-            if present {
+            // Someone gone from a live call (their network dropped, they
+            // are rejoining) leaves it live, its clock running, as on
+            // Android: it went back to "Calling…" here, and the clock
+            // started again from 0:00 when they came back.
+            if present, phase == .calling || phase == .connecting {
                 phase = .active(since: now())
                 // Answered: the ring is over, even if they leave again.
                 ringOver = true
                 ringTimer?.cancel()
-            } else if case .active = phase {
-                phase = .calling
             }
         case .disconnected:
             // Lost, not hung up: the call may go on for the others or on
@@ -361,6 +365,8 @@ public final class CallModel {
             say()
         case .people(let list):
             people = CallGrid.arrange(previous: people.map(\.id), people: list)
+        case .cameraFailed:
+            camera = false
         }
     }
 

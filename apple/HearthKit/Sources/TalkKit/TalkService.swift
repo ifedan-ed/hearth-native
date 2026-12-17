@@ -190,6 +190,10 @@ public protocol TalkService: AnyObject, Sendable {
     /// APNs' environment ("production", "development"). After each
     /// sign-in, and whenever the system hands out a new token.
     func registerPush(token: String, apnsEnvironment: String) async throws
+    /// The device's alert token (hex) for Talk's notifications of new
+    /// messages, with APNs' environment. After each sign-in, and whenever
+    /// the system hands out a new token.
+    func registerChatPush(token: String, apnsEnvironment: String) async throws
 }
 
 /// Something Talk reported, in order, on the main actor.

@@ -259,7 +259,8 @@ struct RingbackTests {
         media.changed?(.remote(present: true, video: false))
         #expect(!call.ringing, "answered")
         media.changed?(.remote(present: false, video: false))
-        #expect(call.phase == .calling && !call.ringing, "they left: it does not ring again")
+        guard case .active = call.phase else { Issue.record("they left: the call stays live"); return }
+        #expect(!call.ringing, "they left: it does not ring again")
         await call.hangUp()
     }
 

@@ -109,6 +109,13 @@ struct MainView: View {
             }
         }
         .tabBarMinimizeBehavior(.never)
+        // A notification's tap: its chat.
+        .onChange(of: app.askedChat, initial: true) {
+            guard let id = app.askedChat else { return }
+            app.askedChat = nil
+            tab = .chats
+            open = id
+        }
         .sheet(isPresented: $starting) {
             NewChatSheet { id in
                 starting = false

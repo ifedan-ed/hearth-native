@@ -31,6 +31,7 @@ class CallModelTest {
         var bytes: Long? = 0
         override suspend fun receivedBytes(): Long? = bytes
         override var onLost: () -> Unit = {}
+        override var onCameraFailed: () -> Unit = {}
         override suspend fun connect(join: CallJoin, video: Boolean) {
             if (fail) error("no route")
             joined = join
@@ -165,6 +166,16 @@ class CallModelTest {
         val lost = CallModel(Samples.talk(), engine, 2, "Ada Okafor", video = false, callId = null)
         engine.onLost()
         assertFalse(lost.ui.value.endedHere)
+    }
+
+    /** A camera that cannot start is shown off; the call goes on. */
+    @Test fun a_camera_that_fails_is_shown_off() {
+        val engine = Recorder()
+        val m = CallModel(Samples.talk(), engine, 2, "Ada Okafor", video = true, callId = null)
+        assertTrue(m.ui.value.camera)
+        engine.onCameraFailed()
+        assertFalse(m.ui.value.camera)
+        assertTrue(m.ui.value.phase !is CallPhase.Ended)
     }
 
     @Test fun a_failed_connect_ends_with_its_reason() {

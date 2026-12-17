@@ -2,7 +2,46 @@
 
 Work agreed but not started, newest first.
 
+## Talk
+
+- Talk (iPhone), the live check's outgoing call (simulator, runs of
+  2026-12-17): CallKit asks the app to end its call 1.4 s after it starts
+  (CXEndCallAction, not requested by the app: its log shows start, then
+  the system's end). Next: capture callservicesd's log in
+  ci/apple/talk-live.sh and see why; check on a real iPhone.
+- Talk (web), link previews: the web composer sends no link preview, so
+  links from the web have no card in the apps (the apps make their own).
+
+- Talk calls, reconnect after the network returns (Android live check on
+  the x86 emulator, 2026-12-17, airplane mode on 15 s): Reconnecting showed
+  for 23.6 s. Of that, after airplane mode went off, the emulator's Wi-Fi
+  took 4.1 s to be the default network again; then the call stayed idle
+  4.9 s (LiveKit's own retry wait: nothing in the app's log until its new
+  signal socket), and the full reconnect took 1.5 s, live 6.4 s after the
+  network was back. To cut the 4.9 s: on ConnectivityManager's default
+  network becoming available while Reconnecting, have the engine rejoin at
+  once (the SDK has no public "retry now"; a rejoin through move() is the
+  likely way, with a fresh token). iPhone (NWPathMonitor) not measured yet.
+
+- Talk (Android), transcribing a web voice note (live check on the x86
+  emulator, 2026-12-17): the platform's software decoder for the note's codec
+  failed on the first sample ("work failed to complete: 14", then the codec
+  uninitialised) and, the sample being read straight into the decoder's
+  freed buffer, the app crashed (SIGSEGV in readSampleData). The crash is
+  fixed (samples read into memory of our own first); why the decoder
+  rejects the web's voice note is not known yet, so that note gets no
+  transcript on such phones. Next: keep the note's file from a run and
+  decode it on a phone and the emulator.
+
 ## Test stability (later)
+
+- Talk (Android), ChatActionsTest.sendLater (the test machine, phone dark,
+  2026-12-16, once in six modes; light, large and the tablet's three
+  passed): the hold on Send right after the text was typed opened no Send
+  later menu (later-menu never came; the screenshot shows the text in the
+  field, the keyboard up). Test timing, not the app: a person's hold
+  opens it. Next: wait for the keyboard to settle before the hold, or
+  repeat with HN_UI_REPEAT=20 to see how often.
 
 - Apple, iPhone light xxxl (run 49655860386, branch copilot-follow-apple,
   2026-12-16): testCopilotFollowsAfterContinue ran out of time because

@@ -109,6 +109,8 @@ final class CallCenter: NSObject {
         let action = CXStartCallAction(call: uuid, handle: CXHandle(type: .generic, value: title))
         action.isVideo = video
         controller.request(CXTransaction(action: action)) { [weak self] error in
+            let outcome = error.map { "refused: \($0)" } ?? "asked"
+            Self.log.notice("CallKit start call: \(outcome, privacy: .public)")
             guard error != nil else { return }
             Task { @MainActor in self?.current = nil }
         }
@@ -158,6 +160,7 @@ final class CallCenter: NSObject {
     /// connected by its answer.
     func answered() {
         guard let current, let provider, pending == nil, !connected else { return }
+        Self.log.notice("CallKit call connected")
         connected = true
         provider.reportOutgoingCall(with: current.uuid, connectedAt: Date())
     }
@@ -165,13 +168,19 @@ final class CallCenter: NSObject {
     /// The call ended (either side): CallKit is told.
     func ended() {
         guard let current, let provider else { return }
+        Self.log.notice("CallKit call ended (told)")
         provider.reportCall(with: current.uuid, endedAt: Date(), reason: .remoteEnded)
         self.current = nil
     }
 }
 
 extension CallCenter: CXProviderDelegate {
+    nonisolated func provider(_ provider: CXProvider, timedOutPerforming action: CXAction) {
+        Self.log.notice("CallKit timed out: \(String(describing: type(of: action)), privacy: .public)")
+    }
+
     nonisolated func providerDidReset(_ provider: CXProvider) {
+        Self.log.notice("CallKit reset: the call hung up")
         Task { @MainActor in
             await app.call?.hangUp()
             current = nil
@@ -187,9 +196,11 @@ extension CallCenter: CXProviderDelegate {
         Task { @MainActor in
             guard let current else { action.fail(); return }
             self.provider?.reportOutgoingCall(with: action.callUUID, startedConnectingAt: Date())
+            Self.log.notice("CallKit start action: joining")
             await app.startCall(roomId: current.roomId, title: current.title, video: current.video, media: media())
             // Not "connected" yet: only this side is in the call. The
             // system is told when the other side joins (answered()).
+            Self.log.notice("CallKit start action fulfilled")
             action.fulfill()
         }
     }
@@ -204,6 +215,9 @@ extension CallCenter: CXProviderDelegate {
     }
 
     nonisolated func provider(_ provider: CXProvider, perform action: CXEndCallAction) {
+        // Logged: a call ending by the system's word (an action that timed
+        // out, the call screen's End) is told from one ending by the app's.
+        Self.log.notice("CallKit end action")
         nonisolated(unsafe) let action = action
         Task { @MainActor in
             if pending != nil {

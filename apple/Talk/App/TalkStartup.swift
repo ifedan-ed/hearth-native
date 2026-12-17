@@ -47,7 +47,12 @@ enum TalkStartup {
                 let talk = try CoreTalk(core: core, emojiNames: EmojiNames.words)
                 return (talk, talk.events)
             }
-            app.onUnread = { count in Badge.set(count) }
+            // The badge, and the notifications of chats read since (ChatPushes).
+            app.onUnread = { count in
+                Badge.set(count)
+                ChatPushes.tidy()
+            }
+            if !samples { ChatPushes.app = app }
             // Voice notes' words on this device; the samples' fixed words
             // where simulators recognise nothing.
             app.recognizer = samples ? SampleRecognizer() : DeviceRecognizer()

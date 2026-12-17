@@ -11,6 +11,7 @@ import com.danvics.hearth.signin.ServerScreen
 import com.danvics.hearth.talk.R
 import androidx.lifecycle.lifecycleScope
 import com.danvics.hearth.talk.platform.Calls
+import com.danvics.hearth.talk.platform.ChatNotifications
 import com.danvics.hearth.talk.platform.LockedBlank
 import com.danvics.hearth.talk.platform.rememberLocked
 import kotlinx.coroutines.launch
@@ -23,8 +24,10 @@ import com.danvics.hearth.talk.ui.TalkTheme
  * open with the `hearth.talk.samples` extra (Samples).
  *
  * It is the launcher's activity, so any app can start it with any
- * extras: the only extra it acts on is the ringing call's own answer
- * token ([Calls.answer]), which nothing outside this process knows.
+ * extras: it acts on the ringing call's own answer token ([Calls.answer]),
+ * which nothing outside this process knows, and on a message
+ * notification's chat ([ChatNotifications.EXTRA_ROOM]), which opens one of
+ * the person's own chats and nothing more.
  *
  * Over the lock screen it shows only while the system holds a call of
  * Talk's (ringing or live), and then only the call (LockScreen).
@@ -34,6 +37,7 @@ class TalkActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         answered(intent)
+        ChatNotifications.fromIntent(intent)
         // Over the lock screen, and the screen on, for a call and no
         // longer: set as the system's call comes and goes.
         lifecycleScope.launch {
@@ -59,6 +63,7 @@ class TalkActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         answered(intent)
+        ChatNotifications.fromIntent(intent)
     }
 
     /**
