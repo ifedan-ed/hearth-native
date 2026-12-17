@@ -373,10 +373,17 @@ class LiveTalkMatrix {
                     event("ringing")
                     // The call's notification (heads-up, or in the shade): its Answer.
                     val word = java.util.regex.Pattern.compile("(?i)answer")
-                    var answer = device.wait(Until.findObject(By.text(word)), 15_000)
+                    // Its words or, for an icon button (Talk's own incoming
+                    // screen), its description; a few seconds each, so that
+                    // a fallback still answers while the call rings and
+                    // before the plan's next step (a network drop at 30 s
+                    // had met a fallback answer made at 30 s).
+                    fun find() = device.wait(Until.findObject(By.text(word)), 3_000)
+                        ?: device.findObject(By.desc(word))
+                    var answer = find()
                     if (answer == null) {
                         device.openNotification()
-                        answer = device.wait(Until.findObject(By.text(word)), 15_000)
+                        answer = find()
                     }
                     event("answerShown") { put("found", answer != null) }
                     if (answer != null) {
