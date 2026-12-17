@@ -527,6 +527,13 @@ talk_tests() {
   # The permissions its flows use, granted as a person would.
   for perm in RECORD_AUDIO CAMERA POST_NOTIFICATIONS; do adb shell pm grant $talk_pkg android.permission.$perm 2>/dev/null || true; done
   # Hearth too, for the handoff flow (signed in before each round).
+  # HN_TALK_CLASS: only that Talk test class, light (a quick look at one
+  # class while fixing it, as HN_CLASS for Hearth's).
+  if [ -n "${HN_TALK_CLASS:-}" ]; then
+    mode light
+    use_runner=$talk_runner instrument "talk-$name-light" -e class "$HN_TALK_CLASS"
+    return 0
+  fi
   adb install -r -t "$apks/debug/app-debug.apk" >/dev/null
   adb install -r -t "$apks/androidTest/debug/app-debug-androidTest.apk" >/dev/null
   for m in light dark large; do
