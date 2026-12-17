@@ -35,6 +35,13 @@ Work agreed but not started, newest first.
 
 ## Test stability (later)
 
+- Talk (Android), MeetingLinkTest.aGuestJoinsThroughTheLobby (GitHub's
+  phone emulator, dark, the talk-14b push run of 2026-12-17; light and
+  large passed there, all six modes on the x86 emulator the same day):
+  after Continue the join choice (meeting-join-audio) did not show within
+  20 s. Nothing in Talk 14 touched the meeting screens. Next: its
+  screenshot from a failing run, or HN_UI_REPEAT=20 on it.
+
 - Talk (Android), ChatActionsTest.sendLater (the test machine, phone dark,
   2026-12-16, once in six modes; light, large and the tablet's three
   passed): the hold on Send right after the text was typed opened no Send
