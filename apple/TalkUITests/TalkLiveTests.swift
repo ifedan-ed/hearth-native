@@ -235,6 +235,9 @@ final class TalkLiveTests: XCTestCase {
         let row = chatRow(name)
         guard row.waitForExistence(timeout: 120) else { throw Failure("no chat \(name)") }
         row.tap()
+        // A row tapped while the list moves (a message just in) can miss:
+        // tapped once more (run of 2026-12-17: the list stayed).
+        if !element("composer.field").waitForExistence(timeout: 10) { chatRow(name).tap() }
         guard element("composer.field").waitForExistence(timeout: 20) else { throw Failure("chat \(name) did not open") }
         r.chatOpen = name
         Thread.sleep(forTimeInterval: 1.5)
