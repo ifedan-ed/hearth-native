@@ -148,13 +148,22 @@ object OnDeviceSpeech {
      * from Chromium, 2026-12-17; the same note in WebM decodes): the
      * fields are read here from either form, an OpusHead or the MP4's
      * dOps (big-endian, version 0), and written as the decoder reads them.
+     * A header the decoder already reads is written again the same.
      */
     internal fun codecHeader(format: MediaFormat) {
         val given = format.getByteBuffer("csd-0") ?: return
         val b = ByteArray(given.remaining()).also { given.duplicate().get(it) }
         android.util.Log.d("OnDeviceSpeech", "codec header given: ${b.joinToString("") { "%02x".format(it) }}")
         val head = "OpusHead".toByteArray()
-        val body = if (b.size >= 19 && b.copyOfRange(0, 8).contentEquals(head)) b.copyOfRange(8, b.size) else b
+        // Seen from Chromium's MP4: "OpusHead", eleven bytes of zeros and the
+        // whole dOps box (its size and name too) after them; its fields are
+        // the ones after the name.
+        val dops = (0..b.size - 4).firstOrNull { String(b, it, 4, Charsets.ISO_8859_1) == "dOps" }
+        val body = when {
+            dops != null -> b.copyOfRange(dops + 4, b.size)
+            b.size >= 19 && b.copyOfRange(0, 8).contentEquals(head) -> b.copyOfRange(8, b.size)
+            else -> b
+        }
         if (body.size < 11) return
         val channels = body[1].toInt() and 0xff
         // The pre-skip and rate: little-endian in an OpusHead, big-endian
