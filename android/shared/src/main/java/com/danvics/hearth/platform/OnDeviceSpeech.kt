@@ -69,6 +69,7 @@ object OnDeviceSpeech {
             ?: error("no sound in ${src.name}")
         ex.selectTrack(track)
         val format = ex.getTrackFormat(track)
+        if (format.getString(MediaFormat.KEY_MIME) == MediaFormat.MIMETYPE_AUDIO_OPUS) codecHeader(format)
         val codec = MediaCodec.createDecoderByType(format.getString(MediaFormat.KEY_MIME)!!)
         codec.configure(format, null, null, 0)
         codec.start()
@@ -136,6 +137,46 @@ object OnDeviceSpeech {
             codec.release()
             ex.release()
         }
+    }
+
+    /**
+     * The decoder's header (csd-0, an OpusHead, and the pre-skip and seek
+     * pre-roll in csd-1 and csd-2) made again from what the file says.
+     * The web's voice notes from Chromium are MP4 with this codec, and the
+     * platform's MP4 reader hands on a header the platform's own decoder
+     * refuses (a header parse error in its log, every note
+     * from Chromium, 2026-12-17; the same note in WebM decodes): the
+     * fields are read here from either form, an OpusHead or the MP4's
+     * dOps (big-endian, version 0), and written as the decoder reads them.
+     */
+    internal fun codecHeader(format: MediaFormat) {
+        val given = format.getByteBuffer("csd-0") ?: return
+        val b = ByteArray(given.remaining()).also { given.duplicate().get(it) }
+        android.util.Log.d("OnDeviceSpeech", "codec header given: ${b.joinToString("") { "%02x".format(it) }}")
+        val head = "OpusHead".toByteArray()
+        val body = if (b.size >= 19 && b.copyOfRange(0, 8).contentEquals(head)) b.copyOfRange(8, b.size) else b
+        if (body.size < 11) return
+        val channels = body[1].toInt() and 0xff
+        // The pre-skip and rate: little-endian in an OpusHead, big-endian
+        // in dOps; whichever reading is plausible (a rate of the codec's,
+        // a pre-skip under a second) is the one.
+        val le = ByteBuffer.wrap(body).order(ByteOrder.LITTLE_ENDIAN)
+        val be = ByteBuffer.wrap(body).order(ByteOrder.BIG_ENDIAN)
+        val rates = setOf(8_000, 12_000, 16_000, 24_000, 48_000)
+        val bigEndian = le.getInt(4) !in rates && be.getInt(4) in rates
+        val src = if (bigEndian) be else le
+        val preSkip = src.getShort(2).toInt() and 0xffff
+        val rate = src.getInt(4).takeIf { it in rates } ?: 48_000
+        val family = if (body.size > 10) body[10].toInt() and 0xff else 0
+        if (channels == 0 || preSkip >= 48_000) return
+        val out = ByteBuffer.allocate(19 + (if (family != 0) body.size - 11 else 0)).order(ByteOrder.LITTLE_ENDIAN)
+        out.put(head).put(1).put(channels.toByte()).putShort(preSkip.toShort()).putInt(rate).putShort(0).put(family.toByte())
+        if (family != 0) out.put(body, 11, body.size - 11)
+        out.flip()
+        format.setByteBuffer("csd-0", out)
+        val ns = { v: Long -> ByteBuffer.allocate(8).order(ByteOrder.nativeOrder()).putLong(v).flip() as ByteBuffer }
+        format.setByteBuffer("csd-1", ns(preSkip * 1_000_000_000L / 48_000))
+        format.setByteBuffer("csd-2", ns(80_000_000L))
     }
 
     /** Linear resampling to [target] Hz across successive blocks. */
