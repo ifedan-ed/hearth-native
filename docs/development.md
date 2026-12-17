@@ -1,8 +1,7 @@
 # Development
 
 The repository's layout, the shared core, the design tokens, building
-and testing, and the live walk. Moved here from the README on
-2026-12-13; the working rules are in AGENTS.md.
+and testing, and the live walk. The working rules are in AGENTS.md.
 
 ## Layout
 
