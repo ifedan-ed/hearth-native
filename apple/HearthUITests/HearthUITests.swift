@@ -1054,6 +1054,11 @@ final class HearthUITests: XCTestCase {
         wait("copilot.working")
         XCTAssertFalse(element("copilot.working").label.isEmpty, "the live line has no words")
         shot("copilot", "03-working")
+        // Known problem (iPad dark default once, run 49849664843): the line
+        // was on screen in 03-working, but the tap 5 s later found it with
+        // no frame ({inf, inf}) after a 15 s query, and again on retry.
+        // Suspected: XCTest caught the line as its step changed on a slow
+        // runner. docs/todo.md, "Test stability (later)".
         tap("copilot.working")
         // Known problem (Mac, light default, run 49053782035): the Copilot
         // opens and answers, but copilot.summary does not appear after this tap.

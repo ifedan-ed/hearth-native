@@ -84,6 +84,14 @@ at its test in apple/HearthUITests/HearthUITests.swift). From runs
   core's live read as fresh, or the reverse; the start also reads twice
   (the screen's refresh and the opening's). Marked "Known problem" at
   the test (XCTExpectFailure, not strict).
+- iPad, testCopilot (run 49849664843, dark default once): the live
+  line ("Thinking") showed on screen in 03-working, the chat at the new
+  turn, but the tap on copilot.working 5 s later found it with no frame
+  ({inf, inf}) after a 15 s query, three times. The other iPad modes
+  and the iPhone passed. Suspected: XCTest catching the line as its
+  step changed, on a slow runner. Same run, iPhone light xxxl:
+  testShareALinkToANote did not find Hearth in Safari's share sheet.
+  Marked "Known problem" at testCopilot.
 - Talk, testOwnCallNeverRings (run 49483656818, iPhone and iPad once
   each, passed on retry; run 49151083141 twice): "Failed to terminate
   com.danvics.hearth.talk" at launch(), as testLinks' launch in run
