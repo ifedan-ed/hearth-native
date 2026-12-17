@@ -4,6 +4,17 @@ Work agreed but not started, newest first.
 
 ## Talk
 
+- Talk calls, reconnect after the network returns (Android live check on
+  the x86 emulator, 2026-12-17, airplane mode on 15 s): Reconnecting showed
+  for 23.6 s. Of that, after airplane mode went off, the emulator's Wi-Fi
+  took 4.1 s to be the default network again; then the call stayed idle
+  4.9 s (LiveKit's own retry wait: nothing in the app's log until its new
+  signal socket), and the full reconnect took 1.5 s, live 6.4 s after the
+  network was back. To cut the 4.9 s: on ConnectivityManager's default
+  network becoming available while Reconnecting, have the engine rejoin at
+  once (the SDK has no public "retry now"; a rejoin through move() is the
+  likely way, with a fresh token). iPhone (NWPathMonitor) not measured yet.
+
 - Talk (Android), transcribing a web voice note (live check on the x86
   emulator, 2026-12-17): the platform's software decoder for the note's codec
   failed on the first sample ("work failed to complete: 14", then the codec
