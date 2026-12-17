@@ -2409,11 +2409,22 @@ final class HearthUITests: XCTestCase {
         dismissWelcome(safari)
         safari.open(URL(string: "\(env["HN_STANDIN_ORIGIN"] ?? "")/standin/link")!)
         Thread.sleep(forTimeInterval: 3)
-        // Safari's tip about its menu, the first time, covers the bar.
-        systemButton(safari, ["Close", "Dismiss"], timeout: 3)
-        if !systemButton(safari, ["Share"], timeout: 5) {
-            systemButton(safari, ["More", "Page Menu"], timeout: 10)
-            systemButton(safari, ["Share"], timeout: 10)
+        // Safari's first-run tip ("View Bookmarks, Share Menu, and Open
+        // Tabs") can come up late and cover the bar, so the taps on Share
+        // or its menu are lost and no share sheet opens (run 49849664843,
+        // iPhone light xxxl: the tip in the failure's picture). Up to three
+        // tries: close the tip, open Share (on the bar or in the page's
+        // menu), until the sheet's row of apps shows.
+        let sheetRow = safari.descendants(matching: .any)
+            .matching(NSPredicate(format: "label IN {'Messages', 'Mail', 'Notes', 'Reminders', 'Freeform'}")).firstMatch
+        for attempt in 1...3 where !sheetRow.exists {
+            systemButton(safari, ["Close", "Dismiss"], timeout: 3)
+            if !systemButton(safari, ["Share"], timeout: 5) {
+                systemButton(safari, ["More", "Page Menu"], timeout: 10)
+                systemButton(safari, ["Close", "Dismiss"], timeout: 2)
+                systemButton(safari, ["Share"], timeout: 10)
+            }
+            if !sheetRow.waitForExistence(timeout: 5) { shot("share", "no-sheet-\(attempt)-safari") }
         }
         let target = shareTarget(in: safari)
         if !target.exists { shot("share", "failed-no-target-safari") }
