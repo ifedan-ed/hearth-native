@@ -4,6 +4,14 @@ Work agreed but not started, newest first.
 
 ## Talk
 
+- Talk (iPhone), the live check's outgoing call (simulator, runs of
+  2026-12-17): CallKit asks the app to end its call 1.4 s after it starts
+  (CXEndCallAction, not requested by the app: its log shows start, then
+  the system's end). Next: capture callservicesd's log in
+  ci/apple/talk-live.sh and see why; check on a real iPhone.
+- Talk (web), link previews: the web composer sends no link preview, so
+  links from the web have no card in the apps (the apps make their own).
+
 - Talk calls, reconnect after the network returns (Android live check on
   the x86 emulator, 2026-12-17, airplane mode on 15 s): Reconnecting showed
   for 23.6 s. Of that, after airplane mode went off, the emulator's Wi-Fi
