@@ -52,8 +52,14 @@ final class TalkLiveTests: XCTestCase {
 
     /// The call's line (the time, Calling, Reconnecting, Call ended); nil with no call screen.
     private func line() -> String? {
-        let e = element("call.time")
-        return e.exists ? e.label : nil
+        label(element("call.time"))
+    }
+
+    /// An element's label read in one snapshot, nil when it is not there.
+    /// `exists` then `label` is two queries: when the screen changes between
+    /// them (a call going live) the second fails the whole test.
+    private func label(_ e: XCUIElement) -> String? {
+        (try? e.snapshot())?.label
     }
 
     private func live(_ l: String?) -> Bool {
@@ -212,7 +218,7 @@ final class TalkLiveTests: XCTestCase {
         }
         if r.endedSeenAt == 0, l == "Call ended" { r.endedSeenAt = now }
         let remote = element("call.remote")
-        if remote.exists { r.shown.insert(remote.label) }
+        if let l = label(remote) { r.shown.insert(l) }
     }
 
     private func waitTick(_ r: Run, until: Double) {
@@ -374,8 +380,8 @@ final class TalkLiveTests: XCTestCase {
             try openChat(r, chat)
             let m = try message(s["text"] as! String)
             let until = now + 90_000
-            while !m.label.contains("Read") {
-                guard now < until else { throw Failure("not read: \(m.label)") }
+            while !(label(m) ?? "").contains("Read") {
+                guard now < until else { throw Failure("not read: \(label(m) ?? "gone")") }
                 Thread.sleep(forTimeInterval: 0.5)
             }
             event(r, "read")
