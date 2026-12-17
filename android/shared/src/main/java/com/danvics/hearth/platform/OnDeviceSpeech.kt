@@ -36,6 +36,9 @@ object OnDeviceSpeech {
     /** The rate the recogniser is given. */
     const val RATE = 16_000
 
+    /** The largest compressed audio sample read (a compressed audio frame is a few hundred bytes). */
+    private const val SAMPLE_MAX = 256 * 1024
+
     /** Whether this phone transcribes on the device. */
     @ChecksSdkIntAtLeast(api = Build.VERSION_CODES.TIRAMISU)
     fun available(context: Context): Boolean =
@@ -75,16 +78,30 @@ object OnDeviceSpeech {
         val resampler = Resampler(RATE)
         val info = MediaCodec.BufferInfo()
         var inputDone = false
+        // The next sample, read from the file into memory of our own before
+        // the decoder is asked for a buffer. Read straight into the
+        // decoder's buffer, as before, a decoder that failed meanwhile (the
+        // decoder of a web voice note, 2026-12-17) had already let that
+        // buffer go, and the extractor's copy into it ended the whole app
+        // (SIGSEGV in NuMediaExtractor::readSampleData). Copied in Java, a
+        // decoder in error throws on dequeue, which ends only this decode;
+        // what is left is the moment between getInputBuffer and put.
+        val sample = ByteBuffer.allocate(SAMPLE_MAX)
         try {
             while (true) {
                 if (!inputDone) {
+                    sample.clear()
+                    val n = ex.readSampleData(sample, 0)
                     val i = codec.dequeueInputBuffer(10_000)
                     if (i >= 0) {
-                        val n = ex.readSampleData(codec.getInputBuffer(i)!!, 0)
                         if (n < 0) {
                             codec.queueInputBuffer(i, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
                             inputDone = true
                         } else {
+                            val dst = codec.getInputBuffer(i) ?: error("the decoder gave no buffer")
+                            check(n <= dst.remaining()) { "a sample of $n bytes for a buffer of ${dst.remaining()}" }
+                            sample.limit(n)
+                            dst.put(sample)
                             codec.queueInputBuffer(i, 0, n, ex.sampleTime, 0)
                             ex.advance()
                         }

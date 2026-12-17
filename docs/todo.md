@@ -2,6 +2,18 @@
 
 Work agreed but not started, newest first.
 
+## Talk
+
+- Talk (Android), transcribing a web voice note (live check on the x86
+  emulator, 2026-12-17): the platform's software decoder for the note's codec
+  failed on the first sample ("work failed to complete: 14", then the codec
+  uninitialised) and, the sample being read straight into the decoder's
+  freed buffer, the app crashed (SIGSEGV in readSampleData). The crash is
+  fixed (samples read into memory of our own first); why the decoder
+  rejects the web's voice note is not known yet, so that note gets no
+  transcript on such phones. Next: keep the note's file from a run and
+  decode it on a phone and the emulator.
+
 ## Test stability (later)
 
 - Talk (Android), ChatActionsTest.sendLater (the test machine, phone dark,
