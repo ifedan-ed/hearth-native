@@ -175,6 +175,24 @@ impl Fixture {
 }
 
 #[test]
+fn a_call_notice_can_open_after_the_room_key_arrives() {
+    let mut f = Fixture::new();
+    let generation = f.ben.new_generation(9, 1).unwrap();
+    let payload = json!({"v": 1, "notice": "call", "key": crate::b64(&[42; 32])});
+    let notice = f.message(9, 7, BEN, kind::NOTICE, 0, payload);
+    f.talk.open_row(&notice);
+    assert!(!f.talk.lock_live().call_keys.contains_key(&(9, 7)));
+    f.talk
+        .with_ring(|ring| {
+            ring.add_room_key(9, 1, zeroize::Zeroizing::new(*generation.key));
+            Ok(())
+        })
+        .unwrap();
+    f.talk.open_row(&notice);
+    assert_eq!(f.talk.lock_live().call_keys.get(&(9, 7)), Some(&([42; 32], 0)));
+}
+
+#[test]
 fn a_chat_folds_reactions_edits_deletions_and_ticks() {
     let mut f = Fixture::new();
     f.room(1, "direct", "");

@@ -218,6 +218,11 @@ impl Talk {
             self.remember_call_key(m.room, m.seq, &key, p);
         }
         let opened = Arc::new(opened);
+        // A live call notice may precede the room's keys. Joining must
+        // be able to try the same notice again once they arrive.
+        if m.kind == kind::NOTICE as i64 && opened.payload.is_none() {
+            return opened;
+        }
         self.lock_opened().insert((m.room, m.seq), opened.clone());
         opened
     }

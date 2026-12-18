@@ -178,6 +178,13 @@ impl Talk {
         }
         let m = self.store.talk_message(room, seq)?.ok_or(Error::Missing("the call"))?;
         self.open_row(&m);
+        if let Some(k) = self.lock_live().call_keys.get(&(room, seq)) {
+            return Ok(*k);
+        }
+        // The ring can beat the list carrying a new group's keys.
+        // Refresh once, then verify the original notice again.
+        self.sync_rooms().await?;
+        self.open_row(&m);
         self.lock_live().call_keys.get(&(room, seq)).copied().ok_or(Error::Crypto)
     }
 
