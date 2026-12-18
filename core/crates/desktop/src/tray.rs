@@ -2,10 +2,9 @@
 //! service said. One pure function, so every app shows the same state for
 //! the same report and the rule is tested once.
 //!
-//! Precedence, highest first: no account; the service not running or not
-//! answering; needs attention (a stop, a large change waiting, items not
-//! synced); paused; offline; syncing; up to date. Attention comes before
-//! paused because a paused service with a stop still needs the person.
+//! A stop or a large change comes before paused and offline. Then come
+//! items not synced, work in progress and, at rest, the watcher's health.
+//! An idle service without a watcher cannot vouch for recent local edits.
 
 use crate::protocol::{State, StatusReport, StopKind};
 
@@ -17,7 +16,7 @@ pub enum TrayState {
     SignedOut,
     /// The service is not running (or did not answer).
     NotRunning,
-    /// Something waits for the person.
+    /// Something needs attention, including a folder no longer watched.
     Attention,
     /// The person paused syncing.
     Paused,
@@ -98,6 +97,7 @@ fn of_report(r: &StatusReport) -> (TrayState, String) {
                 (TrayState::Syncing, format!("Syncing {}", count(n, "file", "files")))
             }
         }
+        State::UpToDate if !r.watching => (TrayState::Attention, "Folder not watched · Periodic scans only".into()),
         _ => (TrayState::UpToDate, "Up to date".into()),
     }
 }
@@ -209,6 +209,21 @@ mod tests {
         assert_eq!(overall(&[up.clone(), paused.clone()]).state, TrayState::Paused);
         assert_eq!(overall(&[up, stopped, paused]).state, TrayState::Attention);
         assert_eq!(overall(&[]).state, TrayState::SignedOut);
+    }
+
+    #[test]
+    fn a_lost_watcher_is_visible_until_it_recovers() {
+        let mut r = report(State::UpToDate);
+        r.watching = false;
+        let warning = state_of(&r);
+        assert_eq!(warning.state, TrayState::Attention);
+        assert!(warning.label.contains("Periodic scans only"));
+        assert_eq!(overall(&[state_of(&report(State::UpToDate)), warning.clone()]), warning);
+        r.state = State::Offline;
+        assert_eq!(state_of(&r).state, TrayState::Offline);
+        r.state = State::UpToDate;
+        r.watching = true;
+        assert_eq!(state_of(&r).state, TrayState::UpToDate);
     }
 
     #[test]
