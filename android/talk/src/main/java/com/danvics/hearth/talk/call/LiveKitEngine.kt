@@ -24,6 +24,7 @@ import io.livekit.android.events.RoomEvent
 import io.livekit.android.events.collect
 import io.livekit.android.renderer.TextureViewRenderer
 import io.livekit.android.room.Room
+import io.livekit.android.room.network.DefaultReconnectPolicy
 import io.livekit.android.room.track.CameraPosition
 import io.livekit.android.room.track.LocalVideoTrack
 import io.livekit.android.room.track.Track
@@ -42,6 +43,15 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
 import livekit.org.webrtc.RTCStatsReport
 import kotlin.coroutines.resume
+import kotlin.time.Duration.Companion.seconds
+
+// Keep the quick Wi-Fi to mobile handoff. After that, a restored network
+// should not sit idle through a five-second wait. Spread the SDK's 30
+// attempts over nearly a minute, even when offline attempts fail instantly.
+internal val callReconnectPolicy = DefaultReconnectPolicy(
+    retryDelays = DefaultReconnectPolicy.DEFAULT_RETRY_DELAYS.take(7) +
+        List(15) { 2.seconds } + List(8) { 3.seconds },
+)
 
 /**
  * A call over LiveKit (Hearth's calls are LiveKit rooms; docs/plans/
@@ -79,6 +89,7 @@ class LiveKitEngine(context: Context) : CallEngine, CallVideo {
     private val room: Room = LiveKit.create(
         app,
         RoomOptions(
+            reconnectPolicy = callReconnectPolicy,
             adaptiveStream = true, dynacast = true, e2eeOptions = E2EEOptions(keyProvider = keys),
             audioTrackPublishDefaults = AudioTrackPublishDefaults(red = false),
         ),

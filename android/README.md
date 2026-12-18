@@ -482,6 +482,8 @@ docs/design.md (Hearth Talk) has the look.
 - Attach: Camera, Photo library (the system's photo picker, so the app
   holds no permission to the phone's photos) and Files (the system's
   picker, where Hearth is one of the places).
+- Call recovery keeps LiveKit's quick handoff retries, then waits two
+  seconds between attempts and three towards the end of the minute.
 - Calls: LiveKit, end-to-end encrypted with the call's key from the core,
   in the system's own call handling (a self-managed ConnectionService:
   the full-screen incoming call, headsets, the audio route); the other
