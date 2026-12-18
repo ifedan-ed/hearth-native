@@ -142,9 +142,10 @@ class ChatModel(
     /** How many of the newest messages are shown; grows a page at a time. */
     private var window = PAGE
 
+    fun readVisible(seq: Long) = talk.readVisible(roomId, seq)
+
     init {
         reload()
-        talk.markRead(roomId)
         viewModelScope.launch {
             talk.events.collect { e ->
                 when (e) {

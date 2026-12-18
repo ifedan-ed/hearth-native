@@ -158,6 +158,8 @@ public protocol TalkService: AnyObject, Sendable {
     // MARK: People
 
     func people(query: String) async throws -> [Person]
+    func savedMessages() async throws -> Int64
+
     /// The direct chat with `userId` (made when there is none, Standard or
     /// Encrypted as `standard` says; an existing one keeps its kind).
     func openDirect(userId: Int64, standard: Bool) async throws -> Int64

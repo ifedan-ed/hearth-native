@@ -442,6 +442,7 @@ class LiveTalkMatrix {
                         compose.until("reply-bar")
                     }
                     compose.onNodeWithTag("field").performTextInput(s.getString("text"))
+                    if (s.optBoolean("preview")) compose.until("preview-strip")
                     Shots.send(compose)
                     event("sent") { put("text", s.getString("text")) }
                 }

@@ -376,7 +376,8 @@ and sign-in screens. The apps share no group: Talk's settings and data
   Leave); Find in chat in the header; Draft reply in a Standard chat the
   Copilot is in; Send later from Send's touch-and-hold menu and the
   chat's scheduled messages; Read all; search (the tab bar's
-  search); New chat with someone on the Hearth and New group, each with
+  search); Saved Messages (the encrypted Note to self on the web) under
+  New chat; New chat with someone on the Hearth and New group, each with
   the kind (Encrypted, or Standard, which Hearth can read: an open lock
   beside its name in the list and the header; with one person there may
   be one chat of each kind, and the Encrypted one then has a closed lock

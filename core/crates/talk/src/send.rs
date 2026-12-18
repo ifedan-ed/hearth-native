@@ -352,6 +352,19 @@ impl Talk {
         Ok(self.store.talk_message_by_client(room, key)?.ok_or(Error::Missing("the message"))?.seq)
     }
 
+    /// The last bubble actually shown in a foreground chat. A newer
+    /// arrival between drawing and sending must not be acknowledged.
+    pub async fn read_visible(&self, room: i64, seq: i64) -> Result<()> {
+        let Some(r) = self.store.talk_room(room)? else { return Ok(()) };
+        if seq <= r.read_seq || seq <= 0 || seq < r.last_seq {
+            return Ok(());
+        }
+        let got = self.api.talk_read(room, &types::TalkReadInputBody { seq }).await?;
+        self.store.confirm_talk_read(room, got.seq)?;
+        self.observer.rooms_changed();
+        Ok(())
+    }
+
     /// Moves the read point to the newest message held (talk-read); the
     /// room shows none unread at once.
     pub async fn mark_read(&self, room: i64) -> Result<()> {
@@ -363,7 +376,7 @@ impl Talk {
         self.store.set_talk_read(room, last, 0)?;
         self.observer.rooms_changed();
         let got = self.api.talk_read(room, &types::TalkReadInputBody { seq: last }).await?;
-        self.store.set_talk_read(room, got.seq, 0)?;
+        self.store.confirm_talk_read(room, got.seq)?;
         Ok(())
     }
 
@@ -526,6 +539,16 @@ impl Talk {
             }
             (body, None) => (Payload { text: Some(body.line()), ..Default::default() }, None),
         })
+    }
+
+    /// Open the same encrypted personal chat as Note to self on the web.
+    pub async fn saved_messages(&self) -> Result<i64> {
+        if let Some(room) = self.store.talk_rooms()?.iter().find(|r| r.kind == "self") {
+            return Ok(room.id);
+        }
+        let id = self.api.talk_self().await?.id;
+        self.sync_rooms().await?;
+        Ok(id)
     }
 
     /// Opens a direct chat with someone (Hearth finds the one that exists,

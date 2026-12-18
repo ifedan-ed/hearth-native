@@ -442,7 +442,8 @@ docs/design.md (Hearth Talk) has the look.
   Leave. Mute is Hearth's (the person's, on every device). The chat's
   photo and name open its details: Mute, a group's name and picture, the
   members (Add people, Remove for the owner, Leave), and its photos and
-  videos, files and voice messages. New chat searches Hearth's people, with the kind (Encrypted,
+  videos, files and voice messages. New chat opens Saved Messages (the
+  encrypted Note to self on the web) and searches Hearth's people, with the kind (Encrypted,
   or Standard, which Hearth can read) and New group (Standard unless
   Encrypted is picked); a Standard room has an open lock beside its name.
   With one person there may be one chat of each kind: the Encrypted one

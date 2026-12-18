@@ -202,6 +202,9 @@ class SampleTalk(
     }
 
     override fun markRead(roomId: Long) = update(roomId) { it.copy(unread = 0) }
+    override fun readVisible(roomId: Long, seq: Long) {
+        if (messages[roomId]?.lastOrNull()?.seq == seq) markRead(roomId)
+    }
     override fun typing(roomId: Long) = Unit
     override suspend fun setPinned(roomId: Long, on: Boolean) = update(roomId) { it.copy(pinned = on) }
     override suspend fun setMuted(roomId: Long, on: Boolean) = update(roomId) { it.copy(muted = on) }
@@ -311,6 +314,14 @@ class SampleTalk(
     // The samples make no new direct chats, so the kind asked is not used.
     override suspend fun openDirect(userId: Long, standard: Boolean): Long =
         rooms.values.firstOrNull { it.peer?.userId == userId }?.id ?: error("no sample chat with $userId")
+
+    override suspend fun savedMessages(): Long {
+        rooms.values.firstOrNull { it.kind == RoomKind.Own }?.let { return it.id }
+        val id = (rooms.keys.maxOrNull() ?: 0) + 1
+        rooms[id] = room(id, RoomKind.Own, "Saved Messages", null, null, null, at(today, 9, 41), members = 1, standard = false)
+        flow.tryEmit(TalkEvent.RoomsChanged)
+        return id
+    }
 
     override suspend fun createGroup(name: String, userIds: List<Long>, standard: Boolean): Long {
         val id = (rooms.keys.maxOrNull() ?: 0) + 1

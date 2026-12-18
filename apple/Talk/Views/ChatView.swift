@@ -234,11 +234,13 @@ struct ChatView: View {
                 Button { chat.finding = "" } label: { Label("Find in chat", image: "ic_search") }
                     .accessibilityIdentifier("chat.find")
             }
-            ToolbarItemGroup(placement: .topBarTrailing) {
-                Button { call(video: true) } label: { Label("Video call", image: "ic_video") }
-                    .accessibilityIdentifier("chat.video")
-                Button { call(video: false) } label: { Label("Call", image: "ic_call") }
-                    .accessibilityIdentifier("chat.call")
+            if let room = chat.chat, room.kind != .own {
+                ToolbarItemGroup(placement: .topBarTrailing) {
+                    Button { call(video: true) } label: { Label("Video call", image: "ic_video") }
+                        .accessibilityIdentifier("chat.video")
+                    Button { call(video: false) } label: { Label("Call", image: "ic_call") }
+                        .accessibilityIdentifier("chat.call")
+                }
             }
         }
     }

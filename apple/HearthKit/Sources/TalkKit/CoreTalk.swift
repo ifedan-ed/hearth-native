@@ -242,6 +242,7 @@ public final class CoreTalk: TalkService, @unchecked Sendable {
     // MARK: People and calls
 
     public func people(query: String) async throws -> [Person] { try await talk.people(query: query).map(Self.person) }
+    public func savedMessages() async throws -> Int64 { try await talk.savedMessages() }
     public func openDirect(userId: Int64, standard: Bool) async throws -> Int64 {
         try await talk.openDirect(userId: userId, standard: standard)
     }

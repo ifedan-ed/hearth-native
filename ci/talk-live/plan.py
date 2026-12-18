@@ -41,8 +41,9 @@ Steps (the clients' own words, "do"):
                        iPhone: the runner's packet filter, done by
                        ci/apple/talk-live.sh; web: the page offline)
   background, foreground  the app to the background and back
-  send {chat, text, reply?}  a message (reply: the text of the one
-                       answered); waitText {chat, text, quote?} its arrival
+  send {chat, text, reply?, preview?}  a message (reply: the text of the one
+                       answered); waitText {chat, text, quote?, preview?}
+                       its arrival; preview requires the draft and sent card
   edit {chat, text, to}  one's own message changed; waitText for `to`
   gif, sticker {chat}  the picker's first GIF or sticker; waitPicture
   voice {chat}         a voice note of about three seconds; waitVoice
@@ -144,7 +145,7 @@ def messages(app, web):
     t = TAG
     q1, q2, q2e = f"q1 hello from the web {t}", f"q2 reply from the phone {t}", f"q2 reply from the phone {t}, edited"
     q3, q4, q9 = f"q3 {t} a link https://en.wikipedia.org/wiki/Lagos", f"q4 hello from the phone {t}", f"q9 while away {t}"
-    return {"id": f"messages-{a}-{w}", "len": 240, "steps": [
+    return {"id": f"messages-{a}-{w}", "len": 430, "steps": [
         step(0, w, "send", chat=a, text=q1),
         step(0, a, "waitText", chat=w, text=q1),
         step(10, a, "send", chat=w, text=q2, reply=q1),
@@ -152,7 +153,7 @@ def messages(app, web):
         step(25, a, "edit", chat=w, text=q2, to=q2e),
         step(25, w, "waitText", chat=a, text=q2e),
         step(35, w, "send", chat=a, text=q3),
-        step(35, a, "waitText", chat=w, text=f"q3 {t} a link", preview=True),
+        step(35, a, "waitText", chat=w, text=f"q3 {t} a link"),
         # No GIF or sticker here: the live Hearth has no GIPHY key and no
         # sticker packs (the picker shows nothing to send); the apps' UI
         # tests send them through the stand-in.
@@ -165,12 +166,24 @@ def messages(app, web):
         step(130, w, "waitText", chat=a, text=q4),
         step(140, a, "waitRead", chat=w, text=q4),
         step(140, w, "waitRead", chat=a, text=q1),
+        # A failed web receipt can wait 90 seconds. Still send the
+        # notification probe, rather than timing out before it is sent.
         # In the background: the chat's notification (who wrote, never the
         # words), its tap opens the chat with the message.
-        step(160, a, "background"),
-        step(175, w, "send", chat=a, text=q9),
-        step(175, a, "tapNotification", chat=w),
-        step(175, a, "waitText", chat=w, text=q9),
+        step(240, a, "background"),
+        step(255, w, "send", chat=a, text=q9),
+        step(255, a, "tapNotification", chat=w),
+        step(255, a, "waitText", chat=w, text=q9),
+    ]}
+
+
+def preview(app, web):
+    # Only the native sender fetches a preview. The web renders the
+    # encrypted card; it must not fetch a recipient's links itself.
+    text = f"preview {TAG} https://en.wikipedia.org/wiki/Lagos"
+    return {"id": f"preview-{app}-{web}", "len": 165, "steps": [
+        step(0, app, "send", chat=web, text=text, preview=True),
+        step(0, web, "waitText", chat=app, text=text, preview=True),
     ]}
 
 
@@ -217,6 +230,9 @@ def plan(mode, t0):
         scenarios.append(group_call("web", ["android", "iphone"]))
     if not scenarios:
         sys.exit(f"unknown mode {mode}")
+    for app in ("android", "iphone"):
+        if app in actors and mode != "apps":
+            scenarios.append(preview(app, "web"))
     # The app closed last: on Android it is closed by the end of its test.
     scenarios.extend(closing)
     # One scenario after another, 20 s apart (a call's last screens close,

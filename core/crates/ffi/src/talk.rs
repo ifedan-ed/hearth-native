@@ -1204,6 +1204,11 @@ impl Talk {
         self.check(self.inner.forward(room_id, &key, &to).await)
     }
 
+    /// Acknowledges the newest visible bubble in an open chat.
+    pub async fn read_visible(&self, room_id: i64, seq: i64) -> Result<(), CoreError> {
+        self.check(self.inner.read_visible(room_id, seq).await)
+    }
+
     /// Reads to the newest message.
     pub async fn mark_read(&self, room_id: i64) -> Result<(), CoreError> {
         self.check(self.inner.mark_read(room_id).await)
@@ -1372,6 +1377,11 @@ impl Talk {
     /// People to start a chat with.
     pub async fn people(&self, query: String) -> Result<Vec<TalkPerson>, CoreError> {
         Ok(self.check(self.inner.people(&query).await)?.into_iter().map(Into::into).collect())
+    }
+
+    /// Opens the person's encrypted Saved Messages chat.
+    pub async fn saved_messages(&self) -> Result<i64, CoreError> {
+        self.check(self.inner.saved_messages().await)
     }
 
     /// Opens (or finds) a direct chat: its room id. `standard`: made as a

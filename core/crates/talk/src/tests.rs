@@ -175,6 +175,37 @@ impl Fixture {
 }
 
 #[test]
+fn a_late_receipt_does_not_clear_a_new_arrival() {
+    let mut f = Fixture::new();
+    f.room(1, "direct", "");
+    f.store.talk_room_arrived(1, 1, 100, true).unwrap();
+    f.store.set_talk_read(1, 1, 0).unwrap();
+    f.store.talk_room_arrived(1, 2, 200, true).unwrap();
+    f.store.confirm_talk_read(1, 1).unwrap();
+    let room = f.store.talk_room(1).unwrap().unwrap();
+    assert_eq!((room.read_seq, room.unread), (1, 1));
+    f.store.confirm_talk_read(1, 2).unwrap();
+    let room = f.store.talk_room(1).unwrap().unwrap();
+    assert_eq!((room.read_seq, room.unread), (2, 0));
+}
+
+#[test]
+fn saved_messages_reopens_the_encrypted_personal_room_offline() {
+    let mut f = Fixture::new();
+    f.room(1, "direct", "");
+    f.room(2, "self", "");
+    let row = f.message(2, 1, ME, kind::MESSAGE, 0, json!({"v":1, "text":"Personal reminder"}));
+    f.store.put_talk_messages(&[row]).unwrap();
+    let id = f.rt.block_on(f.talk.saved_messages()).unwrap();
+    assert_eq!(id, 2);
+    let room = f.talk.room(id).unwrap().unwrap();
+    assert_eq!(room.name, "Saved Messages");
+    assert!(!room.standard);
+    assert_eq!(room.last.unwrap().text, "Personal reminder");
+    assert_eq!(f.talk.search_rooms("saved").unwrap().len(), 1);
+}
+
+#[test]
 fn a_call_notice_can_open_after_the_room_key_arrives() {
     let mut f = Fixture::new();
     let generation = f.ben.new_generation(9, 1).unwrap();

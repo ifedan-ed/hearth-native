@@ -125,6 +125,9 @@ class CoreTalk private constructor(private val talk: TalkInterface, private val 
     override fun markRead(roomId: Long) {
         scope.launch { runCatching { talk.markRead(roomId) }.onFailure { Log.w(TAG, "markRead", it) } }
     }
+    override fun readVisible(roomId: Long, seq: Long) {
+        scope.launch { runCatching { talk.readVisible(roomId, seq) }.onFailure { Log.w(TAG, "readVisible", it) } }
+    }
     override fun typing(roomId: Long) {
         scope.launch { runCatching { talk.typing(roomId) } }
     }
@@ -151,6 +154,7 @@ class CoreTalk private constructor(private val talk: TalkInterface, private val 
     override suspend fun leave(roomId: Long) = talk.leave(roomId)
 
     override suspend fun people(query: String) = talk.people(query).map { it.app() }
+    override suspend fun savedMessages() = talk.savedMessages()
     override suspend fun openDirect(userId: Long, standard: Boolean) = talk.openDirect(userId, standard)
     override suspend fun createGroup(name: String, userIds: List<Long>, standard: Boolean) =
         talk.createGroup(name, userIds, standard)

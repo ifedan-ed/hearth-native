@@ -134,6 +134,7 @@ interface TalkService {
     // Marks.
     /** Marks the chat read up to its newest message. */
     fun markRead(roomId: Long)
+    fun readVisible(roomId: Long, seq: Long)
     fun typing(roomId: Long)
     suspend fun setPinned(roomId: Long, on: Boolean)
     /** Mutes the chat for the person; Hearth keeps it (every device). */
@@ -143,6 +144,8 @@ interface TalkService {
 
     // People.
     suspend fun people(query: String): List<Person>
+    suspend fun savedMessages(): Long
+
     /** The direct chat with [userId], made when there is none as Standard
      *  or Encrypted ([standard]); one that exists keeps its kind. */
     suspend fun openDirect(userId: Long, standard: Boolean): Long

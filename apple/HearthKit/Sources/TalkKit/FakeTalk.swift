@@ -398,6 +398,19 @@ public final class FakeTalk: TalkService, @unchecked Sendable {
         return chat.id
     }
 
+    public func savedMessages() async throws -> Int64 {
+        let id = lock.withLock {
+            if let chat = chats.values.first(where: { $0.kind == .own }) { return chat.id }
+            let id = (chats.keys.max() ?? 0) + 1
+            chats[id] = Chat(id: id, kind: .own, name: "Saved Messages", picture: 0, last: nil,
+                             lastAtMs: ChatTime.ms(Date()), members: 1)
+            log[id] = []
+            return id
+        }
+        events.yield(.roomsChanged)
+        return id
+    }
+
     /// A new group in memory, of the kind asked, empty, at the list's top.
     public func createGroup(name: String, userIds: [Int64], standard: Bool) async throws -> Int64 {
         let id = lock.withLock {

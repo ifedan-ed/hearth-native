@@ -137,6 +137,7 @@ talk-people-keys
 talk-rooms
 talk-room
 talk-create-room
+talk-self
 talk-messages
 talk-send
 talk-answer-keys

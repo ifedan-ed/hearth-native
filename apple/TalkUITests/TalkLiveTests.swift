@@ -313,6 +313,11 @@ final class TalkLiveTests: XCTestCase {
             let field = element("composer.field")
             field.tap()
             field.typeText(s["text"] as! String)
+            if (s["preview"] as? Bool) == true {
+                guard element("composer.preview.close").waitForExistence(timeout: 20) else {
+                    throw Failure("no draft link preview")
+                }
+            }
             element("composer.send").tap()
             event(r, "sent", ["text": s["text"] as! String])
         case "edit":

@@ -90,6 +90,7 @@ import com.danvics.hearth.talk.model.Link
 import com.danvics.hearth.talk.model.Message
 import com.danvics.hearth.talk.model.plainText
 import com.danvics.hearth.talk.model.Room
+import com.danvics.hearth.talk.model.RoomKind
 import com.danvics.hearth.talk.model.Times
 import com.danvics.hearth.talk.platform.VoicePlayer
 import com.danvics.hearth.talk.platform.Links
@@ -199,6 +200,17 @@ fun ChatScreen(
         if (i >= 0 && list.layoutInfo.visibleItemsInfo.none { it.index == i }) list.animateScrollToItem(i)
     }
     val newestItem = ui.items.lastOrNull()
+    val newest = (newestItem as? ChatItem.Bubble)?.message
+    val visibleKey by remember(list) { derivedStateOf { list.layoutInfo.visibleItemsInfo.firstOrNull()?.key } }
+    if (newest != null && newest.seq > 0 && visibleKey == newest.key && !ui.details &&
+        ui.viewing == null && ui.thread == null && ui.finding == null && !laterList && picking == null &&
+        forwarding == null && acting == null && !forwardingSelected && !laterMenu && !laterCustom
+    ) {
+        androidx.lifecycle.compose.LifecycleResumeEffect(model, newest.seq) {
+            model.readVisible(newest.seq)
+            onPauseOrDispose { }
+        }
+    }
     LaunchedEffect(newestItem?.id) {
         val ownSend = (newestItem as? ChatItem.Bubble)?.message?.own == true
         if (following || ownSend) list.scrollToItem(0)
@@ -555,11 +567,13 @@ private fun Header(ui: ChatUi, pictures: Pictures, showBack: Boolean, onBack: ()
                 IconButton(onClick = onFind, modifier = Modifier.testTag("find")) {
                     Icon(painterResource(R.drawable.ic_search), stringResource(R.string.find_in_chat), tint = c.text)
                 }
-                IconButton(onClick = { onCall(true) }, modifier = Modifier.testTag("video-call")) {
-                    Icon(painterResource(R.drawable.ic_video), stringResource(R.string.video_call), tint = c.text)
-                }
-                IconButton(onClick = { onCall(false) }, modifier = Modifier.testTag("voice-call")) {
-                    Icon(painterResource(R.drawable.ic_call), stringResource(R.string.voice_call), tint = c.text)
+                if (room.kind != RoomKind.Own) {
+                    IconButton(onClick = { onCall(true) }, modifier = Modifier.testTag("video-call")) {
+                        Icon(painterResource(R.drawable.ic_video), stringResource(R.string.video_call), tint = c.text)
+                    }
+                    IconButton(onClick = { onCall(false) }, modifier = Modifier.testTag("voice-call")) {
+                        Icon(painterResource(R.drawable.ic_call), stringResource(R.string.voice_call), tint = c.text)
+                    }
                 }
             }
         }

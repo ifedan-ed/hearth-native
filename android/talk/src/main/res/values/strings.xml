@@ -173,6 +173,8 @@
     <string name="kind_encrypted">Encrypted</string>
     <string name="kind_standard">Standard</string>
     <string name="new_group">New group</string>
+    <string name="saved_messages">Saved Messages</string>
+    <string name="saved_messages_failed">Could not open Saved Messages. Tap to retry.</string>
     <string name="group_name">Group name</string>
     <string name="create">Create</string>
     <string name="bot">Bot</string>

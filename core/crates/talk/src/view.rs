@@ -273,6 +273,7 @@ impl Talk {
         };
         let peer = people.get(&r.peer).filter(|_| r.peer != 0);
         let name = match (kind, peer, r.name.is_empty()) {
+            (RoomKind::Own, _, _) => "Saved Messages".into(),
             (RoomKind::Direct, Some(p), _) => p.name.clone(),
             (_, _, false) => r.name.clone(),
             (_, Some(p), true) => p.name.clone(),

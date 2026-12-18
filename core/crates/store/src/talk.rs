@@ -355,6 +355,16 @@ impl Store {
         Ok(())
     }
 
+    /// A receipt may come back after another message has arrived.
+    pub fn confirm_talk_read(&self, room: i64, seq: i64) -> Result<(), Error> {
+        self.conn().execute(
+            "UPDATE talk_rooms SET read_seq = max(read_seq, ?2), \
+             unread = CASE WHEN last_seq <= ?2 THEN 0 ELSE unread END WHERE id = ?1",
+            params![room, seq],
+        )?;
+        Ok(())
+    }
+
     /// A direct chat's other person read to `seq`.
     pub fn set_talk_peer_read(&self, room: i64, seq: i64) -> Result<(), Error> {
         self.conn()

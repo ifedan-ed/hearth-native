@@ -67,7 +67,35 @@ fun NewChatScreen(talk: TalkService, onBack: () -> Unit, onOpened: (Long) -> Uni
     val c = talkColours
     var standard by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    var opening by remember { mutableStateOf(false) }
+    var failed by remember { mutableStateOf(false) }
     PeopleSearch(talk, "new-chat", onBack, action = null) { people ->
+        item {
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = 64.dp).clickable(enabled = !opening) {
+                    opening = true
+                    failed = false
+                    scope.launch {
+                        try {
+                            onOpened(talk.savedMessages())
+                        } catch (e: kotlinx.coroutines.CancellationException) {
+                            throw e
+                        } catch (_: Exception) {
+                            failed = true
+                        } finally {
+                            opening = false
+                        }
+                    }
+                }.padding(horizontal = 20.dp).testTag("saved-messages"),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(Modifier.size(48.dp).background(c.high, RoundedCornerShape(24.dp)), contentAlignment = Alignment.Center) {
+                    Icon(painterResource(R.drawable.ic_lock), null, tint = c.text)
+                }
+                Spacer(Modifier.width(16.dp))
+                Text(stringResource(if (failed) R.string.saved_messages_failed else R.string.saved_messages), fontSize = 17.sp, color = c.text)
+            }
+        }
         item {
             KindPicker(standard, { standard = it }, Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
         }

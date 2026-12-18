@@ -210,6 +210,18 @@ struct NewChatSheet: View {
         NavigationStack {
             List {
                 Section {
+                    Button {
+                        Task {
+                            do {
+                                if let id = try await app.talk?.savedMessages() { opened(id) }
+                            } catch {
+                                app.failed(error)
+                            }
+                        }
+                    } label: {
+                        Label { Text("Saved Messages") } icon: { HearthIcon(name: "ic_lock", size: 22) }
+                    }
+                    .accessibilityIdentifier("chat.savedMessages")
                     KindPicker(standard: $standard)
                         .listRowSeparator(.hidden)
                     NavigationLink {
