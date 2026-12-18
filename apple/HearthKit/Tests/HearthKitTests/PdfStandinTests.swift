@@ -124,7 +124,11 @@ struct PdfStandinTests {
         #expect(await m.signRefusal(inField: false, with: .picture) == "This form only allows signing in its signature boxes")
         #expect(await m.signRefusal(inField: true, with: .hearth) != nil)
 
-        let id = try await core.addSignature(role: .signature, source: .drawn, png: Self.dot)
+        // Field edits carry PNG bytes, not a mark ID. The stand-in finds
+        // the first matching picture, so use a different mark from the
+        // other test on this account (a two-pixel blue line).
+        let line = try #require(Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAYAAAD0In+KAAAADklEQVR4nGNgYGj4D8IACgMC/xWkiBMAAAAASUVORK5CYII="))
+        let id = try await core.addSignature(role: .signature, source: .drawn, png: line)
         var place = SignPlace(page: 0, x: field.rect.x0, y: field.rect.y0, width: field.rect.x1 - field.rect.x0,
                               height: field.rect.y1 - field.rect.y0, field: nil)
         // Drawn on the page: refused up front, nothing is sent.
@@ -141,10 +145,6 @@ struct PdfStandinTests {
         let web = try await webSide(path)
         #expect(web.contains("\"name\":[\"Ada\"]"), "\(web)")
         #expect(web.contains("\"field\":\"signature\""), "\(web)")
-        // Known problem (GitHub's linux job, run 49185377204): once the web's
-        // markId was 500 where the signature added here was 501 (suspected:
-        // another test's signature on the shared stand-in in between);
-        // docs/todo.md, "Test stability (later)".
         #expect(web.contains("\"markId\":\(id)"), "\(web)")
         try await eventually { m.phase == .ready }
         m.close()

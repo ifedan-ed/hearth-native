@@ -83,11 +83,6 @@ at its test in apple/HearthUITests/HearthUITests.swift). From runs
   answer finished before the check) and, the Copilot alone, the tablet's
   light; the phone's three modes and the other tablet modes passed.
   Marked "Known problem" at the tests.
-- HearthKit on Linux (GitHub's linux job, run 49185377204):
-  PdfStandinTests lockedFormSignedInItsField found markId 500 on the web
-  where the signature it added was 501 (suspected: another test's
-  signature on the shared stand-in in between); the test machine's swift lane
-  and the release branch's linux job passed it. Marked "Known problem".
 - Core, the stand-in's notes test lists_and_groups: Groceries is
   stamped 40 minutes before now, so a run between midnight and 00:40
   UTC finds it under Previous7, not Today (the test machine's core lane,
