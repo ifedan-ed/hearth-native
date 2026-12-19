@@ -164,7 +164,7 @@ public final class TalkAppModel {
 
     /// Starts a call in a chat with LiveKit's `media`.
     public func startCall(roomId: Int64, title: String, video: Bool, media: any CallMedia) async {
-        guard let talk, call == nil else { return }
+        guard let talk, call == nil, incoming == nil else { return }
         let model = CallModel(talk: talk, media: media, roomId: roomId, title: title, video: video)
         model.ringFor = ringFor
         model.endsUnanswered = (try? talk.room(id: roomId))?.kind == .direct
@@ -175,7 +175,7 @@ public final class TalkAppModel {
 
     /// Answers the call coming in.
     public func answer(media: any CallMedia) async {
-        guard let talk, let invite = incoming else { return }
+        guard let talk, let invite = incoming, call == nil else { return }
         incoming = nil
         ringTimer?.cancel()
         let title = (try? talk.room(id: invite.roomId))?.name ?? invite.callerName
@@ -230,6 +230,9 @@ public final class TalkAppModel {
     /// A call rings here (the live stream or a push): the system's call
     /// screen, and its own end after ``ringFor``.
     private func ring(_ invite: IncomingCall) {
+        // CallKit offers one call. A second ring must never change which
+        // person that answer button connects to or extend the first ring.
+        guard call == nil, incoming == nil else { return }
         incoming = invite
         onIncoming(invite)
         ringTimer?.cancel()
@@ -241,7 +244,7 @@ public final class TalkAppModel {
     }
 
     /// `callId` stops ringing here (the system's call screen is told).
-    private func ringStopped(_ callId: Int64) {
+    public func ringStopped(_ callId: Int64) {
         if incoming?.callId == callId {
             incoming = nil
             ringTimer?.cancel()

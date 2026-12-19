@@ -32,6 +32,9 @@ final class LiveKitMedia: CallMedia, CallStage {
     /// The microphone and camera as last set, for a move to another room.
     @ObservationIgnored private var microphoneOn = true
     @ObservationIgnored private var cameraOn = false
+    /// Controls used while connecting set the choices for first publish.
+    @ObservationIgnored private var ready = false
+    @ObservationIgnored private var ending = false
     private var remoteTrack: VideoTrack?
     private var localTrack: VideoTrack?
     /// Each other person's camera by identity.
@@ -64,17 +67,27 @@ final class LiveKitMedia: CallMedia, CallStage {
 
     /// Joins one LiveKit room of the call with the keys held.
     private func open(url: String, token: String, microphone: Bool, camera: Bool) async throws {
-        guard let keys else { return }
+        guard let keys, !ending else { return }
         let room = Room(delegate: listener, roomOptions: Self.options(keys))
         self.room = room
         microphoneOn = microphone
         cameraOn = camera
         try await room.connect(url: url, token: token)
-        try await room.localParticipant.setMicrophone(enabled: microphone)
+        // A hang-up can finish while connect is suspended. If leave
+        // already detached this room, release the late connection too.
+        guard self.room === room else {
+            await room.disconnect()
+            return
+        }
+        guard !ending else { return }
+        ready = true
+        try await room.localParticipant.setMicrophone(enabled: microphoneOn)
+        guard !ending, self.room === room else { return }
         // A camera that cannot start never fails the call: before, a video
         // call ended at once where the camera was taken or missing (another
         // app holding it, or a simulator).
-        if camera { await setCamera(true) }
+        if cameraOn { await setCamera(true) }
+        guard !ending, self.room === room else { return }
         // Someone already there (answering a call): shown at once.
         remoteChanged(room.remoteParticipants.values.first)
     }
@@ -93,9 +106,11 @@ final class LiveKitMedia: CallMedia, CallStage {
     }
 
     func move(url: String, token: String) async throws {
+        guard !ending else { return }
         // The old room is let go first, so its leaving is not the call's
         // end here (the listener hears only the room held).
         let was = room
+        ready = false
         room = nil
         localTrack = nil
         await was?.disconnect()
@@ -170,12 +185,20 @@ final class LiveKitMedia: CallMedia, CallStage {
     }
     #endif
 
+    func stopConnecting() {
+        ending = true
+        ready = false
+    }
+
     func leave() async {
         // Let go first, as move does: the room's own leaving is then not
         // reported as a lost connection (the listener hears only the room
         // held).
         let was = room
+        stopConnecting()
         room = nil
+        keys = nil
+        cameras = [:]
         remoteTrack = nil
         localTrack = nil
         measured = []
@@ -184,13 +207,19 @@ final class LiveKitMedia: CallMedia, CallStage {
 
     func setMicrophone(_ on: Bool) async {
         microphoneOn = on
+        guard ready else { return }
         _ = try? await room?.localParticipant.setMicrophone(enabled: on)
     }
 
     func setCamera(_ on: Bool) async {
+        cameraOn = on
+        guard ready, let room else { return }
         do {
-            try await setCameraOn(on)
+            let publication = try await self.room?.localParticipant.setCamera(enabled: on)
+            guard ready, self.room === room, cameraOn == on else { return }
+            localTrack = on ? publication?.track as? VideoTrack : nil
         } catch {
+            guard ready, self.room === room, cameraOn == on else { return }
             cameraOn = false
             localTrack = nil
             if on { changed?(.cameraFailed) }
@@ -210,15 +239,10 @@ final class LiveKitMedia: CallMedia, CallStage {
         keys?.setKey(keyData: Data(key), index: Int32(index))
     }
 
-    private func setCameraOn(_ on: Bool) async throws {
-        cameraOn = on
-        let publication = try await room?.localParticipant.setCamera(enabled: on)
-        localTrack = on ? publication?.track as? VideoTrack : nil
-    }
-
     /// The other side joined, left, or turned their camera on or off;
     /// and everyone else, for a group call's grid.
     fileprivate func remoteChanged(_ participant: RemoteParticipant?) {
+        guard !ending, room != nil else { return }
         let video = participant.flatMap(Self.picture(of:))
         remoteTrack = video
         changed?(.remote(present: participant != nil, video: video != nil))

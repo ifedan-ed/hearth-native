@@ -424,14 +424,19 @@ public final class FakeTalk: TalkService, @unchecked Sendable {
         return id
     }
 
+    /// Lets a model test deliver a hang-up or a remote end during setup.
+    var beforeTicket: (@MainActor @Sendable () async -> Void)?
+
     public func startCall(roomId: Int64, video: Bool) async throws -> CallTicket {
-        CallTicket(callId: 900 + roomId, roomId: roomId, url: "sample://call", token: "", key: Array(repeating: 7, count: 32),
-                 keyIndex: 0, video: video)
+        await beforeTicket?()
+        return CallTicket(callId: 900 + roomId, roomId: roomId, url: "sample://call", token: "", key: Array(repeating: 7, count: 32),
+                          keyIndex: 0, video: video)
     }
 
     public func joinCall(roomId: Int64, callId: Int64) async throws -> CallTicket {
-        CallTicket(callId: callId, roomId: roomId, url: "sample://call", token: "", key: Array(repeating: 7, count: 32),
-                 keyIndex: 0, video: false)
+        await beforeTicket?()
+        return CallTicket(callId: callId, roomId: roomId, url: "sample://call", token: "", key: Array(repeating: 7, count: 32),
+                          keyIndex: 0, video: false)
     }
 
     public func declineCall(roomId: Int64, callId: Int64) async throws {}

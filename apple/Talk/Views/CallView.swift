@@ -68,7 +68,9 @@ struct CallView: View {
                 .accessibilityIdentifier("test.ringback")
         }
         #endif
-        .onChange(of: call.phase) { _, phase in
+        // Setup can already have failed by the time the cover appears.
+        .onChange(of: call.phase, initial: true) { _, phase in
+            guard app.call === call else { return }
             if case .active = phase { calls?.answered() }
             if phase == .ended {
                 calls?.ended()

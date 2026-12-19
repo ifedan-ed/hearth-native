@@ -420,6 +420,10 @@ and sign-in screens. The apps share no group: Talk's settings and data
   VoIP token goes to Hearth after each sign-in (register_push, with the
   build's APNs environment), and each VoIP push, read by the core
   (call_push), is reported to CallKit at once.
+  The first ring owns the system call screen until it is answered,
+  dismissed or ends. A second ring cannot change whom Answer connects
+  to. CallKit actions apply only to their own call. If Hang up comes
+  before the call ticket, the late ticket is returned with no media.
 - Meetings: a meeting's link (https://<Hearth>/meet/<token>) opens in
   Talk (a universal link: Hearth's apple-app-site-association names Talk
   for /meet/; the Talk App ID needs the Associated Domains capability for

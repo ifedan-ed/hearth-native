@@ -54,6 +54,10 @@ final class CallCenter: NSObject {
         pending?.callId == callId
     }
 
+    /// There is one system call slot, including while its transaction
+    /// is waiting for CallKit and no call screen has appeared yet.
+    var busy: Bool { current != nil || app.call != nil }
+
     /// A pushed call was answered elsewhere or ended: the ringing stops.
     private func ringEnded(_ callId: Int64) {
         guard let current, pending?.callId == callId, let provider else { return }
@@ -70,7 +74,7 @@ final class CallCenter: NSObject {
     /// report would flash an incoming call on the caller's own phone.
     /// False when this device holds no such call.
     func reportHeld(callId: Int64) -> Bool {
-        guard let current, let provider, app.call?.callId == callId else { return false }
+        guard let current, let provider, app.call?.callId == callId || pending?.callId == callId else { return false }
         let update = CXCallUpdate()
         update.remoteHandle = CXHandle(type: .generic, value: current.title)
         provider.reportNewIncomingCall(with: current.uuid, update: update) { _ in }
@@ -98,7 +102,7 @@ final class CallCenter: NSObject {
 
     /// A call started from a chat's video or call button.
     func start(roomId: Int64, title: String, video: Bool) {
-        guard current == nil else { return }
+        guard !busy, app.incoming == nil else { return }
         guard provider != nil else {
             Task { await app.startCall(roomId: roomId, title: title, video: video, media: media()) }
             return
@@ -112,7 +116,9 @@ final class CallCenter: NSObject {
             let outcome = error.map { "refused: \($0)" } ?? "asked"
             Self.log.notice("CallKit start call: \(outcome, privacy: .public)")
             guard error != nil else { return }
-            Task { @MainActor in self?.current = nil }
+            Task { @MainActor in
+                if self?.current?.uuid == uuid { self?.current = nil }
+            }
         }
     }
 
@@ -122,6 +128,7 @@ final class CallCenter: NSObject {
             Task { await app.call?.hangUp() }
             return
         }
+        Self.log.notice("CallKit end requested by app")
         controller.request(CXTransaction(action: CXEndCallAction(call: current.uuid))) { _ in }
     }
 
@@ -131,7 +138,8 @@ final class CallCenter: NSObject {
         // One call at a time: never while a call of this device's own is
         // being started or is on (the core already leaves out calls this
         // person or device started).
-        guard let provider, current == nil, app.call == nil else { return }
+        guard let provider else { return }
+        guard !busy else { app.ringStopped(invite.callId); return }
         let uuid = UUID()
         current = (uuid, invite.roomId, invite.video, invite.callerName)
         pending = invite
@@ -143,10 +151,12 @@ final class CallCenter: NSObject {
             let outcome = error.map { "refused: \($0)" } ?? "ringing \(invite.callerName)"
             Self.log.notice("CallKit incoming call \(invite.callId, privacy: .public): \(outcome, privacy: .public)")
             Task { @MainActor in
+                guard self?.current?.uuid == uuid else { return }
                 CallKitOutcome.shared.last = outcome
                 guard error != nil else { return }
                 self?.current = nil
                 self?.pending = nil
+                self?.app.ringStopped(invite.callId)
             }
         }
     }
@@ -159,7 +169,7 @@ final class CallCenter: NSObject {
     /// ("it picks itself", Maintainer, 2026-12-06). A call answered here is
     /// connected by its answer.
     func answered() {
-        guard let current, let provider, pending == nil, !connected else { return }
+        guard let current, let provider, app.call?.outgoing == true, !connected else { return }
         Self.log.notice("CallKit call connected")
         connected = true
         provider.reportOutgoingCall(with: current.uuid, connectedAt: Date())
@@ -182,8 +192,10 @@ extension CallCenter: CXProviderDelegate {
     nonisolated func providerDidReset(_ provider: CXProvider) {
         Self.log.notice("CallKit reset: the call hung up")
         Task { @MainActor in
-            await app.call?.hangUp()
             current = nil
+            if let pending { app.ringStopped(pending.callId) }
+            pending = nil
+            await app.call?.hangUp()
         }
     }
 
@@ -194,10 +206,11 @@ extension CallCenter: CXProviderDelegate {
     nonisolated func provider(_ provider: CXProvider, perform action: CXStartCallAction) {
         nonisolated(unsafe) let action = action
         Task { @MainActor in
-            guard let current else { action.fail(); return }
+            guard let current, current.uuid == action.callUUID, pending == nil else { action.fail(); return }
             self.provider?.reportOutgoingCall(with: action.callUUID, startedConnectingAt: Date())
             Self.log.notice("CallKit start action: joining")
             await app.startCall(roomId: current.roomId, title: current.title, video: current.video, media: media())
+            guard self.current?.uuid == action.callUUID else { action.fail(); return }
             // Not "connected" yet: only this side is in the call. The
             // system is told when the other side joins (answered()).
             Self.log.notice("CallKit start action fulfilled")
@@ -208,8 +221,13 @@ extension CallCenter: CXProviderDelegate {
     nonisolated func provider(_ provider: CXProvider, perform action: CXAnswerCallAction) {
         nonisolated(unsafe) let action = action
         Task { @MainActor in
-            await app.answer(media: media())
+            guard current?.uuid == action.callUUID, let invite = pending,
+                  app.incoming?.callId == invite.callId else { action.fail(); return }
+            // End can arrive while answer awaits the network. From here
+            // it hangs up that call, never declines the spent invitation.
             pending = nil
+            await app.answer(media: media())
+            guard current?.uuid == action.callUUID else { action.fail(); return }
             action.fulfill()
         }
     }
@@ -220,13 +238,20 @@ extension CallCenter: CXProviderDelegate {
         Self.log.notice("CallKit end action")
         nonisolated(unsafe) let action = action
         Task { @MainActor in
+            // An action can belong to a prior call or to a push reported
+            // and ended at once. It must not end the call on screen.
+            guard current?.uuid == action.callUUID else {
+                Self.log.notice("CallKit end for a different call")
+                action.fail()
+                return
+            }
+            current = nil
             if pending != nil {
                 pending = nil
                 await app.decline()
             } else {
                 await app.call?.hangUp()
             }
-            current = nil
             action.fulfill()
         }
     }
@@ -243,6 +268,7 @@ extension CallCenter: CXProviderDelegate {
     nonisolated func provider(_ provider: CXProvider, perform action: CXSetMutedCallAction) {
         nonisolated(unsafe) let action = action
         Task { @MainActor in
+            guard current?.uuid == action.callUUID else { action.fail(); return }
             if let call = app.call, call.muted != action.isMuted { await call.toggleMuted() }
             action.fulfill()
         }
@@ -284,8 +310,12 @@ final class VoipPush: NSObject, PKPushRegistryDelegate {
         if call.state != .ring && !calls.ringing(callId: call.callId) && !calls.reportHeld(callId: call.callId) {
             calls.reportEnded()
         }
-        // A ring for the call this device is in (its own) rings nothing.
-        if call.state == .ring && calls.reportHeld(callId: call.callId) { return }
+        // Every push is reported, including repeats and a second ring
+        // while the first one owns the single system call slot.
+        if call.state == .ring && calls.busy {
+            if !calls.reportHeld(callId: call.callId) { calls.reportEnded() }
+            return
+        }
         app.pushed(call)
     }
 
@@ -388,6 +418,7 @@ final class SampleMedia: CallMedia, CallStage {
     {"id":"b3","type":"text","version":1,"versionNonce":13,"index":"a2","x":70,"y":95,"width":200,"height":36,"angle":0,"strokeColor":"#1e1e1e","backgroundColor":"transparent","strokeWidth":1,"text":"Ideas","fontSize":28}
     ]}
     """#
+    func stopConnecting() {}
     func leave() async {}
     func setMicrophone(_ on: Bool) async {}
     func setCamera(_ on: Bool) async { camera = on }

@@ -350,12 +350,17 @@ struct ChatModelTests {
 final class FakeMedia: CallMedia {
     var changed: (@MainActor (CallMediaChange) -> Void)?
     var log: [String] = []
+    /// What happens while LiveKit is still opening the room.
+    var connecting: (@MainActor () async throws -> Void)?
     func connect(_ join: CallTicket, microphone: Bool, camera: Bool) async throws {
         log.append("connect \(join.callId) mic=\(microphone) cam=\(camera) key=\(join.key.count)")
+        try await connecting?()
     }
     /// LiveKit's own report as the room is left (its delegate hears the
     /// disconnect): on for the tests of the order of a hang-up.
     var reportsLeaving = false
+    private(set) var stopping = false
+    func stopConnecting() { stopping = true }
     func leave() async {
         log.append("leave")
         if reportsLeaving { changed?(.disconnected) }
@@ -375,6 +380,88 @@ final class FakeMedia: CallMedia {
 
 @MainActor
 struct CallModelTests {
+    /// The call ticket can arrive after Hang up, for the caller or for
+    /// the person answering. No microphone, camera, clock or second leave.
+    @Test func aLateTicketCannotReopenAnEndedCall() async {
+        for outgoing in [true, false] {
+            let media = FakeMedia()
+            let talk = samples()
+            let call = CallModel(talk: talk, media: media, roomId: 5, title: "Ada", video: true)
+            talk.beforeTicket = { [weak call] in await call?.hangUp() }
+            if outgoing { await call.start() } else { await call.answer(callId: 77) }
+            await call.hangUp()
+            await call.start()
+            #expect(call.phase == .ended && call.endedHere)
+            #expect(talk.hungUp == [outgoing ? 905 : 77] && talk.left.isEmpty)
+            #expect(media.log == ["leave"])
+        }
+    }
+
+    @Test func aRemoteEndWhileAnsweringOnlyForgetsTheLateTicket() async {
+        let media = FakeMedia()
+        let talk = samples()
+        let call = CallModel(talk: talk, media: media, roomId: 5, title: "Ada", video: false)
+        talk.beforeTicket = { [weak call] in
+            await call?.callChanged(callId: 78, active: false)
+            #expect(call?.phase == .connecting)
+            await call?.callChanged(callId: 77, active: false)
+        }
+        await call.answer(callId: 77)
+        #expect(call.phase == .ended && !call.endedHere)
+        #expect(talk.hungUp.isEmpty && talk.left == [77])
+        #expect(media.log == ["leave"])
+    }
+
+    @Test func controlsUsedBeforeTheTicketChooseWhatToPublish() async {
+        let media = FakeMedia()
+        let talk = samples()
+        let call = CallModel(talk: talk, media: media, roomId: 5, title: "Ada", video: true)
+        talk.beforeTicket = { [weak call] in
+            await call?.toggleMuted()
+            await call?.toggleCamera()
+            call?.toggleSpeaker()
+        }
+        await call.start()
+        #expect(media.log.prefix(2) == ["connect 905 mic=false cam=false key=32", "speaker false"])
+        await call.hangUp()
+    }
+
+    /// Neither a late successful connect nor a late error replaces the
+    /// end or restarts the ring. Even a queued callback is harmless.
+    @Test func aLateMediaConnectionCannotRestartAnEndedCall() async {
+        for fails in [false, true] {
+            let media = FakeMedia()
+            let talk = samples()
+            let call = CallModel(talk: talk, media: media, roomId: 5, title: "Ada", video: false)
+            let queued = media.changed
+            media.connecting = { [weak call] in
+                await call?.hangUp()
+                if fails { throw URLError(.notConnectedToInternet) }
+            }
+            await call.start()
+            queued?(.remote(present: true, video: true))
+            queued?(.reconnecting(true))
+            await call.toggleMuted()
+            await call.toggleCamera()
+            #expect(call.phase == .ended && call.error == nil && !call.ringing)
+            #expect(media.stopping)
+            #expect(!call.reconnecting && !call.remoteVideo)
+            #expect(talk.hungUp == [905] && talk.left.isEmpty)
+            #expect(media.log == ["connect 905 mic=true cam=false key=32", "leave"])
+        }
+    }
+
+    @Test func aFailedMediaConnectionReleasesTheRoomAndForgetsTheTicket() async {
+        let media = FakeMedia()
+        let talk = samples()
+        let call = CallModel(talk: talk, media: media, roomId: 5, title: "Ada", video: false)
+        media.connecting = { throw URLError(.cannotConnectToHost) }
+        await call.answer(callId: 77)
+        #expect(call.phase == .ended && call.error != nil && !call.endedHere)
+        #expect(talk.left == [77] && talk.hungUp.isEmpty)
+        #expect(media.log == ["connect 77 mic=true cam=false key=32", "leave"])
+    }
+
     /// Breakout rooms: Hearth's word moves the call into the room the plan
     /// gives, a new board asked of it; the room's board packets draw; a
     /// broadcast counts only from a hidden relay; the plan closed brings
@@ -692,6 +779,35 @@ struct TalkAppModelTests {
         let media = FakeMedia()
         await model.answer(media: media)
         #expect(model.incoming == nil && model.call?.title == "Ada Okafor" && media.log.first == "connect 31 mic=true cam=true key=32")
+    }
+
+    @Test func aSecondRingCannotChangeWhomThePersonAnswers() async {
+        let core = FakeCore()
+        core.kept = account()
+        let model = app(core, samples())
+        var rang: [Int64] = []
+        model.onIncoming = { rang.append($0.callId) }
+        let first = PushedCall(roomId: 5, callId: 31, callerName: "Ada", video: false, state: .ring)
+        let other = PushedCall(roomId: 1, callId: 32, callerName: "Mum", video: true, state: .ring)
+        model.pushed(first)
+        model.pushed(first)
+        model.pushed(other)
+        await model.startCall(roomId: 1, title: "Family", video: true, media: FakeMedia())
+        #expect(rang == [31] && model.incoming?.callId == 31 && model.call == nil)
+        await model.answer(media: FakeMedia())
+        #expect(model.call?.callId == 31 && model.incoming == nil)
+        await model.call?.hangUp()
+    }
+
+    @Test func aRefusedRingLetsTheNextCallThrough() {
+        let core = FakeCore()
+        core.kept = account()
+        let model = app(core, samples())
+        model.pushed(PushedCall(roomId: 5, callId: 31, callerName: "Ada", video: false, state: .ring))
+        model.ringStopped(31)
+        model.pushed(PushedCall(roomId: 1, callId: 32, callerName: "Mum", video: true, state: .ring))
+        model.ringStopped(31)
+        #expect(model.incoming?.callId == 32)
     }
 }
 

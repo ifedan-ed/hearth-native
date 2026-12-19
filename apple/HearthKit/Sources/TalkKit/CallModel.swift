@@ -13,6 +13,9 @@ import Observation
 public protocol CallMedia: AnyObject {
     /// Joins LiveKit's room with the call's media key (frame encryption).
     func connect(_ join: CallTicket, microphone: Bool, camera: Bool) async throws
+    /// Block a late connection from publishing devices while the call
+    /// waits for Hearth to acknowledge the hang-up, before leave().
+    func stopConnecting()
     func leave() async
     func setMicrophone(_ on: Bool) async
     func setCamera(_ on: Bool) async
@@ -87,6 +90,8 @@ public final class CallModel {
     public private(set) var error: String?
     /// Hearth's id of the call, once started or joined.
     public private(set) var callId: Int64?
+    /// An answer can hear the call is over before its ticket arrives.
+    @ObservationIgnored private var answering: Int64?
     /// Said in place of the time: LiveKit mending the connection, or
     /// nothing received for a few seconds (``StallWatch``).
     public private(set) var reconnecting = false
@@ -157,12 +162,16 @@ public final class CallModel {
 
     /// Starts a new call in the chat: it rings until someone joins.
     public func start() async {
+        guard phase == .connecting, !outgoing, answering == nil else { return }
         outgoing = true
         await join { [talk, roomId, camera] in try await talk.startCall(roomId: roomId, video: camera) }
     }
 
     /// Answers a call someone started.
     public func answer(callId: Int64) async {
+        guard phase == .connecting, !outgoing, answering == nil else { return }
+        answering = callId
+        defer { answering = nil }
         await join { [talk, roomId] in try await talk.joinCall(roomId: roomId, callId: callId) }
     }
 
@@ -215,33 +224,37 @@ public final class CallModel {
     }
 
     public func toggleMuted() async {
+        guard phase != .ended else { return }
         muted.toggle()
-        await media.setMicrophone(!muted)
+        if callId != nil { await media.setMicrophone(!muted) }
     }
 
     public func toggleCamera() async {
+        guard phase != .ended else { return }
         camera.toggle()
-        await media.setCamera(camera)
+        if callId != nil { await media.setCamera(camera) }
     }
 
     public func toggleSpeaker() {
+        guard phase != .ended else { return }
         speaker.toggle()
-        media.setSpeaker(speaker)
+        if callId != nil { media.setSpeaker(speaker) }
     }
 
     public func switchCamera() async {
+        guard phase != .ended, callId != nil else { return }
         await media.switchCamera()
     }
 
     /// Talk's call_key: the media key turned.
     public func keyChanged(callId: Int64, key: [UInt8], index: UInt32) {
-        guard callId == self.callId else { return }
+        guard phase != .ended, callId == self.callId else { return }
         media.setKey(key, index: index)
     }
 
     /// Talk's call_changed: the call ended for everyone.
     public func callChanged(callId: Int64, active: Bool) async {
-        guard callId == self.callId, !active else { return }
+        guard callId == (self.callId ?? answering), !active else { return }
         await ended()
     }
 
@@ -251,12 +264,19 @@ public final class CallModel {
         return Durations.clock(seconds: Int(date.timeIntervalSince(since)))
     }
 
-    private func join(_ ask: @escaping () async throws -> CallTicket) async {
-        phase = .connecting
+    /// Every suspension can outlive the call. A late ticket still needs
+    /// its matching leave, but must never turn on the microphone or camera.
+    private func join(_ ask: @MainActor () async throws -> CallTicket) async {
         do {
             let join = try await ask()
+            guard phase != .ended else {
+                if endedHere { await talk.hangUpCall(callId: join.callId) }
+                else { talk.leftCall(callId: join.callId) }
+                return
+            }
             callId = join.callId
             try await media.connect(join, microphone: !muted, camera: camera)
+            guard phase != .ended else { return }
             media.setSpeaker(speaker)
             if phase == .connecting { phase = .calling }
             if outgoing && !ringOver { ringOut() }
@@ -270,10 +290,12 @@ public final class CallModel {
                 }
             }
             await media.send([UInt8](boardAsk()), topic: CallTopic.board)
+            guard phase != .ended else { return }
             await refollow().value
         } catch {
+            guard phase != .ended else { return }
             self.error = CoreErrors.message(error)
-            phase = .ended
+            await ended()
         }
     }
 
@@ -297,7 +319,8 @@ public final class CallModel {
     /// empty and is asked of the room. At the timer's end the plan is read
     /// again (Hearth closes the rooms then).
     public func followBreakouts() async {
-        guard let callId, phase != .ended, let plan = try? await talk.breakouts(roomId: roomId, callId: callId) else { return }
+        guard let callId, phase != .ended,
+              let plan = try? await talk.breakouts(roomId: roomId, callId: callId), phase != .ended else { return }
         breakoutEnds = plan.open ? plan.endsAt : nil
         mayEndForEveryone = plan.host && !direct && !endRefused
         timer?.cancel()
@@ -310,12 +333,14 @@ public final class CallModel {
         }
         let target = plan.open ? plan.room : 0
         guard target != breakoutRoom,
-              let ticket = try? await talk.breakoutJoin(roomId: roomId, callId: callId, room: target) else { return }
+              let ticket = try? await talk.breakoutJoin(roomId: roomId, callId: callId, room: target),
+              phase != .ended else { return }
         do {
             try await media.move(url: ticket.url, token: ticket.token)
         } catch {
             return
         }
+        guard phase != .ended else { return }
         breakoutRoom = target
         boardModel = CallBoard()
         board = nil
@@ -340,6 +365,7 @@ public final class CallModel {
     }
 
     private func mediaChanged(_ change: CallMediaChange) {
+        guard phase != .ended else { return }
         switch change {
         case .remote(let present, let video):
             remoteVideo = present && video
@@ -357,9 +383,9 @@ public final class CallModel {
             // Lost, not hung up: the call may go on for the others or on
             // the person's other device, so Hearth is told nothing. Not
             // after a hang-up or the call's end (the room's own leaving).
-            guard phase != .ended else { return }
             stopWatching()
             if let callId { talk.leftCall(callId: callId) }
+            Task { [media] in await media.leave() }
         case .reconnecting(let on):
             mending = on
             say()
@@ -402,8 +428,12 @@ public final class CallModel {
     /// The call is over here: no more sampling, nothing said, no breakout
     /// timer.
     private func stopWatching() {
+        media.stopConnecting()
+        media.changed = nil
+        media.received = nil
         watching?.cancel()
         watching = nil
+        following?.cancel()
         timer?.cancel()
         ringTimer?.cancel()
         phase = .ended
