@@ -95,6 +95,10 @@ final class TalkLiveTests: XCTestCase {
 
     func testMatrix() throws {
         plan = try JSONSerialization.jsonObject(with: Data(env["HN_TALK_PLAN"]!.utf8)) as! [String: Any]
+        let scenarios = plan["scenarios"] as! [[String: Any]]
+        guard scenarios.contains(where: { s in
+            (s["steps"] as! [[String: Any]]).contains { $0["who"] as? String == me }
+        }) else { throw Failure("no iPhone steps in the plan") }
         app = XCUIApplication()
         app.launchEnvironment["HEARTH_TEST_ORIGIN"] = env["HN_LIVE_ORIGIN"]
         app.launchEnvironment["HEARTH_TEST_RESET"] = "1"
@@ -111,7 +115,7 @@ final class TalkLiveTests: XCTestCase {
         try makeChats()
         let t0 = try startTime()
         emit(["actor": me, "event": "ready", "t": now, "waitS": Int((t0 - now) / 1000)])
-        for s in plan["scenarios"] as! [[String: Any]] {
+        for s in scenarios {
             let mine = (s["steps"] as! [[String: Any]]).filter { $0["who"] as? String == me }
                 .sorted { ($0["at"] as! Double) < ($1["at"] as! Double) }
             if !mine.isEmpty { run(s, mine, start: t0 + (s["at"] as! Double) * 1000) }
@@ -167,7 +171,7 @@ final class TalkLiveTests: XCTestCase {
                 } else if app.buttons["Cancel"].exists {
                     app.buttons["Cancel"].firstMatch.tap()
                 }
-                guard now < until else { throw XCTSkip("no chat with \(name) in ten hours") }
+                guard now < until else { throw Failure("no chat with \(name) in ten hours") }
                 Thread.sleep(forTimeInterval: 15)
             }
             emit(["actor": me, "event": "chat", "with": name, "t": now])
@@ -453,6 +457,13 @@ final class TalkLiveTests: XCTestCase {
             }
         }
         while now < end && element("call.end").exists { waitTick(r, until: now + 500) }
+        if r.joinMs < 0, mine.contains(where: { step in
+            let action = step["do"] as? String
+            return action == "call" || action == "answer"
+        }) {
+            event(r, "failed", ["step": "join", "why": "call never became live"])
+            failures.append("\(id): call never became live")
+        }
         if element("call.end").exists {
             failures.append("\(id): still in the call at the scenario's end")
             element("call.end").tap()

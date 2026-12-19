@@ -16,7 +16,8 @@
 #     Config/CI.xcconfig), the microphone granted;
 #   - the app's log of its calls (subsystem com.danvics.hearth.talk:
 #     CallKit's answers and LiveKitMedia's figures every two seconds)
-#     streamed to logs/app-log.txt;
+#     streamed to logs/app-log.txt, and the simulator's call service
+#     actions and failures in logs/call-service.txt;
 #   - the plan's netOff and netOn for "iphone" done here at their times:
 #     the runner's packet filter drops everything to and from Hearth's
 #     addresses (and their states, so the call's flows stop too) for that
@@ -103,11 +104,16 @@ netter=$!
 trap 'kill $logger $netter 2>/dev/null; sudo pfctl -a com.apple/talkq -F rules >/dev/null 2>&1' EXIT
 
 step "TalkLiveTests"
+started=$(date +%s)
 env TEST_RUNNER_HN_TALK_PLAN="$HN_TALK_PLAN" TEST_RUNNER_HN_LIVE_ORIGIN="$HN_LIVE_ORIGIN" \
   TEST_RUNNER_HN_LIVE_USER="$HN_LIVE_USER" TEST_RUNNER_HN_LIVE_PASSWORD="$HN_LIVE_PASSWORD" TEST_RUNNER_HN_SHOTS="$out/shots" \
   "${xcb[@]}" test-without-building -test-timeouts-enabled NO -resultBundlePath "$out/results/live.xcresult" \
   -only-testing:TalkUITests/TalkLiveTests/testMatrix >"$out/logs/live.log" 2>&1
 rc=$?
+if ! grep -Eq 'Test Case .*TalkLiveTests testMatrix.* passed \(' "$out/logs/live.log"; then
+  echo "No completed Talk live test" >&2
+  rc=1
+fi
 grep -E "^callq |Test Case .*(passed|failed)|error:" "$out/logs/live.log" | sed 's/^/  /'
 grep -c " fig " "$out/logs/app-log.txt" | sed 's/^/  figure lines: /'
 # Whatever ended the app: crash reports of the run (any name; the host's
@@ -117,5 +123,11 @@ find "$HOME/Library/Logs/DiagnosticReports" "$HOME/Library/Developer/CoreSimulat
   -newer "$out/logs/net-steps.txt" -type f \( -name '*.ips' -o -name '*.crash' \) -exec cp {} "$out/shots/" \; 2>/dev/null
 xcrun simctl spawn "$udid" log show --last 40m --style compact \
   --predicate 'process == "HearthTalk" OR subsystem == "com.danvics.hearth.talk"' > "$out/logs/app-log-show.txt" 2>&1 || true
+# Keep the call service's reason when it sends a system End while the app
+# is joining. Limit the artifact to this run's call events and leave the
+# system's privacy redaction in place. Never print the log in the job.
+xcrun simctl spawn "$udid" log show --last "$(( $(date +%s) - started + 1 ))s" --info --style compact \
+  --predicate 'process == "callservicesd" AND (eventMessage CONTAINS[c] "CallAction" OR eventMessage CONTAINS[c] "endCall" OR eventMessage CONTAINS[c] "timed out" OR eventMessage CONTAINS[c] "disconnect" OR eventMessage CONTAINS[c] "failed")' \
+  > "$out/logs/call-service.txt" 2>&1 || echo "Call service log unavailable" >&2
 xcrun simctl io "$udid" screenshot "$out/shots/talkq-end.png" >/dev/null 2>&1
 exit $rc

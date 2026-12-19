@@ -486,10 +486,6 @@ final class TalkUITests: XCTestCase {
     /// the largest text size the chat froze here, its main thread busy for
     /// good placing the messages again and again (Expo d15e1d79, 8e6fc7d3;
     /// testChat in e65cd1fc and 99f0ae8e).
-    // Known problem (iPad, Talk 13's run 49051639321, light default, light
-    // and dark xxxl): "the keyboard is lowered" fails while the failure's
-    // screenshot shows no keyboard; keyboardShown() seems to count the
-    // iPad's keyboard bar left by the composer's text view. docs/todo.md.
     func testReplyAndCancel() throws {
         openAda()
         for round in 1...3 {
@@ -556,9 +552,6 @@ final class TalkUITests: XCTestCase {
 
     /// Format in the edit menu over selected words puts Markdown round
     /// them; a link typed gets its preview over the field, sent as a card.
-    // Known problem (iPad, run 49091420835, light default and xxxl): its last
-    // step, lowerKeyboard, fails "the keyboard is lowered" as in
-    // testReplyAndCancel; Format, Bold and the card passed. docs/todo.md.
     func testFormatAndPreview() throws {
         openAda()
         compose("hello")
@@ -1281,7 +1274,7 @@ final class TalkUITests: XCTestCase {
     /// dismisses it interactively). Then waits until it is off the screen.
     /// An iPad keyboard can stay in the tree below the screen's edge with
     /// nothing shown, and tapping its key there fails (Expo e65cd1fc), so
-    /// "shown" is its frame on the screen, not its existence.
+    /// on iPad the visible part must also contain a software key.
     private func lowerKeyboard() {
         guard keyboardShown() else { return }
         let hide = app.keyboards.buttons["Hide keyboard"]
@@ -1294,14 +1287,34 @@ final class TalkUITests: XCTestCase {
             from.press(forDuration: 0.05, thenDragTo: point(x, app.frame.maxY - 4), withVelocity: .slow, thenHoldForDuration: 0.3)
         }
         let lowered = eventually(timeout: 5) { !keyboardShown() }
-        if !lowered { shot("failed", "keyboard") }
+        if !lowered {
+            print("Keyboard still showing", String(describing: keyboardFrame()), "in", app.frame)
+            shot("failed", "keyboard")
+        }
         XCTAssertTrue(lowered, "the keyboard is lowered")
     }
 
-    /// The software keyboard covers part of the screen.
-    private func keyboardShown() -> Bool {
-        let keyboard = app.keyboards.firstMatch
-        return keyboard.exists && keyboard.frame.intersects(app.frame)
+    private func keyboardShown() -> Bool { keyboardFrame() != nil }
+
+    /// The iPad's accessory bar and an off-screen keyboard can share a
+    /// frame that touches the app even with all the keys below it. Read
+    /// the frame and keys together so a slide cannot split the two reads.
+    private func keyboardFrame() -> CGRect? {
+        let candidate = app.keyboards.firstMatch
+        guard let keyboard = try? candidate.snapshot() else {
+            if candidate.exists { XCTFail("Could not read the keyboard frame") }
+            return nil
+        }
+        let visible = keyboard.frame.intersection(app.frame)
+        guard !visible.isEmpty else { return nil }
+        if UIDevice.current.userInterfaceIdiom == .pad {
+            func hasKey(_ node: any XCUIElementSnapshot) -> Bool {
+                if node.elementType == .key, !node.frame.intersection(visible).isEmpty { return true }
+                return node.children.contains(where: hasKey)
+            }
+            guard hasKey(keyboard) else { return nil }
+        }
+        return visible
     }
 
     /// The chat's clear band: below the floating top (the bar, the photo
@@ -1312,7 +1325,7 @@ final class TalkUITests: XCTestCase {
         let bar = app.navigationBars.containing(.any, identifier: "chat.video").firstMatch
         let top = [bar.frame.maxY, element("chat.title").frame.maxY, element("chat.video").frame.maxY].max()!
         var bottom = element("composer.attach").frame.minY
-        if keyboardShown() { bottom = min(bottom, app.keyboards.firstMatch.frame.minY) }
+        if let frame = keyboardFrame() { bottom = min(bottom, frame.minY) }
         let margin: CGFloat = 8
         return CGRect(x: app.frame.minX, y: top + margin, width: app.frame.width, height: max(0, bottom - top - 2 * margin))
     }

@@ -7,8 +7,8 @@ Work agreed but not started, newest first.
 - Talk (iPhone), the live check's outgoing call (simulator, runs of
   2026-12-17): CallKit asks the app to end its call 1.4 s after it starts
   (CXEndCallAction, not requested by the app: its log shows start, then
-  the system's end). Next: capture callservicesd's log in
-  ci/apple/talk-live.sh and see why; check on a real iPhone.
+  the system's end). Compare the next live job's logs/call-service.txt
+  with app-log.txt, and check on a real iPhone.
 - Talk (web), link previews: the web composer sends no link preview, so
   links from the web have no card in the apps (the apps make their own).
 
@@ -95,8 +95,8 @@ at its test in apple/HearthUITests/HearthUITests.swift). From runs
 - Talk on iPad (run 49051639321, Talk 13's branch): testReplyAndCancel
   (and testFormatAndPreview's last step, run 49091420835)
   "the keyboard is lowered" in three of four modes while the screenshot
-  shows no keyboard (keyboardShown() suspected of counting the keyboard
-  bar the composer's UITextView leaves); testLinks once (light default,
+  shows no keyboard. The revised check requires a visible software key
+  on iPad. Re-run both cases in all four modes. Also testLinks once (light default,
   the browser not seen opening) and testChat once (dark default, a UI
   query timed out). Run 49134322062: testHoldAndSwipe once on the iPad
   (light xxxl, "pinned.Ada did not appear"), and on the iPhone, dark

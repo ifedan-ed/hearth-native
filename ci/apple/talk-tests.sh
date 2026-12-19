@@ -73,6 +73,9 @@ step "build for testing ($device)"
 
 ui_only=()
 for t in ${HN_UI_TESTS:-}; do ui_only+=("-only-testing:TalkUITests/TalkUITests/$t"); done
+# The live case has its own job and needs temporary accounts. Running it
+# here would only add a skipped case to every stand-in run.
+if [ -z "${HN_UI_TESTS:-}" ]; then ui_only+=("-only-testing:TalkUITests/TalkUITests"); fi
 if [ -z "${HN_UI_TESTS:-}" ] || [[ " $HN_UI_TESTS " == *" testHandoff "* ]]; then
   step "Hearth beside Talk ($device)"
   xcodebuild -project apple/Hearth.xcodeproj -scheme Hearth -configuration Release -destination "platform=iOS Simulator,id=$udid" \
@@ -134,6 +137,7 @@ PY
 }
 
 rc=0
+ran=0
 for c in ${HN_UI_MODES:-light:default dark:default light:xxxl dark:xxxl}; do
   theme=${c%%:*} text=${c##*:}
   name=$device-$theme-$text
@@ -152,9 +156,16 @@ for c in ${HN_UI_MODES:-light:default dark:default light:xxxl dark:xxxl}; do
   kill $watcher 2>/dev/null; wait $watcher 2>/dev/null
   ls "$out/logs" | grep "^stall-$name-.*-sample" | sed 's/^/  the app stalled: /'
   grep -E "Test Case .*(passed|failed|skipped)|error:" "$out/logs/$name.log" | sed 's/^/  /'
+  if ! grep -Eq 'Test Case .*TalkUITests\.TalkUITests test.* passed \(' "$out/logs/$name.log"; then
+    echo "  No Talk UI case passed in $name" >&2
+    r=1
+  else
+    ran=1
+  fi
   [ $r = 0 ] || { echo "  FAILED ($name)"; rc=1; }
   crash_reports "$name"
   xcrun simctl io "$udid" screenshot "$out/shots/talk-end-$name.png" >/dev/null 2>&1
 done
+[ "$ran" = 1 ] || { echo "No completed Talk UI mode" >&2; rc=1; }
 ls "$out/shots" | sed 's/^/  /'
 exit $rc

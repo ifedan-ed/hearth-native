@@ -130,6 +130,11 @@ class LiveTalkMatrix {
     @Test
     fun matrix() {
         plan = JSONObject(shell("cat /data/local/tmp/hearth-plan"))
+        val scenarios = plan.getJSONArray("scenarios")
+        assertTrue("no Android steps in the plan", (0 until scenarios.length()).any { i ->
+            val s = scenarios.getJSONObject(i)
+            !s.optBoolean("after") && steps(s).any { it.getString("who") == me }
+        })
         val (user, pass) = shell("cat /data/local/tmp/hearth-live").lines()
         val pkg = ctx.packageName
         for (p in listOf("RECORD_AUDIO", "CAMERA", "POST_NOTIFICATIONS")) shell("pm grant $pkg android.permission.$p")
@@ -146,7 +151,6 @@ class LiveTalkMatrix {
                 makeChats()
                 val t0 = startTime()
                 emit(JSONObject().put("actor", me).put("event", "ready").put("t", now()).put("waitS", (t0 - now()) / 1000))
-                val scenarios = plan.getJSONArray("scenarios")
                 for (i in 0 until scenarios.length()) {
                     val s = scenarios.getJSONObject(i)
                     val mine = steps(s).filter { it.getString("who") == me }
@@ -204,11 +208,16 @@ class LiveTalkMatrix {
         plan = JSONObject(shell("cat /data/local/tmp/hearth-plan"))
         val t0 = (plan.getLong("t0").takeIf { it != 0L } ?: t0File.readText().trim().toLong()) * 1000
         val scenarios = plan.getJSONArray("scenarios")
+        var ran = false
         for (i in 0 until scenarios.length()) {
             val s = scenarios.getJSONObject(i)
             val mine = steps(s).filter { it.getString("who") == me && it.getString("do") != "close" }
-            if (mine.isNotEmpty() && s.optBoolean("after")) runScenario(s, mine, t0 + s.getLong("at") * 1000)
+            if (mine.isNotEmpty() && s.optBoolean("after")) {
+                ran = true
+                runScenario(s, mine, t0 + s.getLong("at") * 1000)
+            }
         }
+        assertTrue("no closed-app steps in the plan", ran)
         assertTrue("failed steps:\n" + failures.joinToString("\n"), failures.isEmpty())
     }
 
@@ -663,6 +672,9 @@ class LiveTalkMatrix {
         }
         // The scenario's time out, still reading the call.
         while (now() < end && exists("call")) run.waitTick(500)
+        if (run.joinMs < 0 && mine.any { it.getString("do") in setOf("call", "answer") }) {
+            run.fail("join", "call never became live")
+        }
         if (exists("call")) {
             run.fail("end", "still in the call at the scenario's end")
             runCatching { compose.onNodeWithTag("call-end").performClick() }

@@ -8,7 +8,8 @@
 #             emulator (x86_64), and lint
 #   test      the JVM tests (the bindings over the host's core, against
 #             the stand-in Hearth); HN_UNIT_TESTS=<filter> HN_UNIT_REPEAT=N
-#             runs one class or test N times instead
+#             runs one class or test N times instead (use the full
+#             package com.danvics.hearth.talk for the Talk module)
 #   emulator  the UI tests of both apps on a phone and a tablet AVD, each in
 #             light, dark and at font scale 2.0, against the stand-in
 #             started here; the screenshots (Talk's: talk-<device>-<mode>-*);
@@ -208,6 +209,20 @@ build() {
   ls -l "$out/apks"
 }
 
+# Gradle can complete a filtered task with no executed cases. Require
+# evidence from its own module, including when a filter matched only skips.
+unit_results() {
+  python3 - "$1" <<'PY'
+import pathlib, sys, xml.etree.ElementTree as ET
+folder = pathlib.Path("android", sys.argv[1], "build", "test-results", "testDebugUnitTest")
+cases = [case for report in folder.glob("TEST-*.xml") for case in ET.parse(report).iter("testcase")]
+ran = [case for case in cases if case.find("skipped") is None]
+print(f"{sys.argv[1]}: {len(ran)} JVM cases ran, {len(cases) - len(ran)} skipped")
+if not ran or any(case.find("failure") is not None or case.find("error") is not None for case in ran):
+    sys.exit("No successful JVM run for " + sys.argv[1])
+PY
+}
+
 unit() {
   step JVM tests
   local rc=0
@@ -215,14 +230,16 @@ unit() {
   # run HN_UNIT_REPEAT times (default 1), each run anew (--rerun): a
   # flaky test's proof. The count of runs passed goes to unit-repeat.txt.
   if [ -n "${HN_UNIT_TESTS:-}" ]; then
-    local n=${HN_UNIT_REPEAT:-1} passed=0 i
+    local n=${HN_UNIT_REPEAT:-1} passed=0 i module=app
+    [[ "$n" =~ ^[1-9][0-9]*$ ]] || { echo "HN_UNIT_REPEAT must be positive" >&2; return 2; }
+    case "$HN_UNIT_TESTS" in com.danvics.hearth.talk.*) module=talk ;; esac
     for i in $(seq 1 "$n"); do
-      if gradle_ x86_64 direct :app:testDebugUnitTest --rerun --tests "$HN_UNIT_TESTS"; then
+      if gradle_ x86_64 direct ":${module}:testDebugUnitTest" --rerun --tests "$HN_UNIT_TESTS" && unit_results "$module"; then
         passed=$((passed + 1))
       else
         rc=1
         mkdir -p "$out/unit-failed/$i"
-        cp -r android/app/build/test-results/testDebugUnitTest/. "$out/unit-failed/$i/" 2>/dev/null || true
+        cp -r "android/$module/build/test-results/testDebugUnitTest/." "$out/unit-failed/$i/" 2>/dev/null || true
       fi
       echo "== $HN_UNIT_TESTS: run $i of $n, $passed passed"
     done
@@ -230,6 +247,8 @@ unit() {
     return $rc
   fi
   gradle_ x86_64 direct testDebugUnitTest || rc=$?
+  unit_results app || rc=1
+  unit_results talk || rc=1
   rm -rf "$out/unit" && mkdir -p "$out/unit"
   cp -r android/app/build/test-results/testDebugUnitTest/. "$out/unit/" 2>/dev/null || true
   cp -r android/talk/build/test-results/testDebugUnitTest/. "$out/unit/" 2>/dev/null || true
@@ -505,7 +524,7 @@ instrument_once() {
       device_ready
     fi
   fi
-  grep -q '^OK (' "$log" || { failed+=("$prefix"); echo "UI tests failed: $prefix" >&2; adb logcat -d > "$out/logcat-$prefix.txt" 2>/dev/null || true; }
+  grep -Eq '^OK \([1-9][0-9]* tests?\)' "$log" || { failed+=("$prefix"); echo "UI tests failed or empty: $prefix" >&2; adb logcat -d > "$out/logcat-$prefix.txt" 2>/dev/null || true; }
 }
 
 pull_shots() {
@@ -1895,6 +1914,10 @@ PY
     local running
     running=$(adb shell pidof "$talk_pkg" 2>/dev/null | tr -d '\r')
     echo "callq {\"actor\":\"android-lane\",\"scenario\":\"$id\",\"notifiedAt\":$seen,\"processAtCheck\":\"${running:-none}\"}" | tee -a "$shots/callq-closed.txt"
+    if [ "$seen" = 0 ]; then
+      echo "No notification while Talk was closed in $id" >&2
+      failed+=("live-talk-closed-$id")
+    fi
   done <<<"$steps"
   origin=$HN_LIVE_ORIGIN use_runner=$talk_runner instrument live-talk-closed -e class com.danvics.hearth.talk.LiveTalkMatrix#fromNotification
 }

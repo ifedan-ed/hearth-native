@@ -203,6 +203,13 @@ a real phone's hardware.
 
 ## Talk's live check
 
+The phone clients reject plans that give them no work. Each call must
+reach its running clock. The Android lane also requires the notification
+before the closed-app test starts. The iPhone live job keeps the system
+call actions and failures in `logs/call-service.txt` alongside the app
+log. Check that file against the app's End request and CallKit's End
+action when an outgoing call closes early.
+
 Calls and messages between real clients on a real Hearth: Hearth Talk on
 an Android emulator (`LiveTalkMatrix`, the Android lane's `live` step
 with `HN_ONLY=talk-call`), Hearth Talk on an iPhone simulator
@@ -221,8 +228,9 @@ answers, with its network gone for 15 s and the app in the background
 for 20 s; a video call with the other camera and the web's shared
 screen; hang-up from each side; a group video call of three ended for
 everyone; and messages both ways (text, a reply, an edit, a link and its
-preview, a GIF, a sticker, voice notes, a transcript, read ticks, a
-notification while in the background).
+preview, voice notes, a transcript, read ticks, a notification while in
+the background). GIFs and stickers use the stand-in. The app builds the
+preview and the browser displays it.
 
     t0=$(( $(date +%s) + 3000 ))
     ci/talk-live/plan.py all $t0 > plan.json

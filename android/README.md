@@ -521,3 +521,7 @@ data, design/talk-samples) when launched with the `hearth.talk.samples`
 extra; the UI tests and their screenshots use them until the stand-in
 serves Talk. `ci/lanes/android.sh` builds and tests both apps
 (`HN_ONLY=talk` runs Talk's flows alone).
+To repeat the call model's JVM tests alone, use the `test` step with
+`HN_UNIT_TESTS=com.danvics.hearth.talk.CallModelTest` and
+`HN_UNIT_REPEAT` set to the number of runs. A fully qualified Talk
+filter selects the Talk module. Each run must execute at least one case.

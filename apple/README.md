@@ -442,6 +442,9 @@ and sign-in screens. The apps share no group: Talk's settings and data
 - `ci/apple/talk-tests.sh iphone|ipad` runs TalkUITests on a simulator
   (the apple workflow's talk job), light and dark, at the largest text
   size, and keeps every screen (artifacts apple-shots-talk-*).
+  Every selected mode must run a case. On iPad the keyboard checks
+  look for visible software keys, excluding a remaining accessory bar.
+  The live matrix has a separate job with its own temporary account.
 
 Maestro flows (`flows/maestro/*-ios.yaml`, `*-android.yaml`) drive the
 apps as a person does against the stand-in, with screenshots of each
