@@ -51,7 +51,7 @@ class SampleCall(
     override var onCameraFailed: () -> Unit = {}
     private var answering: kotlinx.coroutines.Job? = null
 
-    override suspend fun connect(join: CallJoin, video: Boolean) {
+    override suspend fun connect(join: CallJoin, microphone: Boolean, video: Boolean) {
         this.video = video
         remote.value = video
         others.value = if (group(join.roomId)) {

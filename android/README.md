@@ -485,6 +485,9 @@ docs/design.md (Hearth Talk) has the look.
   picker, where Hearth is one of the places).
 - Call recovery keeps LiveKit's quick handoff retries, then waits two
   seconds between attempts and three towards the end of the minute.
+- While a call connects, mute and camera controls decide which devices
+  are published. Hanging up before the call id arrives tells Hearth as
+  soon as it does. Late replies cannot start media or restart the clock.
 - Calls: LiveKit, end-to-end encrypted with the call's key from the core,
   in the system's own call handling (a self-managed ConnectionService:
   the full-screen incoming call, headsets, the audio route); the other

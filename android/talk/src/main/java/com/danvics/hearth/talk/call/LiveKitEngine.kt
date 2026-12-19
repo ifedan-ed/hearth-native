@@ -33,6 +33,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -112,6 +114,8 @@ class LiveKitEngine(context: Context) : CallEngine, CallVideo {
     /** The microphone and camera as last set, for a move to another room. */
     private var microphoneOn = true
     private var cameraOn = false
+    // Until the room opens, controls change what will be published.
+    private var ready = false
 
     /** Set by the screen's owner: told when the speaker should change
      *  (the Connection's audio route). */
@@ -124,7 +128,9 @@ class LiveKitEngine(context: Context) : CallEngine, CallVideo {
      *  are not a loss either (a breakout move would otherwise end the call). */
     private var moves = 0
 
-    override suspend fun connect(join: CallJoin, video: Boolean) {
+    override suspend fun connect(join: CallJoin, microphone: Boolean, video: Boolean) {
+        microphoneOn = microphone
+        cameraOn = video
         keys.rtcKeyProvider.setSharedKey(join.keyIndex, join.key)
         scope.launch {
             room.events.collect { e ->
@@ -156,27 +162,30 @@ class LiveKitEngine(context: Context) : CallEngine, CallVideo {
                 }
             }
         }
-        enter(join.url, join.token, microphone = true, camera = video)
+        enter(join.url, join.token)
     }
 
     /** Connects the room to one of the call's LiveKit rooms. */
-    private suspend fun enter(url: String, token: String, microphone: Boolean, camera: Boolean) {
+    private suspend fun enter(url: String, token: String) {
         room.connect(url, token)
+        currentCoroutineContext().ensureActive()
+        if (leaving) return
         e2ee = room.e2eeManager
-        microphoneOn = microphone
-        room.localParticipant.setMicrophoneEnabled(microphone)
-        if (camera) setCameraNow(true)
+        ready = true
+        room.localParticipant.setMicrophoneEnabled(microphoneOn)
+        currentCoroutineContext().ensureActive()
+        if (leaving) return
+        if (cameraOn) setCameraNow(true)
         findRemote()
     }
 
     override suspend fun move(url: String, token: String) {
-        val mic = microphoneOn
-        val cam = cameraOn
+        ready = false
         moves++
         dropCryptors()
         room.disconnect()
         local.value = null
-        enter(url, token, mic, cam)
+        enter(url, token)
     }
 
     override suspend fun send(data: ByteArray, topic: String) {
@@ -289,6 +298,8 @@ class LiveKitEngine(context: Context) : CallEngine, CallVideo {
      *  camera; now the call goes on with the camera shown off. */
     private suspend fun setCameraNow(on: Boolean) {
         val done = runCatching { room.localParticipant.setCameraEnabled(on) }.getOrDefault(false)
+        currentCoroutineContext().ensureActive()
+        if (!ready || cameraOn != on) return
         cameraOn = on && done
         local.value = if (cameraOn) room.localParticipant.getTrackPublication(Track.Source.CAMERA)?.track as? LocalVideoTrack else null
         if (on && !done) onCameraFailed()
@@ -296,11 +307,12 @@ class LiveKitEngine(context: Context) : CallEngine, CallVideo {
 
     override fun setMicrophone(on: Boolean) {
         microphoneOn = on
-        scope.launch { room.localParticipant.setMicrophoneEnabled(on) }
+        if (ready) scope.launch { room.localParticipant.setMicrophoneEnabled(on) }
     }
 
     override fun setCamera(on: Boolean) {
-        scope.launch { setCameraNow(on) }
+        cameraOn = on
+        if (ready) scope.launch { setCameraNow(on) }
     }
 
     override fun flipCamera() {
@@ -317,6 +329,7 @@ class LiveKitEngine(context: Context) : CallEngine, CallVideo {
 
     override suspend fun leave() {
         leaving = true
+        ready = false
         dropCryptors()
         room.disconnect()
         // The room is let go only once LiveKit has closed it: released at
@@ -327,6 +340,12 @@ class LiveKitEngine(context: Context) : CallEngine, CallVideo {
             while (room.state != Room.State.DISCONNECTED) kotlinx.coroutines.delay(50)
         }
         kotlinx.coroutines.delay(300)
+        remote.value = null
+        local.value = null
+        cameras.value = emptyMap()
+        others.value = emptyList()
+        hasRemote.value = false
+        e2ee = null
         room.release()
         scope.cancel()
     }
