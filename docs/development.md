@@ -77,6 +77,12 @@ checkbox uses the form value instead. The tests read the saved file
 through the stand-in server. The iOS Maestro PDF flows explicitly pass
 `ci/apple/maestro-pdf.yaml` for the sheet over the full-screen reader.
 The stand-in job prints the simulator driver's modal snapshot setting.
+Even with that setting the iPhone 17 simulator's Maestro snapshot can
+show only the reader behind the signing sheet. The locked-form flow
+records the empty and filled pad, draws and taps Use by position, checks
+the refusals and signing result, then verifies the saved field. Apple's
+`testPdf` uses the pad, Clear and Use controls by identifier and checks
+that a cleared signature cannot be submitted.
 
 On Android, `PdfAgreementTest` also checks the actual pixels of the
 three marks, a pen stroke and a text box. It deletes the dot and checks

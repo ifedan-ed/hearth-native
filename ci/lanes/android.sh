@@ -507,6 +507,8 @@ instrument() {
 instrument_once() {
   local prefix=$1; shift
   local log=$out/instrument-$prefix.txt
+  # Check before am instrument takes the device's UI automation connection.
+  case "$prefix" in *tablet-*) wait_past_anr ;; esac
   adb logcat -c 2>/dev/null || true
   # Each run starts with the stand-in reachable (a device lost in an
   # earlier run's last seconds came back without its tunnel).
@@ -1139,27 +1141,28 @@ open_() {
   adb shell "am start -W -a android.intent.action.VIEW -d '$1' -n $pkg/.app.MainActivity --es hearth.origin $origin" >/dev/null
 }
 
+# Pixel Launcher can stop responding during boot on the API 35 tablet,
+# even with hide_error_dialogs set. The dialog keeps keyboard focus and
+# intercepts Back through the whole run. Only answer the launcher's own
+# system prompt. An error in either app must remain visible to the test.
+wait_past_anr() {
+  local xml wait x1 y1 x2 y2
+  # Read a fresh dump. A failed dump must never reuse earlier coordinates.
+  xml=$(adb exec-out uiautomator dump /dev/tty 2>/dev/null) || return 0
+  grep -Eq 'text="Pixel Launcher isn[^"]*t responding"[^>]*package="android"' <<<"$xml" || return 0
+  wait=$(grep -o 'text="Wait"[^>]*package="android"[^>]*bounds="[^"]*"' <<<"$xml" |
+    sed -n 's/.*bounds="\[\([0-9]*\),\([0-9]*\)\]\[\([0-9]*\),\([0-9]*\)\]"/\1 \2 \3 \4/p' | head -1 || true)
+  [ -n "$wait" ] || return 0
+  read -r x1 y1 x2 y2 <<<"$wait"
+  echo "Answered Wait on the Pixel Launcher dialog" >&2
+  adb shell input tap "$(((x1+x2)/2))" "$(((y1+y2)/2))"
+  sleep 1
+}
+
 # tap TEXT [last]: taps the middle of what shows TEXT (uiautomator's
 # dump): the first such node, or with "last" the last one (the phones'
 # pill is drawn after the screen, so a tab named like a folder, Notes, is
 # the last node showing that text).
-# wait_past_anr: a system "<app> isn't responding" dialog on the screen
-# (GitHub's slow emulator makes the Pixel Launcher stop answering;
-# hide_error_dialogs does not hide that one on API 35, run 47038582455)
-# is answered Wait, so it stops covering the screen being checked.
-wait_past_anr() {
-  adb shell uiautomator dump /data/local/tmp/anr.xml >/dev/null 2>&1 || return 0
-  # The dump can fail without saying so (no file): nothing to answer then.
-  local x; x=$(adb shell cat /data/local/tmp/anr.xml 2>/dev/null) || return 0
-  grep -q "responding" <<<"$x" || return 0
-  local b; b=$(grep -o 'text="Wait"[^>]*bounds="[^"]*"' <<<"$x" | sed 's/.*bounds="\[\([0-9]*\),\([0-9]*\)\]\[\([0-9]*\),\([0-9]*\)\]"/\1 \2 \3 \4/' | head -1 || true)
-  [ -n "$b" ] || return 0
-  read -r x1 y1 x2 y2 <<<"$b"
-  echo "a system dialog said an app is not responding: answered Wait" >&2
-  adb shell input tap $(((x1 + x2) / 2)) $(((y1 + y2) / 2))
-  sleep 1
-}
-
 tap() {
   wait_past_anr
   adb shell uiautomator dump /data/local/tmp/ui.xml >/dev/null 2>&1 || true
@@ -1668,6 +1671,37 @@ attached() {
   emulator_end
 }
 
+# GitHub lost adb at the launch command (50651984516), taking the
+# stand-in's connection with it. Retry only that transport failure,
+# before any of the flow's actual interactions or assertions.
+maestro_launch_offline() {
+  python3 - "$1" <<'PY'
+import json
+import pathlib
+import re
+import sys
+
+reports = list(pathlib.Path(sys.argv[1]).rglob("commands.json"))
+if len(reports) != 1:
+    sys.exit(1)
+commands = json.loads(reports[0].read_text())
+for setup in commands[:-1]:
+    if setup["metadata"]["status"] != "COMPLETED" or not set(setup["command"]) <= {"defineVariablesCommand", "applyConfigurationCommand"}:
+        sys.exit(1)
+last = commands[-1]
+error = last["metadata"].get("error") or {}
+offline = re.fullmatch(r"Command failed \(host:transport:emulator-\d+\): device offline", error.get("message", ""))
+sys.exit(0 if offline and "launchAppCommand" in last["command"] and last["metadata"]["status"] == "FAILED" else 1)
+PY
+}
+
+maestro_attempt() {
+  local dir=$1 flow=$2
+  tunnel
+  (cd "$dir" && maestro test "$root/$flow" -e ORIGIN="$origin" -e STANDIN="$origin" \
+    --test-output-dir "$dir" --format junit --output "$dir/report.xml")
+}
+
 # maestro_flows: every flows/maestro/*-android.yaml on the device adb
 # sees, the debug build installed fresh and started by each flow on the
 # stand-in (ORIGIN, through adb reverse; STANDIN is the same address as
@@ -1683,11 +1717,18 @@ maestro_flows() {
   for f in flows/maestro/*-android.yaml; do
     name=$(basename "$f" .yaml)
     dir=$out/maestro/$name
-    rm -rf "$dir" && mkdir -p "$dir"
+    rm -rf "$dir" "$dir-offline" && mkdir -p "$dir"
     step "maestro $name"
-    (cd "$dir" && maestro test "$root/$f" -e ORIGIN="$origin" -e STANDIN="$origin" \
-      --test-output-dir "$dir" --format junit --output "$dir/report.xml") ||
-      { failed+=("maestro-$name"); adb logcat -d > "$dir/logcat.txt" 2>/dev/null || true; }
+    if maestro_attempt "$dir" "$f"; then continue; fi
+    if maestro_launch_offline "$dir"; then
+      step "maestro $name lost adb before launch, retrying once"
+      mv "$dir" "$dir-offline"
+      mkdir "$dir"
+      device_ready
+      if maestro_attempt "$dir" "$f"; then continue; fi
+    fi
+    failed+=("maestro-$name")
+    adb logcat -d > "$dir/logcat.txt" 2>/dev/null || true
   done
   emulator_end
 }

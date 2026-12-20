@@ -18,8 +18,9 @@ name: Locked form signed in its field (iPhone)
 - tapOn:
     id: signin.server
 - inputText: ${ORIGIN}
-- tapOn:
-    id: signin.server.continue
+# The URL keyboard's Continue submits Server via the same action as the
+# form row. Keep the keyboard in place while the form is settling.
+- pressKey: Enter
 - extendedWaitUntil:
     visible:
       id: signin.login
@@ -80,17 +81,18 @@ name: Locked form signed in its field (iPhone)
     id: pdf.more
 - tapOn:
     id: pdf.menu.sign
-# The drawing surface and its controls belong to the presented sheet.
-- extendedWaitUntil:
-    visible:
-      id: pdf.sign.pad
-    timeout: 20000
-- assertVisible: "Clear"
+# On the iPhone 17 simulator the sheet is visible over the reader,
+# but Maestro 2.13's snapshot contains only the PDF behind it. Draw
+# on the pad and tap Use in the sheet. XCTest also checks these by ID
+# including the enabled state before and after the drawing is cleared.
+- waitForAnimationToEnd
+- takeScreenshot: signature-empty
 - swipe:
     start: "25%,72%"
     end: "75%,74%"
+- takeScreenshot: signature-drawn
 - tapOn:
-    id: pdf.sign.use
+    point: "88%,83%"
 - extendedWaitUntil:
     visible:
       id: pdf.sign.bar
