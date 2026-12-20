@@ -143,11 +143,18 @@ struct ComposerField: UIViewRepresentable {
             placeholder.adjustsFontForContentSizeCategory = true
             placeholder.textColor = .placeholderText
             placeholder.isAccessibilityElement = false
+            // A text view scrolls. Its content can be wider than what one
+            // sees, so keep the hint inside the visible field. Only the
+            // hint can shrink on a very narrow screen.
+            placeholder.adjustsFontSizeToFitWidth = true
+            placeholder.minimumScaleFactor = 0.7
+            placeholder.baselineAdjustment = .alignCenters
             placeholder.translatesAutoresizingMaskIntoConstraints = false
             addSubview(placeholder)
             NSLayoutConstraint.activate([
-                placeholder.leadingAnchor.constraint(equalTo: leadingAnchor),
-                placeholder.topAnchor.constraint(equalTo: topAnchor, constant: 9),
+                placeholder.leadingAnchor.constraint(equalTo: frameLayoutGuide.leadingAnchor),
+                placeholder.trailingAnchor.constraint(equalTo: frameLayoutGuide.trailingAnchor),
+                placeholder.topAnchor.constraint(equalTo: frameLayoutGuide.topAnchor, constant: 9),
             ])
         }
 

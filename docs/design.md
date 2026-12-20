@@ -520,6 +520,10 @@ photo, name and status, video, call). One bottom bar floating over the
 column, which scrolls beneath it: attach (+) at the leading end, the
 rounded field with the camera inside its end, and the microphone, which
 becomes Send while there is text. The field rides on the keyboard.
+At accessibility sizes in a compact Apple window, Stickers and Camera
+sit above Attach and the microphone in their own 44 pt circles.
+The field fills the gap between the pairs. The hint stays inside the
+field even in a narrow window. The draft keeps the chosen text size.
 
 Standard rooms (Hearth can read them; docs/plans/talk-core.md, section
 10): a small open lock (Fluent lock_open, muted, 14 to 16) after the name

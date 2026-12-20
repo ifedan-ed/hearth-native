@@ -423,9 +423,10 @@ and sign-in screens. The apps share no group: Talk's settings and data
   Unpin (for everyone in the chat), Forward, Select (several to copy,
   forward or delete together) or Delete; pinned messages in a bar under
   the top; a thread over the chat, a root's replies counted under it;
-  one bar for attach, the message,
-  the camera and the microphone (held to record) or Send, riding on the
-  keyboard.
+  one bar above the keyboard for Attach, the message, Stickers, Camera
+  and the microphone (held to record) or Send. At accessibility text
+  sizes on a narrow screen, Stickers sits above Attach and Camera above
+  the microphone, leaving the full middle of the bar for the message.
 - Attach: recent photos, Camera, Photo library and Files (Hearth is in
   the system's Files picker).
 - Calls: audio and video over LiveKit (2.20.1), end-to-end encrypted with

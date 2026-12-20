@@ -10,6 +10,7 @@
 //   HN_THEME           light or dark
 //   HN_TEXT            default or xxxl (the largest accessibility size)
 
+import UIKit
 import XCTest
 
 @MainActor
@@ -72,6 +73,7 @@ final class TalkUITests: XCTestCase {
     func testChat() throws {
         openAda()
         shot("chat", "01-chat")
+        checkEmptyComposer()
         compose("On my way")
         shot("chat", "02-typing")
         press("composer.send")
@@ -328,9 +330,9 @@ final class TalkUITests: XCTestCase {
     /// `message` lies whole above the chat's composer.
     private func aboveComposer(_ message: XCUIElement, _ when: String, file: StaticString = #filePath, line: UInt = #line) {
         let frame = settledFrame(message)
-        let composer = element("composer.attach").frame
-        if frame.maxY > composer.minY + 1 { shot("failed", "under-composer") }
-        XCTAssertLessThanOrEqual(frame.maxY, composer.minY + 1, "the newest message is above the composer \(when)", file: file, line: line)
+        let top = composerTop()
+        if frame.maxY > top + 1 { shot("failed", "under-composer") }
+        XCTAssertLessThanOrEqual(frame.maxY, top + 1, "the newest message is above the composer \(when)", file: file, line: line)
     }
 
     /// Touch and hold and swipe, as Maintainer asked for them (2026-12-08:
@@ -415,11 +417,19 @@ final class TalkUITests: XCTestCase {
     func testDetailsAndFind() throws {
         openAda()
         lowerKeyboard()
-        press("chat.find")
+        // Use the toolbar button's own hit point once it is ready.
+        // One tap should both open Find and give its field the keyboard.
+        let find = app.buttons["chat.find"].firstMatch
+        XCTAssertTrue(eventually(timeout: 10) { find.exists && find.isHittable }, "Find is tappable")
+        find.tap()
         wait("find.field")
-        element("find.field").typeText("cool box")
+        let field = element("find.field")
+        XCTAssertTrue(eventually(timeout: 5) { hasKeyboardFocus(field) }, "Find has keyboard focus")
+        field.typeText("cool box")
         wait("find.found.a7")
         shot("details", "01-find")
+        checkEmptyComposer()
+        XCTAssertLessThanOrEqual(element("find.found.a7").frame.maxY, composerTop() + 1, "The match is above the composer")
         press("find.done")
         XCTAssertTrue(element("find.field").waitForNonExistence(timeout: 5), "Done closes Find")
         press("chat.title")
@@ -691,7 +701,7 @@ final class TalkUITests: XCTestCase {
         let foot = settledFrame(newest)
         assertLinesApart()
         shot("lines", "03-foot")
-        XCTAssertLessThanOrEqual(foot.maxY, element("composer.attach").frame.minY, "the newest line stands above the composer")
+        XCTAssertLessThanOrEqual(foot.maxY, composerTop(), "the newest line stands above the composer")
     }
 
     /// The chat's lines on the screen (its messages and days' pills) stand
@@ -1252,11 +1262,29 @@ final class TalkUITests: XCTestCase {
         e.tap()
     }
 
-    private func type(_ id: String, _ text: String) {
-        let e = element(id)
-        if !e.waitForExistence(timeout: 10) { shot("failed", id) }
-        e.tap()
-        e.typeText(text)
+    /// A keyboard can still belong to the previous field or screen.
+    private func hasKeyboardFocus(_ field: XCUIElement) -> Bool {
+        (field.value(forKey: "hasKeyboardFocus") as? Bool) == true
+    }
+
+    /// During the transition from Server the first touch can miss. Allow
+    /// one more touch, then require focus before typing exactly once.
+    private func type(_ id: String, _ text: String, file: StaticString = #filePath, line: UInt = #line) {
+        wait(id, timeout: 10, file: file, line: line)
+        let field = element(id)
+        func focus() -> Bool {
+            if hasKeyboardFocus(field) { return true }
+            field.tap()
+            if eventually(timeout: 2, { hasKeyboardFocus(field) }) { return true }
+            field.tap()
+            return eventually(timeout: 5) { hasKeyboardFocus(field) }
+        }
+        guard focus() else {
+            shot("failed", id + "-focus")
+            XCTFail("\(id) did not get keyboard focus", file: file, line: line)
+            return
+        }
+        field.typeText(text)
     }
 
     /// The chat's composer bar, `id` one of its controls: waited for, then
@@ -1334,6 +1362,32 @@ final class TalkUITests: XCTestCase {
         return visible
     }
 
+    /// The shortcuts can stand above Attach, and the text grows upwards.
+    private func composerTop() -> CGFloat {
+        min(element("composer.attach").frame.minY, element("composer.stickers").frame.minY,
+            element("composer.field").frame.minY)
+    }
+
+    /// Check the room for the visible hint with the keyboard down and
+    /// again with Find open. The hint is part of the text view's label.
+    private func checkEmptyComposer(file: StaticString = #filePath, line: UInt = #line) {
+        let field = element("composer.field")
+        let stickers = element("composer.stickers").frame
+        let camera = element("composer.camera").frame
+        XCTAssertEqual(field.label, "Message", file: file, line: line)
+        let box = field.frame
+        XCTAssertFalse(box.intersects(stickers), "Stickers covers the field", file: file, line: line)
+        XCTAssertFalse(box.intersects(camera), "Camera covers the field", file: file, line: line)
+        guard device == "iphone", env["HN_TEXT"] == "xxxl" else { return }
+        let traits = UITraitCollection(preferredContentSizeCategory: .accessibilityExtraExtraExtraLarge)
+        let font = UIFont.preferredFont(forTextStyle: .body, compatibleWith: traits)
+        let width = ("Message" as NSString).size(withAttributes: [.font: font]).width
+        XCTAssertGreaterThanOrEqual(box.width, ceil(width), "Message fits at the chosen text size", file: file, line: line)
+        for button in [stickers, camera] {
+            XCTAssertGreaterThanOrEqual(min(button.width, button.height), 44, file: file, line: line)
+        }
+    }
+
     /// The chat's clear band: below the floating top (the bar, the photo
     /// and name, the call buttons) and above the composer and keyboard.
     /// Messages pass under both, where a tap reaches the bar or the
@@ -1341,7 +1395,7 @@ final class TalkUITests: XCTestCase {
     private func clearBand() -> CGRect {
         let bar = app.navigationBars.containing(.any, identifier: "chat.video").firstMatch
         let top = [bar.frame.maxY, element("chat.title").frame.maxY, element("chat.video").frame.maxY].max()!
-        var bottom = element("composer.attach").frame.minY
+        var bottom = composerTop()
         if let frame = keyboardFrame() { bottom = min(bottom, frame.minY) }
         let margin: CGFloat = 8
         return CGRect(x: app.frame.minX, y: top + margin, width: app.frame.width, height: max(0, bottom - top - 2 * margin))

@@ -2,8 +2,8 @@
 // at the top centre, video and call in one glass capsule, the pinned
 // message as a slim bar under them, the messages on the plain ground (a
 // lazy column, MessageColumn), and one bottom bar floating over them that
-// rides on the keyboard: attach, the field with the camera inside its
-// end, and the microphone (held to record) or Send.
+// rides on the keyboard: attach, the field, stickers, the camera,
+// and the microphone (held to record) or Send.
 
 import HearthKit
 import SwiftUI
@@ -244,8 +244,13 @@ struct ChatView: View {
             .sharedBackgroundVisibility(.hidden)
             // Find beside Back, so the title stays in the middle.
             ToolbarItem(placement: .topBarLeading) {
-                Button { chat.finding = "" } label: { Label("Find in chat", image: "ic_search") }
-                    .accessibilityIdentifier("chat.find")
+                Button { chat.finding = "" } label: {
+                    // The centre of the magnifying glass also takes a tap.
+                    Label("Find in chat", image: "ic_search")
+                        .labelStyle(.iconOnly)
+                        .contentShape(Rectangle())
+                }
+                .accessibilityIdentifier("chat.find")
             }
             if let room = chat.chat, room.kind != .own {
                 ToolbarItemGroup(placement: .topBarTrailing) {
@@ -593,6 +598,7 @@ extension Array {
 /// a tap closes it (the chat's own column is where the message is).
 struct FindBar: View {
     @Bindable var chat: ChatModel
+    @Environment(\.dynamicTypeSize) private var typeSize
     @FocusState private var focused: Bool
 
     var body: some View {
@@ -609,7 +615,9 @@ struct FindBar: View {
             .padding(.vertical, 10)
             .glass(Capsule())
             .padding(.horizontal, 12)
-            .padding(.top, 52)
+            // Keep the first match clear of the taller composer and the
+            // keyboard at accessibility sizes. The title ends above Find.
+            .padding(.top, typeSize.isAccessibilitySize ? 30 : ChatView.titleOverhang)
             if !chat.found.isEmpty {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 0) {

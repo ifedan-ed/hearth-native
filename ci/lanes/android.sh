@@ -151,6 +151,16 @@ expect_permissions() {
 # The no's for each of Talk's photo permissions.
 no_photos() { local p; for p in $photo_permissions; do echo "$p=no"; done; }
 
+# A stopped publication can leave a revision stamp but no usable module.
+# Check every module even on a cache hit.
+readium_present() {
+  local repo=$1 version=$2 name file
+  for name in readium-shared readium-streamer readium-navigator; do
+    file="$repo/$name/$version/$name-$version"
+    [ -s "$file.pom" ] && [ -s "$file.aar" ] || return 1
+  done
+}
+
 # Hearth's own Readium Kotlin (projects/hearth-readium-kotlin, branch
 # hearth: upstream 3.3.0 plus Hearth's patches; never updated from
 # upstream by itself), at the commit android/READIUM_REV pins. Its files
@@ -166,13 +176,16 @@ no_photos() { local p; for p in $photo_permissions; do echo "$p=no"; done; }
 # app's: as an included build its plugins and Gradle version would meet
 # the app's.
 readium_fork() {
-  local version rev src m2 got
+  local version rev src m2 got repo
   version=$(sed -n 's/^readium = { strictly = "\(.*\)" }$/\1/p' android/gradle/libs.versions.toml)
   [ -n "$version" ] || { echo "readium: no 'readium = { strictly = \"...\" }' in android/gradle/libs.versions.toml" >&2; return 1; }
   rev=$(tr -d '[:space:]' < android/READIUM_REV)
   src=.engine/readium-kotlin
-  m2=${HOME}/.m2/repository/org/readium/kotlin-toolkit/readium-navigator/$version
-  [ "$(cat "$m2/.hearth-rev" 2>/dev/null)" = "$rev" ] && return 0
+  repo=${HOME}/.m2/repository/org/readium/kotlin-toolkit
+  m2=$repo/readium-navigator/$version
+  if [ "$(cat "$m2/.hearth-rev" 2>/dev/null)" = "$rev" ] && readium_present "$repo" "$version"; then
+    return 0
+  fi
   got=$(cat "$src/.engine-rev" 2>/dev/null || true)
   if [ "$got" != "$rev" ]; then
     echo "readium: .engine/readium-kotlin is ${got:-missing}, android/READIUM_REV pins $rev (ci/readium.sh unpack kotlin)" >&2
@@ -185,10 +198,15 @@ readium_fork() {
   # (hearth-3.3.0-2), and a copy only this machine's builds read needs
   # none. Skipping the sign tasks from here is not enough: the
   # publication still lists the signature files and the publish fails.
+  # Local builds consume compiled Android libraries and Maven metadata.
+  # Skip Dokka's HTML rendering here. It can fail while rendering the
+  # navigator's Javadoc, even with all three libraries built.
   (cd "$src" && ./gradlew --no-daemon --console=plain -Ppom.version="$version" \
+    -x javaDocReleaseGeneration \
     :readium:readium-shared:publishToMavenLocal \
     :readium:readium-streamer:publishToMavenLocal \
     :readium:readium-navigator:publishToMavenLocal) || return 1
+  readium_present "$repo" "$version" || { echo "readium: missing published AAR or POM for $version" >&2; return 1; }
   echo "$rev" > "$m2/.hearth-rev"
 }
 
