@@ -85,6 +85,8 @@ public final class NotesModel {
     /// The system's search, kept in step with the device's notes (nil:
     /// none, as in tests).
     @ObservationIgnored private var index: NotesIndexSync?
+    /// Keep a note out of Spotlight while its deletion crosses to the core.
+    @ObservationIgnored private var deleting: Set<String> = []
     /// The pages open in an editor, by id (weakly: an editor that went
     /// away is not kept alive by the list).
     @ObservationIgnored private var open: [String: WeakSession] = [:]
@@ -129,7 +131,7 @@ public final class NotesModel {
     /// The system's search brought up to date from the device.
     private func reindex() {
         let date = now()
-        index?.pass(core: core, nowMs: Self.ms(date), offset: format.utcOffsetMinutes(at: date))
+        index?.pass(core: core, nowMs: Self.ms(date), offset: format.utcOffsetMinutes(at: date), excluding: deleting)
     }
 
     // MARK: Lists
@@ -385,6 +387,8 @@ public final class NotesModel {
     /// Deletes a page (to Hearth's trash; queued offline). The row goes
     /// at once.
     public func delete(_ id: String) async {
+        guard deleting.insert(id).inserted else { return }
+        defer { deleting.remove(id) }
         rows.removeAll { $0.id == id }
         groups = Self.grouped(rows, format)
         index?.removed(id)
@@ -392,6 +396,8 @@ public final class NotesModel {
         do {
             try await core.notesDelete(id: id)
         } catch {
+            let date = now()
+            index?.recover(id, core: core, nowMs: Self.ms(date), offset: format.utcOffsetMinutes(at: date))
             notice = CoreErrors.message(error)
         }
         reload()

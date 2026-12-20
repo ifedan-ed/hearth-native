@@ -434,7 +434,14 @@ final class FakeCore: HearthProtocol, @unchecked Sendable {
         guard let e = noteEditors[id] else { throw CoreError.Offline }
         return e
     }
-    func notesDelete(id: String) async throws { calls.append("notes delete \(id)") }
+    /// Lets a test deliver an earlier list event before the local delete.
+    @Locked var beforeNoteDeletion: (@Sendable () async throws -> Void)?
+    func notesDelete(id: String) async throws {
+        calls.append("notes delete \(id)")
+        try await beforeNoteDeletion?()
+        for scope in noteRows.keys { noteRows[scope]?.removeAll { $0.id == id } }
+        notesObserver?.notesChanged()
+    }
     func notesMove(id: String, section: Int64) async throws { calls.append("notes move \(id) \(section)") }
     /// The captures asked for, and the inbox's section.
     var captures: [NoteCaptureInput] = []

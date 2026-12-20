@@ -60,7 +60,6 @@ struct NotesListTests {
         core.noteRows[.all] = [noteRow("a", .today), noteRow("b", .today)]
         let model = NotesModel(core: core)
         model.show(.all)
-        core.noteRows[.all] = [noteRow("b", .today)]
         await model.delete("a")
         #expect(core.calls.contains("notes delete a"))
         #expect(model.groups.flatMap(\.rows).map(\.id) == ["b"])
@@ -217,7 +216,7 @@ final class MemoryIndex: NotesIndexer {
 
 @MainActor
 struct NotesIndexTests {
-    @Test func spotlightFollowsTheDevicesNotes() async throws {
+    @Test(.timeLimit(.minutes(1))) func spotlightFollowsTheDevicesNotes() async {
         let core = FakeCore()
         core.noteRows[.all] = (0..<1200).map { noteRow("p\($0)", .today) }
         let index = MemoryIndex()
@@ -227,7 +226,8 @@ struct NotesIndexTests {
         // Nothing changed: nothing handed over again.
         let passes = index.passes
         core.notesObserver?.notesChanged()
-        try await Task.sleep(for: .milliseconds(100))
+        // The list and the index are updated in the same main actor turn.
+        await observed { model.count == 1200 }
         #expect(index.passes == passes)
         // One renamed, one gone: only those.
         var rows = core.noteRows[.all]!
@@ -236,19 +236,65 @@ struct NotesIndexTests {
         rows[0].updatedMs = 5
         core.noteRows[.all] = rows
         core.notesObserver?.notesChanged()
-        for _ in 0..<50 where index.held.count == 1200 { try await Task.sleep(for: .milliseconds(10)) }
+        await observed { model.count == 1199 }
         #expect(index.held.count == 1199)
         #expect(index.held["p0"] == "Renamed")
         // Deleted here: out at once; signed out: all out.
         await model.delete("p1")
-        // Known problem (the test machine's swift lane, 2026-12-15, live-events):
-        // p1 still held, in the whole suite twice, while it passes 10 of 10
-        // run alone (suspected: the pass begun by the rename, waited for
-        // with a fixed time, ending after the delete and handing p1 over
-        // again); docs/todo.md, "Test stability (later)".
         #expect(index.held["p1"] == nil)
         model.stop()
         #expect(index.held.isEmpty)
+    }
+
+    /// An older event may arrive as delete yields to the core. Spotlight
+    /// should still get other changes while the deleted note stays out.
+    @Test(.timeLimit(.minutes(1))) func anEarlierListChangeCannotPutADeletingNoteBack() async {
+        let core = FakeCore()
+        core.noteRows[.all] = [noteRow("a", .today)]
+        let index = MemoryIndex()
+        let model = NotesModel(core: core)
+        defer { model.stop() }
+        model.show(.all)
+        model.indexInto(index)
+        #expect(index.held == ["a": "a"])
+        let (gate, open) = AsyncStream<Void>.makeStream()
+        core.beforeNoteDeletion = { for await _ in gate { break } }
+        let deleting = Task { await model.delete("a") }
+        await observed { model.count == 0 }
+        #expect(index.held.isEmpty)
+        core.noteRows[.all]?.append(noteRow("b", .today))
+        core.notesObserver?.notesChanged()
+        await observed { model.groups.flatMap(\.rows).contains { $0.id == "b" } }
+        #expect(index.held == ["b": "b"])
+        open.finish()
+        await deleting.value
+        #expect(index.held == ["b": "b"])
+        // A genuine restore after the delete is visible again.
+        core.noteRows[.all]?.append(noteRow("a", .today, title: "Restored"))
+        core.notesObserver?.notesChanged()
+        await observed { model.count == 2 }
+        #expect(index.held == ["a": "Restored", "b": "b"])
+    }
+
+    /// A store failure can leave the row in place. Hearth's refusal
+    /// can arrive after the row has already left the device.
+    @Test(arguments: [false, true]) func aFailedDeleteFollowsTheDevice(removed: Bool) async {
+        let core = FakeCore()
+        core.noteRows[.all] = [noteRow("a", .today)]
+        core.beforeNoteDeletion = { [weak core] in
+            if removed {
+                core?.noteRows = [:]
+                throw CoreError.Refused(status: 403, code: "refused", message: "Refused")
+            }
+            throw CoreError.Internal(message: "Store unavailable")
+        }
+        let index = MemoryIndex()
+        let model = NotesModel(core: core)
+        defer { model.stop() }
+        model.indexInto(index)
+        await model.delete("a")
+        #expect(model.notice != nil)
+        #expect(index.held == (removed ? [:] : ["a": "a"]))
     }
 }
 
