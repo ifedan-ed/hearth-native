@@ -52,7 +52,8 @@ Files:
   favourite, make available offline (a folder with everything in it),
   download to Downloads, copy and move (a folder picker that opens in
   the item's folder; a copy beside its original is named "<name> copy"),
-  rename, delete.
+  rename, delete. Rename selects the name up to the final extension.
+  You can edit the extension too. Folders and dotfiles start fully selected.
 - Home: the recent files and the favourites.
 - Notifications (the bell on Home's bar, the web's bell): Hearth's list,
   kept by the core as Hearth has it. A row swiped towards the start is

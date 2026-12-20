@@ -7,6 +7,16 @@ import java.util.Locale
 
 class EntryTextTest {
     @Test
+    fun renameSelectsOnlyThePartBeforeAFileExtension() {
+        fun selected(name: String, dir: Boolean = false) = name.take(EntryText.renameEnd(name, dir))
+        assertEquals("Contract", selected("Contract.pdf"))
+        assertEquals("one.two", selected("one.two.txt"))
+        assertEquals("Résumé 📄", selected("Résumé 📄.pdf"))
+        assertEquals("Plans.v2", selected("Plans.v2", dir = true))
+        for (name in listOf(".env", ".env.local", "README", "end.", "")) assertEquals(name, selected(name))
+    }
+
+    @Test
     fun sizesReadAsOnTheWeb() {
         val l = Locale.UK
         assertEquals("0 B", EntryText.size(0, l))

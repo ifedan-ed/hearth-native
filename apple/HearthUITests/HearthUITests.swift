@@ -2129,8 +2129,13 @@ final class HearthUITests: XCTestCase {
 
         openMenu("Welcome.txt")
         choose("action.rename", "Rename")
+        let name = element("rename.field")
+        XCTAssertTrue(poll(seconds: 10) { name.exists && (name.value(forKey: "hasKeyboardFocus") as? Bool) == true })
         shot("changes", "03-rename")
-        typeInDialog("Hello.txt", confirm: "Rename", replacing: true)
+        // Type into the original selection, without moving the caret.
+        name.typeText("Hello")
+        XCTAssertEqual(name.value as? String, "Hello.txt")
+        tap("rename.confirm")
         wait("file.Hello.txt")
 
         openMenu("Hello.txt")
@@ -4191,27 +4196,10 @@ final class HearthUITests: XCTestCase {
     }
 
     /// Types into the open alert's field and confirms.
-    private func typeInDialog(_ text: String, confirm: String, replacing: Bool = false) {
+    private func typeInDialog(_ text: String, confirm: String) {
         let field = app.textFields.firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 5), "the dialog's field did not appear")
         field.tap()
-        if replacing {
-            #if os(macOS)
-            field.typeKey("a", modifierFlags: .command)
-            #else
-            // The first touch lands in the middle of the field. At the
-            // largest text sizes the name is wider than the field, so the
-            // cursor stops inside it and the deletes leave its tail. Touch
-            // the end of what is left and delete again until it is empty.
-            let empty = field.placeholderValue ?? ""
-            for _ in 0..<4 {
-                let left = (field.value as? String) ?? ""
-                if left.isEmpty || left == empty { break }
-                field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: left.count))
-                field.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: 0.5)).tap()
-            }
-            #endif
-        }
         field.typeText(text)
         choose("", confirm)
     }

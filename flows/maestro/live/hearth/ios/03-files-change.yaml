@@ -39,14 +39,13 @@ appId: com.danvics.hearth
 - tapOn:
     id: "action.rename"
 - extendedWaitUntil:
-    visible: "Cancel"
+    visible:
+      id: "rename.field"
     timeout: 10000
-- eraseText: 20
-- inputText: "Renamed.txt"
+- inputText: "Renamed"
 - takeScreenshot: 05-rename
 - tapOn:
-    text: "Rename"
-    index: 1
+    id: "rename.confirm"
 - extendedWaitUntil:
     visible:
       id: "file.Renamed.txt"

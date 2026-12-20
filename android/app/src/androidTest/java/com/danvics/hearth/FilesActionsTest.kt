@@ -2,6 +2,7 @@ package com.danvics.hearth
 
 import android.net.Uri
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
@@ -149,7 +150,10 @@ class FilesActionsTest {
             menu("Contract.pdf", "rename")
             compose.until("name-field")
             Device.shot("rename")
-            compose.onNodeWithTag("name-field").performTextReplacement("Agreement.pdf")
+            // Type immediately into the initial selection. Keep the extension.
+            val name = compose.onNodeWithTag("name-field")
+            name.performTextInput("Agreement")
+            name.assertTextContains("Agreement.pdf")
             tap("name-ok")
             compose.row("Agreement.pdf")
 

@@ -296,7 +296,10 @@ private fun FilesBody(
     }
 
     when (val o = over) {
-        is Over.Rename -> NameDialog(R.string.rename, R.string.rename, o.e.name, onDone = { model.rename(o.e, it); setOver(null) }, onDismiss = { setOver(null) })
+        is Over.Rename -> NameDialog(
+            R.string.rename, R.string.rename, o.e.name, selectionEnd = EntryText.renameEnd(o.e.name, o.e.isDir),
+            onDone = { model.rename(o.e, it); setOver(null) }, onDismiss = { setOver(null) },
+        )
         is Over.MoveTo -> FolderPicker(core, R.string.move, R.string.move_here, o.e.path, onPick = { model.moveInto(o.e, it); setOver(null) }, onDismiss = { setOver(null) })
         // A copy may go beside its original (Hearth names it "<name> copy");
         // a folder is not copied into itself.

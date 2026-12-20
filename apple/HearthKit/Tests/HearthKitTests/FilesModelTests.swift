@@ -11,6 +11,18 @@ import Testing
 
 @MainActor
 struct FilesModelTests {
+    @Test func renameSelectsOnlyThePartBeforeAFileExtension() {
+        func selected(_ name: String, dir: Bool = false) -> String {
+            let file = entry("/" + name, dir: dir)
+            return String(file.name[file.renameSelection])
+        }
+        #expect(selected("Contract.pdf") == "Contract")
+        #expect(selected("one.two.txt") == "one.two")
+        #expect(selected("Résumé 📄.pdf") == "Résumé 📄")
+        #expect(selected("Plans.v2", dir: true) == "Plans.v2")
+        for name in [".env", ".env.local", "README", "end.", ""] { #expect(selected(name) == name) }
+    }
+
     @Test func sharedWithYouRowsSayWhoAndTheRole() {
         let core = FakeCore()
         core.lists[.sharedWithMe] = [

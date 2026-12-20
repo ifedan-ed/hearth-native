@@ -193,7 +193,9 @@ iOS 26 and macOS 26, Swift 6 with strict concurrency.
   open in Quick Look (books in Hearth's reader), share, favourite, make
   available offline, save to Files (Download on the Mac), copy, rename,
   move, delete (Copy and Move pick a folder, starting in the item's own;
-  a copy beside its original is named "<name> copy"). Favourites are
+  a copy beside its original is named "<name> copy"). Rename selects the
+  name up to the last extension. You can edit the extension too. Folders
+  and dotfiles start fully selected. Favourites are
   Hearth's own: a star made in the app shows on
   the web and the other way round.
   New: a folder, or uploads from Photos (the originals, under the

@@ -170,12 +170,11 @@ fun ActionIcon(a: Action) {
     Icon(painterResource(icon), null, Modifier.size(22.dp))
 }
 
-/** A name to type: a new folder's, or a new name (the part before the
- *  extension selected, as the web's rename). */
+/** Select once on opening. Files can leave an editable extension
+ *  outside the selection. Other names are selected in full. */
 @Composable
-fun NameDialog(title: Int, confirm: Int, initial: String, onDone: (String) -> Unit, onDismiss: () -> Unit) {
-    val stem = initial.substringBeforeLast('.', initial).length.takeIf { initial.contains('.') && !initial.startsWith('.') } ?: initial.length
-    var value by remember { mutableStateOf(TextFieldValue(initial, TextRange(0, stem))) }
+fun NameDialog(title: Int, confirm: Int, initial: String, selectionEnd: Int = initial.length, onDone: (String) -> Unit, onDismiss: () -> Unit) {
+    var value by remember(initial, selectionEnd) { mutableStateOf(TextFieldValue(initial, TextRange(0, selectionEnd))) }
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
     val ok = value.text.isNotBlank() && !value.text.contains('/') && value.text != initial

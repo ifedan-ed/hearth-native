@@ -199,7 +199,10 @@ struct ItemPresentations: ViewModifier {
                 TextFileEditor(model: model) { presenter.editingText = nil }
             }
             .quickLookPreview($presenter.previewing)
-            // One alert for the three questions: several alerts on one view
+            .sheet(item: $presenter.renaming) { entry in
+                RenameSheet(entry: entry, name: $presenter.newName, files: files)
+            }
+            // One alert for two questions: several alerts on one view
             // left the Mac's delete question unshown.
             .alert(promptTitle, isPresented: prompting) {
                 if presenter.deleting != nil {
@@ -209,15 +212,13 @@ struct ItemPresentations: ViewModifier {
                     .accessibilityIdentifier("delete.confirm")
                 } else {
                     TextField("Name", text: $presenter.newName)
-                        .accessibilityIdentifier(presenter.renaming != nil ? "rename.field" : "newfolder.field")
-                    Button(presenter.renaming != nil ? "Rename" : "Create") {
-                        if let e = presenter.renaming {
-                            Task { await files.rename(e, to: presenter.newName) }
-                        } else if let dir = presenter.newFolderIn {
+                        .accessibilityIdentifier("newfolder.field")
+                    Button("Create") {
+                        if let dir = presenter.newFolderIn {
                             Task { await files.makeFolder(in: dir, name: presenter.newName) }
                         }
                     }
-                    .accessibilityIdentifier(presenter.renaming != nil ? "rename.confirm" : "newfolder.confirm")
+                    .accessibilityIdentifier("newfolder.confirm")
                 }
                 Button("Cancel", role: .cancel) {}
             }
@@ -251,23 +252,73 @@ struct ItemPresentations: ViewModifier {
                        file: presenter.exporting?.url) { _ in presenter.exporting = nil }
     }
 
-    /// The alert's title: delete, rename or a new folder.
+    /// The alert's title: delete or a new folder.
     private var promptTitle: String {
         if let e = presenter.deleting { return "Delete \(e.name)?" }
-        return presenter.renaming != nil ? "Rename" : "New folder"
+        return "New folder"
     }
 
-    /// Whether a question is up; closing it clears all three.
+    /// Closing the alert clears its pending question.
     private var prompting: Binding<Bool> {
         Binding(
-            get: { presenter.deleting != nil || presenter.renaming != nil || presenter.newFolderIn != nil },
+            get: { presenter.deleting != nil || presenter.newFolderIn != nil },
             set: {
                 if !$0 {
                     presenter.deleting = nil
-                    presenter.renaming = nil
                     presenter.newFolderIn = nil
                 }
             })
+    }
+}
+
+/// A regular text field lets Rename set its selection on first focus.
+/// The full name remains editable, including the extension.
+private struct RenameSheet: View {
+    let entry: FileEntry
+    @Binding var name: String
+    let files: FilesModel
+    @Environment(\.dismiss) private var dismiss
+    @FocusState private var focused: Bool
+    @State private var selection: TextSelection?
+    @State private var selected = false
+
+    var body: some View {
+        NavigationStack {
+            TextField("Name", text: $name, selection: $selection)
+                .textFieldStyle(.roundedBorder)
+                .focused($focused)
+                .onChange(of: focused) { _, hasFocus in
+                    guard hasFocus, !selected, name == entry.name else { return }
+                    selected = true
+                    selection = TextSelection(range: entry.renameSelection)
+                }
+                .accessibilityIdentifier("rename.field")
+                .submitLabel(.done)
+                .onSubmit(confirm)
+                .padding()
+                .navigationTitle("Rename")
+                #if os(iOS)
+                .navigationBarTitleDisplayMode(.inline)
+                #endif
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Rename", action: confirm).accessibilityIdentifier("rename.confirm")
+                    }
+                }
+                .onAppear { focused = true }
+        }
+        #if os(iOS)
+        .presentationDetents([.height(150), .medium])
+        #else
+        .frame(minWidth: 380, minHeight: 140)
+        #endif
+    }
+
+    private func confirm() {
+        let value = name
+        dismiss()
+        Task { await files.rename(entry, to: value) }
     }
 }
 

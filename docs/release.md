@@ -34,6 +34,8 @@ Release builds run on GitHub's runners with fastlane
 
 For changes to the PDF tools, the device checks in `PdfFlowTest` and
 `testPdf` cover signing from a form and reading the signed copy in place.
+For Files, `FilesActionsTest` and `testChanges` cover Rename with a
+file extension.
 The release smoke check covers startup only.
 
 The App Store listing:

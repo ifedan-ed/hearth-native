@@ -78,6 +78,10 @@ through the stand-in server. The iOS Maestro PDF flows explicitly pass
 `ci/apple/maestro-pdf.yaml` for the sheet over the full-screen reader.
 The stand-in job prints the simulator driver's modal snapshot setting.
 
+For Files, `EntryTextTest` and `FilesModelTests` check the initial
+selection in Rename. The device tests type a new name immediately and
+check the resulting row with its original extension.
+
 The PDF engine is read from `.engine/pdfcraft` at the commit in
 `core/crates/pdf/ENGINE_REV`: `ci/pdf-engine.sh unpack` puts it there
 from the engine's checkout next to this one (or `PDF_ENGINE_CHECKOUT`);
