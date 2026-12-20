@@ -56,7 +56,9 @@ class PdfFlowTest {
      *  Delete the last character and one from the middle. */
     private fun correctText(tag: String) {
         val field = compose.onNodeWithTag(tag)
-        field.performClick().performTextClearance().performTextInput("Adxaq")
+        field.performClick()
+        field.performTextClearance()
+        field.performTextInput("Adxaq")
         field.assertTextEquals("Adxaq")
         val keys = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
         keys.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_DEL)
