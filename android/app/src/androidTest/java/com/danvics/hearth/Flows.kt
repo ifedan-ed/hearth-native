@@ -231,6 +231,24 @@ object Flows {
         }
     }
 
+    /** The web frame can name a location before the first frame paints.
+     *  Require both the visible view and the path in the stand-in's page. */
+    fun ComposeTestRule.webContent(scenario: androidx.test.core.app.ActivityScenario<*>, path: String) {
+        webPage(path)
+        waitUntil(WAIT) {
+            var visible = false
+            scenario.onActivity { a ->
+                visible = webViews(a.window.decorView).any { v ->
+                    v.isShown && v.alpha == 1f && v.width > 0 && v.height > 0 &&
+                        android.net.Uri.parse(v.url ?: "").path == path
+                }
+            }
+            visible && inPage(scenario, path,
+                "document.readyState === 'complete' && document.querySelector('small')?.textContent === location.pathname" +
+                    " && document.querySelector('a')?.getBoundingClientRect().height > 0") == "true"
+        }
+    }
+
     /** Runs [script] in the web view showing [path] and returns its
      *  answer as evaluateJavascript gives it (JSON: a string is quoted). */
     fun inPage(scenario: androidx.test.core.app.ActivityScenario<*>, path: String, script: String): String {

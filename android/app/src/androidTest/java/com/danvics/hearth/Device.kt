@@ -133,6 +133,22 @@ object Device {
         return ActivityScenario.launch(intent)
     }
 
+    /** A link or document delivered to the running activity replaces its
+     *  intent. ActivityScenario matches lifecycle events by launch intent.
+     *  Keep the real intent throughout the test, then put the launch one
+     *  back so close observes DESTROYED even when a check fails. */
+    fun withNewIntents(test: (ActivityScenario<MainActivity>) -> Unit) {
+        launch().use { scenario ->
+            lateinit var started: Intent
+            scenario.onActivity { started = it.intent }
+            try {
+                test(scenario)
+            } finally {
+                scenario.onActivity { it.intent = started }
+            }
+        }
+    }
+
     /** Starts the app on the stand-in by one of its quick actions
      *  (shortcuts/AppShortcuts: the launcher's shortcuts fire the same
      *  intents); [path]: OPEN_FILE's file. */
@@ -159,13 +175,8 @@ object Device {
         check(scenario.state == Lifecycle.State.RESUMED) { "the app did not come back: ${scenario.state}" }
     }
 
-    /** Starts the app's activity as the launcher does. As it is
-     *  singleTask the running one takes the start as its intent again:
-     *  after a link has replaced the activity's intent (onNewIntent),
-     *  ActivityScenario follows the activity again only once its intent is
-     *  the scenario's own kind (no action, no data), or its close waits
-     *  for a DESTROYED it never hears of. */
-    fun launcherStart() {
+    /** Brings the running singleTask activity back from the browser. */
+    private fun launcherStart() {
         shell("am start -n ${instrumentation.targetContext.packageName}/.app.MainActivity --es ${LaunchOrigin.EXTRA} $origin")
     }
 

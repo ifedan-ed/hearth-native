@@ -350,10 +350,10 @@ committed:
     cd android
     gradle -Phearth.abis=x86_64 -Phearth.distribution=direct -Phearth.speedLane=off -Phearth.push=off assembleDebug testDebugUnitTest
 
-The GitHub Android workflow also uses Google's Maven Central mirror
-for the build tools of the pinned Readium Kotlin toolkit. The Gradle
-Plugin Portal remains available for plugins. Both apps still take
-Readium itself only from the local Maven repository.
+The GitHub Android workflow uses Google's Maven Central mirror before
+the Gradle Plugin Portal in the pinned Readium Kotlin toolkit's root
+build and its separate `buildSrc`. The portal remains available for
+plugins. Both apps still take Readium only from local Maven.
 
 `hearth.abis` names the device ABIs to build the core for (`arm64-v8a`,
 `x86_64`, or both, comma-separated). `hearth.distribution` names where

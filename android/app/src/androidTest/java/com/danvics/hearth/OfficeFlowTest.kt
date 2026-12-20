@@ -165,14 +165,9 @@ class OfficeFlowTest {
 
     @Test
     fun newDocumentsAndOneFromAnotherAppOpenInTheirEditors() {
-        Device.launch().use { scenario ->
-            // The activity the test started, and the intent it started
-            // with: onNewIntent's setIntent replaces it, and
-            // ActivityScenario follows its activity by that intent, so
-            // it is put back before the scenario closes (below).
+        Device.withNewIntents { scenario ->
             lateinit var main: MainActivity
-            lateinit var started: Intent
-            scenario.onActivity { main = it; started = it.intent }
+            scenario.onActivity { main = it }
             // A destination deep enough to wrap at the largest text.
             for (p in listOf("/Documents/Projects", "/Documents/Projects/2026", deep)) folder(p)
             compose.password("demo", "demo")
@@ -255,7 +250,6 @@ class OfficeFlowTest {
             compose.backIfShown()
             compose.row("Letter.typ")
             Device.shot("office-end")
-            scenario.onActivity { it.intent = started }
         }
     }
 }
