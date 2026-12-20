@@ -3,6 +3,7 @@ package com.danvics.hearth.pdf
 import com.danvics.hearth.MainRule
 import com.danvics.hearth.StandIn
 import com.danvics.hearth.core.PdfFieldInput
+import com.danvics.hearth.core.PdfFormMark
 import com.danvics.hearth.core.PdfPoint
 import com.danvics.hearth.core.PdfRect
 import com.danvics.hearth.core.PdfShape
@@ -47,6 +48,46 @@ class PdfModelTest {
 
     /** What the web would read from the stored PDF (the stand-in's check). */
     private fun webSide(s: StandIn, path: String) = URL("${s.origin}/standin/pdf?path=${path.replace(" ", "%20")}").readText()
+
+    /** A field can lose its bar to another tool or stay open during a
+     *  background save. A cleared value must survive both transitions. */
+    @Test
+    fun draftsAndPrintedBoxes() = runBlocking {
+        StandIn().use { s ->
+            val core = testCore(s.origin, tmp.root)
+            core.signIn("demo", "demo")
+            core.refreshFolder("/Documents")
+            val entry = core.fileEntry(FORM)!!
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+            val m = onMain { PdfModel(core, entry, tmp.newFolder("cache"), {}, scope).also { it.open() } }
+            until { onMain { m.phase } == PdfModel.Phase.Ready }
+            withContext(Dispatchers.Main) {
+                m.goToField(0)
+                m.editFieldText("Ada!")
+                m.editFieldText("Ada")
+                m.useTool(Tool.Tick)
+                assertEquals(null, m.field)
+                m.markBox(0, PdfPoint(120.0, 100.0), PdfFormMark.TICK)
+                m.markBox(0, PdfPoint(180.0, 100.0), PdfFormMark.CROSS)
+                m.markBox(0, PdfPoint(240.0, 100.0), PdfFormMark.DOT)
+                m.erase(0, PdfPoint(240.0, 100.0))
+                m.settle()
+                m.goToField(0)
+                assertEquals("Ada", m.fieldText)
+                m.editFieldText("")
+            }
+            val upload = withContext(Dispatchers.Main) { m.save() }
+            core.runTransfers(30_000u, listOf(requireNotNull(upload)))
+            val web = webSide(s, FORM)
+            assertFalse(web, web.contains("Ada"))
+            assertEquals(web, 2, Regex("\"kind\":\"Stamp\"").findAll(web).count())
+            onMain {
+                assertEquals("", m.fieldText)
+                assertTrue(m.fieldOrder[0].value.firstOrNull().isNullOrEmpty())
+                m.close()
+            }
+        }
+    }
 
     @Test
     fun annotateFillSaveAndSign() = runBlocking {
@@ -141,16 +182,31 @@ class PdfModelTest {
             assertFalse(webSide(s, LOCKED).contains("\"markId\""))
             onMain { m.notice = null }
 
-            onMain { m.fill("name", PdfFieldInput.Text("Ada")) }
-            withContext(Dispatchers.Main) { m.settle() }
+            // Sign directly from a text field without tapping Done.
+            onMain {
+                m.goToField(0)
+                m.editFieldText("Ada!")
+                m.editFieldText("Ada")
+            }
+            // Going to the background queued this save. Nothing has sent
+            // it yet, so Sign must still wait for it.
+            assertNotNull(withContext(Dispatchers.Main) { m.save() })
+            assertFalse(webSide(s, LOCKED).contains("\"name\":[\"Ada\"]"))
+            val before = onMain { m.version }
             val level = withContext(Dispatchers.Main) { m.sign(place.copy(field = field.name), id, SignWith.PICTURE) }
             assertEquals(onMain { m.notice }, "picture", level)
             val web = webSide(s, LOCKED)
             assertTrue(web, web.contains("\"name\":[\"Ada\"]"))
             assertTrue(web, web.contains("\"field\":\"signature\""))
             assertTrue(web, web.contains("\"markId\":$id"))
-            until { onMain { m.phase } == PdfModel.Phase.Ready }
-            onMain { m.close() }
+            onMain {
+                assertEquals(PdfModel.Phase.Ready, m.phase)
+                assertTrue(m.version > before)
+                assertEquals(Tool.Read, m.tool)
+                assertEquals(null, m.field)
+                assertEquals("Ada", m.fieldOrder.first().value.first())
+                m.close()
+            }
         }
     }
 

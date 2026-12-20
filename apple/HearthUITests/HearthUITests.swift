@@ -915,6 +915,12 @@ final class HearthUITests: XCTestCase {
         tap("pdf.menu.read")
         // The menu is looked at again until the Library has the file
         // (Hearth's answer): closed beside itself in between.
+        func closeMore() {
+            // Tap the left page margin above the keyboard even if the
+            // simulator leaves it open after sign-in.
+            element("pdf.pages").coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.15)).tap()
+            XCTAssertTrue(poll(seconds: 5) { !element("pdf.menu.read").exists }, "More is still open")
+        }
         var held = false
         for attempt in 0..<6 where !held {
             tap("pdf.more")
@@ -922,22 +928,13 @@ final class HearthUITests: XCTestCase {
             XCTAssertTrue(read.waitForExistence(timeout: 10), "pdf.menu.read did not appear")
             held = !read.isEnabled
             if !held {
-                app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.9)).tap()
-                Thread.sleep(forTimeInterval: 1)
+                closeMore()
                 shot("pdf", "01a-menu-closed-\(attempt)")
             }
         }
         XCTAssertTrue(held, "Read stayed on: the PDF did not reach the Library")
 
-        // The contents, from the bar's own button (the menu is closed
-        // first), then the pages.
-        // Known problem (iPad, all four modes, Hearth 29's runs): the
-        // simulator's software keyboard covers the lower half here and
-        // the More menu is still open, so this blind tap to close it lands
-        // on the keyboard and pdf.outline.1 never appears. Suspected cause:
-        // the coordinate tap (dx 0.5, dy 0.9) itself, on a page whose form
-        // field takes it; docs/todo.md, "Test stability (later)".
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.9)).tap()
+        closeMore()
         shot("pdf", "01b-before-contents")
         tap("pdf.outline")
         wait("pdf.outline.1")
@@ -971,13 +968,40 @@ final class HearthUITests: XCTestCase {
         shot("pdf", "05-annotate")
         tap("pdf.undo")
         tap("pdf.redo")
+        tap("pdf.tool.text")
+        let pages = element("pdf.pages")
+        pages.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.1)).tap()
+        type("pdf.textbox.field", "Adaq")
+        let box = element("pdf.textbox.field")
+        XCTAssertEqual(box.value as? String, "Adaq")
+        box.typeText(XCUIKeyboardKey.delete.rawValue)
+        XCTAssertEqual(box.value as? String, "Ada")
+        #if os(macOS)
+        box.typeText("x")
+        box.typeKey(.leftArrow, modifierFlags: [])
+        box.typeKey(.forwardDelete, modifierFlags: [])
+        XCTAssertEqual(box.value as? String, "Ada")
+        #endif
+        tap("pdf.textbox.place")
+        // Mark three printed boxes and delete just the dot.
+        for (i, mark) in ["tick", "cross", "dot"].enumerated() {
+            tap("pdf.marks")
+            wait("pdf.tool.\(mark)")
+            if i == 0 { shot("pdf", "05b-marks") }
+            tap("pdf.tool.\(mark)")
+            pages.coordinate(withNormalizedOffset: CGVector(dx: 0.62 + CGFloat(i) * 0.06, dy: 0.2)).tap()
+        }
+        XCTAssertTrue(element("pdf.tool.eraser").isHittable)
+        tap("pdf.tool.eraser")
+        tools.coordinate(withNormalizedOffset: CGVector(dx: 0.74, dy: 0.2)).tap()
+        shot("pdf", "05c-delete")
         tap("pdf.annotate.done")
 
         // Fill: the text field, the tick box, a radio button, a choice.
         tap("pdf.more")
         tap("pdf.menu.fill")
         wait("pdf.form.bar")
-        type("pdf.field.text", "Ada")
+        type("pdf.field.text", "Adaq")
         shot("pdf", "06-fill")
         tap("pdf.field.next")
         wait("pdf.field.check")
@@ -994,7 +1018,15 @@ final class HearthUITests: XCTestCase {
         shot("pdf", "06b-choice")
         tap("pdf.field.done")
 
-        // Sign: drawn, placed by a press, signed.
+        // Backspace in the field, then Sign before pressing Done.
+        tap("pdf.more")
+        tap("pdf.menu.fill")
+        wait("pdf.field.text")
+        let name = element("pdf.field.text")
+        XCTAssertEqual(name.value as? String, "Adaq")
+        name.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
+        name.typeText(XCUIKeyboardKey.delete.rawValue)
+        XCTAssertEqual(name.value as? String, "Ada")
         tap("pdf.more")
         tap("pdf.menu.sign")
         wait("pdf.sign.pad")
@@ -1004,13 +1036,26 @@ final class HearthUITests: XCTestCase {
         shot("pdf", "07-signature")
         tap("pdf.sign.use")
         wait("pdf.sign.bar")
-        element("pdf.pages").coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.7)).tap()
         // A certificate signature (the stand-in's Hearth one): "Show name
         // and date" is offered.
         wait("pdf.sign.nameDate")
+        tap("pdf.page.chip")
+        type("pdf.jump.field", "2")
+        tap("pdf.jump.go")
+        XCTAssertTrue(poll(seconds: 10) { element("pdf.page.chip").label == "2 of 2" })
+        pages.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5)).tap()
         shot("pdf", "08-sign-place")
         tap("pdf.sign.go")
         XCTAssertTrue(poll(seconds: 30) { !element("pdf.sign.bar").exists }, "not signed")
+        let ok = app.buttons["OK"].firstMatch
+        XCTAssertTrue(ok.waitForExistence(timeout: 10), "no signing result")
+        ok.tap()
+        wait("pdf.pages")
+        XCTAssertTrue(poll(seconds: 10) { element("pdf.page.chip").label == "2 of 2" }, "lost the signed page")
+        shot("pdf", "09-signed")
+        tap("pdf.annotate")
+        XCTAssertTrue(element("pdf.tool.eraser").isHittable)
+        tap("pdf.annotate.done")
 
         // Closed: what the web reads from Hearth.
         tap("pdf.close")
@@ -1020,6 +1065,9 @@ final class HearthUITests: XCTestCase {
             return web.contains("\"markId\"") && web.contains("\"name\":[\"Ada\"]")
         }, "the web does not read the app's changes: \(web)")
         XCTAssertTrue(web.contains("\"kind\":\"Ink\""), web)
+        XCTAssertEqual(web.components(separatedBy: "\"kind\":\"Stamp\"").count - 1, 2, web)
+        XCTAssertTrue(web.contains("\"kind\":\"FreeText\"") && web.contains("\"contents\":\"Ada\""), web)
+        XCTAssertTrue(web.contains("\"page\":2"), web)
         XCTAssertTrue(web.contains("\"kind\":\"Square\""), web)
         XCTAssertTrue(web.contains("\"size\":[\"large\"]"), web)
         XCTAssertTrue(web.contains("\"colour\":[\"Blue\"]"), web)

@@ -64,11 +64,28 @@ struct PdfStandinTests {
         #expect(m.version > v0)
         #expect(m.canRedo)
         m.redo()
+        m.markBox(page: 0, at: PdfPoint(x: 120, y: 170), mark: .tick)
+        m.markBox(page: 0, at: PdfPoint(x: 180, y: 170), mark: .cross)
+        m.markBox(page: 0, at: PdfPoint(x: 240, y: 170), mark: .dot)
+        m.erase(page: 0, at: PdfPoint(x: 240, y: 170))
 
         // Every kind of field, the first found by its place on the page.
         let w = try #require(m.fieldOrder.first?.widgets.first)
         #expect(m.fieldAt(page: Int(w.page), at: PdfPoint(x: (w.rect.x0 + w.rect.x1) / 2, y: (w.rect.y0 + w.rect.y1) / 2)) == 0)
-        m.fill("name", .text(text: "Ada"))
+        m.goToField(0)
+        m.editFieldText("Ada!")
+        m.editFieldText("Ada")
+        m.useTool(.tick)
+        #expect(m.field == nil)
+        await m.settle()
+        m.goToField(0)
+        #expect(m.fieldText == "Ada")
+        m.editFieldText("")
+        m.goToField(1)
+        await m.settle()
+        #expect((m.fieldOrder.first?.value.first ?? "").isEmpty)
+        m.goToField(0)
+        m.editFieldText("Ada")
         m.fill("agree", .check(on: true))
         let large = try #require(m.fieldOrder[2].widgets.compactMap(\.onState).first { $0 != "small" })
         m.fill("size", .radio(selected: large))
@@ -82,6 +99,7 @@ struct PdfStandinTests {
         _ = try await core.runTransfers(budgetMs: 30_000, only: [upload])
         let web = try await webSide(Self.form)
         #expect(web.contains("\"kind\":\"Ink\""))
+        #expect(web.components(separatedBy: "\"kind\":\"Stamp\"").count - 1 == 2)
         #expect(web.contains("\"kind\":\"FreeText\""))
         #expect(!web.contains("\"kind\":\"Circle\""))
         #expect(web.contains("\"name\":[\"Ada\"]"))
@@ -137,8 +155,15 @@ struct PdfStandinTests {
         #expect(!(try await webSide(path)).contains("\"markId\""))
         m.notice = nil
 
-        m.fill("name", .text(text: "Ada"))
-        await m.settle()
+        // Sign directly from a text field without tapping Done.
+        m.goToField(0)
+        m.editFieldText("Ada!")
+        m.editFieldText("Ada")
+        // A background save queued the draft but no transfer has run.
+        // Sign must wait for that upload even without another edit.
+        #expect(await m.save() != nil)
+        #expect(!(try await webSide(path)).contains("\"name\":[\"Ada\"]"))
+        let before = m.version
         place.field = field.name
         let level = await m.sign(at: place, signature: id, with: .picture)
         #expect(level == "picture", "\(m.notice ?? "")")
@@ -146,7 +171,11 @@ struct PdfStandinTests {
         #expect(web.contains("\"name\":[\"Ada\"]"), "\(web)")
         #expect(web.contains("\"field\":\"signature\""), "\(web)")
         #expect(web.contains("\"markId\":\(id)"), "\(web)")
-        try await eventually { m.phase == .ready }
+        #expect(m.phase == .ready)
+        #expect(m.version > before)
+        #expect(m.tool == .read)
+        #expect(m.field == nil)
+        #expect(m.fieldOrder.first?.value.first == "Ada")
         m.close()
     }
 

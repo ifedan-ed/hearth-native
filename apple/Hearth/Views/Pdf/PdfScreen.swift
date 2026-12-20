@@ -58,11 +58,11 @@ struct PdfScreen: View {
             .accessibilityIdentifier("pdf.jump.go")
             Button("Cancel", role: .cancel) { jumpText = "" }
         }
-        .alert("Text", isPresented: textAsked) {
+        .alert("Text", isPresented: textAsked, presenting: textAt) { place in
             TextField("", text: $textBoxText).accessibilityIdentifier("pdf.textbox.field")
             Button("Done") {
                 let t = textBoxText.trimmingCharacters(in: .whitespacesAndNewlines)
-                if let p = textAt, !t.isEmpty { model.textBox(page: p.page, at: p.at, text: t) }
+                if !t.isEmpty { model.textBox(page: place.page, at: place.at, text: t) }
                 textAt = nil
                 textBoxText = ""
             }
@@ -103,6 +103,14 @@ struct PdfScreen: View {
             }
         }
         .onChange(of: sign.place) { reader.marks = marks }
+        .task(id: foot) {
+            guard foot == .sign else { return }
+            let certificates = try? await model.core.signCertificates()
+            guard !Task.isCancelled else { return }
+            sign.certificates = certificates
+            sign.with = certificates?.preferred ?? .picture
+            await placeFirst()
+        }
         .onAppear {
             reader.onFirstPage = { [model, reader, app] in
                 model.firstPageShown()
@@ -149,11 +157,13 @@ struct PdfScreen: View {
         switch model.tool {
         case .read, .fill:
             if let f = model.fieldAt(page: page, at: at), model.editable {
-                model.tool = .fill
+                if foot == .search { selectFoot(.none) }
                 model.goToField(f)
             }
         case .text:
             textAt = (page, at)
+        case .tick, .cross, .dot:
+            if let mark = model.tool.mark { model.markBox(page: page, at: at, mark: mark) }
         case .eraser:
             model.erase(page: page, at: at)
         default: break
@@ -212,7 +222,7 @@ struct PdfScreen: View {
                         .accessibilityLabel("Contents")
                         .accessibilityIdentifier("pdf.outline")
                 }
-                Button { foot = foot == .search ? .none : .search } label: { Image("ic_search") }
+                Button { selectFoot(foot == .search ? .none : .search) } label: { Image("ic_search") }
                     .accessibilityLabel("Search")
                     .accessibilityIdentifier("pdf.search")
                 // Opened to read: the tools wait behind Edit.
@@ -222,8 +232,7 @@ struct PdfScreen: View {
                 }
                 if model.editable {
                     Button {
-                        foot = foot == .annotate ? .none : .annotate
-                        model.tool = foot == .annotate ? .pen : .read
+                        selectFoot(foot == .annotate ? .none : .annotate)
                     } label: { Image("ic_pen") }
                         .accessibilityLabel("Annotate")
                         .accessibilityIdentifier("pdf.annotate")
@@ -252,14 +261,13 @@ struct PdfScreen: View {
                 .accessibilityIdentifier("pdf.menu.jump")
             if model.editable && !model.fieldOrder.isEmpty {
                 Button {
-                    foot = .none
-                    model.tool = .fill
+                    selectFoot(.none)
                     model.goToField(0)
                 } label: { Label { Text("Fill in") } icon: { Image("ic_pdf_form") } }
                     .accessibilityIdentifier("pdf.menu.fill")
             }
             if model.editable {
-                Button { sheet = .signature } label: { Label { Text("Sign") } icon: { Image("ic_signature") } }
+                Button { selectFoot(.none); sheet = .signature } label: { Label { Text("Sign") } icon: { Image("ic_signature") } }
                     .accessibilityIdentifier("pdf.menu.sign")
             }
         } label: { Image("ic_more") }
@@ -269,15 +277,24 @@ struct PdfScreen: View {
 
     // MARK: The foot
 
+    /// Finish the previous bar's edits before switching. In particular,
+    /// a field must not cover Sign or a drawing tool take placement taps.
+    private func selectFoot(_ next: PdfFoot) {
+        if foot == .search { model.search("") }
+        if foot == .sign { sign.place = nil }
+        model.useTool(next == .annotate ? .pen : .read)
+        foot = next
+    }
+
     @ViewBuilder private var footer: some View {
         if let f = model.field {
             PdfFormBar(model: model, index: f)
         } else {
             switch foot {
-            case .annotate: PdfAnnotateBar(model: model) { foot = .none; model.tool = .read }
-            case .search: PdfSearchPanel(model: model, reader: reader) { foot = .none; model.search("") }
+            case .annotate: PdfAnnotateBar(model: model) { selectFoot(.none) }
+            case .search: PdfSearchPanel(model: model, reader: reader) { selectFoot(.none) }
             case .sign:
-                PdfSignBar(state: sign, onSign: signNow, onCancel: { foot = .none; sign.place = nil })
+                PdfSignBar(state: sign, onSign: signNow, onCancel: { selectFoot(.none) })
             case .none: EmptyView()
             }
         }
@@ -307,6 +324,7 @@ struct PdfScreen: View {
     /// when the PDF may be drawn on; else nowhere until a tap.
     private func placeFirst() async {
         if let field = await model.firstSignatureField() {
+            guard !Task.isCancelled, foot == .sign else { return }
             sign.placeIn(field)
             // The field low in view, the form above it.
             reader.go(to: Int(field.page), top: max(0, field.rect.y0 - 240))
@@ -314,7 +332,8 @@ struct PdfScreen: View {
         }
         let page = reader.visiblePage
         guard model.sizes.indices.contains(page),
-              await model.signRefusal(inField: false, with: sign.with) == nil else { return }
+              await model.signRefusal(inField: false, with: sign.with) == nil,
+              !Task.isCancelled, foot == .sign else { return }
         let s = model.sizes[page]
         sign.placeAt(page: page, x: s.width / 2, y: s.height * 0.75, pageWidth: s.width, pageHeight: s.height)
     }
@@ -326,8 +345,7 @@ struct PdfScreen: View {
             let level = await model.sign(at: place, signature: mark, with: sign.with, nameDate: sign.nameDate)
             sign.busy = false
             if let level {
-                foot = .none
-                sign.place = nil
+                selectFoot(.none)
                 model.notice = level == "picture" ? "Signed" : "Signed (\(level))"
             }
         }
@@ -353,13 +371,7 @@ struct PdfScreen: View {
             PdfSignatureSheet(core: model.core) { id in
                 sheet = nil
                 sign.signature = id
-                sign.place = nil
-                foot = .sign
-                Task {
-                    sign.certificates = try? await model.core.signCertificates()
-                    sign.with = sign.certificates?.preferred ?? .picture
-                    await placeFirst()
-                }
+                selectFoot(.sign)
             }
         }
     }

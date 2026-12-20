@@ -143,7 +143,11 @@ iOS 26 and macOS 26, Swift 6 with strict concurrency.
   engine (the server's edits for the web); saved when the screen closes
   or the app leaves the front, through the upload that replaces only the
   version the edits began from. Forms that need their scripts open on
-  Hearth's PDF page.
+  Hearth's PDF page. Annotate's checkmark menu places a black tick,
+  cross or dot in a printed box. A tick on an interactive checkbox
+  toggles its value. Delete annotation stays visible as the tools
+  scroll. Sign finishes the current text field, waits for the edits
+  to upload and keeps the signed copy open at the same page.
 - Scan: VisionKit's document camera, then one screen with the pages in a
   grid (drag to reorder; tap a page to rotate, crop or delete it; add
   pages) above the save form: PDF (the default, made by the core) or a

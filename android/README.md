@@ -129,8 +129,11 @@ PDF screen (native, over hearth-core-pdf; pages drawn by PdfRenderer):
   outline, from a button: a tree that folds and filters), search with the
   hits listed as they are found; a link inside the PDF followed, with Back
   to where it was.
-- Annotate: pen, highlighter (over the text), text box, rectangle, oval,
-  line, arrow and eraser, in five colours; undo and redo until saved.
+- Annotate offers the pen, highlighter, text box and shapes in five
+  colours. The checkmark menu adds a black tick, cross or dot to a
+  printed box. A tick on an interactive checkbox toggles its value.
+  Delete annotation stays visible as the tools scroll. Undo and redo
+  work until the PDF is saved.
 - Fill in: the form a field at a time (text, tick boxes, radio buttons,
   lists), previous and next, a tap on a field goes to it. Forms that need
   their scripts open on Hearth's PDF page.
@@ -139,7 +142,9 @@ PDF screen (native, over hearth-core-pdf; pages drawn by PdfRenderer):
   Hearth's, or the picture alone, with its record kept as on the web. It
   starts in the form's first signature field; a press on or near a
   signature field puts it there, and the picture alone goes into the
-  field itself (filling it, as the web's Fill & Sign does).
+  field itself (filling it, as the web's Fill & Sign does). Choosing
+  Sign finishes the current text field. Signing waits for the edits
+  to upload and keeps the signed copy open at the same page.
 - A PDF's own security settings are kept to per kind of change: a form
   locked against changes that allows filling and signing is filled, and
   signed in its signature fields with the picture alone; what it refuses

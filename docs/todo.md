@@ -156,13 +156,10 @@ at its test in apple/HearthUITests/HearthUITests.swift). From runs
 - iPad, testPdf's contents (pdf.outline.1), all four modes: the
   simulator's software keyboard covers the lower half and the More menu
   is still open; the test's blind tap to close the menu (dx 0.5, dy 0.9)
-  lands on the keyboard. Suspected: that coordinate tap (or one before
-  it) falls on the form's text field. Fix: a shared helper that closes
-  menus and dismisses the keyboard before a tap; check whether a tap on
-  the page while reading should ever focus a field (if so, an app bug).
-  testPdf now takes screenshots after each close tap (pdf-01a-*,
-  pdf-01b-before-contents) to show, on the next full run, which tap
-  brings the keyboard up.
+  lands on the keyboard. The test now closes More in the upper left
+  page margin and checks that the menu went away. Recheck all four
+  modes with the screenshots after each close tap (pdf-01a-*,
+  pdf-01b-before-contents).
 - iPad, photo shares (testShareAVideoAndAPhotoToFiles "no Select in
   Photos" and no "Photo" tile, testShareTwoPhotosToANote and
   testShareFivePhotosToAFolder "no outcome after Save",

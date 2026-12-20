@@ -69,6 +69,15 @@ instance's colour and come from the core's `palette_of`.
 ## Building and testing
 
 The compiler is pinned in `core/rust-toolchain.toml` (Rust 1.100.0).
+The native PDF flow tests (`PdfFlowTest` and `testPdf`) correct text,
+mark printed boxes, erase a mark, sign from an active field on a form
+and check that the reader stays on the signed page. The shared core's
+`mark_box` writes one Fill & Sign stamp per printed mark. A tick on a
+checkbox uses the form value instead. The tests read the saved file
+through the stand-in server. The iOS Maestro PDF flows explicitly pass
+`ci/apple/maestro-pdf.yaml` for the sheet over the full-screen reader.
+The stand-in job prints the simulator driver's modal snapshot setting.
+
 The PDF engine is read from `.engine/pdfcraft` at the commit in
 `core/crates/pdf/ENGINE_REV`: `ci/pdf-engine.sh unpack` puts it there
 from the engine's checkout next to this one (or `PDF_ENGINE_CHECKOUT`);

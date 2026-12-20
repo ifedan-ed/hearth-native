@@ -20,6 +20,32 @@ struct PdfAgreementTests {
     /// How far apart (points) the two may place a thing.
     static let tolerance = 2.0
 
+    /// PDFKit sees each printed mark as a separate visible annotation
+    /// where the person placed it, including on a rotated page.
+    @Test func printedBoxMarksAppearOnThePage() async throws {
+        let (core, dir) = try makeCore(MemorySecrets())
+        _ = try await core.signIn(login: "demo", password: "demo")
+        _ = try await core.refreshFolder(path: "/Documents")
+        let local = try await core.openFile(path: "/Documents/Turned.pdf").local
+        let doc = try PdfDocument.open(path: local, password: nil)
+        let shown = dir.appendingPathComponent("marks.pdf")
+        defer { try? FileManager.default.removeItem(at: shown) }
+        let marks: [PdfFormMark] = [.tick, .cross, .dot]
+        for (i, mark) in marks.enumerated() {
+            try doc.markBox(page: 0, at: PdfPoint(x: 120 + 30 * Double(i), y: 20), mark: mark, author: "demo")
+        }
+        try doc.writeShown(path: shown.path)
+        let kit = try #require(PDFDocument(url: shown))
+        let page = try #require(kit.page(at: 0))
+        let space = PageSpace(page)
+        let stamps = page.annotations.filter { $0.type == "Stamp" && $0.shouldDisplay }
+        #expect(stamps.count == marks.count)
+        for i in marks.indices {
+            let point = space.page(PdfPoint(x: 120 + 30 * Double(i), y: 20))
+            #expect(stamps.contains { $0.bounds.contains(point) })
+        }
+    }
+
     @Test func sizesSpacesAndTextAgree() async throws {
         let (core, _) = try makeCore(MemorySecrets())
         _ = try await core.signIn(login: "demo", password: "demo")

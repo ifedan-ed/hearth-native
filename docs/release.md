@@ -32,6 +32,10 @@ Release builds run on GitHub's runners with fastlane
   kept out of it. The results leave the runner only encrypted with
   [age](https://age-encryption.org) to the publishing server's key.
 
+For changes to the PDF tools, the device checks in `PdfFlowTest` and
+`testPdf` cover signing from a form and reading the signed copy in place.
+The release smoke check covers startup only.
+
 The App Store listing:
 
 - `fastlane/metadata` holds the listing's text (en-US), its categories

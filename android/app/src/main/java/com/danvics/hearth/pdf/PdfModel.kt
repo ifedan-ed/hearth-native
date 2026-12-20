@@ -21,6 +21,7 @@ import com.danvics.hearth.core.PdfFieldValue
 import com.danvics.hearth.core.PdfLink
 import com.danvics.hearth.core.PdfLinkGo
 import com.danvics.hearth.core.PdfFormField
+import com.danvics.hearth.core.PdfFormMark
 import com.danvics.hearth.core.PdfGlyphRange
 import com.danvics.hearth.core.PdfHit
 import com.danvics.hearth.core.PdfMarkup
@@ -139,6 +140,7 @@ class PdfModel(
 
     /** The tool in hand; Read when none. */
     var tool by mutableStateOf(Tool.Read)
+        private set
 
     /** The colour of the pen, shapes and text boxes, and the highlighter's. */
     var ink by mutableStateOf(InkColour.Black)
@@ -156,8 +158,16 @@ class PdfModel(
     var field by mutableStateOf<Int?>(null)
         private set
 
+    /** A text field's draft belongs to the document. Closing or signing
+     *  can start the save before Compose disposes of the field. */
+    var fieldText by mutableStateOf("")
+        private set
+    private var originalText = ""
+
     private var doc: PdfDocument? = null
     private var local: String? = null
+    // A background save may still be queued when the person signs.
+    private var lastUpload: Long? = null
     private var password: String? = null
     private var search: Job? = null
     private var searchStop: AtomicBoolean? = null
@@ -232,6 +242,11 @@ class PdfModel(
     /** A shape drawn with the shapes tool. */
     fun shape(page: Int, shape: PdfShape) = edit { it.addShape(page.toUInt(), shape, style(ink, width = SHAPE_WIDTH), "", author) }
 
+    /** A printed box, or a checkbox with a real value. */
+    fun markBox(page: Int, at: PdfPoint, mark: PdfFormMark) = edit {
+        it.markBox(page.toUInt(), at, mark, author)
+    }
+
     /** A text box with [text] in [rect]. */
     fun textBox(page: Int, rect: PdfRect, text: String) = edit {
         it.addTextBox(page.toUInt(), rect, text, null, style(ink), author)
@@ -296,9 +311,41 @@ class PdfModel(
             f.widgets.isNotEmpty() && !f.readOnly && f.kind != PdfFieldKind.PUSH_BUTTON && f.kind != PdfFieldKind.SIGNATURE
         }
 
+    /** Changing tools ends a field before its bar disappears. */
+    fun useTool(next: Tool) {
+        if (next != Tool.Fill) goToField(null)
+        tool = next
+    }
+
     /** Starts filling at the field [index] of [fieldOrder] (none: ends). */
     fun goToField(index: Int?) {
-        field = index?.takeIf { it in fieldOrder.indices }
+        val order = fieldOrder
+        val next = index?.takeIf { it in order.indices }
+        if (next == field) return
+        commitFieldText()
+        field = next
+        tool = if (next == null) Tool.Read else Tool.Fill
+        originalText = next?.let { order[it].value.firstOrNull() }.orEmpty()
+        fieldText = originalText
+    }
+
+    /** Limit characters without cutting a supplementary character in two. */
+    fun editFieldText(value: String) {
+        val f = field?.let { fieldOrder.getOrNull(it) } ?: return
+        if (f.kind != PdfFieldKind.TEXT) return
+        val limit = f.maxLen
+        fieldText = if (limit != null && value.codePointCount(0, value.length).toUInt() > limit) {
+            value.substring(0, value.offsetByCodePoints(0, limit.toInt()))
+        } else value
+    }
+
+    /** One undo step on leaving the field or saving, including an empty value. */
+    private fun commitFieldText() {
+        if (fieldText == originalText) return
+        val f = field?.let { fieldOrder.getOrNull(it) } ?: return
+        if (f.kind != PdfFieldKind.TEXT) return
+        fill(f.name, PdfFieldInput.Text(fieldText))
+        originalText = fieldText
     }
 
     /** The field whose widget is at [at] on [page], to fill it. */
@@ -318,33 +365,36 @@ class PdfModel(
 
     /** Writes the edits into the core's copy and queues the conditional
      *  upload. Answers the upload's transfer id (none: nothing to save). */
-    suspend fun save(): Long? {
+    suspend fun save(): Long? = try {
+        saveEdits()
+    } catch (e: PdfException) {
+        notice = e.words()
+        null
+    } catch (e: CoreException) {
+        notice = e.words()
+        null
+    }
+
+    /** Signing needs to tell a failed save apart from an unchanged file. */
+    private suspend fun saveEdits(): Long? {
+        commitFieldText()
         settle()
-        return saveNow()
-    }
-
-    /** Waits for the edits under way (a field's value goes in as its bar
-     *  leaves it, which may be as the screen closes). */
-    suspend fun settle() {
-        kotlinx.coroutines.yield()
-        edits.toList().joinAll()
-    }
-
-    private suspend fun saveNow(): Long? = withContext(worker) {
-        val d = doc ?: return@withContext null
-        val path = local ?: return@withContext null
-        if (!d.isModified()) return@withContext null
-        try {
+        val upload = withContext(worker) {
+            val d = doc ?: return@withContext null
+            val path = local ?: return@withContext null
+            if (!d.isModified()) return@withContext null
             d.saveTo(path)
             core.saveEdit(entry.path, path).also { sendQueued() }
-        } catch (e: PdfException) {
-            withContext(Dispatchers.Main) { notice = e.words() }
-            null
-        } catch (e: CoreException) {
-            withContext(Dispatchers.Main) { notice = e.words() }
-            null
         }
-    }.also { withContext(Dispatchers.Main) { refreshHistory() } }
+        if (upload != null) lastUpload = upload
+        refreshHistory()
+        return upload
+    }
+
+    /** Waits for the edits already queued, including the last field. */
+    suspend fun settle() {
+        edits.toList().joinAll()
+    }
 
     /** The form's empty signature field a tap at [at] on [page] means
      *  (under it or a fingertip away), or null: there the signature goes
@@ -375,9 +425,12 @@ class PdfModel(
             notice = it
             return null
         }
-        val upload = save()
+        useTool(Tool.Read)
         return try {
+            val upload = saveEdits() ?: lastUpload
+            if (askSignatures || needsWeb) return null
             val signed = coreCall { core.signPdf(entry.path, upload, place, signature, with, "", nameDate) }
+            lastUpload = null
             local = signed.local
             val reopened = withContext(worker) { PdfDocument.open(signed.local, password) }
             show(reopened, File(signed.local))
@@ -487,7 +540,10 @@ class PdfModel(
 }
 
 /** What a press on the page does. */
-enum class Tool { Read, Pen, Highlighter, Text, Rectangle, Oval, Line, Arrow, Eraser, Fill }
+enum class Tool(val mark: PdfFormMark? = null) {
+    Read, Pen, Highlighter, Text, Rectangle, Oval, Line, Arrow, Eraser, Fill,
+    Tick(PdfFormMark.TICK), Cross(PdfFormMark.CROSS), Dot(PdfFormMark.DOT),
+}
 
 /** The few colours the annotate bar offers (the web's defaults among them). */
 enum class InkColour(val red: Int, val green: Int, val blue: Int) {

@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.imePadding
@@ -109,7 +108,11 @@ fun PdfScreen(model: PdfModel, core: HearthInterface, onClose: () -> Unit, onWeb
     val wet = remember { Wet() }
     val snackbar = remember { SnackbarHostState() }
     val sign = remember { SignState().also { it.load(context) } }
-    var foot by remember { mutableStateOf(Foot.None) }
+    // The model survives a turn of the phone. A tool still in hand must
+    // have its bar, especially the one that deletes on a tap.
+    var foot by remember(model) {
+        mutableStateOf(if (model.tool == Tool.Read || model.tool == Tool.Fill) Foot.None else Foot.Annotate)
+    }
     var sheet by remember { mutableStateOf<String?>(null) }
     // The pages a link inside the PDF (or a Contents entry) moved from,
     // the last on top: Back returns there, as Preview's and Acrobat's do.
@@ -131,6 +134,27 @@ fun PdfScreen(model: PdfModel, core: HearthInterface, onClose: () -> Unit, onWeb
     var closing by remember { mutableStateOf(false) }
     val signedWords = stringResource(R.string.pdf_signed)
     val signedLevel = stringResource(R.string.pdf_signed_level)
+
+    // Exactly one bar owns the page. Finish any text draft before Sign,
+    // and leave no drawing tool taking taps once its bar has gone.
+    val selectFoot: (Foot) -> Unit = { next ->
+        if (foot == Foot.Search) model.search("")
+        if (foot == Foot.Sign) sign.place = null
+        model.useTool(if (next == Foot.Annotate) Tool.Pen else Tool.Read)
+        foot = next
+    }
+    LaunchedEffect(foot, sign.signature) {
+        if (foot != Foot.Sign) return@LaunchedEffect
+        sign.certificates = runCatching { coreCall { core.signCertificates() } }.getOrNull()
+        sign.with = sign.certificates?.preferred ?: SignWith.PICTURE
+        placeFirst(sign, model, reader)
+    }
+    LaunchedEffect(model.field) {
+        if (model.field != null && foot == Foot.Search) {
+            model.search("")
+            foot = Foot.None
+        }
+    }
 
     DisposableEffect(Unit) { onDispose { bitmaps.close() } }
     // Memory given back when Android asks (running low, or the app hidden):
@@ -189,8 +213,7 @@ fun PdfScreen(model: PdfModel, core: HearthInterface, onClose: () -> Unit, onWeb
     BackHandler {
         when {
             model.field != null -> model.goToField(null)
-            foot == Foot.Sign -> foot = Foot.None
-            foot != Foot.None -> { foot = Foot.None; model.tool = Tool.Read; model.search("") }
+            foot != Foot.None -> selectFoot(Foot.None)
             else -> close()
         }
     }
@@ -198,8 +221,8 @@ fun PdfScreen(model: PdfModel, core: HearthInterface, onClose: () -> Unit, onWeb
 
     Scaffold(
         topBar = {
-            if (foot == Foot.Search) SearchBar(model, onBack = { foot = Foot.None; model.search("") })
-            else HearthTopBar(model.entry.name, onBack = close, backTag = "pdf-back") { TopActions(model, foot, { foot = it }, { sheet = it }) }
+            if (foot == Foot.Search) SearchBar(model, onBack = { selectFoot(Foot.None) })
+            else HearthTopBar(model.entry.name, onBack = close, backTag = "pdf-back") { TopActions(model, foot, selectFoot, { sheet = it }) }
         },
         snackbarHost = { SnackbarHost(snackbar) },
         modifier = Modifier.testTag("pdf-screen"),
@@ -239,7 +262,7 @@ fun PdfScreen(model: PdfModel, core: HearthInterface, onClose: () -> Unit, onWeb
                 field != null -> FormBar(model, field) { f ->
                     f.widgets.firstOrNull()?.let { w -> scope.launch { reader.goTo(w.page.toInt(), (w.rect.y0 - 80).coerceAtLeast(0.0)) } }
                 }
-                foot == Foot.Annotate -> AnnotateBar(model) { foot = Foot.None; model.tool = Tool.Read }
+                foot == Foot.Annotate -> AnnotateBar(model) { selectFoot(Foot.None) }
                 foot == Foot.Search -> HitsPanel(model.hits, model.searching, model.hit) { h ->
                     model.hit = h
                     scope.launch { reader.goTo(h.page.toInt(), (h.quads.firstOrNull()?.topLeft?.y ?: 0.0) - 80) }
@@ -252,12 +275,11 @@ fun PdfScreen(model: PdfModel, core: HearthInterface, onClose: () -> Unit, onWeb
                         val level = model.sign(place, mark, sign.with, sign.nameDate)
                         sign.busy = false
                         if (level != null) {
-                            foot = Foot.None
-                            sign.place = null
+                            selectFoot(Foot.None)
                             snackbar.showSnackbar(if (level == "picture") signedWords else signedLevel.format(level))
                         }
                     }
-                }, onCancel = { foot = Foot.None; sign.place = null })
+                }, onCancel = { selectFoot(Foot.None) })
             }
         }
     }
@@ -282,13 +304,7 @@ fun PdfScreen(model: PdfModel, core: HearthInterface, onClose: () -> Unit, onWeb
         "signature" -> SignatureSheet(core, onChosen = { id ->
             sheet = null
             sign.signature = id
-            sign.place = null
-            foot = Foot.Sign
-            scope.launch {
-                sign.certificates = runCatching { coreCall { core.signCertificates() } }.getOrNull()
-                sign.with = sign.certificates?.preferred ?: SignWith.PICTURE
-                placeFirst(sign, model, reader)
-            }
+            selectFoot(Foot.Sign)
         }, onDismiss = { sheet = null })
     }
     textAt?.let { (page, at) ->
@@ -350,7 +366,6 @@ private fun TopActions(model: PdfModel, foot: Foot, setFoot: (Foot) -> Unit, set
     if (model.editable) {
         IconToggleButton(checked = foot == Foot.Annotate, onCheckedChange = { on ->
             setFoot(if (on) Foot.Annotate else Foot.None)
-            model.tool = if (on) Tool.Pen else Tool.Read
         }, modifier = Modifier.testTag("pdf-annotate")) {
             Icon(painterResource(R.drawable.ic_pen), stringResource(R.string.pdf_annotate))
         }
@@ -376,11 +391,11 @@ private fun TopActions(model: PdfModel, foot: Foot, setFoot: (Foot) -> Unit, set
             onClick = { more = false; setSheet("jump") }, modifier = Modifier.testTag("pdf-menu-jump"))
         if (model.editable && model.fieldOrder.isNotEmpty()) {
             DropdownMenuItem(text = { Text(stringResource(R.string.pdf_fill)) }, leadingIcon = { Icon(painterResource(R.drawable.ic_pdf_form), null) },
-                onClick = { more = false; model.tool = Tool.Fill; model.goToField(0) }, modifier = Modifier.testTag("pdf-menu-fill"))
+                onClick = { more = false; setFoot(Foot.None); model.goToField(0) }, modifier = Modifier.testTag("pdf-menu-fill"))
         }
         if (model.editable) {
             DropdownMenuItem(text = { Text(stringResource(R.string.pdf_sign)) }, leadingIcon = { Icon(painterResource(R.drawable.ic_signature), null) },
-                onClick = { more = false; setSheet("signature") }, modifier = Modifier.testTag("pdf-menu-sign"))
+                onClick = { more = false; setFoot(Foot.None); setSheet("signature") }, modifier = Modifier.testTag("pdf-menu-sign"))
         }
     }
 }
@@ -452,27 +467,25 @@ private fun PageChip(page: Int, count: Int, modifier: Modifier, onClick: () -> U
 private fun AnnotateBar(model: PdfModel, onDone: () -> Unit) {
     Surface(tonalElevation = 3.dp, modifier = Modifier.fillMaxWidth().navigationBarsPadding().testTag("pdf-annotate-bar")) {
         Column(Modifier.padding(vertical = 4.dp)) {
-            Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                val tools = listOf(
-                    Tool.Pen to (R.drawable.ic_pen to R.string.pdf_pen),
-                    Tool.Highlighter to (R.drawable.ic_highlighter to R.string.pdf_highlighter),
-                    Tool.Text to (R.drawable.ic_pdf_textbox to R.string.pdf_text),
-                    Tool.Rectangle to (R.drawable.ic_pdf_rectangle to R.string.pdf_rectangle),
-                    Tool.Oval to (R.drawable.ic_pdf_oval to R.string.pdf_oval),
-                    Tool.Line to (R.drawable.ic_pdf_line to R.string.pdf_line),
-                    Tool.Arrow to (R.drawable.ic_pdf_arrow to R.string.pdf_arrow),
-                    Tool.Eraser to (R.drawable.ic_eraser to R.string.pdf_eraser),
-                )
-                for ((t, look) in tools) {
-                    IconToggleButton(checked = model.tool == t, onCheckedChange = { model.tool = t }, modifier = Modifier.testTag("pdf-tool-${t.name.lowercase()}")) {
-                        Icon(painterResource(look.first), stringResource(look.second))
-                    }
+            Row(Modifier.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.weight(1f, fill = false).horizontalScroll(rememberScrollState())) {
+                    ToolButton(model, Tool.Pen, R.drawable.ic_pen, R.string.pdf_pen)
+                    ToolButton(model, Tool.Highlighter, R.drawable.ic_highlighter, R.string.pdf_highlighter)
+                    ToolButton(model, Tool.Text, R.drawable.ic_pdf_textbox, R.string.pdf_text)
+                    MarkMenu(model)
+                    ToolButton(model, Tool.Rectangle, R.drawable.ic_pdf_rectangle, R.string.pdf_rectangle)
+                    ToolButton(model, Tool.Oval, R.drawable.ic_pdf_oval, R.string.pdf_oval)
+                    ToolButton(model, Tool.Line, R.drawable.ic_pdf_line, R.string.pdf_line)
+                    ToolButton(model, Tool.Arrow, R.drawable.ic_pdf_arrow, R.string.pdf_arrow)
                 }
+                // Keep Delete visible even when the last shapes scroll away.
+                ToolButton(model, Tool.Eraser, R.drawable.ic_delete, R.string.pdf_eraser)
             }
             // The colours, then undo, redo and Done, always in view.
             Row(Modifier.padding(end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (model.tool != Tool.Eraser) Swatches(model)
-                Spacer(Modifier.weight(1f))
+                Row(Modifier.weight(1f).horizontalScroll(rememberScrollState())) {
+                    if (model.tool != Tool.Eraser && model.tool.mark == null) Swatches(model)
+                }
                 IconButton(onClick = model::undo, enabled = model.canUndo, modifier = Modifier.testTag("pdf-undo")) {
                     Icon(painterResource(R.drawable.ic_undo), stringResource(R.string.undo))
                 }
@@ -483,6 +496,43 @@ private fun AnnotateBar(model: PdfModel, onDone: () -> Unit) {
             }
         }
     }
+}
+
+/** A tool's icon, including its selected state and accessible name. */
+@Composable
+private fun ToolButton(model: PdfModel, tool: Tool, icon: Int, label: Int) {
+    IconToggleButton(checked = model.tool == tool, onCheckedChange = { model.useTool(tool) },
+        modifier = Modifier.testTag("pdf-tool-${tool.name.lowercase()}")) {
+        Icon(painterResource(icon), stringResource(label))
+    }
+}
+
+/** One place for printed boxes. Show the chosen shape as a preview. */
+@Composable
+private fun MarkMenu(model: PdfModel) {
+    var expanded by remember { mutableStateOf(false) }
+    val labels = mapOf(Tool.Tick to R.string.pdf_add_tick, Tool.Cross to R.string.pdf_add_cross, Tool.Dot to R.string.pdf_add_dot)
+    val selected = model.tool.takeIf { it.mark != null }
+    Box {
+        IconToggleButton(checked = selected != null, onCheckedChange = { expanded = true }, modifier = Modifier.testTag("pdf-marks")) {
+            val label = stringResource(selected?.let { labels.getValue(it) } ?: R.string.pdf_marks)
+            Box(Modifier.semantics { contentDescription = label }) { MarkIcon(selected ?: Tool.Tick) }
+        }
+        DropdownMenu(expanded, { expanded = false }, Modifier.tagsAsIds()) {
+            for ((tool, label) in labels) {
+                DropdownMenuItem(text = { Text(stringResource(label)) }, leadingIcon = { MarkIcon(tool) },
+                    onClick = { expanded = false; model.useTool(tool) },
+                    modifier = Modifier.testTag("pdf-tool-${tool.name.lowercase()}"))
+            }
+        }
+    }
+}
+
+/** A dot is the ink itself, just as on the page. */
+@Composable
+private fun MarkIcon(tool: Tool) {
+    if (tool == Tool.Dot) Box(Modifier.size(12.dp).background(androidx.compose.material3.LocalContentColor.current, CircleShape))
+    else Icon(painterResource(if (tool == Tool.Cross) R.drawable.ic_close else R.drawable.ic_check), null)
 }
 
 /** The colours of the tool in hand (the highlighter keeps its own). */

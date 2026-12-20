@@ -80,10 +80,12 @@ name: Locked form signed in its field (iPhone)
     id: pdf.more
 - tapOn:
     id: pdf.menu.sign
-# The pad (a drawing surface, found by the sheet's words around it).
+# The drawing surface and its controls belong to the presented sheet.
 - extendedWaitUntil:
-    visible: "Clear"
+    visible:
+      id: pdf.sign.pad
     timeout: 20000
+- assertVisible: "Clear"
 - swipe:
     start: "25%,72%"
     end: "75%,74%"
@@ -121,4 +123,8 @@ name: Locked form signed in its field (iPhone)
     timeout: 60000
 - takeScreenshot: ios-4-signed
 - tapOn: OK
+- assertVisible:
+    id: pdf.page.chip
+- assertVisible:
+    id: pdf.more
 - runScript: scripts/locked-form-signed.js

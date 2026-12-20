@@ -327,7 +327,11 @@
     <string name="pdf_oval">Oval</string>
     <string name="pdf_line">Line</string>
     <string name="pdf_arrow">Arrow</string>
-    <string name="pdf_eraser">Eraser</string>
+    <string name="pdf_eraser">Delete annotation</string>
+    <string name="pdf_marks">Tick, cross or dot</string>
+    <string name="pdf_add_tick">Add a tick</string>
+    <string name="pdf_add_cross">Add a cross</string>
+    <string name="pdf_add_dot">Add a dot</string>
     <string name="pdf_previous">Previous</string>
     <string name="pdf_next">Next</string>
     <string name="pdf_go_to_page">Go to page</string>

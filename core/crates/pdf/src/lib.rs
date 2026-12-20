@@ -51,7 +51,7 @@ mod tests;
 
 pub use comments::{Comment, CommentStyle, DrawnShape, Markup};
 pub use error::PdfError;
-pub use forms::{FieldInput, FieldKind, FieldOption, FieldWidget, FormField};
+pub use forms::{FieldInput, FieldKind, FieldOption, FieldWidget, FormField, FormMark};
 pub use geometry::PageSize;
 pub use links::{LinkEntry, LinkGo};
 pub use outline::OutlineEntry;

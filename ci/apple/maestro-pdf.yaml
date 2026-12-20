@@ -1,0 +1,5 @@
+# Follow the presented sheet over the full-screen PDF reader. Otherwise
+# Maestro can see only the PDFKit page and the toolbar behind the sheet.
+platform:
+  ios:
+    snapshotKeyHonorModalViews: true

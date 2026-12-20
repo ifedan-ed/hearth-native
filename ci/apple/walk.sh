@@ -113,6 +113,9 @@ walk_flow() {
   local env=() line
   while IFS= read -r line; do env+=(-e "$line"); done < "$out/walk.env"
   env+=(-e "MODE=$mode")
+  case "$name" in
+    18-pdf-contents|19-pdf-sign-locked) env+=(--config "$root/ci/apple/maestro-pdf.yaml") ;;
+  esac
   mkdir -p "$out/shots/$app-$name"
   local rc=0
   (cd "$out/shots/$app-$name" && MAESTRO_CLI_NO_ANALYTICS=1 MAESTRO_CLI_ANALYSIS_NOTIFICATION_DISABLED=true MAESTRO_DRIVER_STARTUP_TIMEOUT=240000 \

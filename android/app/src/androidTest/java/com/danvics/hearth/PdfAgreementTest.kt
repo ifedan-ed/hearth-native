@@ -10,7 +10,10 @@ import android.os.ParcelFileDescriptor
 import android.os.ext.SdkExtensions
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.danvics.hearth.core.PdfDocument
+import com.danvics.hearth.core.PdfFormMark
 import com.danvics.hearth.core.PdfGlyph
+import com.danvics.hearth.core.PdfPoint
+import com.danvics.hearth.pdf.PageBitmaps
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -35,6 +38,35 @@ import kotlin.math.abs
 @RunWith(AndroidJUnit4::class)
 class PdfAgreementTest {
     @Before fun clean() = Device.resetStandin()
+
+    /** The screen's renderer must actually draw the three marks, not
+     *  just save them. The top margin of the test PDF is empty. */
+    @Test
+    fun printedBoxMarksAppearOnThePage() = runBlocking {
+        val core = Device.signedInDemo()
+        core.refreshFolder("/Documents")
+        val local = core.openFile(CORPUS.first()).local
+        val shown = File.createTempFile("pdf-marks-", ".pdf", File(local).parentFile)
+        val doc = PdfDocument.open(local, null)
+        try {
+            val marks = listOf(PdfFormMark.TICK, PdfFormMark.CROSS, PdfFormMark.DOT)
+            for ((i, mark) in marks.withIndex()) doc.markBox(0u, PdfPoint(120.0 + 30 * i, 20.0), mark, "demo")
+            doc.writeShown(shown.path)
+            PageBitmaps().use { pictures ->
+                val bitmap = requireNotNull(pictures.page(shown, 1, 0, (doc.pageSizes()[0].width * SCALE).toInt()))
+                for ((i, mark) in marks.withIndex()) {
+                    val x = 120.0 + 30 * i
+                    val ink = inkMiddle(bitmap, x - 6, 14.0, x + 6, 26.0)
+                    assertNotNull("$mark is missing", ink)
+                    assertEquals("$mark x", x, ink!![0], TOLERANCE)
+                    assertEquals("$mark y", 20.0, ink[1], TOLERANCE)
+                }
+            }
+        } finally {
+            doc.close()
+            shown.delete()
+        }
+    }
 
     @Test
     fun sizesAndTextPlacesAgree() = runBlocking {

@@ -60,11 +60,18 @@ for f in flows/maestro/*-ios.yaml; do
   dir=$out/$name
   rm -rf "$dir" && mkdir -p "$dir"
   step "maestro $name"
-  (cd "$dir" && maestro --device "$udid" test "$root/$f" -e ORIGIN="$origin" -e STANDIN="$origin" \
-    --test-output-dir "$dir" --format junit --output "$dir/report.xml") || {
+  args=(-e ORIGIN="$origin" -e STANDIN="$origin")
+  # Each invocation runs a single file from its output directory.
+  if [ "$name" = pdf-sign-locked-ios ]; then args+=(--config "$root/ci/apple/maestro-pdf.yaml"); fi
+  (cd "$dir" && maestro --device "$udid" test "${args[@]}" \
+    --test-output-dir "$dir" --format junit --output "$dir/report.xml" "$root/$f") || {
     echo "flow failed: $name" >&2
     xcrun simctl io "$udid" screenshot "$dir/end.png" >/dev/null 2>&1 || true
     rc=1
   }
+  if [ "$name" = pdf-sign-locked-ios ]; then
+    # Show the setting the driver actually received alongside the result.
+    find "$dir" -name device-xctest.log -exec grep -i 'snapshotKeyHonorModalViews configured' {} \;
+  fi
 done
 exit $rc
