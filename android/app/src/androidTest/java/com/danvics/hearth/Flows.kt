@@ -235,18 +235,37 @@ object Flows {
      *  Require both the visible view and the path in the stand-in's page. */
     fun ComposeTestRule.webContent(scenario: androidx.test.core.app.ActivityScenario<*>, path: String) {
         webPage(path)
+        val page = path.substringBefore('?')
         waitUntil(WAIT) {
             var visible = false
             scenario.onActivity { a ->
                 visible = webViews(a.window.decorView).any { v ->
                     v.isShown && v.alpha == 1f && v.width > 0 && v.height > 0 &&
-                        android.net.Uri.parse(v.url ?: "").path == path
+                        android.net.Uri.parse(v.url ?: "").path == page
                 }
             }
-            visible && inPage(scenario, path,
-                "document.readyState === 'complete' && document.querySelector('small')?.textContent === location.pathname" +
+            visible && inPage(scenario, page,
+                "document.readyState === 'complete' && document.querySelector('p > small')?.textContent === location.pathname" +
                     " && document.querySelector('a')?.getBoundingClientRect().height > 0") == "true"
         }
+    }
+
+    /** A toolbar title alone does not establish that the stand-in
+     *  editor rendered the correct file or received the imported bytes. */
+    fun ComposeTestRule.officeContent(
+        scenario: androidx.test.core.app.ActivityScenario<*>,
+        path: String,
+        name: String,
+        body: String? = null,
+    ) {
+        webContent(scenario, path)
+        val state = inPage(scenario, path,
+            "[document.querySelector('h2')?.textContent, document.getElementById('doc')?.value," +
+                " document.getElementById('doc')?.getBoundingClientRect().height > 0," +
+                " document.getElementById('save')?.getBoundingClientRect().height > 0]")
+        val fields = org.json.JSONArray(state)
+        check(fields.getString(0) == name && fields.getBoolean(2) && fields.getBoolean(3)) { "no editor for $name" }
+        if (body != null) check(fields.getString(1) == body) { "wrong file contents for $name" }
     }
 
     /** Runs [script] in the web view showing [path] and returns its

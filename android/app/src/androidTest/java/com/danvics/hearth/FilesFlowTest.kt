@@ -31,7 +31,7 @@ import com.danvics.hearth.Flows.row
 import com.danvics.hearth.Flows.shownRow
 import com.danvics.hearth.Flows.until
 import com.danvics.hearth.Flows.webContent
-import com.danvics.hearth.Flows.webPage
+import com.danvics.hearth.Flows.officeContent
 import com.danvics.hearth.app.MainActivity
 import com.danvics.hearth.app.Timings
 import com.danvics.hearth.files.FilesModel
@@ -177,11 +177,11 @@ class FilesFlowTest {
             val at = Flows.inPage(scenario, "/calendar", "(()=>{const b=document.querySelector('a').getBoundingClientRect();return [(b.left+b.width/2)*devicePixelRatio,(b.top+b.height/2)*devicePixelRatio]})()")
                 .trim('[', ']').split(',').map { it.trim().toFloat() }
             compose.onNode(hasTestTag("web-page") and androidx.compose.ui.test.SemanticsMatcher.expectValue(com.danvics.hearth.links.WebPath, "/calendar")).performTouchInput { click(androidx.compose.ui.geometry.Offset(at[0], at[1])) }
-            compose.webPage("/further/calendar")
+            compose.webContent(scenario, "/further/calendar")
             compose.waitUntilAtLeastOneExists(hasContentDescription(back), WAIT)
             Device.shot("web-further")
             compose.onNode(hasContentDescription(back)).performClick()
-            compose.webPage("/calendar")
+            compose.webContent(scenario, "/calendar")
             compose.onNode(hasContentDescription(back)).performClick()
             // New note: Notes with a new note in the native editor (the New
             // button's sheet on phones, Files' New menu on tablets).
@@ -219,7 +219,7 @@ class FilesFlowTest {
             // its name in the bar; back returns to Files.
             compose.files()
             compose.openRow("Budget 2026.xlsx")
-            compose.webPage("/office/6")
+            compose.officeContent(scenario, "/office/6", "Budget 2026.xlsx")
             Device.shot("office-web")
             compose.backIfShown()
             // The New button's sheet (phones), from Home.

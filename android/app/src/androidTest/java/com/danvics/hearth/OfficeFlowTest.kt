@@ -24,7 +24,8 @@ import com.danvics.hearth.Flows.openRow
 import com.danvics.hearth.Flows.password
 import com.danvics.hearth.Flows.row
 import com.danvics.hearth.Flows.until
-import com.danvics.hearth.Flows.webPage
+import com.danvics.hearth.Flows.officeContent
+import com.danvics.hearth.Flows.webContent
 import com.danvics.hearth.app.MainActivity
 import java.io.File
 import org.json.JSONObject
@@ -186,7 +187,7 @@ class OfficeFlowTest {
             compose.until("office-template:Letter")
             Device.shot("office-new-document")
             compose.onNodeWithTag("office-create").performClick()
-            compose.webPage("/office/${idOf("/Documents/Plan.docx")}")
+            compose.officeContent(scenario, "/office/${idOf("/Documents/Plan.docx")}", "Plan.docx", "document made by the stand-in\n")
             Device.shot("office-new-opened")
             compose.backIfShown()
 
@@ -209,7 +210,7 @@ class OfficeFlowTest {
             compose.onNodeWithTag("office-import-open").performClick()
             val minutes = idOf("$deep/Minutes.docx")
             imported("office-import", tapped)
-            compose.webPage("/office/$minutes")
+            compose.officeContent(scenario, "/office/$minutes", "Minutes.docx", "minutes")
             Device.shot("office-import-opened")
             // An edit in the editor saves to that file on Hearth.
             Flows.inPage(scenario, "/office/$minutes",
@@ -230,7 +231,7 @@ class OfficeFlowTest {
             compose.onNodeWithTag("office-import-open").performClick()
             val second = idOf("$deep/Minutes (2).docx")
             imported("office-import-again", again)
-            compose.webPage("/office/$second")
+            compose.officeContent(scenario, "/office/$second", "Minutes (2).docx", "again")
             compose.backIfShown()
 
             // New Typst document: a letter, opened in the Typst editor
@@ -245,7 +246,7 @@ class OfficeFlowTest {
             compose.onNodeWithTag("typst-create").performClick()
             // Its address as the web view loaded it, ?edit=1 included: the
             // editor, not the pages.
-            compose.webPage("/typst/${idOf("/Documents/Letter.typ")}?edit=1")
+            compose.webContent(scenario, "/typst/${idOf("/Documents/Letter.typ")}?edit=1")
             Device.shot("typst-opened")
             compose.backIfShown()
             compose.row("Letter.typ")
