@@ -78,6 +78,11 @@ through the stand-in server. The iOS Maestro PDF flows explicitly pass
 `ci/apple/maestro-pdf.yaml` for the sheet over the full-screen reader.
 The stand-in job prints the simulator driver's modal snapshot setting.
 
+On Android, `PdfAgreementTest` also checks the actual pixels of the
+three marks, a pen stroke and a text box. It deletes the dot and checks
+the bitmap again after deletion and undo. See the one-page rendering
+path in `docs/plans/pdf-native.md`.
+
 For Files, `EntryTextTest` and `FilesModelTests` check the initial
 selection in Rename. The device tests type a new name immediately and
 check the resulting row with its original extension.

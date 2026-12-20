@@ -104,7 +104,7 @@ fun PdfScreen(model: PdfModel, core: HearthInterface, onClose: () -> Unit, onWeb
     val scope = rememberCoroutineScope()
     val reader = remember { PdfReaderState() }
     val context = LocalContext.current
-    val bitmaps = remember { PageBitmaps(pictureLimit(context)) }
+    val bitmaps = remember(model) { PageBitmaps(pictureLimit(context), model::annotatedPage) }
     val wet = remember { Wet() }
     val snackbar = remember { SnackbarHostState() }
     val sign = remember { SignState().also { it.load(context) } }
@@ -156,11 +156,11 @@ fun PdfScreen(model: PdfModel, core: HearthInterface, onClose: () -> Unit, onWeb
         }
     }
 
-    DisposableEffect(Unit) { onDispose { bitmaps.close() } }
+    DisposableEffect(bitmaps) { onDispose { bitmaps.close() } }
     // Memory given back when Android asks (running low, or the app hidden):
     // the pictures drawn ahead can be a few hundred MB on a tablet, so
     // only the page in view stays.
-    DisposableEffect(context) {
+    DisposableEffect(context, bitmaps) {
         val trim = object : android.content.ComponentCallbacks2 {
             override fun onTrimMemory(level: Int) {
                 @Suppress("DEPRECATION")

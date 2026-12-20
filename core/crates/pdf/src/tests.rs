@@ -205,6 +205,38 @@ fn printed_boxes_take_one_erasable_mark_each_even_on_a_turned_page() {
 }
 
 #[test]
+fn android_draws_only_the_requested_marked_page_and_keeps_real_edits() {
+    let bytes = corpus::text_with(3, 90);
+    let mut pdf = open(bytes.clone());
+    assert!(pdf.annotated_page(1).unwrap().is_none());
+    pdf.mark_box(1, [80.0, 100.0], FormMark::Tick, "ada").unwrap();
+    assert!(pdf.annotated_page(0).unwrap().is_none());
+    let before = pdf.shown_bytes().unwrap();
+    let preview = open(pdf.annotated_page(1).unwrap().unwrap());
+    assert_eq!(preview.page_sizes(), vec![pdf.page_sizes()[1]]);
+    assert!(preview.comments().is_empty());
+    assert_eq!(pdf.shown_bytes().unwrap(), before);
+    assert!(pdf.undo());
+    assert!(pdf.annotated_page(1).unwrap().is_none());
+    assert_eq!(pdf.shown_bytes().unwrap().as_slice(), bytes);
+    assert!(pdf.redo());
+    let saved = open(pdf.save().unwrap().bytes.to_vec());
+    assert_eq!(saved.page_count(), 3);
+    assert_eq!(saved.comments()[0].kind, "Stamp");
+    assert!(saved.annotated_page(1).unwrap().is_some());
+}
+
+#[test]
+fn android_keeps_the_form_widgets_when_drawing_a_marked_page() {
+    let mut pdf = open(corpus::form());
+    assert!(pdf.annotated_page(0).unwrap().is_none());
+    pdf.mark_box(0, [80.0, 20.0], FormMark::Cross, "ada").unwrap();
+    let preview = open(pdf.annotated_page(0).unwrap().unwrap());
+    assert_eq!(preview.form_fields(), pdf.form_fields());
+    assert_eq!(pdf.comments().len(), 1);
+}
+
+#[test]
 fn a_tick_on_a_checkbox_changes_the_value_without_covering_the_widget() {
     let mut pdf = open(corpus::form());
     let [x, y, x1, y1] = pdf.form_fields()[1].widgets[0].rect;

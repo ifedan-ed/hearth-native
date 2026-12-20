@@ -116,6 +116,7 @@ pdfcraft-cos = { path = "../.engine/pdfcraft/crates/cos" }
 pdfcraft-model = { path = "../.engine/pdfcraft/crates/model" }
 pdfcraft-annot = { path = "../.engine/pdfcraft/crates/annot" }
 pdfcraft-forms = { path = "../.engine/pdfcraft/crates/forms" }
+pdfcraft-organize = { path = "../.engine/pdfcraft/crates/organize" }
 pdfcraft-render = { path = "../.engine/pdfcraft/crates/render" }
 pdfcraft-testkit = { path = "../.engine/pdfcraft/crates/testkit" }
 

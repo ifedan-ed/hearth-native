@@ -164,7 +164,9 @@ class PdfModel(
         private set
     private var originalText = ""
 
-    private var doc: PdfDocument? = null
+    // Both the edit worker and the page renderer read this reference.
+    // PdfDocument serialises access to its engine internally.
+    @Volatile private var doc: PdfDocument? = null
     private var local: String? = null
     // A background save may still be queued when the person signs.
     private var lastUpload: Long? = null
@@ -177,6 +179,9 @@ class PdfModel(
 
     /** The account's username: who comments are by, as on the web. */
     private val author: String get() = core.account()?.username.orEmpty()
+
+    /** Called on the page renderer's own thread, only on a cache miss. */
+    internal fun annotatedPage(page: Int) = doc?.annotatedPageDescriptor(page, cacheDir)
 
     /** Opens the file: its copy on the device (fetched when there is no
      *  current one), then the document. */

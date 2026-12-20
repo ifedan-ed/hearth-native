@@ -622,6 +622,11 @@ impl PdfDocument {
         Ok(self.pdf().write_shown(Path::new(&path))?)
     }
 
+    /// Display only. Android needs a one-page copy for visible comments.
+    pub fn annotated_page(&self, page: u32) -> Result<Option<Vec<u8>>, PdfError> {
+        Ok(self.pdf().annotated_page(page)?)
+    }
+
     /// Every page's size as shown, to lay the pages out before drawing.
     pub fn page_sizes(&self) -> Vec<PdfPageSize> {
         self.pdf()

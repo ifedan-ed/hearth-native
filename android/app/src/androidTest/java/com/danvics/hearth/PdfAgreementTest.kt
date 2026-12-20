@@ -10,10 +10,14 @@ import android.os.ParcelFileDescriptor
 import android.os.ext.SdkExtensions
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.danvics.hearth.core.PdfDocument
+import com.danvics.hearth.core.PdfColor
+import com.danvics.hearth.core.PdfCommentStyle
 import com.danvics.hearth.core.PdfFormMark
 import com.danvics.hearth.core.PdfGlyph
 import com.danvics.hearth.core.PdfPoint
+import com.danvics.hearth.core.PdfRect
 import com.danvics.hearth.pdf.PageBitmaps
+import com.danvics.hearth.pdf.annotatedPageDescriptor
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -51,9 +55,14 @@ class PdfAgreementTest {
         try {
             val marks = listOf(PdfFormMark.TICK, PdfFormMark.CROSS, PdfFormMark.DOT)
             for ((i, mark) in marks.withIndex()) doc.markBox(0u, PdfPoint(120.0 + 30 * i, 20.0), mark, "demo")
+            val style = PdfCommentStyle(color = PdfColor(0u, 0u, 0u), opacity = null, width = 2.0)
+            doc.addInk(0u, listOf(listOf(PdfPoint(200.0, 15.0), PdfPoint(220.0, 25.0))), style, "", "demo")
+            doc.addTextBox(0u, PdfRect(230.0, 10.0, 325.0, 32.0), "Ada", null, style, "demo")
             doc.writeShown(shown.path)
-            PageBitmaps().use { pictures ->
-                val bitmap = requireNotNull(pictures.page(shown, 1, 0, (doc.pageSizes()[0].width * SCALE).toInt()))
+            val folder = requireNotNull(shown.parentFile)
+            PageBitmaps { doc.annotatedPageDescriptor(it, folder) }.use { pictures ->
+                val width = (doc.pageSizes()[0].width * SCALE).toInt()
+                val bitmap = requireNotNull(pictures.page(shown, 1, 0, width))
                 for ((i, mark) in marks.withIndex()) {
                     val x = 120.0 + 30 * i
                     val ink = inkMiddle(bitmap, x - 6, 14.0, x + 6, 26.0)
@@ -61,6 +70,17 @@ class PdfAgreementTest {
                     assertEquals("$mark x", x, ink!![0], TOLERANCE)
                     assertEquals("$mark y", 20.0, ink[1], TOLERANCE)
                 }
+                assertNotNull("missing pen stroke", inkMiddle(bitmap, 199.0, 14.0, 221.0, 26.0))
+                assertNotNull("missing text", inkMiddle(bitmap, 233.0, 13.0, 322.0, 29.0))
+                val dot = requireNotNull(doc.commentAt(0u, PdfPoint(180.0, 20.0), 0.0))
+                doc.deleteComment(0u, dot.index)
+                doc.writeShown(shown.path)
+                val erased = requireNotNull(pictures.page(shown, 2, 0, width))
+                assertTrue("dot was not removed", inkMiddle(erased, 174.0, 14.0, 186.0, 26.0) == null)
+                assertTrue(doc.undo())
+                doc.writeShown(shown.path)
+                val restored = requireNotNull(pictures.page(shown, 3, 0, width))
+                assertNotNull("undo did not restore the dot", inkMiddle(restored, 174.0, 14.0, 186.0, 26.0))
             }
         } finally {
             doc.close()

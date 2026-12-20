@@ -14,6 +14,8 @@ publish.workspace = true
 pdfcraft-cos.workspace = true
 pdfcraft-model.workspace = true
 pdfcraft-annot.workspace = true
+# A single marked page for Android's renderer, which omits comments.
+pdfcraft-organize.workspace = true
 pdfcraft-forms.workspace = true
 pdfcraft-render.workspace = true
 thiserror.workspace = true

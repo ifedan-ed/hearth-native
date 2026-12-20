@@ -1459,6 +1459,7 @@ dependencies = [
  "pdfcraft-cos",
  "pdfcraft-forms",
  "pdfcraft-model",
+ "pdfcraft-organize",
  "pdfcraft-render",
  "pdfcraft-testkit",
  "rand 0.9.5",
@@ -2313,6 +2314,15 @@ name = "pdfcraft-model"
 version = "0.22.0"
 dependencies = [
  "pdfcraft-cos",
+]
+
+[[package]]
+name = "pdfcraft-organize"
+version = "0.22.0"
+dependencies = [
+ "pdfcraft-content",
+ "pdfcraft-cos",
+ "thiserror",
 ]
 
 [[package]]

@@ -4,10 +4,13 @@ import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.pdf.PdfRenderer
 import android.os.ParcelFileDescriptor
+import android.util.Log
+import com.danvics.hearth.core.PdfDocument
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.RandomAccessFile
 
 /**
  * The pages as pictures, drawn by Android's PdfRenderer (faster on the
@@ -25,7 +28,10 @@ import java.io.File
  * app's Java heap since Android 8, so the heap's size is no measure), or
  * on a low-memory device the base size.
  */
-class PageBitmaps(private val limit: Long = BASE) : AutoCloseable {
+class PageBitmaps(
+    private val limit: Long = BASE,
+    private val annotatedPage: ((Int) -> ParcelFileDescriptor?)? = null,
+) : AutoCloseable {
     @OptIn(ExperimentalCoroutinesApi::class)
     private val thread = Dispatchers.IO.limitedParallelism(1)
     private val cache = PageCache<String, Bitmap>(BASE) { it.byteCount.toLong() }
@@ -68,8 +74,24 @@ class PageBitmaps(private val limit: Long = BASE) : AutoCloseable {
      *  calls from the main thread when it goes). */
     @Synchronized
     private fun draw(file: File, version: Int, page: Int, width: Int, ahead: Boolean): Bitmap? {
+        if (width <= 0 || page < 0) return null
+        // Android leaves stamps, ink and text boxes off the page. Only
+        // when drawing a marked page, render a one-page display copy.
+        // The regular bitmap cache covers both paths, including thumbnails.
+        try {
+            annotatedPage?.invoke(page)?.use { fd ->
+                PdfRenderer(fd).use { r -> return render(r, 0, width, ahead) }
+            }
+        } catch (e: Exception) {
+            // A comment the engine cannot draw must not hide the page.
+            Log.w("PageBitmaps", "Could not draw the page's comments", e)
+        }
         val r = rendererFor(file, version) ?: return null
-        if (page !in 0 until r.pageCount || width <= 0) return null
+        if (page >= r.pageCount) return null
+        return render(r, page, width, ahead)
+    }
+
+    private fun render(r: PdfRenderer, page: Int, width: Int, ahead: Boolean): Bitmap {
         return r.openPage(page).use { p ->
             val height = (width.toLong() * p.height / p.width).toInt().coerceAtLeast(1)
             val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
@@ -115,6 +137,23 @@ class PageBitmaps(private val limit: Long = BASE) : AutoCloseable {
     }
 
     private fun key(version: Int, page: Int, width: Int) = pageKey(version, page, width)
+}
+
+/** PdfRenderer requires a seekable descriptor. Unlink the private file
+ *  before writing any bytes so the preview never has a name on disk. */
+internal fun PdfDocument.annotatedPageDescriptor(page: Int, cacheDir: File): ParcelFileDescriptor? {
+    val bytes = annotatedPage(page.toUInt()) ?: return null
+    val file = File.createTempFile("pdf-page-", ".pdf", cacheDir)
+    try {
+        RandomAccessFile(file, "rw").use { output ->
+            check(file.delete())
+            output.write(bytes)
+            output.seek(0)
+            return ParcelFileDescriptor.dup(output.fd)
+        }
+    } finally {
+        file.delete()
+    }
 }
 
 /** A picture's key in the cache: (version, page, width). */

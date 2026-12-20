@@ -294,6 +294,7 @@ impl Pdf {
             pdfcraft_annot::add_annotation(next, &new, &meta)?;
             Ok(())
         })?;
+        self.marked_pages.insert(page as usize);
         Ok(meta.id)
     }
 }

@@ -134,7 +134,8 @@ PDF screen (native, over hearth-core-pdf; pages drawn by PdfRenderer):
   colours. The checkmark menu adds a black tick, cross or dot to a
   printed box. A tick on an interactive checkbox toggles its value.
   Delete annotation stays visible as the tools scroll. Undo and redo
-  work until the PDF is saved.
+  work until the PDF is saved. The page and its thumbnail show the
+  marks, text and strokes, including when the file is opened again.
 - Fill in: the form a field at a time (text, tick boxes, radio buttons,
   lists), previous and next, a tap on a field goes to it. Forms that need
   their scripts open on Hearth's PDF page.

@@ -2371,6 +2371,7 @@ dependencies = [
  "pdfcraft-cos",
  "pdfcraft-forms",
  "pdfcraft-model",
+ "pdfcraft-organize",
  "pdfcraft-render",
  "pdfcraft-testkit",
  "rand 0.9.5",

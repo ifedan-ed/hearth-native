@@ -17,6 +17,7 @@
 //!     every page with hits handed out as they are found;
 //!   - comments: the comments in the file, and adding highlights,
 //!     underlines, ink and notes exactly as the server's `comment_add`;
+//!   - display: a marked page with its appearances for Android;
 //!   - forms: the fields, and filling them as the server's `form_fill`;
 //!   - save: the edits written as an incremental update, as the server's
 //!     `doc_save` with `full: false`, stamped with the time and fresh ids;
@@ -35,6 +36,7 @@
 mod comments;
 #[cfg(any(test, feature = "corpus"))]
 pub mod corpus;
+mod display;
 mod error;
 mod forms;
 mod geometry;
@@ -96,6 +98,9 @@ pub struct Pdf {
     outline: Vec<OutlineEntry>,
     /// The links a tap may follow (links.rs).
     links: Vec<LinkEntry>,
+    /// Pages that may need comments drawn for Android. The opening
+    /// inspection already has them. Undo can leave a harmless extra hint.
+    marked_pages: std::collections::HashSet<usize>,
 }
 
 impl Pdf {
@@ -115,6 +120,12 @@ impl Pdf {
         let signed = forms::is_signed(&cos);
         let outline = outline::flatten(&info.outline, &info.pages);
         let links = links::collect(&info.links, &info.pages);
+        let marked_pages = info
+            .annotations
+            .iter()
+            .filter(|a| pdfcraft_annot::is_comment_subtype(&a.subtype))
+            .map(|a| a.page)
+            .collect();
         Ok(Pdf {
             reader: Mutex::new(reader_for(&saved, password)),
             saved,
@@ -129,6 +140,7 @@ impl Pdf {
             history: history::History::default(),
             outline,
             links,
+            marked_pages,
         })
     }
 
