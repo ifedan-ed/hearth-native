@@ -263,8 +263,10 @@ impl Talk {
         let direct = t.add_room("direct", "", vec![DEMO, BEN], BEN);
         t.say(direct, BEN, kind::MESSAGE, 0, json!({"v": 1, "text": "Hi! Are you coming on Saturday?"}));
         t.say(direct, DEMO, kind::MESSAGE, 0, json!({"v": 1, "text": "Yes, see you at ten."}));
-        t.say(direct, BEN, kind::REACTION, 2, json!({"v": 1, "emoji": "👍", "on": true}));
         t.say(direct, BEN, kind::MESSAGE, 0, json!({"v": 1, "text": "Great, I'll bring the map."}));
+        // The last event folds into an older line, as on a chat read
+        // after a reaction arrived while the device was away.
+        t.say(direct, BEN, kind::REACTION, 2, json!({"v": 1, "emoji": "👍", "on": true}));
         let group = t.add_room("group", "Weekend trip", vec![DEMO, BEN, CARA], CARA);
         t.say(group, CARA, kind::MESSAGE, 0, json!({"v": 1, "text": "The train leaves at 9:40."}));
         t.say(group, BEN, kind::MESSAGE, 0, json!({"v": 1, "text": "I'll bring snacks."}));
@@ -456,7 +458,7 @@ impl Talk {
         json!({
             "id": r.id, "kind": r.kind, "name": r.name, "gen": r.generation, "rotate": r.rotate,
             "favourite": r.favourite.contains(&user), "unread": unread, "readSeq": read,
-            "lastSeq": last.map(|m| m.seq).unwrap_or(0), "lastAt": last.map(|m| m.at.clone()).unwrap_or_else(|| now_text(0)),
+            "lastSeq": r.messages.last().map(|m| m.seq).unwrap_or(0), "lastAt": last.map(|m| m.at.clone()).unwrap_or_else(|| now_text(0)),
             "last": last.map(|m| Self::message_json(r.id, m)), "members": r.members.len(), "msgs": lines.len(),
             "peer": peer.map(|p| { let q = self.person(p); json!({"user": p, "username": q.username, "displayName": q.name,
                 "presence": {"user": p, "state": "online"}}) }),

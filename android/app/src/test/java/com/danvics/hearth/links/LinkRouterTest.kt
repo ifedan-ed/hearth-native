@@ -41,6 +41,35 @@ class LinkRouterTest {
     }
 
     @Test
+    fun selectedDocumentsKeepTheirOwnSignedInPage() {
+        val here = "https://hearth.example"
+        val query = "?path=%2FPublic%20files&file=R%26D%20%2B%2050%25.PDF&expectedFileId=45&expectedEtag=a%2Bb%23v#page=2"
+        val library = "/spaces/studio-2/libraries/8$query"
+        for (next in listOf("/files/spaces", "/files/id/45", "/files/id/45?view=1#notes")) {
+            assertEquals(LinkRoute.Web(next), r.route(here + next))
+        }
+        assertEquals(LinkRoute.Web("/spaces"), r.routeOfPath("/spaces"))
+        assertEquals(LinkRoute.Web(library), r.routeOfPath(library))
+        assertEquals(LinkRoute.Web(library), r.route(here + library, fromApp = true))
+        assertNull(r.route(here + library))
+        assertNull(r.route("https://elsewhere.example$library", fromApp = true))
+        assertNull(r.route("https://hearth.example:8443$library", fromApp = true))
+        assertEquals(LinkRoute.Files("/spaces"), r.route("$here/files/all/spaces"))
+        assertEquals(LinkRoute.Files("/id/45"), r.route("$here/files/all/id/45"))
+        assertEquals(LinkRoute.Book(45), r.route("$here/reader/45"))
+    }
+
+    @Test
+    fun onlyDocumentRoutesAreAccepted() {
+        for (path in listOf(
+            "/spaces/a/libraries/0", "/spaces/a/libraries/99/doc", "/spaces/%2e%2e/libraries/8",
+            "/spaces/a%2Fb/libraries/8", "/spaces/a/libraries/+1", "/spaces/a/libraries/9223372036854775808",
+            "/files/id/no", "/files/id/-2", "/files/id/3/extra", "/files/spaces/other",
+            "/p/s/public/-/files/1/book.pdf?view=1", "/pdf/45", "/office/45", "/sign/abc",
+        )) assertNull(path, r.routeOfPath(path))
+    }
+
+    @Test
     fun otherFilesViewsOpenTheRoot() {
         assertEquals(LinkRoute.Files("/"), r.route("https://hearth.example/files/recent"))
         assertEquals(LinkRoute.Files("/"), r.route("https://hearth.example/files/favourites?x=1"))

@@ -7,6 +7,49 @@ import Testing
 
 @MainActor
 struct AppModelTests {
+    @Test(.timeLimit(.minutes(1))) func endingTheSessionClosesThePageAndRetiresPendingOpens() async {
+        let core = FakeCore()
+        core.kept = account(apps: ["files", "spaces"])
+        let app = AppModel(core: core, events: CoreEvents().stream, budgets: budgets(), links: links, store: MemoryStore())
+        await app.openWeb("/spaces")
+        #expect(app.webScreen != nil)
+        let (entered, enter) = AsyncStream<Void>.makeStream()
+        let (gate, resume) = AsyncStream<Void>.makeStream()
+        core.ticketHeld = {
+            enter.yield()
+            for await _ in gate { break }
+        }
+        let opening = Task { await app.openWeb("/spaces/studio/libraries/8") }
+        for await _ in entered { break }
+        await app.signOut()
+        #expect(app.webScreen == nil)
+        resume.yield()
+        await opening.value
+        #expect(app.webScreen == nil && app.notice == nil)
+    }
+
+    @Test func aLibraryUsesItsOwnGrantEvenWhenFilesAlreadyKnowsTheId() async throws {
+        let core = FakeCore()
+        core.kept = account(apps: ["files", "spaces"])
+        core.rows["/"] = [entry("/draft.pdf")]
+        let id = try #require(core.rows["/"]?.first?.id)
+        let path = "/spaces/studio/libraries/8?file=policy.pdf&expectedFileId=\(id)&expectedEtag=a%2Bb#page=2"
+        let url = try #require(links.webAddress(path))
+        let app = AppModel(core: core, events: CoreEvents().stream, budgets: budgets(), links: links, store: MemoryStore())
+        let current = try #require(app.account)
+        #expect(Navigation.hasSpaces(current))
+        #expect(!Navigation.hasSpaces(account(apps: ["files"])))
+        #expect(Navigation.webPlaces(current).isEmpty)
+        // An offline open must report the missing connection. A local
+        // file with the same id can contain an unapproved draft.
+        core.ticket = nil
+        #expect(app.open(url, fromApp: true))
+        try await until { app.notice != nil }
+        #expect(app.notice == CoreErrors.message(CoreError.Offline))
+        #expect(core.requestedWebPath == path)
+        #expect(app.webScreen == nil && app.pdf == nil)
+    }
+
     @Test func opensSignedInFromTheKeptSessionAndMeasuresTheColdStart() async {
         let core = FakeCore()
         core.kept = account()

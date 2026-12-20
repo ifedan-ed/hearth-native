@@ -1024,6 +1024,7 @@ fn boot(token: &str, user: Option<&str>, pending: &[&str]) -> Value {
         ("notes", "Notes"),
         ("tasks", "Tasks"),
         ("office", "Office"),
+        ("spaces", "Spaces"),
         ("talk", "Talk"),
         ("reader", "Library"),
         // The Copilot is on (copilot.rs answers it).

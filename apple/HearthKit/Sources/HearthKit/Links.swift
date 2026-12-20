@@ -1,6 +1,6 @@
 // Hearth's links opened in the app, from a universal link (https on
 // Hearth's own host, claimed by the server's apple-app-site-association:
-// /s/*, /files, /files/*, /talk, /mail, /calendar, /reader and below them,
+// /s/*, /files, /files/*, /talk, /calendar, /reader and below them,
 // /app/signin/*; never /api, /dav, /admin, /signin, /connect) or the app's own
 // "hearth:" scheme with the same path (hearth:///files/all/Docs), which
 // the simulators and tests use (universal links need the AASA verified).
@@ -74,13 +74,23 @@ public struct LinkRouter: Sendable {
     /// page of Hearth's has one, and such a path would name another page
     /// to whatever resolved it later (the web ticket's "next").
     public func route(_ url: URL) -> LinkRoute? {
-        guard let (rawPath, query) = appPath(url) else { return nil }
+        route(url, fromApp: false)
+    }
+
+    /// A notification or a source in the app can also open a library.
+    /// Its public web address stays outside the universal link list.
+    func route(_ url: URL, fromApp: Bool) -> LinkRoute? {
+        guard let (rawPath, query, fragment) = appPath(url) else { return nil }
         let parts = rawPath.split(separator: "/", omittingEmptySubsequences: true).map(String.init)
         guard !parts.contains(where: { Self.odd($0.removingPercentEncoding ?? $0) }) else { return nil }
         // The path made again from its names: one slash first and no
         // empty name ("//host/..." would read as another site's address).
         let path = "/" + parts.joined(separator: "/")
-        let web = LinkRoute.webScreen(path + (query.map { "?" + $0 } ?? ""))
+        let next = path + (query.map { "?" + $0 } ?? "")
+        let web = LinkRoute.webScreen(next)
+        // The library checks the selected file and review version. Keep
+        // its query and any page anchor exactly as Hearth made them.
+        let document = LinkRoute.webScreen(next + (fragment.map { "#" + $0 } ?? ""))
         // The app's own actions: its scheme only.
         let own = url.scheme == Self.scheme
         switch parts.first {
@@ -94,6 +104,16 @@ public struct LinkRouter: Sendable {
         case "files" where parts.count > 1 && parts[1] == "library":
             // The shelf is native; the highlights hub below it is not yet.
             return parts.count == 2 ? .library : web
+        case "files" where parts.count > 1 && (parts[1] == "spaces" || parts[1] == "id"):
+            guard !own || (url.host ?? "").isEmpty else { return nil }
+            if parts[1] == "spaces" { return parts.count == 2 ? document : nil }
+            return parts.count == 3 && Self.validId(parts[2]) ? document : nil
+        case "spaces" where fromApp && !own:
+            if parts.count == 1 { return document }
+            guard parts.count == 4, parts[2] == "libraries", Self.validId(parts[3]),
+                  parts[1].range(of: "^[a-z0-9]+(-[a-z0-9]+)*$", options: .regularExpression) != nil
+            else { return nil }
+            return document
         case "files":
             // /files and /files/all/<path> are the folder tree (the web's
             // routeOf); Files' other views (recent, favourites, shared,
@@ -109,7 +129,7 @@ public struct LinkRouter: Sendable {
         // Mail is the phone's own app (2026-12-01): a /mail link is the
         // browser's (nil: the app hands it on).
         case "talk":
-            return .talk(path + (query.map { "?" + $0 } ?? ""))
+            return .talk(next)
         case "reader":
             // /reader/<id> (the web's reader route, a file id); /reader
             // alone, or anything else under it, the shelf.
@@ -168,13 +188,16 @@ public struct LinkRouter: Sendable {
         URL(string: pathAndQuery, relativeTo: origin)?.absoluteURL
     }
 
-    /// The path and query of a link to Hearth: https (or the origin's own scheme) on
+    private static func validId(_ part: String) -> Bool {
+        part.utf8.allSatisfy { (48...57).contains($0) } && (Int64(part) ?? 0) > 0
+    }
+
+    /// The path, query and fragment of a link to Hearth: https (or the origin's own scheme) on
     /// Hearth's host and port, or the app's scheme; still percent-encoded
     /// (each name is decoded on its own).
-    private func appPath(_ url: URL) -> (String, String?)? {
+    private func appPath(_ url: URL) -> (String, String?, String?)? {
         guard let c = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return nil }
-        if c.scheme == Self.scheme { return (c.percentEncodedPath, c.percentEncodedQuery) }
-        guard holds(url) else { return nil }
-        return (c.percentEncodedPath, c.percentEncodedQuery)
+        guard c.scheme == Self.scheme || holds(url) else { return nil }
+        return (c.percentEncodedPath, c.percentEncodedQuery, c.percentEncodedFragment)
     }
 }

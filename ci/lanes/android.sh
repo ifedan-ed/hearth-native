@@ -1918,17 +1918,45 @@ live_talk_call() {
   if [ ${#failed[@]} -gt 0 ]; then echo "failed: ${failed[*]}" >&2; return 1; fi
 }
 
-# The plan's closed-app scenarios for Android ("after": the app's process
-# ended with LiveTalkMatrix's main run, as the system ends a closed app):
-# at each one's tap time the chat's notification must be there, posted
-# while no process of Talk ran (Firebase started it for the push); the
-# time it was first seen goes to shots/callq-closed.txt. Then
-# LiveTalkMatrix#fromNotification taps it.
+# An absent process is expected before the web sends. Convert pidof's
+# no-match on the device so losing adb cannot pass as a closed process.
+talk_pid() {
+  local pid
+  pid=$(adb shell "pidof '$talk_pkg' || [ \$? -eq 1 ]" 2>/dev/null | tr -d '\r') || return 1
+  [[ "$pid" =~ ^[0-9\ ]*$ ]] || return 1
+  echo "${pid:-none}"
+}
+
+# Inspect only the active list on the isolated emulator. Read the whole
+# dump (an early exit gives adb SIGPIPE), return only the match status.
+talk_notification() {
+  adb shell dumpsys notification --noredact 2>/dev/null | tr -d '\r' |
+    awk -v pkg="pkg=$talk_pkg " -v title="android.title=String ($1)" '
+      /^[[:space:]]*Notification List:/ {list=1; supported=1; next}
+      list && /^[[:space:]]*NotificationRecord\(/ {on = index($0, pkg) > 0; next}
+      list && /^[[:space:]]*(Snoozed [Nn]otifications|Ranking Config|Historical notifications|Enqueued Notification List|Notification listeners):/ {list=0}
+      list && on && index($0, title) {seen=1}
+      END {if (!supported) exit 2; print seen ? "present" : "absent"}'
+}
+
+# LiveTalkMatrix ends before the scheduled send. Verify that Talk is
+# stopped and the chat has no stale notification just before that send.
+# Firebase may start Talk again for delivery. Record the first sighting
+# for both the report and the tap test, regardless of the new process.
 talk_closed() {
   local steps t0
-  # A plan with T0 0: the one the test chose when it was ready.
-  t0=$(adb shell cat "/sdcard/Android/data/$talk_pkg/files/shots/t0.txt" 2>/dev/null | tr -d '\r')
-  steps=$(python3 - "$root/.work/hearth-plan" "${t0:-0}" <<'PY'
+  # A plan with T0 0 negotiates the start time on the device.
+  # Keep the main run's evidence if it failed before negotiation.
+  t0=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["t0"])' "$root/.work/hearth-plan")
+  if [ "$t0" = 0 ] && ! t0=$(adb shell cat "/sdcard/Android/data/$talk_pkg/files/shots/t0.txt" 2>/dev/null | tr -d '\r'); then
+    t0=
+  fi
+  if ! [[ "$t0" =~ ^[1-9][0-9]{9}$ ]]; then
+    echo "Talk's start time was not available for the closed-app check" >&2
+    failed+=("live-talk-start-time")
+    return 0
+  fi
+  steps=$(python3 - "$root/.work/hearth-plan" "$t0" <<'PY'
 import json, sys
 p = json.load(open(sys.argv[1]))
 if p["t0"] == 0:
@@ -1938,29 +1966,52 @@ for s in p["scenarios"]:
         continue
     for st in s["steps"]:
         if st["who"] == "android" and st["do"] == "tapNotification":
-            print(p["t0"] + s["at"] + st["at"], s["id"], p["names"][st["chat"]])
+            sent = next(t for t in s["steps"] if t["who"] == st["chat"] and t["do"] == "send" and t["chat"] == "android")
+            print(p["t0"] + s["at"] + sent["at"], s["id"], p["names"][st["chat"]])
 PY
 )
   [ -n "$steps" ] || return 0
   mkdir -p "$shots"
+  local at id name checked running status seen closed send before
+  local stamp="/sdcard/Android/data/$talk_pkg/files/shots/notified-at.txt"
   while read -r at id name; do
-    local seen=0 until=$((at + 60))
-    while [ "$(date +%s)" -lt "$until" ]; do
-      if adb shell dumpsys notification --noredact 2>/dev/null | tr -d '\r' |
-        awk -v pkg="pkg=$talk_pkg" '/NotificationRecord/ {on = index($0, pkg) > 0} on' | grep -q "android.title=String ($name)"; then
-        seen=$(date +%s%3N); break
-      fi
-      sleep 1
-    done
-    local running
-    running=$(adb shell pidof "$talk_pkg" 2>/dev/null | tr -d '\r')
-    echo "callq {\"actor\":\"android-lane\",\"scenario\":\"$id\",\"notifiedAt\":$seen,\"processAtCheck\":\"${running:-none}\"}" | tee -a "$shots/callq-closed.txt"
-    if [ "$seen" = 0 ]; then
-      echo "No notification while Talk was closed in $id" >&2
-      failed+=("live-talk-closed-$id")
+    send=$((at * 1000))
+    seen=0
+    closed=false
+    while (( $(date +%s%3N) < send - 4000 )); do sleep 0.5; done
+    status=$(talk_notification "$name") || status=unknown
+    before=$(talk_pid) || before=unknown
+    checked=$(date +%s%3N)
+    if [[ "$before" == none && "$status" == absent ]] && (( checked >= send - 5000 && checked < send )); then
+      closed=true
+      while (( $(date +%s%3N) < send + 60000 )); do
+        status=$(talk_notification "$name") || break
+        if [ "$status" = present ]; then
+          seen=$(date +%s%3N)
+          break
+        fi
+        sleep 0.5
+      done
+    else
+      echo "Could not verify closed Talk before $id (process=$before, notification=$status)" >&2
+      failed+=("live-talk-preflight-$id")
     fi
+    if ! running=$(talk_pid); then
+      running=unknown
+      failed+=("live-talk-process-$id")
+    fi
+    echo "callq {\"actor\":\"android-lane\",\"scenario\":\"$id\",\"checkedAt\":$checked,\"closedBeforeSend\":$closed,\"notifiedAt\":$seen,\"processAtCheck\":\"$running\"}" | tee -a "$shots/callq-closed.txt"
+    if (( seen < send - 500 || seen > send + 60000 )); then
+      echo "No fresh on-time notification for $id" >&2
+      failed+=("live-talk-closed-$id")
+      continue
+    fi
+    if ! adb shell "echo '$seen' > '$stamp'"; then
+      failed+=("live-talk-stamp-$id")
+      continue
+    fi
+    origin=$HN_LIVE_ORIGIN use_runner=$talk_runner instrument live-talk-closed -e class com.danvics.hearth.talk.LiveTalkMatrix#fromNotification
   done <<<"$steps"
-  origin=$HN_LIVE_ORIGIN use_runner=$talk_runner instrument live-talk-closed -e class com.danvics.hearth.talk.LiveTalkMatrix#fromNotification
 }
 
 # live, HN_ONLY=walk: only the signed release APK walked against live

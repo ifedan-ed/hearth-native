@@ -36,6 +36,14 @@ For changes to the PDF tools, the device checks in `PdfFlowTest` and
 `testPdf` cover signing from a form and reading the signed copy in place.
 For Files, `FilesActionsTest` and `testChanges` cover Rename with a
 file extension.
+
+For Spaces, open Files on a phone and tablet with a reader account. Follow
+a library link to an approved PDF and an Office document while a newer
+draft of each is pending. Compare the displayed text with the approved
+copies. Confirm a stale review link reports the change, leaving the page
+returns to Files and an offline open reports the missing connection.
+Repeat with an account without Spaces and check the button is absent.
+
 The release smoke check covers startup only.
 
 The App Store listing:

@@ -45,6 +45,43 @@ class FilesFlowTest {
 
     @Before fun clean() = Device.signedOut()
 
+    /** The stand-in advertises Spaces to this account. Its signed-in web
+     *  screen shows the destination, and Back returns to the Files list. */
+    @Test
+    fun spacesOpensOverFiles() {
+        Device.launch().use { scenario ->
+            compose.password("demo", "demo")
+            compose.files()
+            compose.row("Documents")
+            compose.onNodeWithTag("place:Spaces").performScrollTo().performClick()
+            compose.webPage("/spaces")
+            Device.shot("spaces")
+            val back = InstrumentationRegistry.getInstrumentation().targetContext.getString(SharedR.string.back)
+            compose.onNode(hasContentDescription(back)).performClick()
+            compose.until("places")
+            compose.row("Documents")
+
+            // These links arrive through the existing Files App Link.
+            fun follow(path: String) {
+                scenario.onActivity { a ->
+                    a.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(Device.origin + path))
+                        .setClass(a, MainActivity::class.java)
+                        .putExtra(com.danvics.hearth.app.LaunchOrigin.EXTRA, Device.origin))
+                }
+                compose.webPage(path)
+            }
+            follow("/files/spaces")
+            Flows.inPage(scenario, "/files/spaces", "document.querySelector('a').click()")
+            compose.webPage("/further/files/spaces")
+            // Replace the first sheet without closing it. Following the
+            // first link again must open it at the requested page.
+            follow("/files/id/45")
+            follow("/files/spaces")
+            compose.onNode(hasContentDescription(back)).performClick()
+            compose.until("places")
+        }
+    }
+
     @Test
     fun demoBrowsesAndSignsOut() {
         Device.launch().use { scenario ->

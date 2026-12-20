@@ -145,6 +145,13 @@ class WebViews(private val context: Context, origin: String) {
             // the places waiting for it make their own.
             override fun onReceivedError(view: WebView, request: WebResourceRequest, error: android.webkit.WebResourceError) {
                 if (request.isForMainFrame) {
+                    if (!place.painted) {
+                        place.unreachable = when (error.errorCode) {
+                            WebViewClient.ERROR_HOST_LOOKUP, WebViewClient.ERROR_CONNECT,
+                            WebViewClient.ERROR_IO, WebViewClient.ERROR_TIMEOUT -> true
+                            else -> false
+                        }
+                    }
                     place.finished?.invoke(false)
                     place.finished = null
                 }
@@ -264,6 +271,11 @@ class WebPlace internal constructor(val view: WebView) {
     /** Some page has painted: until then the view stays hidden on the
      *  theme's ground. */
     var painted by mutableStateOf(false)
+        internal set
+
+    /** The first page could not reach Hearth, including when another
+     *  view has already signed in and opening it needs no ticket. */
+    var unreachable by mutableStateOf(false)
         internal set
 
     /** The address of the page shown, its path and query ("/typst/7?edit=1";

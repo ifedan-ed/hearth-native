@@ -55,6 +55,8 @@ struct MessageColumn<Row: View, Epoch: Equatable>: UIViewRepresentable {
     /// More messages before the first may be on Hearth.
     let hasOlder: Bool
     let loadOlder: () -> Void
+    let reading: Bool
+    let showing: @MainActor (Int64?) -> Void
     /// A line to keep in view (the voice note playing): scrolled to when
     /// it changes and is not fully shown.
     var reveal: String? = nil
@@ -88,6 +90,8 @@ struct MessageColumn<Row: View, Epoch: Equatable>: UIViewRepresentable {
         coordinator.row = row
         coordinator.hasOlder = hasOlder
         coordinator.loadOlder = loadOlder
+        coordinator.showing = reading ? showing : nil
+        if !reading { showing(nil) }
         // A little air between the newest message and the composer.
         let room = UIEdgeInsets(top: room.top, left: 0, bottom: room.bottom + 6, right: 0)
         if view.room != room {
@@ -105,6 +109,7 @@ struct MessageColumn<Row: View, Epoch: Equatable>: UIViewRepresentable {
         var row: ((ChatItem) -> Row)?
         var hasOlder = false
         var loadOlder: () -> Void = {}
+        var showing: (@MainActor (Int64?) -> Void)?
         /// The lines shown, by id, and their order: what the collection
         /// view is told it holds.
         private var byId: [String: ChatItem] = [:]
@@ -145,7 +150,10 @@ struct MessageColumn<Row: View, Epoch: Equatable>: UIViewRepresentable {
             sizer.view.isHidden = true
             sizer.view.accessibilityElementsHidden = true
             view.addSubview(sizer.view)
-            view.laidOut = { [weak self] in self?.askForOlder() }
+            view.laidOut = { [weak self] in
+                self?.askForOlder()
+                self?.reportVisible()
+            }
             view.widthChanged = { [weak self] width in self?.remeasure(width: width) }
         }
 
@@ -278,6 +286,24 @@ struct MessageColumn<Row: View, Epoch: Equatable>: UIViewRepresentable {
             }
         }
 
+        /// A live cell can sit underneath the title or composer. Measure
+        /// the part between the bars after layout and once scrolling ends.
+        private func reportVisible() {
+            guard let showing, let view else { return }
+            guard view.window != nil, !view.isDragging, !view.isDecelerating else {
+                showing(nil)
+                return
+            }
+            let clear = view.bounds.inset(by: view.contentInset)
+            let newest = view.visibleCells.compactMap { cell -> Int64? in
+                guard let path = view.indexPath(for: cell), path.item < order.count,
+                      let item = byId[order[path.item]] else { return nil }
+                return item.visibleSequence(height: cell.frame.height, exposed: clear.intersection(cell.frame).height,
+                                            viewport: clear.height)
+            }.max()
+            showing(newest)
+        }
+
         func scrollViewDidScroll(_ scroll: UIScrollView) {
             guard let view else { return }
             // Only the person's own scrolling leaves the foot or comes back.
@@ -287,14 +313,19 @@ struct MessageColumn<Row: View, Epoch: Equatable>: UIViewRepresentable {
 
         func scrollViewWillBeginDragging(_ scroll: UIScrollView) {
             askedAt = -1
+            showing?(nil)
         }
 
         func scrollViewDidEndDragging(_ scroll: UIScrollView, willDecelerate: Bool) {
-            if !willDecelerate { view?.atFoot = (view?.footDistance ?? 0) < 24 }
+            if !willDecelerate {
+                view?.atFoot = (view?.footDistance ?? 0) < 24
+                reportVisible()
+            }
         }
 
         func scrollViewDidEndDecelerating(_ scroll: UIScrollView) {
             view?.atFoot = (view?.footDistance ?? 0) < 24
+            reportVisible()
         }
     }
 }

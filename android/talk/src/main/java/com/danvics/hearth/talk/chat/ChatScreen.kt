@@ -173,6 +173,7 @@ fun ChatScreen(
         )
     }
     val list = rememberLazyListState()
+    LaunchedEffect(model) { model.watchStream() }
     // The newest is at the bottom (a reversed column); reaching the oldest
     // shown asks for the next page.
     val atTop by remember { derivedStateOf { list.layoutInfo.visibleItemsInfo.lastOrNull()?.index == list.layoutInfo.totalItemsCount - 1 } }
@@ -200,16 +201,12 @@ fun ChatScreen(
         if (i >= 0 && list.layoutInfo.visibleItemsInfo.none { it.index == i }) list.animateScrollToItem(i)
     }
     val newestItem = ui.items.lastOrNull()
-    val newest = (newestItem as? ChatItem.Bubble)?.message
-    val visibleKey by remember(list) { derivedStateOf { list.layoutInfo.visibleItemsInfo.firstOrNull()?.key } }
-    if (newest != null && newest.seq > 0 && visibleKey == newest.key && !ui.details &&
+    if (headerPx > 0 && barPx > 0 && !ui.details &&
         ui.viewing == null && ui.thread == null && ui.finding == null && !laterList && picking == null &&
-        forwarding == null && acting == null && !forwardingSelected && !laterMenu && !laterCustom
+        forwarding == null && acting == null && !forwardingSelected && !laterMenu && !laterCustom &&
+        androidx.compose.ui.platform.LocalWindowInfo.current.isWindowFocused
     ) {
-        androidx.lifecycle.compose.LifecycleResumeEffect(model, newest.seq) {
-            model.readVisible(newest.seq)
-            onPauseOrDispose { }
-        }
+        VisibleReceipt(model, ui.items, list)
     }
     LaunchedEffect(newestItem?.id) {
         val ownSend = (newestItem as? ChatItem.Bubble)?.message?.own == true

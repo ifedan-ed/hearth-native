@@ -7,6 +7,15 @@ use crate::keys::KEYS_TO;
 use crate::{Result, Talk, ms, unb64};
 use hearth_core_api::types;
 use hearth_core_store::{TalkMemberRow, TalkMessageRow, TalkPersonRow, TalkRoomRow, TalkThreadRow};
+use std::collections::HashMap;
+use std::sync::{Arc, Weak};
+
+/// Only receipts observed during this request can be newer than its
+/// answer. An old cached receipt may be from a previous membership.
+pub(crate) struct MemberFetch {
+    request: Weak<()>,
+    reads: HashMap<i64, i64>,
+}
 
 /// A chat's page size from Hearth (as the web's).
 pub const PAGE: u32 = 50;
@@ -83,7 +92,7 @@ impl Talk {
         for p in &people {
             self.store.set_talk_online(p.user, p.online)?;
         }
-        self.store.put_talk_rooms(&rows)?;
+        self.store.put_talk_rooms(&rows, self.me)?;
         self.store.put_talk_messages(&lasts)?;
         self.observer.rooms_changed();
         self.answer_requests(&list.requests).await;
@@ -113,9 +122,40 @@ impl Talk {
 
     /// Reads a room's members (names, read points) from Hearth.
     pub async fn sync_members(&self, room: i64) -> Result<()> {
+        let request = self.begin_members(room);
         let d = self.api.talk_room(room).await?;
+        self.take_members(room, request, &d.members)
+    }
+
+    pub(crate) fn begin_members(&self, room: i64) -> Arc<()> {
+        let request = Arc::new(());
+        let mut live = self.lock_live();
+        // A cancelled or failed request has dropped its token.
+        live.member_fetches.retain(|_, f| f.request.strong_count() > 0);
+        live.member_fetches.insert(room, MemberFetch { request: Arc::downgrade(&request), reads: HashMap::new() });
+        request
+    }
+
+    pub(crate) fn member_read(&self, room: i64, user: i64, seq: i64) -> Result<()> {
+        let mut live = self.lock_live();
+        if let Some(fetch) = live.member_fetches.get_mut(&room).filter(|f| f.request.strong_count() > 0) {
+            let read = fetch.reads.entry(user).or_default();
+            *read = (*read).max(seq);
+        }
+        self.store.set_talk_member_read(room, user, seq)?;
+        Ok(())
+    }
+
+    pub(crate) fn take_members(&self, room: i64, request: Arc<()>, members: &[types::TalkMember]) -> Result<()> {
+        // Commit under the same lock as the stream update. A newer
+        // request wins, including its exact list of current members.
+        let mut live = self.lock_live();
+        let Some(fetch) = live.member_fetches.get(&room) else { return Ok(()) };
+        if !fetch.request.ptr_eq(&Arc::downgrade(&request)) {
+            return Ok(());
+        }
         self.store.put_talk_people(
-            &d.members
+            &members
                 .iter()
                 .map(|m| TalkPersonRow {
                     user: m.user,
@@ -127,11 +167,15 @@ impl Talk {
         )?;
         self.store.put_talk_members(
             room,
-            &d.members
+            &members
                 .iter()
-                .map(|m| TalkMemberRow { user: m.user, read_seq: m.read_seq, pending: m.pending })
+                .map(|m| {
+                    let newer = if m.pending { 0 } else { fetch.reads.get(&m.user).copied().unwrap_or(0) };
+                    TalkMemberRow { user: m.user, read_seq: m.read_seq.max(newer), pending: m.pending }
+                })
                 .collect::<Vec<_>>(),
         )?;
+        live.member_fetches.remove(&room);
         Ok(())
     }
 
@@ -190,6 +234,7 @@ fn room_row(r: &types::TalkRoomView) -> TalkRoomRow {
         favourite: r.favourite,
         muted: r.muted,
         unread: r.unread,
+        msgs: Some(r.msgs),
         read_seq: r.read_seq,
         last_seq: r.last_seq,
         last_at: ms(&r.last_at),

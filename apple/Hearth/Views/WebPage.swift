@@ -29,6 +29,8 @@ final class WebPlace: NSObject, WKNavigationDelegate {
     /// Some page has painted: until then the view stays hidden on the
     /// theme's ground (no white page before the first paint).
     private(set) var painted = false
+    /// Connection lost between receiving a ticket and loading the page.
+    private(set) var unreachable = false
     /// The page's own title (WKWebView.title, observed): what the bar
     /// shows over a page that moves by itself (WebScreenView followsPage).
     private(set) var pageTitle: String?
@@ -156,6 +158,7 @@ final class WebPlace: NSObject, WKNavigationDelegate {
 
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
         loading = true
+        unreachable = false
     }
 
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
@@ -176,13 +179,22 @@ final class WebPlace: NSObject, WKNavigationDelegate {
     @ObservationIgnored var finished: ((Bool) -> Void)?
 
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
-        loading = false
-        finished?(false)
-        finished = nil
+        failed(error)
     }
 
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        failed(error)
+    }
+
+    private func failed(_ error: Error) {
         loading = false
+        if !painted, let failure = error as? URLError {
+            switch failure.code {
+            case .notConnectedToInternet, .networkConnectionLost, .cannotConnectToHost, .cannotFindHost, .timedOut, .dnsLookupFailed:
+                unreachable = true
+            default: break
+            }
+        }
         finished?(false)
         finished = nil
     }
@@ -339,6 +351,11 @@ struct WebScreenView: View {
             WebPlaceView(place: place)
                 .opacity(place.painted ? 1 : 0)
                 .ignoresSafeArea(edges: .bottom)
+            if place.unreachable {
+                ContentUnavailableView {
+                    Label { Text("Cannot reach Hearth") } icon: { HearthIcon(name: "ic_offline", size: 48) }
+                }
+            }
             if place.loading {
                 ProgressView().progressViewStyle(.linear).tint(Color(colours.accent)).frame(height: 2)
             }

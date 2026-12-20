@@ -202,8 +202,9 @@ class SampleTalk(
     }
 
     override fun markRead(roomId: Long) = update(roomId) { it.copy(unread = 0) }
-    override fun readVisible(roomId: Long, seq: Long) {
-        if (messages[roomId]?.lastOrNull()?.seq == seq) markRead(roomId)
+    override suspend fun readVisible(roomId: Long, seq: Long) {
+        val later = messages[roomId].orEmpty().count { !it.own && it.seq > seq }
+        if (later < (rooms[roomId]?.unread ?: 0)) update(roomId) { it.copy(unread = later) }
     }
     override fun typing(roomId: Long) = Unit
     override suspend fun setPinned(roomId: Long, on: Boolean) = update(roomId) { it.copy(pinned = on) }

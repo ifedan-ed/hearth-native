@@ -208,6 +208,7 @@ data class PasskeyRequest(val requestJson: String)
 
 /** What the core tells the screens, from any thread. */
 sealed interface TalkEvent {
+    data object StreamResumed : TalkEvent
     data object RoomsChanged : TalkEvent
     data class RoomChanged(val roomId: Long) : TalkEvent
     data class Typing(val roomId: Long, val names: List<String>) : TalkEvent

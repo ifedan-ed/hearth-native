@@ -690,6 +690,25 @@ struct TalkAppModelTests {
         #expect(model.session.account != nil && model.list?.pinned.count == 3 && model.unread == 4)
     }
 
+    @Test func aReappearingChatReceivesUpdatesOnlyForItsOwnSession() throws {
+        let core = FakeCore()
+        core.kept = account()
+        let model = app(core, samples())
+        let hidden = try #require(model.open(chat: 3))
+        hidden.draft = "Half written"
+        model.closed(chat: hidden)
+        #expect(model.chat == nil)
+        let back = try #require(model.open(chat: 3, resuming: hidden))
+        #expect(model.chat === hidden && back.draft == "Half written")
+        model.closed(chat: back)
+        let next = try #require(model.open(chat: 3))
+        model.closed(chat: hidden) // A late disappearance of the older view.
+        #expect(model.chat === next && next !== hidden)
+        let other = app(core, samples())
+        let separate = try #require(other.open(chat: 3, resuming: hidden))
+        #expect(separate !== hidden && separate.draft.isEmpty)
+    }
+
     @Test(.timeLimit(.minutes(1))) func hearthsSignOutEndsTalksSession() async throws {
         let core = FakeCore()
         core.kept = account()

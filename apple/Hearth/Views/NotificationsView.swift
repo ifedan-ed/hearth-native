@@ -91,7 +91,7 @@ struct NotificationsView: View {
         bell.markRead(item.id)
         guard let url = app.links.webAddress(item.link) else { return }
         dismiss()
-        if !app.open(url) { openURL(url) }
+        if !app.open(url, fromApp: true) { openURL(url) }
     }
 }
 

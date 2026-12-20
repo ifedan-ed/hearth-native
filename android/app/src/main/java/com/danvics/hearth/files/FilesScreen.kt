@@ -8,6 +8,8 @@ import android.provider.DocumentsContract
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.ReportDrawnWhen
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.layout.Box
@@ -131,6 +133,7 @@ fun FilesScreen(
     snackbar: SnackbarHostState,
     newActions: NewActions,
     accountButton: @Composable () -> Unit,
+    openSpaces: (() -> Unit)?,
 ) {
     val core = model.core
     var sharing by remember { mutableStateOf<FileEntry?>(null) }
@@ -148,7 +151,8 @@ fun FilesScreen(
         TransfersScreen(transfers, onClose = { showTransfers = false })
         return
     }
-    FilesBody(model, transfers, layout, snackbar, newActions, accountButton, onSharing = { sharing = it }, onTransfers = { showTransfers = true }, over = over, setOver = { over = it })
+    FilesBody(model, transfers, layout, snackbar, newActions, accountButton, openSpaces,
+        onSharing = { sharing = it }, onTransfers = { showTransfers = true }, over = over, setOver = { over = it })
 }
 
 /**
@@ -239,6 +243,7 @@ private fun FilesBody(
     snackbar: SnackbarHostState,
     newActions: NewActions,
     accountButton: @Composable () -> Unit,
+    openSpaces: (() -> Unit)?,
     onSharing: (FileEntry) -> Unit,
     onTransfers: () -> Unit,
     over: Over?,
@@ -280,11 +285,11 @@ private fun FilesBody(
     } else {
         Row(Modifier.fillMaxSize()) {
             if (layout.placesColumn) {
-                PlacesColumn(model)
+                PlacesColumn(model, openSpaces)
                 VerticalDivider()
             }
             Box(Modifier.weight(1f)) {
-                ListPane(model, transfers, layout, accountButton, snackbar, act, newActions, onTransfers)
+                ListPane(model, transfers, layout, accountButton, snackbar, act, newActions, onTransfers, openSpaces)
             }
             if (wide) {
                 VerticalDivider()
@@ -324,6 +329,7 @@ private fun ListPane(
     act: (FileEntry, Action) -> Unit,
     newActions: NewActions,
     onTransfers: () -> Unit,
+    openSpaces: (() -> Unit)?,
 ) {
     // The details pane, as in FilesBody.
     val wide = layout.detailsPane
@@ -372,7 +378,7 @@ private fun ListPane(
                         accountButton()
                     },
                 )
-                if (!searching && !layout.placesColumn && atTop) PlaceChips(model)
+                if (!searching && !layout.placesColumn && atTop) PlaceChips(model, openSpaces)
                 if (!searching && place.shared) SharedTabs(model)
                 if (!searching && place != Place.Trash) SortBar(model)
                 if (model.fetching != null) LinearProgressIndicator(Modifier.fillMaxWidth().testTag("fetching"))
@@ -480,39 +486,46 @@ private fun SortItem(label: Int, on: Boolean, tag: String, onClick: () -> Unit) 
  *  sideways when they do not all fit (large text), the one shown kept in
  *  view. */
 @Composable
-private fun PlaceChips(model: FilesModel) {
-    val scroll = androidx.compose.foundation.rememberScrollState()
+private fun PlaceChips(model: FilesModel, openSpaces: (() -> Unit)?) {
+    val scroll = rememberScrollState()
     Row(
         Modifier.fillMaxWidth().horizontalScroll(scroll).padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 8.dp).testTag("places"),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         for (p in Place.top) {
             val on = model.place == p || (p == Place.SharedWithMe && model.place.shared)
-            val bring = remember { androidx.compose.foundation.relocation.BringIntoViewRequester() }
-            LaunchedEffect(on) { if (on) bring.bringIntoView() }
-            // Soft pills, no outline (docs/design.md, "Chips"): the open
-            // one in the accent's soft fill.
-            FilterChip(
-                selected = on, onClick = { model.show(p) },
-                label = { Text(stringResource(if (p == Place.SharedWithMe) R.string.shared else p.label), style = MaterialTheme.typography.bodyMedium) },
-                shape = androidx.compose.foundation.shape.CircleShape,
-                border = null,
-                colors = FilterChipDefaults.filterChipColors(
-                    containerColor = com.danvics.hearth.ui.hearthColours.fill,
-                    labelColor = MaterialTheme.colorScheme.onSurface,
-                    selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                    selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                ),
-                modifier = Modifier.height(36.dp).bringIntoViewRequester(bring).testTag("place:${p.name}"),
-            )
+            PlaceChip(stringResource(if (p == Place.SharedWithMe) R.string.shared else p.label), p.name, on) { model.show(p) }
+            if (p == Place.SharedWithMe && openSpaces != null) {
+                PlaceChip(stringResource(R.string.spaces), "Spaces", false, openSpaces)
+            }
         }
     }
 }
 
+/** The current place stays selected while Spaces opens over Files. */
+@Composable
+private fun PlaceChip(label: String, name: String, on: Boolean, show: () -> Unit) {
+    val bring = remember { androidx.compose.foundation.relocation.BringIntoViewRequester() }
+    LaunchedEffect(on) { if (on) bring.bringIntoView() }
+    FilterChip(
+        selected = on, onClick = show,
+        label = { Text(label, style = MaterialTheme.typography.bodyMedium) },
+        shape = androidx.compose.foundation.shape.CircleShape,
+        border = null,
+        colors = FilterChipDefaults.filterChipColors(
+            containerColor = com.danvics.hearth.ui.hearthColours.fill,
+            labelColor = MaterialTheme.colorScheme.onSurface,
+            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+        ),
+        modifier = Modifier.height(36.dp).bringIntoViewRequester(bring).testTag("place:$name"),
+    )
+}
+
 /** Tablets: the places in a column beside the list. */
 @Composable
-private fun PlacesColumn(model: FilesModel) {
-    Column(Modifier.width(220.dp).fillMaxHeight().statusBarsPadding().padding(12.dp).testTag("places")) {
+private fun PlacesColumn(model: FilesModel, openSpaces: (() -> Unit)?) {
+    Column(Modifier.width(220.dp).fillMaxHeight().statusBarsPadding().verticalScroll(rememberScrollState()).padding(12.dp).testTag("places")) {
         for (p in Place.top) {
             val on = model.place == p || (p == Place.SharedWithMe && model.place.shared)
             NavigationDrawerItem(
@@ -521,6 +534,13 @@ private fun PlacesColumn(model: FilesModel) {
                 selected = on, onClick = { model.show(p) },
                 modifier = Modifier.testTag("place:${p.name}"),
             )
+            if (p == Place.SharedWithMe && openSpaces != null) {
+                NavigationDrawerItem(
+                    label = { Text(stringResource(R.string.spaces)) },
+                    icon = { Icon(painterResource(R.drawable.ic_people), null) },
+                    selected = false, onClick = openSpaces, modifier = Modifier.testTag("place:Spaces"),
+                )
+            }
         }
     }
 }

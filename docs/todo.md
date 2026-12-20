@@ -112,8 +112,9 @@ at its test in apple/HearthUITests/HearthUITests.swift). From runs
 - HearthKit on Linux (GitHub's linux job, run 49624991044):
   TalkStandinTests demoTalksWithBen found Ben's chat with no unread
   message (0, not 1) once; the same code passed the lane before and on
-  the rerun. Suspected: another suite on the shared stand-in read the
-  chat first. Marked "Known problem" at the test.
+  the rerun. The two tests sharing Ben's chat now run in order.
+  The first checks the read before either test sends a reply. Watch
+  for recurrence on the Linux lane.
 - iPhone, testNotes (run 49624991044, light default once): the tap on
   New note after going back from the note made no note and opened
   nothing within 15 s (failed-note.text: the list as it was). The other

@@ -16,6 +16,8 @@ struct ChatView: View {
     @Environment(\.colours) private var colours
     @Environment(\.calls) private var calls
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.scenePhase) private var phase
+    @State private var onScreen = false
     @State private var attaching = false
     @State private var camera = false
     @State private var shown: ChatMessage?
@@ -114,9 +116,12 @@ struct ChatView: View {
                 await ChatPushes.clear(room: chat.roomId)
                 await chat.opened()
             }
+            .onAppear { onScreen = true }
             .onDisappear {
+                onScreen = false
+                chat.showing(nil)
                 voicePlayer.pause()
-                app.closed(chat: chat.roomId)
+                app.closed(chat: chat)
             }
             .sheet(item: $picking) { model in
                 PickerSheet(model: model) { picking = nil }
@@ -172,6 +177,13 @@ struct ChatView: View {
 
     // MARK: The column
 
+    private var reading: Bool {
+        onScreen && phase == .active && !attaching && !camera && shown == nil &&
+        forwarding == nil && deleting == nil && !forwardingSelected && !showingDetails &&
+        !deletingSelected && browsing == nil && picking == nil && chat.thread == nil &&
+        chat.finding == nil && chat.laterSheet == nil
+    }
+
     /// The messages, lazily: only the rows on screen exist (MessageColumn
     /// says why it is a collection view and not SwiftUI's lazy stack). The
     /// column holds what the model has read, a page of 50 at first and one
@@ -184,7 +196,8 @@ struct ChatView: View {
             let bubbleMax = min(geo.size.width * 0.8, 560)
             let opener = MessageLinks.action(origin: origin, joinMeeting: joinMeeting) { browsing = BrowsedLink(url: $0) }
             MessageColumn(items: chat.items, room: geo.safeAreaInsets, epoch: RowEpoch(bubbleMax: bubbleMax, colours: colours, typeSize: typeSize, selecting: chat.selected != nil),
-                          hasOlder: chat.hasOlder, loadOlder: { Task { await chat.loadOlder() } }, reveal: chat.playingVoice) { item in
+                          hasOlder: chat.hasOlder, loadOlder: { Task { await chat.loadOlder() } },
+                          reading: reading, showing: chat.showing, reveal: chat.playingVoice) { item in
                 MessageRow(item: item, chat: chat, openMedia: { shown = $0 }, forward: { forwarding = $0 }, delete: { deleting = $0 },
                         openLink: { opener($0) })
                     .environment(app)

@@ -23,6 +23,9 @@ with an AES-GCM key held by the Android Keystore.
 Files:
 - Places: My files, Recent, Favourites, Shared (With you, with Add to My
   files; By you; Links), Offline and Trash; chips at the top on phones.
+- When your account has Spaces, its chip or sidebar button opens the
+  signed-in Spaces page over Files. This includes libraries that show
+  readers only approved documents. Opening a library needs a connection.
 - Trash: what was deleted, as Hearth lists it (newest first, with the
   folder each was in); Restore puts one back where it was, Delete forever
   and Empty trash are asked once.
@@ -405,9 +408,11 @@ build fails. All three are required, with no default. The lane:
 Hearth's links open in the app (Android App Links, verified against
 Hearth's `/.well-known/assetlinks.json`): `/files/all/<path>` opens that
 folder, or the file in its folder; `/s/<token>` shows the share's page;
-`/files/library`, `/reader`, `/talk`, `/mail` and `/calendar` links go to
-those areas; `/app/signin/...` is the emailed sign-in link. Sign-in,
-connect and API pages stay in the browser.
+`/files/library` and `/reader` open the Library or reader. Hearth Talk
+handles `/talk`. Calendar, `/files/spaces` and `/files/id/<id>` use
+signed-in web screens. A library link in the app keeps its selected
+document and review version. Published Spaces pages and Mail stay in
+the browser. The emailed sign-in link uses `/app/signin/...`.
 
 Updates: an APK installed from Hearth checks Hearth for a newer signed
 build at start, on every return to the front and once a day; when Hearth
@@ -431,6 +436,10 @@ and the updater a release key from `hearth.releaseKey`; a release build
 trusts only the key in `android/app/build.gradle.kts`.
 
 ## Hearth Talk for Android
+
+The chat reports a read when a numbered bubble is visible between
+the header and composer in the foreground. A pending send can sit
+below it. After reconnecting the open chat fetches its latest page.
 
 Chats and calls in an app of their own (android/talk, package
 com.danvics.hearth.talk), Jetpack Compose and Material 3, Android 10 and

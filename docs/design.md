@@ -245,9 +245,12 @@ nothing is on the device).
 - Places in Files: Android phones, soft pill chips under the bar (My
   files, Recent, Favourites, Shared, Offline), the open one in the
   accent's soft fill, Shared's three lists as tabs under them; iPhone, a
-  menu at the bar's start (the open place's icon; the seven places, the
+  menu at the bar's start (the open place's icon, the available places, the
   open one checked) with the place's name as the bar's title; a column
   or the sidebar on tablets.
+- For accounts that have Spaces, its button in Files opens the signed-in
+  page over the current place. Closing the page returns to that place.
+  Spaces needs a connection, including when a draft is stored locally.
 - Marks before the second line: kept offline (Fluent's filled check
   circle in the accent; Apple: the filled arrow-down circle), a small
   ring filling with the download while a kept file is on its way (empty

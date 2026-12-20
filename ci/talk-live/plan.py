@@ -9,11 +9,10 @@ and the web in Chromium (Hearth's web/golive/talk-matrix.spec.ts, run from
 the test machine). They run on different machines and start at different
 times, so they meet on a clock: every client reads this plan, waits for
 T0 (seconds since 1970, UTC; every machine keeps NTP time) and does its
-own steps at the plan's times. T0 0: the app (the iPhone if the plan has
-one, else Android) and the web meet in their chat first, whenever each
-gets its machine (a macOS runner comes when it comes): the web says
-"callq ready <tag>", the app, once it reads that, chooses T0 two and a
-half minutes on and says "callq start <tag> <T0>". Nothing waits on another client except
+own steps at the plan's times. With T0 0 each app says "callq ready <tag>"
+to the web when it gets its machine. After every app is ready the web
+chooses T0 two and a half minutes on and sends "callq start <tag> <T0>"
+to each one. Nothing waits on another client except
 through what the call or the chat shows (a ring, a message), so one
 client failing a step costs that scenario alone.
 
@@ -177,6 +176,18 @@ def messages(app, web):
     ]}
 
 
+def receipt():
+    # A reply itself advances the sender's read point on Hearth. Leave
+    # Android on the list while the new message is sent, then open it.
+    # No Android send in this scenario can stand in for the receipt.
+    text = f"q5 visible without replying {TAG}"
+    return {"id": "receipt-android-web", "len": 110, "steps": [
+        step(0, "web", "send", chat="android", text=text, unread=True),
+        step(1, "web", "waitRead", chat="android", text=text),
+        step(8, "android", "waitText", chat="web", text=text),
+    ]}
+
+
 def preview(app, web):
     # Only the native sender fetches a preview. The web renders the
     # encrypted card; it must not fetch a recipient's links itself.
@@ -216,6 +227,8 @@ def plan(mode, t0):
 
     if mode in ("android-web", "all"):
         with_web("android")
+    if mode == "android-web":
+        scenarios.append(receipt())
     if mode in ("iphone-web", "all"):
         with_web("iphone")
     if mode in ("android-web", "iphone-web"):

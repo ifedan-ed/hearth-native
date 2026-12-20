@@ -74,6 +74,7 @@ sealed interface LinkRoute {
  * manifest's App Links paths; Hearth's assetlinks.json names the app.
  *
  *   /files/all/<path...>      that folder or file, native
+ *   /files/spaces, /files/id/<id>   the signed-in Files page
  *   /files/library[/...], /reader   the Library, native (the web's
  *                             /reader moved to /files/library)
  *   /reader/<id>              that file in the native reader
@@ -95,12 +96,14 @@ sealed interface LinkRoute {
  */
 class LinkRouter(private val origin: String) {
     /** The route of [path], a path on this Hearth (a notification's link). */
-    fun routeOfPath(path: String): LinkRoute? = route(origin.trimEnd('/') + path)
+    fun routeOfPath(path: String): LinkRoute? = route(origin.trimEnd('/') + path, fromApp = true)
 
     private val base = WebOrigin(origin)
 
-    /** The route of [link], or null when the app has none for it. */
-    fun route(link: String): LinkRoute? {
+    /** The route of [link]. A link from a notification or a source in
+     *  the app can also open a Spaces library, which the OS leaves to
+     *  the browser. The same origin and path checks apply to both. */
+    fun route(link: String, fromApp: Boolean = false): LinkRoute? {
         val uri = try {
             URI(link)
         } catch (e: URISyntaxException) {
@@ -111,7 +114,13 @@ class LinkRouter(private val origin: String) {
         if (segments.any { odd(decode(it)) }) return null
         return when (segments.firstOrNull()) {
             "s" -> if (segments.size >= 2) LinkRoute.Share(link) else null
-            "files" -> if (segments.getOrNull(1) == LIBRARY) LinkRoute.Library else LinkRoute.Files(filesPath(segments.drop(1)))
+            "files" -> when (segments.getOrNull(1)) {
+                LIBRARY -> LinkRoute.Library
+                "spaces" -> if (segments.size == 2) document(segments, uri) else null
+                "id" -> if (segments.size == 3 && validId(segments[2])) document(segments, uri) else null
+                else -> LinkRoute.Files(filesPath(segments.drop(1)))
+            }
+            "spaces" -> if (fromApp && spaceAddress(segments)) document(segments, uri) else null
             "reader" -> segments.getOrNull(1)?.toLongOrNull()?.takeIf { it > 0 }?.let { LinkRoute.Book(it) } ?: LinkRoute.Library
             // Mail is the phone's own app (2026-12-01): /mail is the browser's.
             "talk" -> LinkRoute.Talk(webNext(segments, uri))
@@ -126,6 +135,18 @@ class LinkRouter(private val origin: String) {
      *  ("//host/..." would read as another site's address). */
     private fun webNext(segments: List<String>, u: URI): String =
         "/" + segments.joinToString("/") + (u.rawQuery?.let { "?$it" } ?: "")
+
+    /** Keep the selected file, review version and any page anchor intact.
+     *  Only the library can decide which bytes this person can read. */
+    private fun document(segments: List<String>, u: URI) =
+        LinkRoute.Web(webNext(segments, u) + (u.rawFragment?.let { "#$it" } ?: ""))
+
+    private fun validId(part: String): Boolean =
+        part.all { it in '0'..'9' } && (part.toLongOrNull() ?: 0L) > 0
+
+    /** Spaces itself or one library under a named space. */
+    private fun spaceAddress(parts: List<String>): Boolean =
+        parts.size == 1 || (parts.size == 4 && parts[2] == "libraries" && validId(parts[3]) && SLUG.matches(parts[1]))
 
     /** A name no path of Hearth's has: one that climbs or stays ("..",
      *  "."), or carries a backslash (a slash to some readers). */
@@ -155,5 +176,6 @@ class LinkRouter(private val origin: String) {
         const val ROOT = "/"
         const val ALL = "all"
         const val LIBRARY = "library"
+        val SLUG = Regex("[a-z0-9]+(-[a-z0-9]+)*")
     }
 }

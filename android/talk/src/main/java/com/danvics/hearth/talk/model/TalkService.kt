@@ -134,7 +134,8 @@ interface TalkService {
     // Marks.
     /** Marks the chat read up to its newest message. */
     fun markRead(roomId: Long)
-    fun readVisible(roomId: Long, seq: Long)
+    /** Acknowledges only through the numbered bubble on screen. */
+    suspend fun readVisible(roomId: Long, seq: Long)
     fun typing(roomId: Long)
     suspend fun setPinned(roomId: Long, on: Boolean)
     /** Mutes the chat for the person; Hearth keeps it (every device). */

@@ -96,11 +96,18 @@ public final class TalkAppModel {
         talk?.stop()
     }
 
-    /// The chat the person opened; the same model while it stays open.
-    public func open(chat roomId: Int64) -> ChatModel? {
+    /// A full-screen call or viewer can hide and then reveal the same
+    /// chat. Reattach its draft and live updates only on this account.
+    public func open(chat roomId: Int64, resuming previous: ChatModel? = nil) -> ChatModel? {
         guard let talk else { return nil }
         if let chat, chat.roomId == roomId { return chat }
-        let model = ChatModel(talk: talk, roomId: roomId)
+        chat?.showing(nil)
+        let model: ChatModel
+        if let previous, previous.roomId == roomId, previous.talk === talk {
+            model = previous
+        } else {
+            model = ChatModel(talk: talk, roomId: roomId)
+        }
         model.recognizer = recognizer
         model.transcribesByItself = transcribesVoiceNotes
         model.makesPreviews = makesLinkPreviews
@@ -156,8 +163,11 @@ public final class TalkAppModel {
     }
 
     /// The open chat was closed.
-    public func closed(chat roomId: Int64) {
-        if chat?.roomId == roomId { chat = nil }
+    public func closed(chat model: ChatModel) {
+        if chat === model {
+            model.showing(nil)
+            chat = nil
+        }
     }
 
     // MARK: Calls
@@ -347,6 +357,8 @@ public final class TalkAppModel {
 
     private func handle(_ event: TalkEvent) {
         switch event {
+        case .streamResumed:
+            if let chat { Task { await chat.resumed() } }
         case .roomsChanged:
             list?.reload()
             updateUnread()

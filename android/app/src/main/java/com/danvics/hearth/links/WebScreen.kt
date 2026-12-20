@@ -55,7 +55,8 @@ fun WebScreen(
     // The first visit's wait for a page (none when it was loaded ahead).
     LaunchedEffect(key) {
         if (!place.painted && place.paintSpan.isEmpty()) {
-            place.paintSpan = com.danvics.hearth.app.Timings.webPaint(key)
+            // A library link's query can include a file name and revision.
+            place.paintSpan = com.danvics.hearth.app.Timings.webPaint(key.substringBefore('?').substringBefore('#'))
             com.danvics.hearth.app.Timings.start(place.paintSpan)
         }
     }
@@ -71,14 +72,19 @@ fun WebScreen(
         }
     }
     when {
-        place.started -> WebPage(shown, views, place, onBack, tag = "web-page", actions = actions, pageHistory = pageHistory)
-        problem != null -> Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+        problem != null || place.unreachable -> Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
             HearthTopBar(title, onBack = onBack, lead = com.danvics.hearth.ui.LocalLeadButton.current, actions = actions)
             Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
                 EmptyState(R.drawable.ic_offline, problem.orEmpty().ifEmpty { stringResource(SharedR.string.error_offline) }, modifier = Modifier)
-                TextButton(onClick = { problem = null; attempt++ }, modifier = Modifier.testTag("web-retry")) { Text(stringResource(R.string.retry)) }
+                TextButton(onClick = {
+                    // A spent ticket cannot be posted a second time.
+                    if (place.unreachable) views.drop(key)
+                    problem = null
+                    attempt++
+                }, modifier = Modifier.testTag("web-retry")) { Text(stringResource(R.string.retry)) }
             }
         }
+        place.started -> WebPage(shown, views, place, onBack, tag = "web-page", actions = actions, pageHistory = pageHistory)
         // The ticket is one quick request: the bar and the ground show
         // meanwhile, never a spinner on a blank screen.
         else -> Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {

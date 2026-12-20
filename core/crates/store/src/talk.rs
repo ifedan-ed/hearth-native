@@ -30,6 +30,8 @@ pub struct TalkRoomRow {
     pub muted: bool,
     /// Written messages not read.
     pub unread: i64,
+    /// Written, top-level messages so far. Older caches have no total.
+    pub msgs: Option<i64>,
     /// The person's read point.
     pub read_seq: i64,
     /// The newest message's seq.
@@ -158,7 +160,7 @@ pub struct TalkOutboxRow {
 }
 
 const ROOM_COLS: &str = "id, kind, name, gen, rotate, favourite, muted, unread, read_seq, last_seq, last_at, peer, \
-    peer_read, picture, members, call, joinable, standard, copilot, scheduled, scheduled_stale";
+    peer_read, picture, members, call, joinable, standard, copilot, scheduled, scheduled_stale, msgs";
 
 fn room_of(r: &rusqlite::Row<'_>) -> rusqlite::Result<TalkRoomRow> {
     Ok(TalkRoomRow {
@@ -183,6 +185,7 @@ fn room_of(r: &rusqlite::Row<'_>) -> rusqlite::Result<TalkRoomRow> {
         copilot: r.get(18)?,
         scheduled: r.get(19)?,
         scheduled_stale: r.get(20)?,
+        msgs: r.get(21)?,
     })
 }
 
@@ -224,25 +227,59 @@ impl Store {
 
     /// Replaces the rooms with Hearth's list (each person's mute included:
     /// Hearth keeps it); rooms no longer listed go with their messages.
-    pub fn put_talk_rooms(&self, rooms: &[TalkRoomRow]) -> Result<(), Error> {
+    pub fn put_talk_rooms(&self, rooms: &[TalkRoomRow], me: i64) -> Result<(), Error> {
         let mut conn = self.conn();
         let tx = conn.transaction()?;
         tx.execute_batch("CREATE TEMP TABLE IF NOT EXISTS talk_seen (id INTEGER PRIMARY KEY); DELETE FROM talk_seen;")?;
         {
             let mut up = tx.prepare_cached(
                 "INSERT INTO talk_rooms (id, kind, name, gen, rotate, favourite, unread, read_seq, last_seq, last_at, \
-                 peer, peer_read, picture, members, call, joinable, standard, muted, copilot, scheduled, scheduled_stale) \
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21) \
+                 peer, peer_read, picture, members, call, joinable, standard, muted, copilot, scheduled, scheduled_stale, msgs) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22) \
                  ON CONFLICT (id) DO UPDATE SET kind = excluded.kind, name = excluded.name, gen = excluded.gen, \
                  rotate = excluded.rotate, favourite = excluded.favourite, unread = excluded.unread, \
-                 read_seq = excluded.read_seq, last_seq = excluded.last_seq, last_at = excluded.last_at, \
-                 peer = excluded.peer, peer_read = excluded.peer_read, picture = excluded.picture, \
+                 read_seq = excluded.read_seq, last_seq = excluded.last_seq, last_at = max(last_at, excluded.last_at), \
+                 peer = excluded.peer, peer_read = max(peer_read, excluded.peer_read), picture = excluded.picture, \
                  members = excluded.members, call = excluded.call, joinable = excluded.joinable, \
                  standard = excluded.standard, muted = excluded.muted, copilot = excluded.copilot, \
-                 scheduled = excluded.scheduled, scheduled_stale = excluded.scheduled_stale",
+                 scheduled = excluded.scheduled, scheduled_stale = excluded.scheduled_stale, msgs = excluded.msgs",
             )?;
             let mut seen = tx.prepare_cached("INSERT OR IGNORE INTO talk_seen (id) VALUES (?1)")?;
+            let mut ahead = tx.prepare_cached(
+                "SELECT last_seq, read_seq, unread, msgs FROM talk_rooms WHERE id = ?1 AND (last_seq > ?2 OR read_seq > ?3)",
+            )?;
             for r in rooms {
+                // A receipt or message can overtake a list request. Keep
+                // the unread count from the newer end of the chat and
+                // apply the furthest confirmed receipt to that version.
+                let mut last = r.last_seq;
+                let mut read = r.read_seq;
+                let mut unread = r.unread;
+                let mut msgs = r.msgs;
+                let mut confirmed = read;
+                if let Some((end, through, count, total)) = ahead
+                    .query_row(params![r.id, last, read], |row| {
+                        Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get::<_, Option<i64>>(3)?))
+                    })
+                    .optional()?
+                {
+                    confirmed = read.max(through);
+                    let covered = if confirmed == read { msgs.map(|n| n - unread) } else { total.map(|n| n - count) };
+                    if end >= last {
+                        if end > last || total.is_some() {
+                            msgs = total;
+                        }
+                        (last, read, unread) = (end, through, count);
+                    }
+                    // Across sparse pages, exact totals from the newer
+                    // receipt and the newer end still give the remainder.
+                    if confirmed > read
+                        && let (Some(n), Some(seen)) = (msgs, covered)
+                    {
+                        unread = (n - seen).max(0);
+                        read = confirmed;
+                    }
+                }
                 up.execute(params![
                     r.id,
                     r.kind,
@@ -250,9 +287,9 @@ impl Store {
                     r.generation,
                     r.rotate,
                     r.favourite,
-                    r.unread,
-                    r.read_seq,
-                    r.last_seq,
+                    unread,
+                    read,
+                    last,
                     r.last_at,
                     r.peer,
                     r.peer_read,
@@ -264,8 +301,12 @@ impl Store {
                     r.muted,
                     r.copilot,
                     r.scheduled,
-                    r.scheduled_stale
+                    r.scheduled_stale,
+                    msgs
                 ])?;
+                if confirmed > read {
+                    Self::apply_talk_read(&tx, r.id, confirmed, me)?;
+                }
                 seen.execute([r.id])?;
             }
         }
@@ -282,15 +323,15 @@ impl Store {
     pub fn put_talk_room(&self, r: &TalkRoomRow) -> Result<(), Error> {
         self.conn().execute(
             "INSERT INTO talk_rooms (id, kind, name, gen, rotate, favourite, unread, read_seq, last_seq, last_at, \
-             peer, peer_read, picture, members, call, joinable, standard, muted, copilot, scheduled, scheduled_stale) \
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21) \
+             peer, peer_read, picture, members, call, joinable, standard, muted, copilot, scheduled, scheduled_stale, msgs) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22) \
              ON CONFLICT (id) DO UPDATE SET kind = excluded.kind, name = excluded.name, gen = excluded.gen, \
              rotate = excluded.rotate, favourite = excluded.favourite, unread = excluded.unread, \
              read_seq = excluded.read_seq, last_seq = excluded.last_seq, last_at = excluded.last_at, \
              peer = excluded.peer, peer_read = excluded.peer_read, picture = excluded.picture, \
              members = excluded.members, call = excluded.call, joinable = excluded.joinable, \
              standard = excluded.standard, muted = excluded.muted, copilot = excluded.copilot, \
-                 scheduled = excluded.scheduled, scheduled_stale = excluded.scheduled_stale",
+                 scheduled = excluded.scheduled, scheduled_stale = excluded.scheduled_stale, msgs = excluded.msgs",
             params![
                 r.id,
                 r.kind,
@@ -312,7 +353,8 @@ impl Store {
                 r.muted,
                 r.copilot,
                 r.scheduled,
-                r.scheduled_stale
+                r.scheduled_stale,
+                r.msgs
             ],
         )?;
         Ok(())
@@ -334,35 +376,77 @@ impl Store {
         Ok(st.query_row([id], room_of).optional()?)
     }
 
-    /// A room's newest message moved on (a message arrived): its place in
-    /// the list, and one more unread when it is someone else's written
-    /// message past the read point.
-    pub fn talk_room_arrived(&self, room: i64, seq: i64, at: i64, counts: bool) -> Result<(), Error> {
+    /// A top-level written message. The absolute total includes any
+    /// messages still on their way, so an older or repeated event adds
+    /// nothing. Sending a message also reads through it on Hearth.
+    pub fn talk_room_arrived(&self, room: i64, seq: i64, at: i64, incoming: bool, n: Option<i64>) -> Result<(), Error> {
         self.conn().execute(
             "UPDATE talk_rooms SET last_seq = max(last_seq, ?2), last_at = max(last_at, ?3), \
-             unread = unread + (CASE WHEN ?4 AND ?2 > read_seq AND ?2 > last_seq THEN 1 ELSE 0 END) WHERE id = ?1",
-            params![room, seq, at, counts],
+             msgs = CASE WHEN ?2 < max(last_seq, read_seq) THEN msgs WHEN ?5 IS NOT NULL THEN ?5 \
+                         WHEN ?2 > max(last_seq, read_seq) THEN msgs + 1 ELSE msgs END, \
+             unread = CASE WHEN ?2 <= read_seq THEN unread \
+                 WHEN NOT ?4 AND ?2 >= last_seq THEN 0 \
+                 WHEN NOT ?4 AND ?5 IS NOT NULL AND msgs IS NOT NULL THEN max(0, msgs - ?5) \
+                 WHEN NOT ?4 OR ?2 <= last_seq THEN unread \
+                 WHEN ?5 IS NOT NULL AND msgs IS NOT NULL THEN unread + max(0, ?5 - msgs) \
+                 WHEN ?5 IS NOT NULL AND read_seq = 0 THEN ?5 ELSE unread + 1 END, \
+             read_seq = CASE WHEN NOT ?4 AND (?2 >= last_seq OR (?5 IS NOT NULL AND msgs IS NOT NULL)) \
+                 THEN max(read_seq, ?2) ELSE read_seq END WHERE id = ?1",
+            params![room, seq, at, incoming, n],
         )?;
         Ok(())
     }
 
-    /// The person's read point and unread count.
-    pub fn set_talk_read(&self, room: i64, read_seq: i64, unread: i64) -> Result<(), Error> {
-        self.conn().execute(
-            "UPDATE talk_rooms SET read_seq = max(read_seq, ?2), unread = ?3 WHERE id = ?1",
-            params![room, read_seq, unread],
+    /// Advance once, whether the stream or the HTTP reply arrives first.
+    /// Only incoming, top-level written messages count. A page may omit
+    /// older history, so also bound the remainder by the possible messages
+    /// after the receipt, leaving unknown newer sequences unread.
+    /// Returns true only if a gap leaves the count uncertain and the
+    /// caller should refresh it from the room list.
+    pub fn confirm_talk_read(&self, room: i64, seq: i64, me: i64, n: Option<i64>) -> Result<bool, Error> {
+        let conn = self.conn();
+        // A read event knows how many written messages it covers.
+        // Even when HTTP got here first it can refine a partial count.
+        if let Some(n) = n
+            && conn.execute(
+                "UPDATE talk_rooms SET read_seq = ?2, \
+                 unread = CASE WHEN last_seq <= ?2 THEN 0 ELSE max(0, msgs - ?3) END, \
+                 msgs = CASE WHEN last_seq <= ?2 THEN ?3 ELSE msgs END \
+                 WHERE id = ?1 AND read_seq <= ?2 AND (last_seq <= ?2 OR msgs IS NOT NULL)",
+                params![room, seq, n],
+            )? > 0
+        {
+            return Ok(false);
+        }
+        let remaining = Self::apply_talk_read(&conn, room, seq, me)?;
+        if remaining == 0 {
+            return Ok(false);
+        }
+        let known: i64 = conn.query_row(
+            "SELECT count(*) FROM talk_messages WHERE room = ?1 AND seq > ?2 \
+             AND seq <= (SELECT last_seq FROM talk_rooms WHERE id = ?1) AND kind = 1 AND ref = 0 AND sender <> ?3",
+            params![room, seq, me],
+            |r| r.get(0),
         )?;
-        Ok(())
+        Ok(remaining > known)
     }
 
-    /// A receipt may come back after another message has arrived.
-    pub fn confirm_talk_read(&self, room: i64, seq: i64) -> Result<(), Error> {
-        self.conn().execute(
-            "UPDATE talk_rooms SET read_seq = max(read_seq, ?2), \
-             unread = CASE WHEN last_seq <= ?2 THEN 0 ELSE unread END WHERE id = ?1",
-            params![room, seq],
-        )?;
-        Ok(())
+    fn apply_talk_read(conn: &rusqlite::Connection, room: i64, seq: i64, me: i64) -> Result<i64, Error> {
+        Ok(conn
+            .query_row(
+                "UPDATE talk_rooms SET read_seq = ?2, \
+             msgs = CASE WHEN ?2 > last_seq THEN NULL ELSE msgs END, \
+             unread = CASE WHEN last_seq <= ?2 OR unread = 0 THEN 0 ELSE max(0, min( \
+                 unread - (SELECT count(*) FROM talk_messages WHERE room = ?1 \
+                     AND seq > talk_rooms.read_seq AND seq <= ?2 AND kind = 1 AND ref = 0 AND sender <> ?3), \
+                 last_seq - ?2 - (SELECT count(*) FROM talk_messages WHERE room = ?1 \
+                     AND seq > ?2 AND seq <= talk_rooms.last_seq AND (kind <> 1 OR ref <> 0 OR sender = ?3)) \
+             )) END WHERE id = ?1 AND (read_seq < ?2 OR (read_seq = ?2 AND last_seq = ?2 AND unread > 0)) RETURNING unread",
+                params![room, seq, me],
+                |r| r.get(0),
+            )
+            .optional()?
+            .unwrap_or(0))
     }
 
     /// A direct chat's other person read to `seq`.
@@ -370,6 +454,14 @@ impl Store {
         self.conn()
             .execute("UPDATE talk_rooms SET peer_read = max(peer_read, ?2) WHERE id = ?1", params![room, seq])?;
         Ok(())
+    }
+
+    /// Scheduling changes just the count, never an older copy of a room's cursors.
+    pub fn change_talk_scheduled(&self, room: i64, by: i64) -> Result<bool, Error> {
+        Ok(self
+            .conn()
+            .execute("UPDATE talk_rooms SET scheduled = max(0, scheduled + ?2) WHERE id = ?1", params![room, by])?
+            > 0)
     }
 
     /// Pinned or not.
@@ -430,7 +522,7 @@ impl Store {
     /// A member's read point moved on.
     pub fn set_talk_member_read(&self, room: i64, user: i64, seq: i64) -> Result<(), Error> {
         self.conn().execute(
-            "UPDATE talk_members SET read_seq = max(read_seq, ?3) WHERE room = ?1 AND user = ?2",
+            "UPDATE talk_members SET read_seq = max(read_seq, ?3) WHERE room = ?1 AND user = ?2 AND pending = 0",
             params![room, user, seq],
         )?;
         Ok(())

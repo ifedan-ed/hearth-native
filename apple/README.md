@@ -185,6 +185,9 @@ iOS 26 and macOS 26, Swift 6 with strict concurrency.
 - Places: My files, Recent, Favourites, Shared with you (Add to My
   files), Shared by you, Links, Offline and Trash: the sidebar on iPad
   and Mac, a menu in the bar of the Files tab on phones.
+- When your account has Spaces, its button in Files opens the signed-in
+  Spaces page. Readers can open approved documents in libraries that
+  have no Files folder. This requires a connection.
 - Trash: what was deleted, as Hearth lists it (newest first, with the
   folder each was in); Restore puts one back where it was, Delete forever
   and Empty Trash are asked once; from a row's menu or its swipes.
@@ -274,10 +277,12 @@ iOS 26 and macOS 26, Swift 6 with strict concurrency.
 - Links: Hearth's links open in the app (Associated Domains, the host from
   `Hearth.xcconfig`): `/files` and `/files/all/<path>` open that folder,
   `/s/<token>` shows the public link's page in a web view, the mailed
-  sign-in link signs in, and screens not native yet (`/mail`, `/talk`,
-  `/calendar`, `/reader`, `/files/library`, and those apps in the
-  navigation) open in a web view signed in with a one-time web ticket. The
-  app's own scheme takes the same paths (`hearth:///files/all/Documents`).
+  sign-in link signs in, and `/reader` and `/files/library` open the
+  Library or reader. Hearth Talk handles `/talk`. Calendar, `/files/spaces`
+  and `/files/id/<id>` open in a web view signed in with a one-time web
+  ticket. An in-app link to a Spaces library keeps its selected document
+  and review version. Published Spaces pages and Mail stay in the browser.
+  The app's own scheme takes the same paths (`hearth:///files/all/Documents`).
   A web view keeps pages of Hearth's own origin (scheme, host and port)
   and sends any other to the browser; a link whose path has a `.` or `..`
   name is not opened. The app's data folder is kept out of the device's
@@ -360,6 +365,12 @@ the stand-in's test key). The app keeps the stand-in's address in the App
 Group in test builds, so its extensions use it too.
 
 ## Hearth Talk (Apple)
+
+An active chat reports a read through the newest numbered bubble
+visible between its bars. The collection view checks the exposed
+height after layout and scrolling. A sheet pauses read receipts.
+Returning from a full-screen viewer or call reconnects the retained
+chat to live events, keeping its draft within the same account.
 
 Chats and calls in an app of their own (com.danvics.hearth.talk), for
 iPhone and iPad, over the same core. One sign-in for both: with Hearth on

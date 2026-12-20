@@ -124,6 +124,9 @@ pub type Result<T> = std::result::Result<T, Error>;
 
 /// What the core tells the app about Talk, from any thread.
 pub trait Observer: Send + Sync {
+    /// A new event stream opened. The on-screen chat can catch up on
+    /// its page, including edits and reactions missed while disconnected.
+    fn stream_resumed(&self);
     /// The chat list changed (order, names, unread, last lines).
     fn rooms_changed(&self);
     /// A chat's messages changed (new, numbered, reactions, ticks).

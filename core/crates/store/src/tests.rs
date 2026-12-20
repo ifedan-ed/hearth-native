@@ -36,6 +36,30 @@ fn reopening_keeps_rows_and_runs_no_migration_twice() {
 }
 
 #[test]
+fn updating_an_old_talk_cache_keeps_its_badge_until_the_list_supplies_a_total() {
+    let old = Connection::open_in_memory().unwrap();
+    for sql in &MIGRATIONS[..16] {
+        old.execute_batch(sql).unwrap();
+    }
+    old.pragma_update(None, "user_version", 16).unwrap();
+    old.execute(
+        "INSERT INTO talk_rooms (id, kind, name, gen, rotate, favourite, unread, read_seq, \
+         last_seq, last_at, peer, peer_read, picture, members, joinable) \
+         VALUES (1, 'direct', 'Ben', 1, 0, 0, 1, 6, 8, 100, 4, 0, 0, 2, 0)",
+        [],
+    )
+    .unwrap();
+    let store = Store::setup(old).unwrap();
+    let mut row = store.talk_room(1).unwrap().unwrap();
+    assert_eq!((row.msgs, row.read_seq, row.unread), (None, 6, 1));
+    row.msgs = Some(5);
+    store.put_talk_rooms(&[row], 1).unwrap();
+    store.talk_room_arrived(1, 10, 200, true, Some(7)).unwrap();
+    let updated = store.talk_room(1).unwrap().unwrap();
+    assert_eq!((updated.msgs, updated.read_seq, updated.unread), (Some(7), 6, 3));
+}
+
+#[test]
 fn folders_first_then_names_without_case() {
     let s = Store::in_memory().unwrap();
     let kids =

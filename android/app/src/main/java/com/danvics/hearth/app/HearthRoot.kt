@@ -712,7 +712,10 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
             return
         }
         val key = "open:$next"
-        val close = { views.drop(key); web = null; webName = null }
+        // A second link can replace this page without a Back action.
+        // Reopening the link must fetch the current authorised document.
+        DisposableEffect(views, key) { onDispose { views.drop(key) } }
+        val close = { web = null; webName = null }
         WebScreen(services.hearth, views, key, next, webName ?: webTitle(s.account, next), onBack = close, followsPage = true)
         return
     }
@@ -730,7 +733,7 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
     val router = remember(services.origin) { LinkRouter(services.origin) }
     val openLink: (String) -> Unit = { link ->
         val url = if (link.startsWith("/")) services.origin + link else link
-        val route = router.route(url)
+        val route = router.route(url, fromApp = true)
         if (route != null) {
             links.offer(route)
         } else {
@@ -785,7 +788,12 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
                     ContactsCalendarCard(accounts, onDone = { contactsCard = false }, onDenied = { open(Places.CONTACTS_CALENDAR) })
                 }) else null,
             )
-            Places.FILES -> FilesScreen(files, transfers, filesLayout, snackbar, newActions, accountButton)
+            Places.FILES -> FilesScreen(files, transfers, filesLayout, snackbar, newActions, accountButton,
+                // Approval readers can have libraries with no Files mount.
+                openSpaces = if (s.account.apps.any { it.id == "spaces" }) {
+                    { links.offer(LinkRoute.Web("/spaces")) }
+                } else null,
+            )
             Places.SETTINGS -> SettingsScreen(
                 s.account, connect.takeIf { wide },
                 onSignOut = { scope.launch { accounts.leave(); session.signOut() } },

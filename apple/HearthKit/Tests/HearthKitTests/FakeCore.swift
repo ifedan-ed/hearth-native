@@ -79,7 +79,9 @@ final class FakeCore: HearthProtocol, @unchecked Sendable {
     func signOut() async { calls.append("sign out") }
     func syncDevice() -> String? { device }
     @Locked var linkAnswer: SignInLink = .otherDevice(address: "ada@example.test", code: "111222")
-    @Locked var ticket = WebTicket(exchangeUrl: "https://hearth.test/api/v1/auth/web-ticket/exchange", ticket: "wt+1",
+    @Locked private(set) var requestedWebPath: String?
+    @Locked var ticketHeld: (@Sendable () async -> Void)?
+    @Locked var ticket: WebTicket? = WebTicket(exchangeUrl: "https://hearth.test/api/v1/auth/web-ticket/exchange", ticket: "wt+1",
                            next: "/mail?open=1:a b", expiresIn: 60)
     func emailCodeStart(address: String) async throws { calls.append("mail \(address)") }
     func emailCodeVerify(address: String, code: String) async throws -> SignInStep {
@@ -91,7 +93,12 @@ final class FakeCore: HearthProtocol, @unchecked Sendable {
         calls.append("here \(address) \(code)")
         return try codeAnswer.get()
     }
-    func webTicket(next: String) async throws -> WebTicket { ticket }
+    func webTicket(next: String) async throws -> WebTicket {
+        requestedWebPath = next
+        await ticketHeld?()
+        guard let ticket else { throw CoreError.Offline }
+        return ticket
+    }
     // Talk and the app handoff are the Talk app's (its own fakes); the
     // Hearth app's models never call them here.
     func talk(observer: TalkObserver) throws -> Talk { throw CoreError.SignedOut }

@@ -111,6 +111,11 @@ public enum Navigation {
         account.apps.contains { $0.id == "copilot" }
     }
 
+    /// Spaces appears within Files when Hearth includes it for this account.
+    public static func hasSpaces(_ account: Account) -> Bool {
+        account.apps.contains { $0.id == "spaces" }
+    }
+
     /// Whether the account has Notes (New's "New note").
     public static func hasNotes(_ account: Account) -> Bool {
         places(account).contains { $0.destination == .notes }

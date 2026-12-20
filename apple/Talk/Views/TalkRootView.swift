@@ -183,7 +183,7 @@ struct ChatScreen: View {
         Group {
             if let model { ChatView(chat: model) } else { TalkTheme.page }
         }
-        .onAppear { if model == nil { model = app.open(chat: roomId) } }
+        .onAppear { model = app.open(chat: roomId, resuming: model) }
     }
 }
 

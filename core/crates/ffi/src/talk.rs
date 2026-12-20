@@ -905,6 +905,8 @@ pub fn chat_push(payload: String) -> Option<ChatPush> {
 /// What Talk tells the app, from any thread.
 #[uniffi::export(with_foreign)]
 pub trait TalkObserver: Send + Sync {
+    /// A fresh stream opened. Sync the page of the chat on screen.
+    fn stream_resumed(&self);
     /// The chat list changed: read `rooms` again.
     fn rooms_changed(&self);
     /// A chat's messages changed: read its page again if shown.
@@ -929,6 +931,9 @@ pub trait TalkObserver: Send + Sync {
 struct Observer(Arc<dyn TalkObserver>, Weak<Hearth>);
 
 impl core_talk::Observer for Observer {
+    fn stream_resumed(&self) {
+        self.0.stream_resumed()
+    }
     fn rooms_changed(&self) {
         self.0.rooms_changed()
     }

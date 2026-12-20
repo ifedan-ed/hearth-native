@@ -142,10 +142,11 @@ public final class ChatModel {
     /// How many messages are read from the store; grows by a page as the
     /// person scrolls up.
     @ObservationIgnored private var limit: UInt32 = ChatModel.page
-    @ObservationIgnored private let talk: any TalkService
+    @ObservationIgnored let talk: any TalkService
     @ObservationIgnored private let time: ChatTime
     @ObservationIgnored private let now: () -> Date
     @ObservationIgnored private let read = BlockCache()
+    @ObservationIgnored let receipt: VisibleReceipt
     /// The messages shown, by their number (a reply finds what it quotes).
     @ObservationIgnored private var bySeq: [Int64: ChatMessage] = [:]
 
@@ -157,6 +158,7 @@ public final class ChatModel {
     public init(talk: any TalkService, roomId: Int64, time: ChatTime = ChatTime(), now: @escaping () -> Date = Date.init) {
         self.talk = talk
         self.roomId = roomId
+        receipt = VisibleReceipt { seq in try await talk.readVisible(roomId: roomId, seq: seq) }
         self.time = time
         self.now = now
         reload()
@@ -198,16 +200,28 @@ public final class ChatModel {
         }
     }
 
-    /// The chat was opened: read up to its newest, then fetched from Hearth.
+    /// Refresh the chat. The column reports which bubbles become visible.
     public func opened() async {
         if let name = try? await talk.timeZone(), !name.isEmpty, let z = TimeZone(identifier: name) { zone = z }
         do {
-            try await talk.markRead(roomId: roomId)
             try await talk.syncRoom(roomId: roomId)
             try await talk.syncPins(roomId: roomId)
         } catch {
             self.error = CoreErrors.message(error)
         }
+        reload()
+    }
+
+    /// The newest visible bubble, or nil while covered, scrolling or away.
+    public func showing(_ sequence: Int64?) {
+        receipt.show(sequence)
+    }
+
+    /// The chat list carries only the last bubble. Fetch the page as
+    /// well, including edits and reactions missed during the gap.
+    func resumed() async {
+        receipt.refreshed()
+        try? await talk.syncRoom(roomId: roomId)
         reload()
     }
 

@@ -14,6 +14,19 @@ and testing, and the live walk. The working rules are in AGENTS.md.
     flows/      UI flows shared by the phone apps (Maestro)
     docs/       design notes and decisions
 
+## Checking a build copy
+
+The public-check job reads the complete history of every branch.
+It scans for secrets with Gitleaks, then checks commit messages and
+identities, all file and folder names, and each distinct text file.
+A file that occurs in many commits only needs one content check.
+All its paths still matter. The exact approved line of a network
+address test is recognised only in that test file. The rest of the
+file is checked in full. A missing input or failed scan fails the job.
+
+Run `python3 -I ci/test_check_history.py` with Git and grep to check
+these rules against small temporary repositories.
+
 ## The core
 
 | Crate | Job |
@@ -57,6 +70,26 @@ an iPhone simulator (`ci/apple/voice-probe.sh`).
 The vector files hold made-up keys; `.gitleaks.toml` exempts exactly those
 files from the public mirror's secret scan, and `ci/gitleaks-check.sh`
 (run by the mirror before its scan) proves a key anywhere else still fails.
+
+## Opening a Spaces document
+
+The account's list of apps controls the Spaces entry in Files. Open
+`/spaces` on demand. A reader of an approval library may have no mount
+under `/files/spaces`. The latter address lists only the mounted libraries.
+`/files/id/<id>` uses the signed-in Files page to locate and select the item.
+
+An in-app link to `/spaces/<slug>/libraries/<id>` stays on the configured
+Hearth. Preserve the encoded path, file, expectedFileId, expectedEtag
+and fragment. The library viewer checks the grant for each read, including
+an Office preview. Using the device's Files copy or a plain PDF or Office
+link would lose the selected revision. Published pages under `/p/s/`
+stay in the browser. The OS link registrations are unchanged.
+
+`LinkRouterTest` and `LinkTests` cover routing. `AppModelTests` checks
+an offline open with a local draft. `FilesFlowTest.spacesOpensOverFiles`
+and `testPlacesAndSearch` exercise the entry with the stand-in. Its
+page reports the destination. Check actual versions against Hearth with
+the release checks in [release.md](release.md).
 
 ## Design tokens
 
@@ -224,6 +257,20 @@ its end) and `walk/failed/` (the screen when a flow failed).
 What the walk cannot do: a call answered by the other account (it has no
 device), sounds, the camera, push notifications, and anything that needs
 a real phone's hardware.
+
+## Talk read receipts
+
+After the event stream's hello, the core refreshes the list and calls
+`stream_resumed`. The open chat fetches its latest page. A bubble
+qualifies when half its height, or half the available height for a
+tall message, is visible between the bars. Both apps retry twice
+while that bubble stays visible, then wait for a new stream.
+
+The core's stand-in tests stop and restart the stream with two missed
+messages and verify partial reads before sending a reply. Android's
+`VisibleReceiptTest` and Apple's `VisibleReceiptTests` exercise retries.
+Android's `VisibleBubbleTest` mounts the chat with a pending send,
+scrolls away and back and checks the search overlay.
 
 ## Talk's live check
 

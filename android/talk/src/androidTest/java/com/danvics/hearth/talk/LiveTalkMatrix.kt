@@ -1,7 +1,11 @@
 package com.danvics.hearth.talk
 
+import android.app.Notification
+import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.os.ParcelFileDescriptor
 import android.telecom.Connection
 import android.util.Log
@@ -11,6 +15,8 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
@@ -79,6 +85,18 @@ class LiveTalkMatrix {
     }
 
     private fun now() = System.currentTimeMillis()
+
+    private fun validated(): Boolean {
+        val net = checkNotNull(ctx.getSystemService(ConnectivityManager::class.java))
+        return net.getNetworkCapabilities(net.activeNetwork)?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
+    }
+
+    private fun notifications() = checkNotNull(ctx.getSystemService(NotificationManager::class.java)).activeNotifications
+
+    private fun chatNotifications(name: String) = notifications().filter {
+        it.notification.category == Notification.CATEGORY_MESSAGE &&
+            it.notification.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString() == name
+    }
 
     /**
      * Waits [ms] through the composition's clock: under the test rule the
@@ -185,7 +203,10 @@ class LiveTalkMatrix {
      */
     private fun startTime(): Long {
         val planned = plan.getLong("t0")
-        if (planned != 0L) return planned * 1000
+        if (planned != 0L) {
+            t0File.writeText("$planned")
+            return planned * 1000
+        }
         val tag = plan.getString("tag")
         val r = Run("start", now(), now() + 60_000)
         r.openChat("web")
@@ -280,7 +301,28 @@ class LiveTalkMatrix {
     }
 
     /** One scenario: its run in a loop of half-second ticks until its end. */
-    private inner class Run(val id: String, val start: Long, val end: Long) {
+    private inner class Run(val id: String, val start: Long, val end: Long, scenario: JSONObject? = null) {
+        private val actions = scenario?.let { steps(it) }.orEmpty()
+        private fun at(action: String) = start + actions.first { it.getString("do") == action }.getLong("at") * 1000
+        private val peers = actions.filter { it.getString("do") in setOf("call", "answer") && it.getString("who") != me }
+            .map { title(it.getString("who")) }.sorted()
+        private val notice = actions.singleOrNull { it.getString("who") == me && it.getString("do") == "tapNotification" }
+        private val closed = scenario?.optBoolean("after") == true
+        private val laneAt = if (closed) runCatching {
+            java.io.File(ctx.getExternalFilesDir("shots"), "notified-at.txt").readText().trim().toLong()
+        }.getOrDefault(0L) else 0L
+        private var openedAt = 0L
+        private val together = ArrayList<Long>()
+        private val recovery = JSONObject()
+        private var lastLiveAt = 0L
+        private var lostAt = 0L
+        private var reconnectingAt = 0L
+        private var netOffAt = 0L
+        private var netOnAt = 0L
+        private var validatedAt = 0L
+        private var resumedAt = 0L
+        private var foregroundAt = 0L
+        private var foregroundLiveAt = 0L
         val events = JSONArray()
         val lines = ArrayList<Pair<Long, String>>()
         val shownWhile = ArrayList<Pair<Long, String>>()
@@ -300,17 +342,44 @@ class LiveTalkMatrix {
             failures += "$id: $step: $why"
         }
 
+        // A live clock needs only one other person. In a group demand the
+        // two expected people in the grid, both in this same reading.
+        private fun allHere() = peers.size < 2 || runCatching {
+            compose.onAllNodes(tagStarts("call-tile-"), useUnmergedTree = true).fetchSemanticsNodes()
+                .map { it.config.getOrNull(SemanticsProperties.ContentDescription)?.singleOrNull().orEmpty() }
+                .sorted() == peers
+        }.getOrDefault(false)
+
+        // The schedule still limits delivery. The second instrumentation
+        // starts after the lane has observed it. The content check starts
+        // when the tap has actually opened a chat.
+        fun due(name: String, scheduled: Long) = when {
+            closed && name == "tapNotification" -> laneAt
+            notice != null && name == "waitText" && scheduled == at("tapNotification") -> openedAt
+            else -> scheduled
+        }
+
         /** One reading of the call screen, as the person would see it. */
         fun tick() {
             if (away) return
+            if (netOffAt != 0L && netOnAt == 0L && lostAt == 0L && !validated()) lostAt = now()
+            if (netOnAt != 0L && validatedAt == 0L && validated()) validatedAt = now()
             val l = line()
             if (l != null) {
-                lines += now() to l
-                if (answerTapped > 0 && joinMs < 0 && live(l)) {
-                    joinMs = now() - answerTapped
-                    event("live")
+                val t = now()
+                lines += t to l
+                if (netOffAt > 0 && netOnAt == 0L && reconnectingAt == 0L && "Reconnecting" in l) reconnectingAt = t
+                if (answerTapped > 0 && live(l) && allHere()) {
+                    if (joinMs < 0) {
+                        joinMs = t - answerTapped
+                        event("live")
+                    }
+                    lastLiveAt = t
+                    if (peers.size == 2) together += t
+                    if (netOnAt > 0 && resumedAt == 0L) resumedAt = t
+                    if (foregroundAt > 0 && foregroundLiveAt == 0L) foregroundLiveAt = t
                 }
-                if (endedSeenAt == 0L && l == "Call ended") endedSeenAt = now()
+                if (endedSeenAt == 0L && l == "Call ended") endedSeenAt = t
                 val showing = shown()
                 // The first moment of each picture, kept as a screenshot
                 // (what the person saw: the camera, the shared screen).
@@ -342,8 +411,8 @@ class LiveTalkMatrix {
         }
 
         /** A message's node by its words (inside the bubble's merged node). */
-        fun message(text: String): SemanticsNodeInteraction {
-            compose.waitUntilAtLeastOneExists(hasText(text, substring = true), 90_000)
+        fun message(text: String, timeout: Long = 90_000): SemanticsNodeInteraction {
+            compose.waitUntilAtLeastOneExists(hasText(text, substring = true), timeout)
             return compose.onAllNodes(hasText(text, substring = true)).let { all ->
                 all[all.fetchSemanticsNodes().size - 1]
             }
@@ -418,22 +487,47 @@ class LiveTalkMatrix {
                 "mute", "unmute" -> compose.onNodeWithTag("call-mic").performClick()
                 "cameraOn", "cameraOff" -> compose.onNodeWithTag("call-camera").performClick()
                 "flip" -> compose.onNodeWithTag("self-view").performClick()
-                "netOff" -> shell("cmd connectivity airplane-mode enable")
-                "netOn" -> shell("cmd connectivity airplane-mode disable")
+                "netOff" -> {
+                    if (lastLiveAt < now() - 3_000 || !validated()) fail(d, "no live call on a validated network before the drop")
+                    netOffAt = now()
+                    shell("cmd connectivity airplane-mode enable")
+                }
+                "netOn" -> {
+                    netOnAt = now()
+                    shell("cmd connectivity airplane-mode disable")
+                }
                 "background" -> {
+                    notice?.let {
+                        if (chatNotifications(title(it.getString("chat"))).isNotEmpty()) fail(d, "stale chat notification before send")
+                    }
                     device.pressHome()
                     away = true
+                    if (notice != null) {
+                        pause(1_000)
+                        check(device.currentPackageName != ctx.packageName) { "Talk still in front" }
+                    }
                 }
                 "foreground" -> {
                     back()
                     away = false
+                    foregroundAt = now()
                     waitTick(1500)
                     check(device.currentPackageName == ctx.packageName) { "not back in front: ${device.currentPackageName}" }
                 }
-                "hangup" -> compose.onNodeWithTag("call-end").performClick()
-                "endAll" -> compose.onNodeWithTag("call-end-all").performClick()
+                "hangup", "endAll" -> {
+                    if (lastLiveAt < now() - 3_000 || endedSeenAt > 0) fail(d, "call stopped before hang-up")
+                    event("endPressed")
+                    compose.onNodeWithTag(if (d == "hangup") "call-end" else "call-end-all").performClick()
+                    val until = minOf(end, now() + 45_000)
+                    while (exists("call")) {
+                        check(now() < until) { "still in call after hang-up" }
+                        waitTick(100)
+                    }
+                    event("closed")
+                }
                 "expectEnded" -> {
-                    val until = now() + 45_000
+                    val planned = at("expectEnded")
+                    val until = minOf(end, now() + 45_000)
                     while (exists("call")) {
                         check(now() < until) { "the call did not end: ${lines.takeLast(3)}" }
                         tick()
@@ -441,6 +535,7 @@ class LiveTalkMatrix {
                     }
                     event("closed")
                     check(endedSeenAt > 0) { "closed without Call ended: ${lines.takeLast(3)}" }
+                    check(endedSeenAt >= planned - 500 && lastLiveAt >= planned - 3_000) { "call stopped before scheduled hang-up" }
                 }
                 "send" -> {
                     openChat(chat)
@@ -451,7 +546,10 @@ class LiveTalkMatrix {
                         compose.until("reply-bar")
                     }
                     compose.onNodeWithTag("field").performTextInput(s.getString("text"))
-                    if (s.optBoolean("preview")) compose.until("preview-strip")
+                    if (s.optBoolean("preview")) {
+                        compose.until("preview-strip")
+                        event("preview")
+                    }
                     Shots.send(compose)
                     event("sent") { put("text", s.getString("text")) }
                 }
@@ -467,8 +565,15 @@ class LiveTalkMatrix {
                     event("edited")
                 }
                 "waitText" -> {
-                    openChat(chat)
-                    message(s.getString("text"))
+                    if (notice != null && s.getLong("at") == notice.getLong("at")) {
+                        // Never repair a wrong notification target by
+                        // navigating to the intended chat ourselves.
+                        check(openedAt > 0 && now() < end) { "notification did not open a chat in time" }
+                        message(s.getString("text"), minOf(90_000L, end - now())).assertIsDisplayed()
+                    } else {
+                        openChat(chat)
+                        message(s.getString("text")).assertIsDisplayed()
+                    }
                     event("arrived") { put("text", s.getString("text")) }
                     if (s.optBoolean("preview")) {
                         newTag("linkcard:", 60_000)
@@ -534,40 +639,56 @@ class LiveTalkMatrix {
                 }
                 "waitRead" -> {
                     openChat(chat)
-                    message(s.getString("text"))
-                    val until = now() + 90_000
-                    while (true) {
-                        val metas = compose.onAllNodes(tagStarts("meta:"), useUnmergedTree = true).fetchSemanticsNodes()
-                            .mapNotNull { it.config.getOrNull(SemanticsProperties.StateDescription) }
-                        if (metas.lastOrNull() == "Read") break
-                        check(now() < until) { "own newest message not Read: ${metas.takeLast(3)}" }
-                        pause(500)
+                    val text = s.getString("text")
+                    val bubble = tagStarts("bubble:") and hasAnyDescendant(hasText(text, substring = true))
+                    compose.waitUntil(90_000) {
+                        // Resolve on each poll in case a pending send was
+                        // replaced by its confirmed bubble.
+                        val node = compose.onAllNodes(bubble, useUnmergedTree = true).fetchSemanticsNodes().singleOrNull()
+                        val key = node?.config?.getOrNull(SemanticsProperties.TestTag)?.removePrefix("bubble:")
+                        key != null && compose.onAllNodes(hasTestTag("meta:$key"), useUnmergedTree = true)
+                            .fetchSemanticsNodes().singleOrNull()?.config?.getOrNull(SemanticsProperties.StateDescription) == "Read"
                     }
+                    compose.onNode(bubble, useUnmergedTree = true).assertIsDisplayed()
                     event("read")
                 }
-                "tapNotification" -> {
-                    // The chat's notification: its name over "New message"
-                    // (never the words), in the shade; its tap opens the chat.
-                    device.openNotification()
-                    val name = title(chat)
-                    val came = device.wait(Until.hasObject(By.textStartsWith("New message")), 60_000) == true
-                    val shown = if (came) device.findObject(By.text(name)) else null
-                    Shots.shot("$id-notification")
-                    if (shown == null) {
-                        device.pressBack()
-                        error("no notification of $name")
-                    }
-                    event("notified")
-                    shown.click()
-                    away = false
-                    chatOpen = null
-                    compose.waitUntilAtLeastOneExists(hasTestTag("field"), 30_000)
-                    chatOpen = name
-                    event("opened")
-                }
+                "tapNotification" -> tapNotification(title(chat))
                 "close" -> Unit
                 else -> error("unknown step $d")
             }
+        }
+
+        private fun tapNotification(name: String) {
+            val scheduled = at("tapNotification")
+            val deliverBy = scheduled + 60_000
+            if (closed) check(laneAt in (scheduled - 500)..deliverBy) { "missing or late closed-app notification" }
+            val foundBy = if (closed) laneAt + 30_000 else deliverBy
+            var matches = chatNotifications(name)
+            while (matches.isEmpty() && now() < foundBy) {
+                pause(150)
+                matches = chatNotifications(name)
+            }
+            val posted = matches.singleOrNull() ?: error("expected one notification for this chat")
+            check(posted.postTime in (scheduled - 500)..deliverBy) { "stale or late notification" }
+            check(!closed || posted.postTime <= laneAt + 500) { "notification replaced after lane observation" }
+            check(posted.notification.extras.getCharSequence(Notification.EXTRA_TEXT)?.toString() == "New message") {
+                "expected private direct-message wording"
+            }
+            event("notified") { put("postedAt", posted.postTime) }
+            val tapBy = minOf(end, (if (closed) laneAt else posted.postTime) + 30_000)
+            check(device.openNotification()) { "could not open the notification shade" }
+            val wording = device.wait(Until.hasObject(By.text("New message")), maxOf(1L, tapBy - now()))
+            val shown = device.wait(Until.findObject(By.text(name)), maxOf(1L, tapBy - now()))
+            Shots.shot("$id-notification")
+            check(wording == true && shown != null && now() <= tapBy) { "chat absent from the shade or late to tap" }
+            check(chatNotifications(name).singleOrNull()?.postTime == posted.postTime) { "notification changed before tap" }
+            event("noticeTapped")
+            shown.click()
+            away = false
+            chatOpen = null
+            compose.waitUntilAtLeastOneExists(hasTestTag("field"), 30_000)
+            openedAt = now()
+            event("opened")
         }
 
         fun summary(): JSONObject {
@@ -586,10 +707,15 @@ class LiveTalkMatrix {
                     was = null
                 }
             }
+            // A disappearance while reconnecting is still an interval.
+            if (was != null) secs += (minOf(now(), end) - was).coerceAtLeast(0)
             val figs = figures()
+            if (peers.size == 2 && together.size < 3) fail("group", "no sustained three-person call")
             return JSONObject().put("actor", me).put("scenario", id).put("events", events)
+                .put("plannedAt", start).put("lastLiveAt", lastLiveAt).put("together", JSONArray(together))
+                .put("recovery", recovery)
                 .put("joinMs", joinMs).put("endedSeenAt", endedSeenAt)
-                .put("reconnecting", JSONObject().put("times", times).put("ms", secs))
+                .put("reconnecting", JSONObject().put("times", times).put("ms", secs).put("unfinished", was != null))
                 .put("lines", JSONArray(changes()))
                 .put("shown", JSONArray(shownWhile.map { it.second }.distinct()))
                 .put("figures", figs)
@@ -611,21 +737,51 @@ class LiveTalkMatrix {
         /** The debug build's HearthCall lines of this scenario as rates. */
         fun figures(): JSONObject {
             // This scenario's lines alone (the log is kept whole, for the lane).
-            val rx = Regex("""^\s*(\d+)\.\d+.*fig ain=(\d+) aout=(\d+) vin=(\d+) vout=(\d+) w=(\d+) h=(\d+) fps=([\d.]+) src=(\S+) path=(\S+)""")
+            val rx = Regex("""^\s*(\d+\.\d{3})\d*.*fig ain=(\d+) aout=(\d+) vin=(\d+) vout=(\d+) w=(\d+) h=(\d+) fps=([\d.]+) src=(\S+) path=(\S+)""")
+            fun time(r: List<String>) = r[0].replace(".", "").toLong()
             val rows = shell("logcat -d -v epoch -s HearthCall:D").lines().mapNotNull { rx.find(it)?.groupValues }
-                .filter { it[1].toLong() * 1000 >= start }.map { it.drop(1) }
+                .map { it.drop(1) }.filter { time(it) in start until end }
             val out = JSONObject().put("samples", rows.size)
+            // Samples are normally two seconds apart. A new transport
+            // starts at zero and the outage can leave a long gap.
+            fun continuous(a: List<String>, b: List<String>, i: Int) =
+                time(b) - time(a) in 1L..4_000L && b[i].toLong() >= a[i].toLong()
+            fun audio(after: Long, before: Long): Long {
+                if (after <= 0L) return 0L
+                val samples = rows.filter { time(it) in after until before }
+                return samples.windowed(3).firstOrNull { window ->
+                    window.zipWithNext().all { (a, b) -> continuous(a, b, 1) && b[1].toLong() > a[1].toLong() }
+                }?.let { time(it.last()) } ?: 0L
+            }
+            if (actions.any { it.getString("who") == me && it.getString("do") == "netOn" }) {
+                if (kotlin.math.abs((netOnAt - netOffAt) - (at("netOn") - at("netOff"))) > 1_000) {
+                    fail("netOff", "the interruption differed from the plan by more than a second")
+                }
+                val before = audio(start, netOffAt)
+                val after = audio(maxOf(netOnAt, validatedAt, resumedAt), at("background"))
+                val foreground = audio(foregroundLiveAt, at("hangup"))
+                recovery.put("beforeAudioAt", before).put("offAt", netOffAt).put("lostAt", lostAt)
+                    .put("reconnectingAt", reconnectingAt).put("onAt", netOnAt)
+                    .put("validatedAt", validatedAt).put("resumedAt", resumedAt).put("audioAt", after)
+                    .put("foregroundAt", foregroundAt).put("foregroundLiveAt", foregroundLiveAt)
+                    .put("foregroundAudioAt", foreground)
+                if (lostAt == 0L || reconnectingAt == 0L) fail("netOff", "no verified outage and reconnecting screen")
+                if (validatedAt == 0L || resumedAt == 0L || before == 0L || after == 0L) {
+                    fail("recovery", "no validated network, live clock and advancing incoming audio before background")
+                }
+                if (foregroundAt == 0L || foreground == 0L) fail("foreground", "no live clock and advancing audio on return")
+            }
             if (rows.size < 2) return out
-            // A line every two seconds: the rate over the whole call, and
-            // the slowest ten-second stretch (a stall shows there).
+            // Compute rates only within continuous sets of samples.
             fun kbps(i: Int): Long {
-                val v = rows.map { it[i].toLong() }
-                return (v.last() - v.first()) * 8 / maxOf(1, (rows.size - 1) * 2) / 1000
+                val pairs = rows.zipWithNext().filter { (a, b) -> continuous(a, b, i) }
+                val bytes = pairs.sumOf { (a, b) -> b[i].toLong() - a[i].toLong() }
+                val ms = pairs.sumOf { (a, b) -> time(b) - time(a) }
+                return bytes * 8 / maxOf(1L, ms)
             }
-            fun minStretch(i: Int): Long {
-                val v = rows.map { it[i].toLong() }
-                return (5 until v.size).minOfOrNull { (v[it] - v[it - 5]) * 8 / 10 / 1000 } ?: -1
-            }
+            fun minStretch(i: Int) = rows.windowed(6)
+                .filter { window -> window.zipWithNext().all { (a, b) -> continuous(a, b, i) } }
+                .minOfOrNull { w -> (w.last()[i].toLong() - w.first()[i].toLong()) * 8 / (time(w.last()) - time(w.first())) }
             out.put("audioInKbps", kbps(1)).put("audioOutKbps", kbps(2)).put("videoInKbps", kbps(3)).put("videoOutKbps", kbps(4))
                 .put("audioInMinKbps10s", minStretch(1)).put("audioOutMinKbps10s", minStretch(2))
                 .put("videoSizes", JSONArray(rows.map { "${it[5]}x${it[6]}" }.distinct().take(8)))
@@ -644,7 +800,7 @@ class LiveTalkMatrix {
             return
         }
         while (now() < start - 200) pause(minOf(1000L, start - now()))
-        val run = Run(id, start, end)
+        val run = Run(id, start, end, s)
         run.event("start")
         for (step in mine) {
             val at = start + step.getLong("at") * 1000
@@ -652,7 +808,8 @@ class LiveTalkMatrix {
             val name = step.getString("do")
             // A step whose time is long gone (an earlier one held up) is
             // not done: the plan's clock is what the other clients follow.
-            if (now() > at + 30_000) {
+            val due = run.due(name, at)
+            if (due <= 0L || now() > due + 30_000 || now() >= end) {
                 run.fail(name, "late")
                 continue
             }
@@ -686,9 +843,13 @@ class LiveTalkMatrix {
         // call's Connection, and the app's notifications (an ongoing call's
         // left behind shows in the status bar).
         pause(2000)
+        val ongoing = notifications()
+        if (mine.any { it.getString("do") in setOf("call", "answer") } &&
+            (Calls.connection.value != null || ongoing.any { it.id == Calls.ONGOING_ID || it.notification.channelId == Calls.CHANNEL_RING })
+        ) run.fail("end", "the call still holds a connection or notification")
         val held = JSONObject()
             .put("connection", Calls.connection.value?.state ?: JSONObject.NULL)
-            .put("notifications", JSONArray(ctx.getSystemService(android.app.NotificationManager::class.java).activeNotifications.map { "${it.id}:${it.notification.channelId}" }))
+            .put("notifications", JSONArray(ongoing.map { "${it.id}:${it.notification.channelId}" }))
         emit(run.summary().put("after", held))
         runCatching { toList() }
     }

@@ -8,7 +8,7 @@ import Testing
 @testable import TalkKit
 
 @MainActor
-@Suite(.enabled(if: standin != nil, "HN_STANDIN_ORIGIN names the stand-in Hearth"))
+@Suite(.serialized, .enabled(if: standin != nil, "HN_STANDIN_ORIGIN names the stand-in Hearth"))
 struct TalkStandinTests {
     @Test func demoTalksWithBen() async throws {
         let events = CoreEvents()
@@ -24,20 +24,26 @@ struct TalkStandinTests {
         await app.session.signIn.submitCredentials()
         try #require(app.talk != nil)
         await app.openTalk()
-        // In the foreground: the live stream (Ben's answers arrive on it).
-        app.talk?.start()
-        defer { app.talk?.stop() }
         #expect(app.keyState == .ready)
         await app.list?.refresh()
         let list = try #require(app.list)
         let ben = try #require((list.pinned + list.rows).first { $0.chat.name == "Ben Okafor" }?.chat)
-        // Known problem (GitHub's linux job, run 49624991044, passed in the
-        // runs before and after on the same code): unread 0 once. Suspected:
-        // another suite on the shared stand-in read Ben's chat first.
-        // docs/todo.md, "Test stability (later)".
+        // Both tests use Ben's chat. Check this read before either reply.
         #expect(ben.unread == 1)
         let chat = try #require(app.open(chat: ben.id))
         await chat.opened()
+        let talk = try #require(app.talk)
+        #expect(try talk.room(id: ben.id)?.unread == 1)
+        let last = try #require(chat.items.last)
+        let seq = try #require(last.visibleSequence(height: 60, exposed: 60, viewport: 480))
+        chat.showing(seq)
+        await chat.receipt.task?.value
+        try await talk.syncRooms()
+        #expect(try talk.room(id: ben.id)?.unread == 0)
+        // Only now start the stream and send. Neither an event nor a
+        // reply can have supplied the explicit receipt checked above.
+        talk.start()
+        defer { talk.stop() }
         chat.draft = "Hello Ben"
         chat.send()
         // Ben's answer comes through Hearth's event stream: up to 15 s.

@@ -61,6 +61,8 @@ public protocol TalkService: AnyObject, Sendable {
     func forward(roomId: Int64, key: String, to: [Int64]) async throws
     /// Marks the chat read up to its newest message (Hearth is told).
     func markRead(roomId: Int64) async throws
+    /// Acknowledges through the bubble the foreground chat actually showed.
+    func readVisible(roomId: Int64, seq: Int64) async throws
     /// One is typing (Hearth is told; the core throttles).
     func typing(roomId: Int64)
     func setPinned(roomId: Int64, on: Bool) async throws
@@ -200,6 +202,8 @@ public protocol TalkService: AnyObject, Sendable {
 
 /// Something Talk reported, in order, on the main actor.
 public enum TalkEvent: Sendable, Equatable {
+    /// A new stream opened. The mounted chat can fetch its missed page.
+    case streamResumed
     /// The list changed (a new message, a read mark, a pin).
     case roomsChanged
     /// A chat's messages changed (new, status, reactions, deleted).

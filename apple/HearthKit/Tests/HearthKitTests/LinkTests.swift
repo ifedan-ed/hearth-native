@@ -9,6 +9,40 @@ struct LinkTests {
 
     func route(_ s: String) -> LinkRoute? { router.route(URL(string: s)!) }
 
+    @Test func selectedDocumentsKeepTheirOwnSignedInPage() throws {
+        let here = "https://hearth.test"
+        let query = "?path=%2FPublic%20files&file=R%26D%20%2B%2050%25.PDF&expectedFileId=45&expectedEtag=a%2Bb%23v#page=2"
+        let library = "/spaces/studio-2/libraries/8" + query
+        for next in ["/files/spaces", "/files/id/45", "/files/id/45?view=1#notes"] {
+            #expect(route(here + next) == .webScreen(next))
+            #expect(route("hearth://" + next) == .webScreen(next))
+        }
+        for next in ["/spaces", library] {
+            let url = try #require(URL(string: here + next))
+            #expect(router.route(url, fromApp: true) == .webScreen(next))
+            #expect(router.route(url) == nil)
+        }
+        for origin in ["https://elsewhere.test", "https://hearth.test:8443", "hearth://elsewhere.test"] {
+            let url = try #require(URL(string: origin + library))
+            #expect(router.route(url, fromApp: true) == nil)
+        }
+        #expect(route(here + "/files/all/spaces") == .folder("/spaces"))
+        #expect(route(here + "/files/all/id/45") == .folder("/id/45"))
+        #expect(route(here + "/reader/45") == .book(45))
+    }
+
+    @Test func onlyDocumentRoutesAreAccepted() throws {
+        for path in [
+            "/spaces/a/libraries/0", "/spaces/a/libraries/99/doc", "/spaces/%2e%2e/libraries/8",
+            "/spaces/a%2Fb/libraries/8", "/spaces/a/libraries/+1", "/spaces/a/libraries/9223372036854775808",
+            "/files/id/no", "/files/id/-2", "/files/id/3/extra", "/files/spaces/other",
+            "/p/s/public/-/files/1/book.pdf?view=1", "/pdf/45", "/office/45", "/sign/abc",
+        ] {
+            let url = try #require(URL(string: "https://hearth.test" + path))
+            #expect(router.route(url, fromApp: true) == nil, "\(path)")
+        }
+    }
+
     @Test func filesAddresses() {
         #expect(route("https://hearth.test/files") == .folder("/"))
         #expect(route("https://hearth.test/files/all") == .folder("/"))

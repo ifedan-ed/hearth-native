@@ -125,6 +125,7 @@ class LiveStandardRoomTest {
 
     /** Talk's observer, unused: the test reads the store after each sync. */
     private object Quiet : TalkObserver {
+        override fun streamResumed() {}
         override fun roomsChanged() {}
         override fun roomChanged(roomId: Long) {}
         override fun typing(roomId: Long, names: List<String>) {}

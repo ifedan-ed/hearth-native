@@ -38,6 +38,7 @@ impl Secrets for Mem {
 #[derive(Default)]
 struct Told(Mutex<Vec<String>>);
 impl Observer for Told {
+    fn stream_resumed(&self) {}
     fn rooms_changed(&self) {
         self.0.lock().unwrap().push("rooms".into());
     }
@@ -178,15 +179,224 @@ impl Fixture {
 fn a_late_receipt_does_not_clear_a_new_arrival() {
     let mut f = Fixture::new();
     f.room(1, "direct", "");
-    f.store.talk_room_arrived(1, 1, 100, true).unwrap();
-    f.store.set_talk_read(1, 1, 0).unwrap();
-    f.store.talk_room_arrived(1, 2, 200, true).unwrap();
-    f.store.confirm_talk_read(1, 1).unwrap();
+    f.store.talk_room_arrived(1, 1, 100, true, None).unwrap();
+    f.store.confirm_talk_read(1, 1, ME, None).unwrap();
+    f.store.talk_room_arrived(1, 2, 200, true, None).unwrap();
+    f.store.confirm_talk_read(1, 1, ME, None).unwrap();
     let room = f.store.talk_room(1).unwrap().unwrap();
     assert_eq!((room.read_seq, room.unread), (1, 1));
-    f.store.confirm_talk_read(1, 2).unwrap();
+    f.store.confirm_talk_read(1, 2, ME, None).unwrap();
     let room = f.store.talk_room(1).unwrap().unwrap();
     assert_eq!((room.read_seq, room.unread), (2, 0));
+}
+
+/// A real serialized event. Replaying a row sends exactly the same bytes.
+fn message_event(row: &TalkMessageRow, n: Option<i64>) -> crate::events::TalkEvent {
+    let mut event = json!({"t":"message", "room":row.room, "message":{
+        "room":row.room, "seq":row.seq, "sender":row.sender, "kind":row.kind, "ref":row.reference,
+        "gen":row.generation, "at":"2026-12-10T10:00:00Z", "body":b64(&row.body)
+    }});
+    if let Some(n) = n {
+        event["n"] = json!(n);
+    }
+    serde_json::from_value(event).unwrap()
+}
+
+#[test]
+fn message_totals_survive_reordering_duplicates_and_thread_activity() {
+    let mut f = Fixture::new();
+    f.room(1, "direct", "");
+    let mut list = f.store.talk_room(1).unwrap().unwrap();
+    list.last_seq = 8;
+    list.read_seq = 6;
+    list.msgs = Some(5);
+    list.unread = 1;
+    f.store.put_talk_rooms(&[list], ME).unwrap();
+    let early = f.message(1, 9, BEN, kind::MESSAGE, 0, json!({"v":1, "text":"First"}));
+    let late = f.message(1, 12, BEN, kind::MESSAGE, 0, json!({"v":1, "text":"Second"}));
+    let reply = f.message(1, 13, BEN, kind::MESSAGE, 9, json!({"v":1, "text":"Thread"}));
+    let reaction = f.message(1, 14, BEN, kind::REACTION, 9, json!({"v":1, "emoji":"👍", "on":true}));
+    let counts = || {
+        let r = f.store.talk_room(1).unwrap().unwrap();
+        (r.msgs, r.unread, r.read_seq)
+    };
+    for (row, n) in [(&late, 7), (&late, 7), (&early, 6), (&reply, 7), (&reaction, 7), (&early, 6)] {
+        f.talk.take_event(message_event(row, Some(n))).unwrap();
+        assert_eq!(counts(), (Some(7), 3, 6));
+    }
+    for (seq, n) in [(9, 6), (9, 6), (6, 4)] {
+        let read = json!({"t":"read", "room":1, "user":ME, "seq":seq, "n":n});
+        f.talk.take_event(serde_json::from_value(read).unwrap()).unwrap();
+        assert_eq!(counts(), (Some(7), 1, 9));
+    }
+    // A duplicate HTTP answer must leave the later message unread.
+    assert!(!f.store.confirm_talk_read(1, 9, ME, None).unwrap());
+    assert_eq!(counts(), (Some(7), 1, 9));
+}
+
+#[test]
+fn old_messages_without_totals_still_count_once_and_ignore_replies_and_reactions() {
+    let mut f = Fixture::new();
+    f.room(1, "direct", "");
+    let first = f.message(1, 1, BEN, kind::MESSAGE, 0, json!({"v":1, "text":"First"}));
+    let reply = f.message(1, 2, BEN, kind::MESSAGE, 1, json!({"v":1, "text":"Thread"}));
+    let reaction = f.message(1, 3, BEN, kind::REACTION, 1, json!({"v":1, "emoji":"👍", "on":true}));
+    let later = f.message(1, 4, BEN, kind::MESSAGE, 0, json!({"v":1, "text":"Later"}));
+    for row in [&first, &first, &reply, &reaction] {
+        f.talk.take_event(message_event(row, None)).unwrap();
+        assert_eq!(f.store.talk_room(1).unwrap().unwrap().unread, 1);
+    }
+    f.talk.take_event(message_event(&later, None)).unwrap();
+    assert_eq!(f.store.talk_room(1).unwrap().unwrap().unread, 2);
+    assert!(!f.store.confirm_talk_read(1, 1, ME, None).unwrap());
+    assert_eq!(f.store.talk_room(1).unwrap().unwrap().unread, 1);
+}
+
+#[test]
+fn a_read_before_the_message_and_a_late_own_send_keep_the_later_receipt_exact() {
+    let mut f = Fixture::new();
+    f.room(1, "direct", "");
+    let counts = || {
+        let r = f.store.talk_room(1).unwrap().unwrap();
+        (r.msgs, r.unread, r.read_seq)
+    };
+    assert!(!f.store.confirm_talk_read(1, 5, ME, Some(3)).unwrap());
+    for (seq, sender, n) in [(6, BEN, 4), (5, BEN, 3), (6, BEN, 4)] {
+        f.store.talk_room_arrived(1, seq, 100, sender != ME, Some(n)).unwrap();
+        assert_eq!(counts(), (Some(4), 1, 5));
+    }
+    f.store.talk_room_arrived(1, 8, 200, true, Some(6)).unwrap();
+    f.store.talk_room_arrived(1, 7, 150, false, Some(5)).unwrap();
+    assert_eq!(counts(), (Some(6), 1, 7));
+    f.store.talk_room_arrived(1, 9, 300, false, None).unwrap();
+    f.store.talk_room_arrived(1, 9, 300, false, Some(7)).unwrap();
+    assert_eq!(counts(), (Some(7), 0, 9));
+}
+
+#[test]
+fn exact_totals_merge_crossing_list_and_receipt_even_with_no_cached_messages() {
+    let mut f = Fixture::new();
+    f.room(1, "direct", "");
+    let room = f.store.talk_room(1).unwrap().unwrap();
+    let merge = |last_seq, read_seq, n, unread| {
+        let r = TalkRoomRow { last_seq, read_seq, msgs: Some(n), unread, ..room.clone() };
+        f.store.put_talk_rooms(&[r], ME).unwrap();
+        let r = f.store.talk_room(1).unwrap().unwrap();
+        (r.last_seq, r.read_seq, r.msgs, r.unread)
+    };
+    assert_eq!(merge(8, 3, 6, 3), (8, 3, Some(6), 3));
+    assert_eq!(merge(9, 2, 7, 5), (9, 3, Some(7), 4));
+    assert_eq!(merge(8, 6, 6, 1), (9, 6, Some(7), 2));
+}
+
+#[test]
+fn a_visible_bubble_counts_once_through_edits_reactions_and_late_receipts() {
+    let mut f = Fixture::new();
+    f.room(1, "direct", "");
+    let rows = [
+        f.message(1, 10, BEN, kind::MESSAGE, 0, json!({"v":1, "text":"First"})),
+        f.message(1, 11, BEN, kind::EDIT, 10, json!({"v":1, "text":"Edited"})),
+        f.message(1, 12, BEN, kind::REACTION, 10, json!({"v":1, "emoji":"👍", "on":true})),
+    ];
+    f.store.put_talk_messages(&rows).unwrap();
+    let mut room = f.store.talk_room(1).unwrap().unwrap();
+    // An older unread message is outside the cached page.
+    room.read_seq = 8;
+    room.unread = 2;
+    room.last_seq = 12;
+    f.store.put_talk_room(&room).unwrap();
+    let page = f.talk.messages(1, None, 50).unwrap();
+    assert_eq!(page.len(), 1);
+    assert!(page[0].edited && page[0].reactions.len() == 1);
+    let visible = page[0].seq;
+    assert_eq!(visible, 10);
+
+    // A genuinely newer message arrives while the HTTP response is in flight.
+    f.store.put_talk_messages(&[f.message(1, 13, BEN, kind::MESSAGE, 0, json!({"v":1, "text":"Later"}))]).unwrap();
+    f.store.talk_room_arrived(1, 13, 2_000, true, None).unwrap();
+    let receipt = json!({"t":"read", "user":ME, "room":1, "seq":visible});
+    f.talk.take_event(serde_json::from_value(receipt).unwrap()).unwrap();
+    let counts = || {
+        let room = f.store.talk_room(1).unwrap().unwrap();
+        (room.read_seq, room.unread)
+    };
+    assert_eq!(counts(), (10, 1));
+    f.store.confirm_talk_read(1, visible, ME, None).unwrap();
+    assert_eq!(counts(), (10, 1));
+    f.store.confirm_talk_read(1, 13, ME, None).unwrap();
+    f.store.confirm_talk_read(1, visible, ME, None).unwrap();
+    assert_eq!(counts(), (13, 0));
+}
+
+#[test]
+fn a_stale_count_at_the_end_can_be_repaired_only_after_confirmation() {
+    let mut f = Fixture::new();
+    f.room(1, "direct", "");
+    let mut room = f.store.talk_room(1).unwrap().unwrap();
+    room.read_seq = 7;
+    room.last_seq = 7;
+    room.unread = 1;
+    f.store.put_talk_room(&room).unwrap();
+    // The fixture is offline. Neither attempt should be skipped or
+    // leave a false confirmation that blocks future attempts.
+    assert!(f.rt.block_on(f.talk.mark_read(1)).is_err());
+    assert!(f.rt.block_on(f.talk.read_visible(1, 7)).is_err());
+    assert_eq!(f.store.talk_room(1).unwrap().unwrap().unread, 1);
+    f.store.confirm_talk_read(1, 7, ME, None).unwrap();
+    assert_eq!(f.store.talk_room(1).unwrap().unwrap().unread, 0);
+    f.rt.block_on(f.talk.mark_read(1)).unwrap();
+}
+
+#[test]
+fn a_partial_read_requests_one_refresh_for_gaps_on_both_sides() {
+    let mut f = Fixture::new();
+    f.room(1, "direct", "");
+    let mut room = f.store.talk_room(1).unwrap().unwrap();
+    room.unread = 2;
+    room.last_seq = 3;
+    f.store.put_talk_room(&room).unwrap();
+    // Both #1 and #3 are absent. One is text, the other could be a
+    // reaction or a thread reply. Keep the possible unread until sync.
+    f.store.put_talk_messages(&[f.message(1, 2, BEN, kind::MESSAGE, 0, json!({"v":1, "text":"Visible"}))]).unwrap();
+    assert!(f.store.confirm_talk_read(1, 2, ME, None).unwrap());
+    assert_eq!(f.store.talk_room(1).unwrap().unwrap().unread, 1);
+    assert!(!f.store.confirm_talk_read(1, 2, ME, None).unwrap());
+    assert!(!f.store.confirm_talk_read(1, 3, ME, None).unwrap());
+}
+
+#[test]
+fn a_stale_room_list_loses_neither_new_messages_nor_confirmed_reads() {
+    let mut f = Fixture::new();
+    f.room(1, "direct", "");
+    let rows = [
+        f.message(1, 1, BEN, kind::MESSAGE, 0, json!({"v":1, "text":"First"})),
+        f.message(1, 2, BEN, kind::MESSAGE, 0, json!({"v":1, "text":"Second"})),
+        f.message(1, 3, BEN, kind::MESSAGE, 0, json!({"v":1, "text":"Third"})),
+    ];
+    f.store.put_talk_messages(&rows).unwrap();
+    f.store.talk_room_arrived(1, 1, 100, true, None).unwrap();
+    let old = f.store.talk_room(1).unwrap().unwrap();
+    f.store.confirm_talk_read(1, 1, ME, None).unwrap();
+    f.store.set_talk_peer_read(1, 1).unwrap();
+    let counts = || {
+        let room = f.store.talk_room(1).unwrap().unwrap();
+        (room.last_seq, room.read_seq, room.peer_read, room.unread)
+    };
+    f.store.put_talk_rooms(std::slice::from_ref(&old), ME).unwrap();
+    assert_eq!(counts(), (1, 1, 1, 0));
+    // The list knows a later bubble but predates the receipt.
+    let mut list = old.clone();
+    list.last_seq = 2;
+    list.unread = 2;
+    f.store.put_talk_rooms(std::slice::from_ref(&list), ME).unwrap();
+    assert_eq!(counts(), (2, 1, 1, 1));
+    // The list knows a later read, but the live stream already has #3.
+    f.store.talk_room_arrived(1, 3, 300, true, None).unwrap();
+    list.read_seq = 2;
+    list.unread = 0;
+    f.store.put_talk_rooms(&[list], ME).unwrap();
+    f.store.put_talk_rooms(&[old], ME).unwrap();
+    assert_eq!(counts(), (3, 2, 1, 1));
 }
 
 #[test]
@@ -384,6 +594,44 @@ fn a_group_shows_read_only_when_every_other_member_read() {
     assert_eq!(f.talk.messages(2, None, 10).unwrap()[0].status, Status::Sent);
     f.store.put_talk_members(2, &members(1)).unwrap();
     assert_eq!(f.talk.messages(2, None, 10).unwrap()[0].status, Status::Read);
+}
+
+#[test]
+fn group_receipts_overtake_a_snapshot_but_do_not_follow_a_member_who_leaves() {
+    let mut f = Fixture::new();
+    f.room(2, "group", "Trip");
+    let member = |user: i64, seq: i64, pending: bool| -> hearth_core_api::types::TalkMember {
+        serde_json::from_value(json!({"user":user, "username":"user", "displayName":"Member", "role":"member",
+                                          "guest":false, "readSeq":seq, "pending":pending}))
+        .unwrap()
+    };
+    let read = |user: i64, seq: i64| {
+        let event = json!({"t":"read", "user":user, "room":2, "seq":seq});
+        f.talk.take_event(serde_json::from_value(event).unwrap()).unwrap();
+    };
+    let points = || {
+        let mut rows = f.store.talk_members(2).unwrap();
+        rows.sort_by_key(|m| m.user);
+        rows.into_iter().map(|m| (m.user, m.read_seq, m.pending)).collect::<Vec<_>>()
+    };
+    let current = [member(BEN, 1, false), member(5, 1, false)];
+    let opening = f.talk.begin_members(2);
+    f.talk.take_members(2, opening, &current).unwrap();
+    let delayed = f.talk.begin_members(2);
+    read(BEN, 4);
+    read(BEN, 3);
+    read(5, 4);
+    f.talk.take_members(2, delayed, &[member(BEN, 1, false), member(5, 0, true), member(6, 0, false)]).unwrap();
+    read(5, 5);
+    assert_eq!(points(), [(BEN, 4, false), (5, 0, true), (6, 0, false)]);
+    let older = f.talk.begin_members(2);
+    let removal = f.talk.begin_members(2);
+    f.talk.take_members(2, removal, &[member(5, 0, false), member(6, 1, false)]).unwrap();
+    f.talk.take_members(2, older, &current).unwrap();
+    assert_eq!(points(), [(5, 0, false), (6, 1, false)]);
+    let rejoin = f.talk.begin_members(2);
+    f.talk.take_members(2, rejoin, &[member(BEN, 0, false), member(6, 2, false)]).unwrap();
+    assert_eq!(points(), [(BEN, 0, false), (6, 2, false)]);
 }
 
 #[test]

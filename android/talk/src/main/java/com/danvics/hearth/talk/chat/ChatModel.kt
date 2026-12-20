@@ -16,9 +16,12 @@ import com.danvics.hearth.talk.model.MdBlock
 import com.danvics.hearth.talk.model.markdownBlocks
 import com.danvics.hearth.talk.model.words
 import com.danvics.hearth.talk.model.Times
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -141,14 +144,46 @@ class ChatModel(
 
     /** How many of the newest messages are shown; grows a page at a time. */
     private var window = PAGE
+    // Keep a restart that happens while the last HTTP attempt is still in flight.
+    private val streams = MutableStateFlow(0L)
 
-    fun readVisible(seq: Long) = talk.readVisible(roomId, seq)
+    /** Only the mounted chat listens. A list refresh includes the last
+     *  bubble alone, so also fetch the page missed during the gap. */
+    suspend fun watchStream() {
+        streams.collect { opened ->
+            if (opened > 0) runCatching { talk.syncRoom(roomId) }
+        }
+    }
+
+    /** The screen cancels this on pause, cover or a change of visible
+     *  bubble. After two short retries, wait for a new event stream. */
+    suspend fun readVisible(seq: Long) {
+        var retries = 0
+        while (true) {
+            val stream = streams.value
+            try {
+                talk.readVisible(roomId, seq)
+                return
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                if (retries < 2) {
+                    delay(if (retries == 0) 1_000L else 2_000L)
+                    retries++
+                } else {
+                    streams.first { it != stream }
+                    retries = 0
+                }
+            }
+        }
+    }
 
     init {
         reload()
         viewModelScope.launch {
             talk.events.collect { e ->
                 when (e) {
+                    TalkEvent.StreamResumed -> streams.update { it + 1 }
                     is TalkEvent.RoomChanged -> if (e.roomId == roomId) reload()
                     is TalkEvent.Typing -> if (e.roomId == roomId) state.update { it.copy(presence = presence(it.room, e.names)) }
                     else -> Unit

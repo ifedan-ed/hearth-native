@@ -165,12 +165,9 @@ impl Talk {
     /// The room's count moved by `by` at once (the next list replaces the
     /// guess), so the chat's menu offers its scheduled messages.
     fn schedule_changed(&self, room: i64, by: i64) {
-        if let Ok(Some(mut r)) = self.store.talk_room(room) {
-            r.scheduled = (r.scheduled + by).max(0);
-            if self.store.put_talk_room(&r).is_ok() {
-                self.observer.room_changed(room);
-                self.observer.rooms_changed();
-            }
+        if let Ok(true) = self.store.change_talk_scheduled(room, by) {
+            self.observer.room_changed(room);
+            self.observer.rooms_changed();
         }
     }
 

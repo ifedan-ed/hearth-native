@@ -2106,6 +2106,18 @@ final class HearthUITests: XCTestCase {
                 shot("places", "sharedWithMe-added")
             }
         }
+        // Spaces opens over the selected place. The stand-in's page
+        // prints its path so a sign-in redirect or a blank view fails.
+        if split {
+            sidebar("place.spaces")
+        } else {
+            tap("place.menu")
+            choose("place.spaces", "Spaces")
+        }
+        wait("web.done")
+        XCTAssertTrue(app.webViews.staticTexts["/spaces"].firstMatch.waitForExistence(timeout: 15))
+        shot("places", "spaces")
+        tap("web.done")
         goTo("myFiles")
         files()
         tap("file.Documents")

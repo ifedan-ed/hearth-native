@@ -48,6 +48,8 @@ pub(crate) struct Live {
     /// not taken over the event's ([Talk::call_stamp], take_list).
     pub(crate) calls_told: u64,
     pub(crate) call_told: HashMap<i64, u64>,
+    /// Member requests currently collecting newer read events.
+    pub(crate) member_fetches: HashMap<i64, crate::sync::MemberFetch>,
 }
 
 /// A `talk` event's data (Hearth's internal/talk event).
@@ -62,6 +64,10 @@ pub(crate) struct TalkEvent {
     pub(crate) user: i64,
     #[serde(default)]
     pub(crate) seq: i64,
+    /// Written messages in the main chat through this message or read
+    /// point. Older servers leave it out on messages.
+    #[serde(default)]
+    pub(crate) n: Option<i64>,
     #[serde(default)]
     pub(crate) signer: Option<types::TalkSigner>,
     #[serde(default)]
@@ -132,6 +138,7 @@ impl Talk {
                         match ev.kind.as_str() {
                             "hello" => {
                                 let _ = self.sync_rooms().await;
+                                self.observer.stream_resumed();
                                 self.flush().await;
                             }
                             "talk" => {
@@ -176,7 +183,7 @@ impl Talk {
                 let known = self.store.talk_room(row.room)?.is_some();
                 self.store.put_talk_messages(std::slice::from_ref(&row))?;
                 if row.kind == hearth_crypt::talk::kind::MESSAGE as i64 && row.reference == 0 {
-                    self.store.talk_room_arrived(row.room, row.seq, row.at, row.sender != self.me)?;
+                    self.store.talk_room_arrived(row.room, row.seq, row.at, row.sender != self.me, ev.n)?;
                 }
                 if row.kind == hearth_crypt::talk::kind::NOTICE as i64 {
                     // A call's key is taken out as the notice opens.
@@ -198,22 +205,23 @@ impl Talk {
                 }
                 self.stop_typing(row.room, row.sender);
                 if !known {
-                    self.spawn_sync();
+                    self.spawn_sync(None);
                 }
                 self.observer.room_changed(row.room);
                 self.observer.rooms_changed();
             }
             "read" => {
-                let r = self.store.talk_room(ev.room)?.unwrap_or_default();
                 if ev.user == self.me {
-                    let unread = if ev.seq >= r.last_seq { 0 } else { r.unread };
-                    self.store.set_talk_read(ev.room, ev.seq, unread)?;
+                    if self.store.confirm_talk_read(ev.room, ev.seq, self.me, ev.n)? {
+                        self.spawn_sync(None);
+                    }
                     self.observer.rooms_changed();
                 } else {
+                    let r = self.store.talk_room(ev.room)?.unwrap_or_default();
                     if r.peer == ev.user {
                         self.store.set_talk_peer_read(ev.room, ev.seq)?;
                     }
-                    self.store.set_talk_member_read(ev.room, ev.user, ev.seq)?;
+                    self.member_read(ev.room, ev.user, ev.seq)?;
                     self.observer.room_changed(ev.room);
                 }
             }
@@ -290,7 +298,8 @@ impl Talk {
             }
             // A message to send later kept, changed, sent or gone stale:
             // the counts again (and a stale one sealed again).
-            "room" | "keys" | "scheduled" => self.spawn_sync(),
+            "room" | "keys" => self.spawn_sync(Some(ev.room)),
+            "scheduled" => self.spawn_sync(None),
             // The chat's pins changed (pinned, unpinned, a pinned message
             // deleted): the list again.
             "pins" => {
@@ -321,11 +330,21 @@ impl Talk {
         c.started_by == self.me || live.starting.contains(&c.room) || live.joined.contains_key(&c.id)
     }
 
-    /// Reads the list again in the background.
-    fn spawn_sync(self: &Arc<Self>) {
+    /// Reads the list again in the background. A membership change also
+    /// invalidates an in-flight member list and refreshes the affected group's
+    /// ticks if its members have already been loaded.
+    fn spawn_sync(self: &Arc<Self>, changed: Option<i64>) {
+        let fetching = changed.is_some_and(|id| self.lock_live().member_fetches.remove(&id).is_some());
         let me = self.clone();
         self.rt.spawn(async move {
             let _ = me.sync_rooms().await;
+            if let Some(id) = changed
+                && let Ok(Some(row)) = me.store.talk_room(id)
+                && (fetching || row.kind == "group" && me.store.talk_members(id).is_ok_and(|m| !m.is_empty()))
+                && me.sync_members(id).await.is_ok()
+            {
+                me.observer.room_changed(id);
+            }
         });
     }
 

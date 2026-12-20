@@ -51,6 +51,8 @@ public final class AppModel {
     public private(set) var route: LinkRoute?
     /// A web screen shown signed in (a web ticket made it).
     public private(set) var webScreen: WebScreen?
+    /// Closing a page or changing accounts also retires a pending open.
+    @ObservationIgnored private var webRequest: UUID?
     /// The PDF open on the PDF screen.
     public private(set) var pdf: PdfModel?
     /// A short message about something that could not be done (a web
@@ -135,9 +137,9 @@ public final class AppModel {
     /// A link given to the app (a universal link or the app's scheme).
     /// Answers whether it is one the app opens.
     @discardableResult
-    public func open(_ url: URL) -> Bool {
+    public func open(_ url: URL, fromApp: Bool = false) -> Bool {
         if url.isFileURL { return take(file: url) }
-        guard let r = links.route(url) else { return false }
+        guard let r = links.route(url, fromApp: fromApp) else { return false }
         follow(r)
         return true
     }
@@ -184,15 +186,22 @@ public final class AppModel {
 
     /// Opens a screen of Hearth's that is not native yet, signed in.
     public func openWeb(_ path: String, title: String? = nil) async {
+        guard account != nil else { return }
+        let request = UUID()
+        webRequest = request
         do {
-            webScreen = try WebScreen(try await core.webTicket(next: path), title: title)
+            let ticket = try await core.webTicket(next: path)
+            guard webRequest == request else { return }
+            webScreen = try WebScreen(ticket, title: title)
         } catch {
+            guard webRequest == request else { return }
             notice = CoreErrors.message(error)
         }
     }
 
     /// The web screen was closed.
     public func webScreenClosed() {
+        webRequest = nil
         webScreen = nil
     }
 
@@ -323,6 +332,7 @@ public final class AppModel {
 
     /// Another account signed in (or the first): its places.
     private func signedIn(_ account: Account) {
+        webScreenClosed()
         files = makeFiles()
         notes?.stop()
         notes = makeNotes(account)
@@ -344,6 +354,7 @@ public final class AppModel {
     /// Contacts and Calendar setup's values, Office's last folder); the system's file roots go
     /// with the session (sessionChanged).
     private func signedOut(wiped: Bool) {
+        webScreenClosed()
         if wiped {
             wipe()
             store.removeAll(prefix: ContactsSetupModel.storePrefix)

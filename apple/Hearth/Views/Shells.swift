@@ -225,6 +225,7 @@ struct SplitShell: View {
                             Label { Text(p.title) } icon: { Image(p.icon) }.tag(SidebarItem.place(p))
                                 .accessibilityIdentifier("place.\(p.rawValue)")
                         }
+                        SpacesButton()
                         ForEach(files.places, id: \.path) { entry in
                             Label { Text(entry.name) } icon: { Image("ic_app_files") }.tag(SidebarItem.folder(entry.path))
                                 .accessibilityIdentifier("place.\(entry.path)")
@@ -519,6 +520,21 @@ struct FilesStack: View {
 
 }
 
+/// The person may have read access to an approved library with no Files
+/// mount. Open Spaces over the current folder using the account's session.
+private struct SpacesButton: View {
+    @Environment(AppModel.self) private var app
+
+    var body: some View {
+        if let account = app.account, Navigation.hasSpaces(account) {
+            Button { app.follow(.webScreen("/spaces")) } label: {
+                Label { Text("Spaces") } icon: { Image("ic_people") }
+            }
+            .accessibilityIdentifier("place.spaces")
+        }
+    }
+}
+
 /// Phones' places, as a menu at the bar's start (the open place's icon;
 /// a tap lists My files, Recent, Favourites, Shared with you, Shared by
 /// you, Links and Offline, the open one checked), as Apple's own apps put
@@ -537,6 +553,7 @@ struct PlacesMenu: View {
                 }
                 .accessibilityIdentifier("place.chip.\(p.rawValue)")
             }
+            SpacesButton()
         } label: {
             Label { Text("Places") } icon: { Image(selection.icon) }
         }

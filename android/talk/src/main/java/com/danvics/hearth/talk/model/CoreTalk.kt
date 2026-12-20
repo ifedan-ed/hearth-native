@@ -41,9 +41,8 @@ import kotlinx.coroutines.launch
  * Talk object in the app's types, its observer as [events]. The core does
  * the crypto, the store and the network; this only translates. A read
  * the store cannot answer (a broken store) reads as nothing, logged: the
- * screens show what there is. The two marks the core sends to Hearth
- * (read, typing) go on this object's own scope, as the screens fire and
- * forget them.
+ * screens show what there is. Typing and the list's Mark read action
+ * use this object's scope. A chat owns its visible receipt and retries.
  */
 class CoreTalk private constructor(private val talk: TalkInterface, private val flow: MutableSharedFlow<TalkEvent>) : TalkService {
     override val events: Flow<TalkEvent> = flow.asSharedFlow()
@@ -68,6 +67,7 @@ class CoreTalk private constructor(private val talk: TalkInterface, private val 
 
     /** The core's observer as events (called from the core's threads). */
     private class Observer(private val flow: MutableSharedFlow<TalkEvent>) : TalkObserver {
+        override fun streamResumed() { flow.tryEmit(TalkEvent.StreamResumed) }
         override fun roomsChanged() { flow.tryEmit(TalkEvent.RoomsChanged) }
         override fun roomChanged(roomId: Long) { flow.tryEmit(TalkEvent.RoomChanged(roomId)) }
         override fun typing(roomId: Long, names: List<String>) { flow.tryEmit(TalkEvent.Typing(roomId, names)) }
@@ -125,9 +125,7 @@ class CoreTalk private constructor(private val talk: TalkInterface, private val 
     override fun markRead(roomId: Long) {
         scope.launch { runCatching { talk.markRead(roomId) }.onFailure { Log.w(TAG, "markRead", it) } }
     }
-    override fun readVisible(roomId: Long, seq: Long) {
-        scope.launch { runCatching { talk.readVisible(roomId, seq) }.onFailure { Log.w(TAG, "readVisible", it) } }
-    }
+    override suspend fun readVisible(roomId: Long, seq: Long) = talk.readVisible(roomId, seq)
     override fun typing(roomId: Long) {
         scope.launch { runCatching { talk.typing(roomId) } }
     }

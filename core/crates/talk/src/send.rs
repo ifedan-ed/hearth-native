@@ -184,7 +184,7 @@ impl Talk {
             hidden: false,
         }])?;
         if row.kind == kind::MESSAGE as i64 && row.reference == 0 {
-            self.store.talk_room_arrived(row.room, seq, at, false)?;
+            self.store.talk_room_arrived(row.room, seq, at, false, None)?;
         }
         self.observer.room_changed(row.room);
         self.observer.rooms_changed();
@@ -356,28 +356,27 @@ impl Talk {
     /// arrival between drawing and sending must not be acknowledged.
     pub async fn read_visible(&self, room: i64, seq: i64) -> Result<()> {
         let Some(r) = self.store.talk_room(room)? else { return Ok(()) };
-        if seq <= r.read_seq || seq <= 0 || seq < r.last_seq {
+        // A legacy room can have a current read position but a stale
+        // count. A receipt at the very end lets Hearth repair both.
+        let repair = seq == r.read_seq && seq == r.last_seq && r.unread > 0;
+        if seq <= 0 || (seq <= r.read_seq && !repair) {
             return Ok(());
         }
         let got = self.api.talk_read(room, &types::TalkReadInputBody { seq }).await?;
-        self.store.confirm_talk_read(room, got.seq)?;
+        let refresh = self.store.confirm_talk_read(room, got.seq, self.me, None)?;
         self.observer.rooms_changed();
+        if refresh {
+            let _ = self.sync_rooms().await;
+        }
         Ok(())
     }
 
-    /// Moves the read point to the newest message held (talk-read); the
-    /// room shows none unread at once.
+    /// Explicit whole-room action. As with visible reads, only persist
+    /// a confirmed cursor so a failed request can be retried.
     pub async fn mark_read(&self, room: i64) -> Result<()> {
         let Some(r) = self.store.talk_room(room)? else { return Ok(()) };
         let last = self.store.talk_max_seq(room)?.max(r.last_seq);
-        if last == 0 || (r.read_seq >= last && r.unread == 0) {
-            return Ok(());
-        }
-        self.store.set_talk_read(room, last, 0)?;
-        self.observer.rooms_changed();
-        let got = self.api.talk_read(room, &types::TalkReadInputBody { seq: last }).await?;
-        self.store.confirm_talk_read(room, got.seq)?;
-        Ok(())
+        self.read_visible(room, last).await
     }
 
     /// Tells the room the person is typing, at most every 3 seconds.

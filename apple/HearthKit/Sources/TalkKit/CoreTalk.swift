@@ -75,6 +75,7 @@ public final class CoreTalk: TalkService, @unchecked Sendable {
         try await talk.forward(roomId: roomId, key: key, to: to)
     }
     public func markRead(roomId: Int64) async throws { try await talk.markRead(roomId: roomId) }
+    public func readVisible(roomId: Int64, seq: Int64) async throws { try await talk.readVisible(roomId: roomId, seq: seq) }
     /// Keystrokes: Hearth is told in the background (the core throttles;
     /// a lost typing mark matters to no one).
     public func typing(roomId: Int64) {
@@ -400,6 +401,7 @@ public final class CoreTalk: TalkService, @unchecked Sendable {
         let events: TalkEvents
         init(_ events: TalkEvents) { self.events = events }
 
+        func streamResumed() { events.yield(.streamResumed) }
         func roomsChanged() { events.yield(.roomsChanged) }
         func roomChanged(roomId: Int64) { events.yield(.roomChanged(roomId)) }
         func typing(roomId: Int64, names: [String]) { events.yield(.typing(roomId: roomId, names: names)) }

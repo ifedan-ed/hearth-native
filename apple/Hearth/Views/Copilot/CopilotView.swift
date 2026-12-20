@@ -78,7 +78,7 @@ struct CopilotPresentation: ViewModifier {
                 // place, the Copilot closed over it; else the browser.
                 let url = URL(string: link, relativeTo: app.links.origin)?.absoluteURL
                 guard let url else { return }
-                if app.open(url) {
+                if app.open(url, fromApp: true) {
                     CopilotPresence.shared.shown = false
                 } else {
                     #if os(iOS)

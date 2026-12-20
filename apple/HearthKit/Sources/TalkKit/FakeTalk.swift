@@ -204,6 +204,17 @@ public final class FakeTalk: TalkService, @unchecked Sendable {
         events.yield(.roomsChanged)
     }
 
+    public func readVisible(roomId: Int64, seq: Int64) async throws {
+        let changed = lock.withLock {
+            guard let room = chats[roomId], let messages = log[roomId] else { return false }
+            let later = UInt32(messages.filter { !$0.own && $0.seq > seq }.count)
+            guard later < room.unread else { return false }
+            chats[roomId] = room.with(unread: later)
+            return true
+        }
+        if changed { events.yield(.roomsChanged) }
+    }
+
     public func typing(roomId: Int64) {}
 
     public func setPinned(roomId: Int64, on: Bool) async throws {

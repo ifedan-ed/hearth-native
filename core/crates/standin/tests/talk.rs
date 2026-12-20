@@ -70,11 +70,15 @@ impl CoreObserver for Quiet {
 /// What Talk told the app.
 #[derive(Default)]
 struct Told {
+    streams: Mutex<usize>,
     typing: Mutex<Vec<(i64, Vec<String>)>>,
     invites: Mutex<Vec<CallInvite>>,
     rooms: Mutex<Vec<i64>>,
 }
 impl TalkObserver for Told {
+    fn stream_resumed(&self) {
+        *self.streams.lock().unwrap() += 1;
+    }
     fn rooms_changed(&self) {}
     fn room_changed(&self, room: i64) {
         self.rooms.lock().unwrap().push(room);
@@ -154,6 +158,42 @@ fn text(m: &TalkMessage) -> String {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_resumed_stream_wakes_the_open_chat_to_fetch_missed_messages() {
+    let s = standin();
+    let dir = tempfile::tempdir().unwrap();
+    let h = hearth(&s.1, dir.path(), Arc::new(Mem::default()));
+    assert!(matches!(h.sign_in("demo".into(), "demo".into()).await.unwrap(), SignInStep::SignedIn { .. }));
+    let told = Arc::new(Told::default());
+    let talk = h.clone().talk(told.clone()).unwrap();
+    talk.open().await.unwrap();
+    let room = talk.rooms().unwrap().into_iter().find(|r| r.name == "Ben Okafor").unwrap().id;
+    talk.sync_room(room).await.unwrap();
+    talk.mark_read(room).await.unwrap();
+    talk.start();
+    until("the first stream", || *told.streams.lock().unwrap() > 0).await;
+    talk.stop();
+    let post_sticker =
+        || post(&s.1, "/standin/talk/pack-sticker", &format!("{{\"room\":{room}}}"))["seq"].as_i64().unwrap();
+    let first = post_sticker();
+    let later = post_sticker();
+    assert!(!talk.messages(room, None, 50).unwrap().iter().any(|m| m.seq >= first));
+    talk.start();
+    until("stream resumed", || *told.streams.lock().unwrap() > 1).await;
+    // The list supplied only the last line. The foreground chat fetches
+    // its page on this callback, without sending a reply or reopening.
+    let before = talk.messages(room, None, 50).unwrap();
+    assert!(before.iter().any(|m| m.seq == later));
+    assert!(!before.iter().any(|m| m.seq == first));
+    talk.sync_room(room).await.unwrap();
+    let after = talk.messages(room, None, 50).unwrap();
+    assert!(after.iter().any(|m| m.seq == first));
+    assert_eq!(talk.room(room).unwrap().unwrap().unread, 2);
+    talk.read_visible(room, first).await.unwrap();
+    assert_eq!(talk.room(room).unwrap().unwrap().unread, 1);
+    talk.stop();
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn talk_end_to_end() {
     let s = standin();
     let dir = tempfile::tempdir().unwrap();
@@ -185,13 +225,28 @@ async fn talk_end_to_end() {
     assert!(page[1].own);
     assert_eq!(page[1].status, TalkStatus::Read);
     assert_eq!(page[1].reactions, vec![TalkReaction { emoji: "👍".into(), count: 1, mine: false }]);
-    talk.mark_read(room).await.unwrap();
+    // The reaction has sequence 4. It does not get its own bubble.
+    // No outgoing message or stream event can supply the receipt here.
+    assert_eq!(page[2].seq, 3);
+    talk.read_visible(room, page[2].seq).await.unwrap();
     assert_eq!(talk.room(room).unwrap().unwrap().unread, 0);
     assert_eq!(talk.unread_total().unwrap(), 2, "the group's two");
+    let group = rooms.iter().find(|r| r.name == "Weekend trip").unwrap().id;
+    talk.sync_room(group).await.unwrap();
+    let group_page = talk.messages(group, None, 50).unwrap();
+    assert_eq!(group_page.len(), 2);
+    talk.read_visible(group, group_page[0].seq).await.unwrap();
+    assert_eq!(talk.room(group).unwrap().unwrap().unread, 1, "the next bubble is off screen");
+    talk.sync_rooms().await.unwrap();
+    assert_eq!(talk.room(room).unwrap().unwrap().unread, 0, "the server received the read");
+    assert_eq!(talk.room(group).unwrap().unwrap().unread, 1, "only the visible bubble reached the server");
+    talk.mark_read(group).await.unwrap();
+    assert_eq!(talk.unread_total().unwrap(), 0, "the explicit list action reads the whole group");
 
     // A send over the live stream: shown at once, numbered, Ben reads it
     // and answers.
     talk.start();
+    until("the stream opened", || *told.streams.lock().unwrap() > 0).await;
     let sent = talk.send_text(room, "Shall I bring lunch?".into(), Some(page[2].key.clone())).unwrap();
     assert_eq!(sent.status, TalkStatus::Sending);
     assert_eq!(sent.reply_to.as_ref().unwrap().text, "Great, I'll bring the map.");
