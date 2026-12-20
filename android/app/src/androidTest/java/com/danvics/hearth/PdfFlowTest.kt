@@ -14,8 +14,10 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextInputSelection
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
+import androidx.compose.ui.text.TextRange
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.danvics.hearth.Flows.WAIT
 import com.danvics.hearth.Flows.files
@@ -61,12 +63,20 @@ class PdfFlowTest {
         field.performTextInput("Adxaq")
         field.assertTextEquals("Adxaq")
         val keys = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
-        keys.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_DEL)
-        field.assertTextEquals("Adxa")
-        keys.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_DPAD_LEFT)
-        keys.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_DPAD_LEFT)
-        keys.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_FORWARD_DEL)
-        field.assertTextEquals("Ada")
+        fun press(key: Int, expected: String) {
+            keys.sendKeyDownUpSync(key)
+            // Hardware input can arrive on the next frame.
+            compose.waitUntil(WAIT) {
+                field.fetchSemanticsNode().config[SemanticsProperties.EditableText].text == expected
+            }
+            field.assertTextEquals(expected)
+        }
+        press(android.view.KeyEvent.KEYCODE_DEL, "Adxa")
+        // A D-pad event can move focus in the keyboard instead of
+        // moving the caret. Put it immediately before the extra x.
+        field.performTextInputSelection(TextRange(2))
+        assertEquals(TextRange(2), field.fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange])
+        press(android.view.KeyEvent.KEYCODE_FORWARD_DEL, "Ada")
     }
 
     @Test
