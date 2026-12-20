@@ -379,12 +379,16 @@ impl Store {
     /// A top-level written message. The absolute total includes any
     /// messages still on their way, so an older or repeated event adds
     /// nothing. Sending a message also reads through it on Hearth.
+    /// At the read point, a delayed total can correct an estimate made
+    /// from an HTTP send or read response that carried only the sequence.
     pub fn talk_room_arrived(&self, room: i64, seq: i64, at: i64, incoming: bool, n: Option<i64>) -> Result<(), Error> {
         self.conn().execute(
             "UPDATE talk_rooms SET last_seq = max(last_seq, ?2), last_at = max(last_at, ?3), \
              msgs = CASE WHEN ?2 < max(last_seq, read_seq) THEN msgs WHEN ?5 IS NOT NULL THEN ?5 \
                          WHEN ?2 > max(last_seq, read_seq) THEN msgs + 1 ELSE msgs END, \
-             unread = CASE WHEN ?2 <= read_seq THEN unread \
+             unread = CASE \
+                 WHEN ?2 = read_seq AND ?2 < last_seq AND ?5 IS NOT NULL AND msgs IS NOT NULL THEN max(0, msgs - ?5) \
+                 WHEN ?2 <= read_seq THEN unread \
                  WHEN NOT ?4 AND ?2 >= last_seq THEN 0 \
                  WHEN NOT ?4 AND ?5 IS NOT NULL AND msgs IS NOT NULL THEN max(0, msgs - ?5) \
                  WHEN NOT ?4 OR ?2 <= last_seq THEN unread \

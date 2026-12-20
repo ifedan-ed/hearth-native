@@ -274,6 +274,40 @@ fn a_read_before_the_message_and_a_late_own_send_keep_the_later_receipt_exact() 
 }
 
 #[test]
+fn a_delayed_total_at_the_read_point_corrects_an_own_send_over_a_gap() {
+    let mut f = Fixture::new();
+    f.room(1, "direct", "");
+    let mut room = f.store.talk_room(1).unwrap().unwrap();
+    room.last_seq = 10;
+    room.read_seq = 10;
+    room.msgs = Some(6);
+    f.store.put_talk_room(&room).unwrap();
+    // The send's HTTP answer arrives before another message and a
+    // reaction in the gap. A later message overtakes the send's echo.
+    f.store.talk_room_arrived(1, 13, 130, false, None).unwrap();
+    f.store.talk_room_arrived(1, 14, 140, true, Some(9)).unwrap();
+    for (seq, incoming, n) in [(13, false, 8), (11, true, 7), (13, false, 8)] {
+        f.store.talk_room_arrived(1, seq, seq * 10, incoming, Some(n)).unwrap();
+        let r = f.store.talk_room(1).unwrap().unwrap();
+        assert_eq!((r.last_seq, r.read_seq, r.msgs, r.unread), (14, 13, Some(9), 1));
+    }
+}
+
+#[test]
+fn a_delayed_total_at_the_read_point_restores_a_missing_incoming_message() {
+    let mut f = Fixture::new();
+    f.room(1, "direct", "");
+    // Another device advanced the read point ahead of this cache.
+    // The HTTP reply has only a sequence. Two messages follow.
+    f.store.confirm_talk_read(1, 10, ME, None).unwrap();
+    for (seq, n) in [(13, 8), (10, 6), (11, 7)] {
+        f.store.talk_room_arrived(1, seq, seq * 10, true, Some(n)).unwrap();
+    }
+    let r = f.store.talk_room(1).unwrap().unwrap();
+    assert_eq!((r.last_seq, r.read_seq, r.msgs, r.unread), (13, 10, Some(8), 2));
+}
+
+#[test]
 fn exact_totals_merge_crossing_list_and_receipt_even_with_no_cached_messages() {
     let mut f = Fixture::new();
     f.room(1, "direct", "");

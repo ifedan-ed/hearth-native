@@ -50,7 +50,7 @@ class VisibleBubbleTest {
         override suspend fun readVisible(roomId: Long, seq: Long) { reads += seq }
     }
 
-    @Test fun only_numbered_bubbles_in_the_uncovered_chat_are_read() {
+    @Test fun only_numbered_bubbles_in_the_uncovered_chat_are_read() = Shots.guard("visible-receipt") {
         val times = Times(ZoneOffset.UTC) { incoming.sentAtMs }
         lateinit var chat: ChatModel
         compose.setContent {
@@ -68,13 +68,28 @@ class VisibleBubbleTest {
         compose.onNodeWithTag("messages").performScrollToIndex(30)
         compose.untilStill("msg:line-11")
         compose.onNodeWithTag("msg:line-40").assertDoesNotExist()
-        compose.waitUntil(5_000) { reads.any { it in 1L..11L } }
+        // The list stops at its oldest row. A tall screen can still
+        // show several newer lines below 11 when that happens.
+        Shots.shot("visible-oldest")
+        Shots.note("reads", "oldest page: $reads")
+        compose.waitUntil(5_000) { (reads.lastOrNull() ?: 0L) in 1L..39L }
+        compose.onNodeWithTag("msg:line-${reads.last()}").assertIsDisplayed()
+
+        // In the middle there is enough history above line 26 to put
+        // it at the foot on both devices. Require that exact receipt.
+        compose.onNodeWithTag("messages").performScrollToIndex(15)
+        compose.untilStill("msg:line-26")
+        compose.onNodeWithTag("msg:line-26").assertIsDisplayed()
+        compose.onNodeWithTag("msg:line-40").assertDoesNotExist()
+        Shots.shot("visible-middle")
+        Shots.note("reads", "middle: $reads")
+        compose.waitUntil(5_000) { reads.lastOrNull() == 26L }
         compose.runOnIdle {
             reads.clear()
             rows.add(incoming.copy(key = "line-41", seq = 41, body = Body.Text("Later"), replyTo = null))
             talk.events.tryEmit(TalkEvent.RoomChanged(room))
         }
-        compose.untilStill("msg:line-11")
+        compose.untilStill("msg:line-26")
         compose.onNodeWithTag("msg:line-41").assertDoesNotExist()
         assertTrue("later bubble is still off screen", reads.none { it >= 41 })
         compose.runOnIdle { chat.find("") }
@@ -82,10 +97,12 @@ class VisibleBubbleTest {
         compose.onNodeWithTag("messages").performScrollToIndex(0)
         compose.untilStill("msg:outbox")
         assertTrue("the find overlay suspends receipts", 41L !in reads)
+        Shots.note("reads", "covered: $reads")
         compose.runOnIdle { chat.find(null) }
         compose.untilStill("msg:outbox")
         compose.onNodeWithTag("msg:line-41").assertIsDisplayed()
         compose.waitUntil(5_000) { 41L in reads }
+        Shots.note("reads", "uncovered: $reads")
         Shots.shot("visible-new")
     }
 }
