@@ -123,7 +123,9 @@ iOS 26 and macOS 26, Swift 6 with strict concurrency.
   Shortcuts, apple/Hearth/App/HearthShortcuts.swift; the intents in
   apple/Hearth/Intents). Notes in Spotlight: each note's title, first
   words and date from the device's store; a result opens the note;
-  removed on delete, sign-out and wipe.
+  removed on delete, sign-out and wipe. A list refresh keeps a note
+  out of Spotlight while its deletion is under way. If the delete
+  fails, Spotlight follows the copy still on the device.
 - Talk and the Library are Hearth's web pages in the app's own bar (the
   page leaves out its header), kept loaded for the session. Office
   documents and books open full screen in one Hearth page the app
@@ -442,7 +444,8 @@ and sign-in screens. The apps share no group: Talk's settings and data
 - `ci/apple/talk-tests.sh iphone|ipad` runs TalkUITests on a simulator
   (the apple workflow's talk job), light and dark, at the largest text
   size, and keeps every screen (artifacts apple-shots-talk-*).
-  Every selected mode must run a case. On iPad the keyboard checks
+  Every selected mode must run a case. The job lists test timeouts
+  even when the runner restarts. On iPad the keyboard checks
   look for visible software keys, excluding a remaining accessory bar.
   The live matrix has a separate job with its own temporary account.
 

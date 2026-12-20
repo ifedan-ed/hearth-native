@@ -58,12 +58,9 @@ Work agreed but not started, newest first.
   not seen again yet.
 - HearthKit on Linux (the test machine's swift lane, 2026-12-15, branch
   live-events): SystemRouteTests theIndexHearsOfTheStartSignInChanges-
-  AndListsReadAgain (heard 1, not 2, after a fixed 50 ms) and
-  NotesIndexTests spotlightFollowsTheDevicesNotes (p1 still held after
-  its delete) failed in the whole suite in both runs and passed 10 of 10
-  alone (HN_SWIFT_TESTS, HN_SWIFT_REPEAT). Suspected: their fixed waits
-  on the main actor, with the stand-in suites' folders now redrawn by
-  the live connection beside them. Marked "Known problem" at the tests.
+  AndListsReadAgain (heard 1, not 2, after a fixed 50 ms) failed in
+  the whole suite in both runs and passed 10 of 10 alone. Check the
+  event on the main actor while the stand-in redraws other folders.
 
 Apple UI test failures left after Hearth 29 (Maintainer, 2026-12-13: note
 the test-only ones and fix them later; each is marked "Known problem"
@@ -105,6 +102,13 @@ at its test in apple/HearthUITests/HearthUITests.swift). From runs
   stall sample shows) and every test then passed, but the mode counts as
   failed. Marked "Known problem" at the tests in
   apple/TalkUITests/TalkUITests.swift.
+- Talk on iPhone and iPad (run 50382706648). Repeat all four modes
+  with the revised scrolling and keyboard checks. The old run lost
+  five iPhone and seven iPad cases to the four-minute limit. On iPad
+  some cases waited a minute for each animation to finish after sign-in.
+  The available samples show an idle main thread during those waits.
+  The time limit stays in place. The job summary now names the cases
+  that exceed it.
 - HearthKit on Linux (GitHub's linux job, run 49624991044):
   TalkStandinTests demoTalksWithBen found Ben's chat with no unread
   message (0, not 1) once; the same code passed the lane before and on
