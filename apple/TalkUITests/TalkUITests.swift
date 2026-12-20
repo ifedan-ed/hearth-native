@@ -79,7 +79,8 @@ final class TalkUITests: XCTestCase {
         shot("chat", "03-sent")
         // The keyboard down, so the long press's menu has room (a swipe
         // that came too soon after sending left it up at the largest text).
-        for _ in 0..<3 where app.keyboards.firstMatch.exists {
+        for _ in 0..<3 {
+            guard keyboardShown() else { break }
             app.swipeDown()
             Thread.sleep(forTimeInterval: 0.6)
         }
@@ -101,7 +102,9 @@ final class TalkUITests: XCTestCase {
         // 749373f5, bd753325, 22242b4a).
         lowerKeyboard()
         let sticker = element("sticker.a6")
-        reveal(sticker, down: true)
+        // The sticker follows the message just replied to. At the
+        // largest text size it is a few screens towards newer messages.
+        reveal(sticker, down: false)
         XCTAssertTrue(sticker.waitForExistence(timeout: 10), "sticker.a6 did not appear")
         inView(sticker).tap()
         wait("media.viewer")
@@ -561,7 +564,8 @@ final class TalkUITests: XCTestCase {
         field.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5)).withOffset(CGVector(dx: 24, dy: 0)).doubleTap()
         let format = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Format'")).firstMatch
         // The menu's later pages: Format comes after the system's items.
-        for _ in 0..<4 where !format.waitForExistence(timeout: 2) {
+        for _ in 0..<4 {
+            if format.waitForExistence(timeout: 2) { break }
             let more = app.descendants(matching: .any).matching(NSPredicate(format: "label IN {'Forward', 'Show more items', 'More'}")).firstMatch
             guard more.exists else { break }
             more.tap()
@@ -1183,42 +1187,55 @@ final class TalkUITests: XCTestCase {
     /// Scrolls the chat's column towards its older messages (`down`: the
     /// finger moves down) until `e` is on screen, clear of the bars.
     private func reveal(_ e: XCUIElement, down: Bool, file: StaticString = #filePath, line: UInt = #line) {
-        let column = app.collectionViews["chat.column"]
         let screen = app.windows.firstMatch.frame
-        func shown() -> Bool {
-            guard e.exists else { return false }
-            return e.frame.minY > screen.height * 0.18 && e.frame.minY < screen.height * 0.8
+        let top = screen.minY + screen.height * 0.18
+        let bottom = screen.minY + screen.height * 0.8
+        func locate() -> (shown: Bool, older: Bool?) {
+            guard e.exists else { return (false, nil) }
+            let y = e.frame.minY
+            return (y > top && y < bottom, y <= top)
         }
-        // (A while, not a for-where: the condition is a query of the
-        // screen, asked again only after each drag.)
-        var step = 0
-        while step < 40, !shown() {
-            defer { step += 1 }
-            // Towards `e` when it is made but off its place (above the
-            // bars or below the fold), else the way asked, and the other
-            // way after twenty drags (the column was already at that end:
-            // a swipe that lowered the keyboard can carry it to its top).
-            let older = e.exists ? e.frame.minY <= screen.height * 0.18 : (step < 20) == down
-            // A short, slow drag: the rows come by one screen's third.
-            let from = column.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: older ? 0.4 : 0.6))
-            let to = column.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: older ? 0.6 : 0.4))
-            from.press(forDuration: 0.05, thenDragTo: to, withVelocity: .slow, thenHoldForDuration: 0.1)
-            Thread.sleep(forTimeInterval: 0.3)
+        var target = locate()
+        if !target.shown {
+            // The column stays put as its rows scroll. Reuse the two
+            // points in the app. A drag on the collection itself looks
+            // it up six times on the simulator.
+            let column = app.collectionViews["chat.column"].frame
+            let origin = app.frame.origin
+            let x = column.midX - origin.x
+            let y = column.midY - origin.y
+            let upper = point(x, y - column.height * 0.1)
+            let lower = point(x, y + column.height * 0.1)
+            for step in 0..<40 {
+                // Follow the row when it exists. Otherwise start in
+                // the requested direction and turn back after 20 drags.
+                let older = target.older ?? ((step < 20) == down)
+                let from = older ? upper : lower
+                let to = older ? lower : upper
+                from.press(forDuration: 0.05, thenDragTo: to, withVelocity: .slow, thenHoldForDuration: 0.1)
+                Thread.sleep(forTimeInterval: 0.3)
+                target = locate()
+                if target.shown { break }
+            }
         }
-        if !shown() { shot("failed", "reveal") }
-        XCTAssertTrue(shown(), "\(e) is on screen", file: file, line: line)
+        if !target.shown { shot("failed", "reveal") }
+        XCTAssertTrue(target.shown, "\(e) is on screen", file: file, line: line)
     }
 
     /// Scrolls `app`'s list up until `e` exists and can be tapped (a row
     /// below the fold at the largest text sizes, made only once shown).
     private func reveal(_ e: XCUIElement, in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
-        _ = e.waitForExistence(timeout: 5)
-        let list = app.collectionViews.firstMatch.exists ? app.collectionViews.firstMatch : app.scrollViews.firstMatch
-        for _ in 0..<15 where !(e.exists && e.isHittable) {
-            list.swipeUp()
+        var reachable = e.waitForExistence(timeout: 5) && e.isHittable
+        if !reachable {
+            let list = app.collectionViews.firstMatch.exists ? app.collectionViews.firstMatch : app.scrollViews.firstMatch
+            for _ in 0..<15 {
+                list.swipeUp()
+                reachable = e.exists && e.isHittable
+                if reachable { break }
+            }
         }
-        if !(e.exists && e.isHittable) { shot("failed", "reveal") }
-        XCTAssertTrue(e.exists && e.isHittable, "\(e) is reachable", file: file, line: line)
+        if !reachable { shot("failed", "reveal") }
+        XCTAssertTrue(reachable, "\(e) is reachable", file: file, line: line)
     }
 
     private func wait(_ id: String, timeout: TimeInterval = 15, file: StaticString = #filePath, line: UInt = #line) {

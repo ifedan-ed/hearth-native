@@ -155,7 +155,8 @@ for c in ${HN_UI_MODES:-light:default dark:default light:xxxl dark:xxxl}; do
   r=$?
   kill $watcher 2>/dev/null; wait $watcher 2>/dev/null
   ls "$out/logs" | grep "^stall-$name-.*-sample" | sed 's/^/  the app stalled: /'
-  grep -E "Test Case .*(passed|failed|skipped)|error:" "$out/logs/$name.log" | sed 's/^/  /'
+  # A timed-out case can restart the runner without a "failed" line.
+  grep -E "Test Case .*(passed|failed|skipped|exceeded execution time allowance)|error:" "$out/logs/$name.log" | sed 's/^/  /'
   if ! grep -Eq 'Test Case .*TalkUITests\.TalkUITests test.* passed \(' "$out/logs/$name.log"; then
     echo "  No Talk UI case passed in $name" >&2
     r=1
