@@ -80,6 +80,33 @@ final class NoteTextView: UITextView {
     }
 }
 #else
+/// AppKit exposes the document text as a single text area. The editable
+/// table views laid over its attachment characters need to be reachable
+/// beside it, in document order, without replacing the native text area.
+final class NoteScrollView: NSScrollView {
+    var tables: [NSView] = [] {
+        didSet {
+            if oldValue != tables { NSAccessibility.post(element: self, notification: .layoutChanged) }
+        }
+    }
+
+    override func accessibilityChildren() -> [Any]? {
+        let native = super.accessibilityChildren()
+        guard !tables.isEmpty else { return native }
+        return (native ?? []) + tables
+    }
+
+    override func accessibilityHitTest(_ point: NSPoint) -> Any? {
+        if let window {
+            let p = window.convertPoint(fromScreen: point)
+            for table in tables.reversed() where table.visibleRect.contains(table.convert(p, from: nil)) {
+                return table.accessibilityHitTest(point)
+            }
+        }
+        return super.accessibilityHitTest(point)
+    }
+}
+
 final class NoteTextView: NSTextView {
     /// The page's history (NoteUndo): Edit > Undo and Command-Z.
     var pageUndo: UndoManager?
@@ -176,7 +203,7 @@ final class NoteEditorController: NSObject {
     /// The text view's undo manager (the page's history in the core).
     @ObservationIgnored private let history = NoteUndo()
     #if os(macOS)
-    @ObservationIgnored let scrollView: NSScrollView
+    @ObservationIgnored let scrollView: NoteScrollView
     #endif
     /// The paragraphs' lines' boxes, one per line (index = line).
     @ObservationIgnored private var boxes: [LineBox] = []
@@ -211,7 +238,7 @@ final class NoteEditorController: NSObject {
         textView = NoteTextView(usingTextLayoutManager: true)
         #else
         textView = NoteTextView(usingTextLayoutManager: true)
-        scrollView = NSScrollView()
+        scrollView = NoteScrollView()
         #endif
         super.init()
         history.controller = self
@@ -1149,6 +1176,7 @@ final class NoteEditorController: NSObject {
         let origin = CGPoint(x: textView.textContainerInset.left, y: textView.textContainerInset.top)
         #else
         let origin = textView.textContainerOrigin
+        var tables: [NSView] = []
         #endif
         #if os(iOS)
         let container: NSTextContainer? = textView.textContainer
@@ -1171,12 +1199,18 @@ final class NoteEditorController: NSObject {
             let block = blockViews[id] ?? makeBlockView(a)
             blockViews[id] = block
             if block.view.frame != rect { block.view.frame = rect }
+            #if os(macOS)
+            if a.line.kind == .table { tables.append(block.view) }
+            #endif
             return true
         }
         for (id, block) in blockViews where !seen.contains(id) {
             block.view.removeFromSuperview()
             blockViews[id] = nil
         }
+        #if os(macOS)
+        scrollView.tables = tables
+        #endif
     }
 
     /// A block's SwiftUI view hosted over the text.
@@ -1189,6 +1223,21 @@ final class NoteEditorController: NSObject {
         return BlockView(view: host.view, host: host)
         #else
         let host = NSHostingView(rootView: root)
+        if a.line.kind == .table {
+            // Keep the real SwiftUI controls inside one named AppKit
+            // group. TextKit still positions and clips the whole block.
+            let table = NSView(frame: host.frame)
+            host.frame = table.bounds
+            host.autoresizingMask = [.width, .height]
+            table.addSubview(host)
+            textView.addSubview(table)
+            table.setAccessibilityElement(true)
+            table.setAccessibilityRole(.group)
+            table.setAccessibilityParent(scrollView)
+            table.setAccessibilityLabel("Table")
+            table.setAccessibilityIdentifier("note.block.table")
+            return BlockView(view: table, host: host)
+        }
         textView.addSubview(host)
         return BlockView(view: host, host: host)
         #endif

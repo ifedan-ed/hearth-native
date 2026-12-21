@@ -502,12 +502,12 @@ final class HearthUITests: XCTestCase {
         app.typeKey(.escape, modifierFlags: [])
         #endif
         // A table, edited in place.
-        // Known problem (Mac, light and dark): note.block.table is never found,
-        // though the screenshot shows the table made in the note. Suspected
-        // cause: the Mac does not report the table block's identifier to the
-        // test (docs/todo.md, "Test stability (later)").
         tap("note.bar.table")
         wait("note.block.table")
+        #if os(macOS)
+        editNoteTable()
+        XCTAssertTrue((text.value as? String ?? "").contains("Butter from the web"), "lost the surrounding note")
+        #endif
         Thread.sleep(forTimeInterval: 1)
         shot("notes", "08-table")
         #if os(iOS)
@@ -553,6 +553,40 @@ final class HearthUITests: XCTestCase {
         shot("notes", "14-drawing-in-note")
         #endif
     }
+
+    #if os(macOS)
+    /// Find and use the real controls inside the table. A group with a
+    /// matching identifier alone would leave the editor inaccessible.
+    private func editNoteTable() {
+        let table = element("note.block.table")
+        XCTAssertEqual(table.label, "Table")
+        let cell = table.descendants(matching: .any).matching(identifier: "note.table.0.0").firstMatch
+        XCTAssertTrue(cell.waitForExistence(timeout: 5) && cell.isHittable, "first table cell is unreachable")
+        XCTAssertEqual(cell.label, "Row 1, column 1")
+        cell.click()
+        cell.typeText("Oats")
+        XCTAssertEqual(cell.value as? String, "Oats")
+
+        let addRow = table.buttons["note.table.addRow"].firstMatch
+        XCTAssertTrue(addRow.exists && addRow.isHittable)
+        addRow.click()
+        let added = table.descendants(matching: .any).matching(identifier: "note.table.2.1").firstMatch
+        XCTAssertTrue(added.waitForExistence(timeout: 5) && added.isHittable, "third row is unreachable")
+        XCTAssertEqual(added.label, "Row 3, column 2")
+        XCTAssertTrue(poll(seconds: 30) {
+            typealias Node = [String: Any]
+            guard let doc = self.notePage("Groceries")["doc"] as? Node,
+                  let blocks = doc["content"] as? [Node],
+                  let grid = blocks.first(where: { $0["type"] as? String == "table" }),
+                  let rows = grid["content"] as? [Node], rows.count == 3,
+                  rows.allSatisfy({ ($0["content"] as? [Node])?.count == 2 }),
+                  let cells = rows[0]["content"] as? [Node],
+                  let paragraphs = cells[0]["content"] as? [Node],
+                  let runs = paragraphs.first?["content"] as? [Node] else { return false }
+            return runs.compactMap { $0["text"] as? String }.joined() == "Oats"
+        }, "Hearth did not receive the 3 by 2 table with Oats in the first cell")
+    }
+    #endif
 
     /// A checklist started on an empty line (iPhone and iPad): after the
     /// title and Return, the bar's Checklist makes the empty line an
@@ -912,6 +946,9 @@ final class HearthUITests: XCTestCase {
             let control = element(id)
             XCTAssertTrue(control.exists && control.isHittable && host.contains(control.frame), "\(id) is reachable in the reader")
         }
+        let chip = element("pdf.page.chip")
+        XCTAssertEqual(chip.label, "1 of 2")
+        XCTAssertLessThanOrEqual(chip.frame.maxY, scroll.frame.minY, "the page button overlaps PDFKit")
         #endif
 
         // Read: the PDF joins the Library (the web's Read), and the
@@ -982,31 +1019,38 @@ final class HearthUITests: XCTestCase {
         tap("pdf.tool.text")
         let pages = element("pdf.pages")
         pages.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.1)).tap()
-        // As in testLibraryPdfReads, iOS 26 can omit the identifiers
-        // inside a SwiftUI alert. Its single field and action belong to
-        // the alert, above the scrolling page and the toolbar's own Done.
+        // The Mac presents a second sheet labelled "alert". Its field
+        // has no identifier and the underlying PDF also has text fields.
+        var prompt: XCUIElement {
+            #if os(macOS)
+            app.sheets.matching(NSPredicate(format: "label == 'alert'")).firstMatch
+            #else
+            app.alerts.firstMatch
+            #endif
+        }
         func alertText(_ id: String, _ value: String) -> XCUIElement {
-            #if os(iOS)
-            let field = app.alerts.firstMatch.textFields.firstMatch
+            let field = prompt.textFields.firstMatch
             if !field.waitForExistence(timeout: 5) { shot("failed", id) }
             XCTAssertTrue(field.exists, "\(id) did not appear in the alert")
+            #if os(macOS)
+            let title = id == "pdf.jump.field" ? "Go to page" : "Text"
+            XCTAssertTrue(prompt.staticTexts.matching(NSPredicate(format: "value == %@", title)).firstMatch.exists)
+            XCTAssertEqual(prompt.textFields.count, 1)
+            #endif
             if (field.value(forKey: "hasKeyboardFocus") as? Bool) != true { field.tap() }
             field.typeText(value)
             return field
-            #else
-            type(id, value)
-            return element(id)
-            #endif
         }
         func alertButton(_ id: String, _ label: String) {
-            #if os(iOS)
-            let button = app.alerts.firstMatch.buttons[label].firstMatch
+            #if os(macOS)
+            // AppKit keeps this identifier. The toolbar also has a Done.
+            let button = prompt.buttons[id].firstMatch
+            #else
+            let button = prompt.buttons[label].firstMatch
+            #endif
             if !button.waitForExistence(timeout: 10) { shot("failed", id) }
             XCTAssertTrue(button.exists, "\(label) did not appear in the alert")
             button.tap()
-            #else
-            tap(id)
-            #endif
         }
         let box = alertText("pdf.textbox.field", "Adaq")
         XCTAssertEqual(box.value as? String, "Adaq")
@@ -1020,16 +1064,23 @@ final class HearthUITests: XCTestCase {
         #endif
         alertButton("pdf.textbox.place", "Done")
         // Mark three printed boxes and delete just the dot.
+        #if os(macOS)
+        // The small Mac sheet shows the page break a fifth of the way
+        // down after search. Use the paper to the right of the rectangle.
+        let markY: CGFloat = 0.34
+        #else
+        let markY: CGFloat = 0.2
+        #endif
         for (i, mark) in ["tick", "cross", "dot"].enumerated() {
             tap("pdf.marks")
             wait("pdf.tool.\(mark)")
             if i == 0 { shot("pdf", "05b-marks") }
             tap("pdf.tool.\(mark)")
-            pages.coordinate(withNormalizedOffset: CGVector(dx: 0.62 + CGFloat(i) * 0.06, dy: 0.2)).tap()
+            pages.coordinate(withNormalizedOffset: CGVector(dx: 0.62 + CGFloat(i) * 0.06, dy: markY)).tap()
         }
         XCTAssertTrue(element("pdf.tool.eraser").isHittable)
         tap("pdf.tool.eraser")
-        tools.coordinate(withNormalizedOffset: CGVector(dx: 0.74, dy: 0.2)).tap()
+        tools.coordinate(withNormalizedOffset: CGVector(dx: 0.74, dy: markY)).tap()
         shot("pdf", "05c-delete")
         tap("pdf.annotate.done")
 
@@ -1097,7 +1148,8 @@ final class HearthUITests: XCTestCase {
         // and date" is offered.
         wait("pdf.sign.nameDate")
         tap("pdf.page.chip")
-        _ = alertText("pdf.jump.field", "2")
+        let jump = alertText("pdf.jump.field", "2")
+        XCTAssertEqual(jump.value as? String, "2")
         alertButton("pdf.jump.go", "Go")
         XCTAssertTrue(poll(seconds: 10) { element("pdf.page.chip").label == "2 of 2" })
         pages.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5)).tap()
@@ -1135,7 +1187,34 @@ final class HearthUITests: XCTestCase {
         XCTAssertFalse(agree.isEmpty || agree == "Off", "the checkbox is still ticked in the saved form")
     }
 
-    /// A password, then a wrong and a right authenticator code.
+    /// macOS exposes Summary's navigation stack as an unnamed group.
+    /// Check the sheet's own Close button and a step of this answer.
+    private func checkCopilotSummary(live: Bool, file: StaticString = #filePath, line: UInt = #line) {
+        #if os(macOS)
+        let close = element("copilot.summary.close")
+        func step(_ title: String) -> XCUIElement {
+            app.staticTexts.matching(NSPredicate(format: "label == %@ OR value == %@", title, title)).firstMatch
+        }
+        let title = live ? "Searched files" : "Made a page"
+        let row = step(title)
+        guard poll(seconds: 15, { close.exists && close.isHittable && row.exists }) else {
+            shot("failed", "copilot.summary")
+            XCTFail("Summary did not show \(title) with a usable Close button", file: file, line: line)
+            return
+        }
+        if !live {
+            XCTAssertFalse(step("Searching the web for welcome").exists, "Summary retained a failed step", file: file, line: line)
+        }
+        #else
+        wait("copilot.summary", file: file, line: line)
+        #endif
+        shot("copilot", live ? "04-summary-live" : "07-summary")
+        tap("copilot.summary.close")
+        #if os(macOS)
+        XCTAssertTrue(close.waitForNonExistence(timeout: 5), "Summary stayed open", file: file, line: line)
+        #endif
+    }
+
     /// The Copilot: its button leading Home's bar, a question asked, the
     /// one live line with its step, the Summary while it works and when
     /// done (no failed step), the answer with its source chip and its
@@ -1155,6 +1234,15 @@ final class HearthUITests: XCTestCase {
         tap("copilot.open")
         wait("copilot.field")
         shot("copilot", "02-new-chat")
+        #if os(macOS)
+        let host = app.windows.firstMatch.frame.insetBy(dx: -1, dy: -1)
+        let sheet = app.sheets.firstMatch
+        XCTAssertTrue(sheet.exists && host.contains(sheet.frame), "The chat sheet extends beyond its window")
+        for id in ["copilot.close", "copilot.newChat", "copilot.shortcuts", "copilot.field"] {
+            let item = element(id)
+            XCTAssertTrue(item.exists && item.isHittable && host.contains(item.frame), "\(id) is outside the visible chat")
+        }
+        #endif
         let field = element("copilot.field")
         field.tap()
         field.typeText("Make a page from my welcome file")
@@ -1170,13 +1258,7 @@ final class HearthUITests: XCTestCase {
         // Suspected: XCTest caught the line as its step changed on a slow
         // runner. docs/todo.md, "Test stability (later)".
         tap("copilot.working")
-        // Known problem (Mac, light default, run 49053782035): the Copilot
-        // opens and answers, but copilot.summary does not appear after this tap.
-        // Suspected cause: the Copilot sheet (at least 860 x 600) is taller than
-        // the runner's window; docs/todo.md, "Test stability (later)".
-        wait("copilot.summary")
-        shot("copilot", "04-summary-live")
-        tap("copilot.summary.close")
+        checkCopilotSummary(live: true)
         // Done: the answer replaces the line; Summary among its actions.
         wait("copilot.summary.open", timeout: 90)
         XCTAssertFalse(element("copilot.working").exists, "the line stayed after the answer")
@@ -1196,13 +1278,16 @@ final class HearthUITests: XCTestCase {
         XCTAssertTrue(app.webViews.buttons["Click me"].firstMatch.waitForExistence(timeout: 10), "the page's preview is blank")
         shot("copilot", "06-page-card")
         tap("copilot.summary.open")
-        wait("copilot.summary")
-        shot("copilot", "07-summary")
-        tap("copilot.summary.close")
+        checkCopilotSummary(live: false)
         // The chats.
         if element("copilot.list").waitForExistence(timeout: 3) { tap("copilot.list") }
         wait("copilot.chats")
         shot("copilot", "08-chats")
+        #if os(macOS)
+        tap("copilot.close")
+        XCTAssertTrue(element("copilot.field").waitForNonExistence(timeout: 5), "Close left the chat open")
+        XCTAssertTrue(element("copilot.open").isHittable, "Close did not return to Home")
+        #endif
         _ = standinCall("POST", "/standin/copilot", #"{"delay_ms":25}"#)
     }
 
@@ -1210,9 +1295,8 @@ final class HearthUITests: XCTestCase {
     /// never its code, a tap shows it larger; confirmed, Open opens the
     /// file over its folder in Files, never the file as a folder ("That
     /// is not a folder", build 24).
-    // Known problem (Mac, run 49053782035): "Unable to find hit point" for
-    // copilot.turns, and testCopilotParity the same for the app: the Copilot
-    // sheet is taller than the runner's window (suspected); docs/todo.md.
+    // Known problem (Mac, run 49053782035): "Unable to find hit point"
+    // for copilot.turns. See docs/todo.md.
     func testCopilotDrawingOpens() throws {
         try requireStandin()
         continueAfterFailure = true
@@ -1634,6 +1718,16 @@ final class HearthUITests: XCTestCase {
         #endif
     }
 
+    #if os(macOS)
+    /// Mac context menus expose their actions as menu items. Require a
+    /// hit point before hovering over a submenu or clicking a command.
+    private func copilotMenu(_ title: String, file: StaticString = #filePath, line: UInt = #line) throws -> XCUIElement {
+        let item = app.menuItems[title].firstMatch
+        let shown = poll(seconds: 10) { item.exists && item.isHittable }
+        return try XCTUnwrap(shown ? item : nil, "No usable menu item for \(title)", file: file, line: line)
+    }
+    #endif
+
     /// What the web's Copilot does besides asking, on the stand-in's chats
     /// (kept as a tree of versions, as Hearth keeps them): a question
     /// edited and its versions' arrows; an answer given again and its
@@ -1686,16 +1780,45 @@ final class HearthUITests: XCTestCase {
         shot("parity", "04-answers")
 
         // Branch from the first answer: its chip over the field.
-        // The first turn's More: the chat at its top (a lazy list holds
-        // only the turns near the screen).
+        #if os(macOS)
+        // Send the wheel event over the answer's visible arrow. The
+        // application has no hit point and the sidebar scrolls separately.
+        let chat = app.scrollViews["copilot.turns"].firstMatch
+        let arrow = chat.buttons["copilot.answer.previous"].firstMatch
+        guard poll(seconds: 5, {
+            chat.exists && arrow.exists && arrow.isHittable && chat.frame.contains(arrow.frame)
+        }) else {
+            XCTFail("The answer arrow is outside the chat")
+            return
+        }
+        arrow.scroll(byDeltaX: 0, deltaY: 400)
+        let mores = chat.descendants(matching: .any).matching(identifier: "copilot.more")
+        let firstMore = mores.element(boundBy: 0)
+        let firstEdit = edits.element(boundBy: 0)
+        guard poll(seconds: 5, {
+            firstEdit.exists && firstEdit.isHittable && chat.frame.contains(firstEdit.frame)
+                && firstMore.exists && firstMore.isHittable && chat.frame.contains(firstMore.frame)
+        }) else {
+            shot("failed", "copilot.more")
+            XCTFail("Scrolling did not reveal the first question and its More menu")
+            return
+        }
+        #else
         for _ in 0..<12 { app.swipeDown() }
         let mores = app.descendants(matching: .any).matching(identifier: "copilot.more")
         let firstMore = mores.element(boundBy: 0)
         scrollTo(firstMore)
+        #endif
         firstMore.tap()
+        #if os(macOS)
+        let branch = try copilotMenu("Branch from here")
+        shot("parity", "05-more")
+        branch.click()
+        #else
         wait("copilot.branch")
         shot("parity", "05-more")
         tap("copilot.branch")
+        #endif
         wait("copilot.branching")
         shot("parity", "06-branching")
         ask("Other")
@@ -1705,12 +1828,17 @@ final class HearthUITests: XCTestCase {
         let lastMore = mores.element(boundBy: mores.count - 1)
         scrollTo(lastMore)
         lastMore.tap()
+        #if os(macOS)
+        try copilotMenu("Save as").hover()
+        try copilotMenu("PDF").click()
+        #else
         let saveAs = app.buttons["Save as"].firstMatch
         XCTAssertTrue(saveAs.waitForExistence(timeout: 10), "no Save as")
         saveAs.tap()
         let pdf = app.buttons["PDF"].firstMatch
         XCTAssertTrue(pdf.waitForExistence(timeout: 10), "no PDF")
         pdf.tap()
+        #endif
         wait("copilot.banner")
         shot("parity", "07-saved")
 
@@ -1744,6 +1872,13 @@ final class HearthUITests: XCTestCase {
         wait("copilot.folder.Garden")
         let row = element("copilot.chat.One")
         XCTAssertTrue(row.waitForExistence(timeout: 10), "the chat is not listed")
+        #if os(macOS)
+        row.rightClick()
+        let move = try copilotMenu("Move to folder")
+        shot("parity", "13-chat-menu")
+        move.hover()
+        try copilotMenu("Garden").click()
+        #else
         row.press(forDuration: 1.2)
         let move = app.buttons["Move to folder"].firstMatch
         XCTAssertTrue(move.waitForExistence(timeout: 10), "no Move to folder")
@@ -1752,9 +1887,16 @@ final class HearthUITests: XCTestCase {
         let garden = app.buttons["Garden"].firstMatch
         XCTAssertTrue(garden.waitForExistence(timeout: 10), "Garden is not offered")
         garden.tap()
+        #endif
         tap("copilot.folder.Garden")
         shot("parity", "14-folder")
+        #if os(macOS)
+        // The Home search field remains behind the chat window.
+        let search = app.searchFields.matching(NSPredicate(format: "placeholderValue == 'Search chats' OR label == 'Search chats'")).firstMatch
+        XCTAssertTrue(poll(seconds: 5) { search.exists && search.isHittable }, "The chat search is not reachable")
+        #else
         let search = app.searchFields.firstMatch
+        #endif
         if search.waitForExistence(timeout: 5) {
             // The bar's search field takes the keyboard once it opens.
             search.tap()
@@ -1763,10 +1905,12 @@ final class HearthUITests: XCTestCase {
             shot("parity", "15-search")
             // Emptied, the list is back.
             search.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 4))
+            #if os(iOS)
             // The search closed (its X; Cancel before iOS 26): left open, it
             // stays over the Archive and takes the bar with its Chats button.
             let close = [app.buttons["Close"].firstMatch, app.buttons["Cancel"].firstMatch].first { $0.exists }
             close?.tap()
+            #endif
         }
         find("copilot.archive")
         tap("copilot.archive")
@@ -1779,6 +1923,9 @@ final class HearthUITests: XCTestCase {
         // is not always what tools are given.)
         let chats = app.buttons["Chats"].firstMatch
         XCTAssertTrue(chats.waitForExistence(timeout: 10), "the Archive has no way back to the chats")
+        #if os(macOS)
+        XCTAssertTrue(chats.isHittable && app.windows.firstMatch.frame.contains(chats.frame), "Chats is outside the Archive")
+        #endif
         chats.tap()
         shot("parity", "16b-back")
         let one = element("copilot.chat.One")
@@ -1787,15 +1934,25 @@ final class HearthUITests: XCTestCase {
             shot("parity", "16c-garden")
         }
         XCTAssertTrue(one.waitForExistence(timeout: 10), "the chat is not listed to archive")
+        #if os(macOS)
+        one.rightClick()
+        try copilotMenu("Archive").click()
+        #else
         one.press(forDuration: 1.2)
         tap("copilot.chat.archive")
+        #endif
         XCTAssertTrue(one.waitForNonExistence(timeout: 10), "an archived chat left the chats")
         find("copilot.archive")
         tap("copilot.archive")
         XCTAssertTrue(one.waitForExistence(timeout: 10), "the archived chat is in the Archive")
         shot("parity", "17-archived")
+        #if os(macOS)
+        one.rightClick()
+        try copilotMenu("Unarchive").click()
+        #else
         one.press(forDuration: 1.2)
         tap("copilot.chat.archive")
+        #endif
         XCTAssertTrue(one.waitForNonExistence(timeout: 10), "a chat taken out of the Archive is still listed there")
         _ = standinCall("POST", "/standin/copilot", #"{"delay_ms":25}"#)
     }
@@ -2960,10 +3117,9 @@ final class HearthUITests: XCTestCase {
         choose("new.office.document", "New document")
         wait("office.new.name")
         type("office.new.name", "Plan")
-        // Known problem (Mac, light and dark): the label reads "". Suspected
-        // cause: on the Mac a Text's words are its value, not its label
-        // (docs/todo.md, "Test stability (later)").
-        XCTAssertEqual(element("office.new.file").label, "Plan.docx")
+        // Check the typed stem and the separate preview including the extension.
+        XCTAssertEqual(element("office.new.name").value as? String, "Plan")
+        XCTAssertEqual(shownText("office.new.file"), "Plan.docx")
         shot("office", "05-new-document")
         tap("office.new.create")
         wait("web.done", timeout: 30)
@@ -2975,7 +3131,8 @@ final class HearthUITests: XCTestCase {
         choose("new.typst", "New Typst document")
         wait("typst.new.template")
         app.segmentedControls["typst.new.template"].buttons["Letter"].tap()
-        XCTAssertEqual(element("typst.new.file").label, "Letter.typ")
+        XCTAssertEqual(element("typst.new.name").value as? String, "Letter")
+        XCTAssertEqual(shownText("typst.new.file"), "Letter.typ")
         shot("office", "07-new-typst")
         tap("typst.new.create")
         wait("web.done", timeout: 30)

@@ -67,7 +67,20 @@ struct CopilotPresentation: ViewModifier {
             #if os(iOS)
             .fullScreenCover(isPresented: $presence.shown) { screen }
             #else
-            .sheet(isPresented: $presence.shown) { screen.frame(minWidth: 860, minHeight: 600) }
+            // The sheet starts below this window's toolbar. Leave room
+            // for the chat search field and the edges of the sheet.
+            .background {
+                GeometryReader { window in
+                    let insets = window.safeAreaInsets
+                    let width = window.size.width - insets.leading - insets.trailing
+                    let height = window.size.height - insets.top - insets.bottom
+                    Color.clear.sheet(isPresented: $presence.shown) {
+                        screen
+                            .frame(width: min(860, max(0, width - 32)), height: min(600, max(0, height - 32)))
+                            .presentationSizing(.fitted)
+                    }
+                }
+            }
             #endif
     }
 
@@ -126,7 +139,9 @@ struct CopilotScreen: View {
             } else {
                 NavigationSplitView {
                     ChatList(model: model, core: core) { id in if id != 0 { Task { await model.open(id) } } }
+                        #if os(iOS)
                         .toolbar { closeItem }
+                        #endif
                 } detail: {
                     NavigationStack {
                         ChatView(model: model, aloud: aloud, core: core, wide: true, list: nil, link: link)
@@ -141,11 +156,13 @@ struct CopilotScreen: View {
         .onDisappear { aloud.stop() }
     }
 
+    #if os(iOS)
     private var closeItem: some ToolbarContent {
         ToolbarItem(placement: .cancellationAction) {
             Button("Close") { CopilotPresence.shared.shown = false }.accessibilityIdentifier("copilot.close")
         }
     }
+    #endif
 }
 
 /// The retry stays with the list or chat it reads. Cached data stays usable.
@@ -300,10 +317,11 @@ private struct ChatView: View {
             }
         }
         .background { ShortcutKeys(model: model, typing: $typing, shortcuts: $shortcuts) }
+        #if os(macOS)
+        .safeAreaInset(edge: .top, spacing: 0) { chatBar }
+        #else
         .navigationTitle(model.title.isEmpty ? "Copilot" : model.title)
-        #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
-        #endif
         .toolbar {
             if !wide {
                 ToolbarItem(placement: .cancellationAction) {
@@ -327,6 +345,7 @@ private struct ChatView: View {
                     .accessibilityIdentifier("copilot.newChat")
             }
         }
+        #endif
         .sheet(isPresented: Binding(get: { model.summary != nil }, set: { if !$0 { model.summary = nil } })) {
             SummaryView(rows: model.turns.first { $0.key == model.summary }?.summary ?? [])
                 #if os(iOS)
@@ -340,6 +359,34 @@ private struct ChatView: View {
             Button("OK") { model.noticeSeen() }
         }
     }
+
+    #if os(macOS)
+    /// A Mac sheet moves toolbar actions into its bottom row, dropping
+    /// some of them. Keep them together above the conversation.
+    private var chatBar: some View {
+        HStack(spacing: 12) {
+            Button("Close") { CopilotPresence.shared.shown = false }
+                .keyboardShortcut(.cancelAction)
+                .accessibilityIdentifier("copilot.close")
+            Text(model.title.isEmpty ? "Copilot" : model.title).font(.headline).lineLimit(1)
+            Spacer(minLength: 0)
+            if let list {
+                Button("Chats", action: list).accessibilityIdentifier("copilot.list")
+            }
+            if wide {
+                Button { shortcuts = true } label: { Image("ic_keyboard") }
+                    .accessibilityLabel("Keyboard shortcuts").help("Keyboard shortcuts")
+                    .accessibilityIdentifier("copilot.shortcuts")
+            }
+            Button { model.newChat() } label: { Image("ic_compose") }
+                .accessibilityLabel("New chat").help("New chat")
+                .accessibilityIdentifier("copilot.newChat")
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background(.bar)
+    }
+    #endif
 
     /// To the chat's end, following it again; a move up is measured
     /// afresh from there (another chat's end can lie above this one's).

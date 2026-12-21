@@ -518,6 +518,7 @@ final class TalkUITests: XCTestCase {
     /// the screen (the largest text sizes).
     private func menuButton(_ name: String) -> XCUIElement {
         let b = app.buttons[name].firstMatch
+        if b.exists && b.isHittable { return b }
         // The menu's own list: the one holding its first actions (the
         // chat's column and the chats' list are collection views too).
         let firsts = NSPredicate(format: "label IN %@", ["Open link", "Copy link", "Share link", "Reply", "Reply in thread", "Copy"])
@@ -548,7 +549,11 @@ final class TalkUITests: XCTestCase {
             inView(message).press(forDuration: 1.2)
             menuButton("Reply").tap()
             wait("composer.reply.cancel")
-            if !keyboardShown() { press("composer.field") }
+            // A second tap in a focused text view opens Paste over the
+            // quote. The keyboard can still be moving when focus arrives.
+            let field = element("composer.field")
+            if !hasKeyboardFocus(field) && !keyboardShown() { finger(field) }
+            XCTAssertTrue(eventually(timeout: 5) { hasKeyboardFocus(field) || keyboardShown() }, "the reply can be typed")
             shot("reply", "0\(round)-quote")
             let cancel = element("composer.reply.cancel")
             finger(cancel)
@@ -1456,12 +1461,44 @@ final class TalkUITests: XCTestCase {
     /// Messages pass under both, where a tap reaches the bar or the
     /// composer, not the message.
     private func clearBand() -> CGRect {
+        // On iPad every frame query walks both columns, including the
+        // whole loaded chat. Read the six controls in a single frame.
+        // Fall back to the direct queries during a hierarchy transition.
+        if let root = try? app.snapshot(), let band = chatBand(in: root) { return band }
         let bar = app.navigationBars.containing(.any, identifier: "chat.video").firstMatch
         let top = [bar.frame.maxY, element("chat.title").frame.maxY, element("chat.video").frame.maxY].max()!
         var bottom = composerTop()
         if let frame = keyboardFrame() { bottom = min(bottom, frame.minY) }
         let margin: CGFloat = 8
         return CGRect(x: app.frame.minX, y: top + margin, width: app.frame.width, height: max(0, bottom - top - 2 * margin))
+    }
+
+    private func chatBand(in root: any XCUIElementSnapshot) -> CGRect? {
+        var top: CGFloat?
+        var title: CGRect?
+        var video: CGRect?
+        var attach: CGRect?
+        var stickers: CGRect?
+        var field: CGRect?
+        func visit(_ node: any XCUIElementSnapshot, bar: CGFloat?) {
+            let y = node.elementType == .navigationBar ? node.frame.maxY : bar
+            switch node.identifier {
+            case "chat.video": top = y; video = node.frame
+            case "chat.title": title = node.frame
+            case "composer.attach": attach = node.frame
+            case "composer.stickers": stickers = node.frame
+            case "composer.field": field = node.frame
+            default: break
+            }
+            for child in node.children { visit(child, bar: y) }
+        }
+        visit(root, bar: nil)
+        guard let top, let title, let video, let attach, let stickers, let field,
+              ![title, video, attach, stickers, field].contains(where: { $0.isEmpty }) else { return nil }
+        let first = max(top, title.maxY, video.maxY) + 8
+        var last = min(attach.minY, stickers.minY, field.minY)
+        if let keyboard = keyboardFrame() { last = min(last, keyboard.minY) }
+        return CGRect(x: root.frame.minX, y: first, width: root.frame.width, height: max(0, last - 8 - first))
     }
 
     /// Scrolls the chat with slow drags held at their end (no fling), as a

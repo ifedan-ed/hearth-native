@@ -24,6 +24,24 @@ struct NotesStandinTests {
         #expect(condition())
     }
 
+    /// Repeated runs share the stand-in's page. The view must receive this
+    /// run's web edit, even when the page already holds earlier edits.
+    private func appendOnWeb(_ text: String, to session: NoteSession) async throws {
+        var seen: [NoteSplice] = []
+        session.applyRemote = { seen += $0 }
+        defer { session.applyRemote = nil }
+        try await Task.sleep(for: .seconds(1))
+        var r = URLRequest(url: URL(string: standin! + "/standin/notes/web-edit")!)
+        r.httpMethod = "POST"
+        r.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        r.httpBody = try JSONEncoder().encode(["page": session.id, "append": text])
+        let (_, response) = try await URLSession.shared.data(for: r)
+        let status = (response as? HTTPURLResponse)?.statusCode
+        try #require(status == 200)
+        try await eventually { session.lines.contains { $0.plain == text } }
+        #expect(seen.flatMap(\.insert).contains { $0.plain == text })
+    }
+
     @Test func aNoteIsListedOpenedEditedAndFollowsTheWeb() async throws {
         let events = CoreEvents()
         let (core, _) = try makeCore(MemorySecrets(), events: events)
@@ -75,23 +93,16 @@ struct NotesStandinTests {
         try await eventually { session.lines.first?.kind == .task }
         #expect(session.lines.first?.plain == "Bread")
         // An item added at the end, as Return and typing would.
-        let count = session.lines.count
-        session.edit(at: count, remove: 0, insert: [.make(.task, runs: [.plain("Tea")], depth: 1)])
-        #expect(session.lines.last?.plain == "Tea")
+        let stamp = UUID().uuidString
+        let tea = "Tea \(stamp)"
+        session.edit(at: session.lines.count, remove: 0, insert: [.make(.task, runs: [.plain(tea)], depth: 1)])
+        #expect(session.lines.last?.plain == tea)
 
         // Another person types on the web: it reaches the open page.
-        var seen: [NoteSplice] = []
-        session.applyRemote = { seen += $0 }
-        try await Task.sleep(for: .seconds(1))
-        var r = URLRequest(url: URL(string: standin! + "/standin/notes/web-edit")!)
-        r.httpMethod = "POST"
-        r.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        r.httpBody = Data(#"{"page":"p-groceries","append":"From the web"}"#.utf8)
-        _ = try await URLSession.shared.data(for: r)
-        try await eventually { session.lines.contains { $0.plain == "From the web" } }
-        #expect(!seen.isEmpty)
-        #expect(session.lines.contains { $0.plain == "Tea" })
+        try await appendOnWeb("From the web \(stamp)", to: session)
+        #expect(session.lines.contains { $0.plain == tea })
         #expect(session.close() == false)
+        await pageRun.value
     }
 
     /// Undo takes back the person's own step and never another's: a line
@@ -115,31 +126,30 @@ struct NotesStandinTests {
         defer { pageRun.cancel() }
         try await eventually { session.lines.first?.kind == .task }
         #expect(!session.canUndo && !session.canRedo)
-        let count = session.lines.count
-        session.edit(at: count, remove: 0, insert: [.make(.task, runs: [.plain("Mine to undo")], depth: 1)])
+        let before = session.lines.map(\.plain)
+        let stamp = UUID().uuidString
+        let mine = "Mine to undo \(stamp)"
+        let theirs = "Theirs to keep \(stamp)"
+        session.edit(at: before.count, remove: 0, insert: [.make(.task, runs: [.plain(mine)], depth: 1)])
         #expect(session.canUndo)
+        #expect(session.lines.map(\.plain) == before + [mine])
 
-        var seen: [NoteSplice] = []
-        session.applyRemote = { seen += $0 }
-        try await Task.sleep(for: .seconds(1))
-        var r = URLRequest(url: URL(string: standin! + "/standin/notes/web-edit")!)
-        r.httpMethod = "POST"
-        r.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        r.httpBody = Data(#"{"page":"p-groceries","append":"Theirs to keep"}"#.utf8)
-        _ = try await URLSession.shared.data(for: r)
-        try await eventually { session.lines.contains { $0.plain == "Theirs to keep" } }
+        try await appendOnWeb(theirs, to: session)
+        let together = session.lines.map(\.plain)
+        #expect(together.count == before.count + 2)
+        #expect(together.contains(mine))
 
         #expect(session.undo() != nil)
-        #expect(!session.lines.contains { $0.plain == "Mine to undo" })
-        #expect(session.lines.contains { $0.plain == "Theirs to keep" })
+        #expect(session.lines.map(\.plain) == before + [theirs])
+        #expect(session.lines.map(\.plain) == session.editor.lines().map(\.plain))
         #expect(!session.canUndo && session.canRedo)
         #expect(session.undo() == nil)
         #expect(session.redo() != nil)
-        #expect(session.lines.contains { $0.plain == "Mine to undo" })
-        #expect(session.lines.contains { $0.plain == "Theirs to keep" })
+        #expect(session.lines.map(\.plain) == together)
         #expect(session.canUndo && !session.canRedo)
         // What is shown is what the core holds.
         #expect(session.lines.map(\.plain) == session.editor.lines().map(\.plain))
         session.close()
+        await pageRun.value
     }
 }

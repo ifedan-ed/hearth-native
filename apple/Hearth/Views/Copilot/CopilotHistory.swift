@@ -113,6 +113,18 @@ struct ChatList: View {
             if !Task.isCancelled { found = r }
         }
         .navigationTitle(archive ? "Archive" : "Chats")
+        #if os(macOS)
+        // Keep the way back in the sidebar. New chat stays in the chat bar.
+        .safeAreaInset(edge: .top, spacing: 0) {
+            if archive {
+                Button("Chats") { archive = false }
+                    .accessibilityIdentifier("copilot.archive.back")
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(8)
+                    .background(.bar)
+            }
+        }
+        #else
         .toolbar {
             if archive {
                 ToolbarItem(placement: .cancellationAction) {
@@ -124,6 +136,7 @@ struct ChatList: View {
                     .accessibilityIdentifier("copilot.new")
             }
         }
+        #endif
         .accessibilityIdentifier("copilot.chats")
         .alert(title, isPresented: Binding(get: { naming != nil }, set: { if !$0 { naming = nil } })) {
             TextField("Name", text: $name).accessibilityIdentifier("copilot.name")

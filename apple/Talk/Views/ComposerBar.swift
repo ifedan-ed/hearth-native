@@ -22,6 +22,7 @@ struct ComposerBar: View {
     @Environment(\.colours) private var colours
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.horizontalSizeClass) private var width
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @State private var recorder = VoiceRecorder()
     /// Where the held microphone's finger went.
     @State private var slide: VoiceSlide = .holding
@@ -62,8 +63,22 @@ struct ComposerBar: View {
             }
         }
         .padding(.horizontal, 16)
-        .padding(.top, 6)
         .padding(.bottom, 8)
+        // The column leaves six points above the bar. Fade across that gap
+        // and the top padding so only the ground shows through the glass.
+        .background {
+            TalkTheme.ground
+                .ignoresSafeArea(edges: .bottom)
+                .overlay(alignment: .top) {
+                    if !reduceTransparency {
+                        LinearGradient(colors: [TalkTheme.ground.opacity(0), TalkTheme.ground], startPoint: .top, endPoint: .bottom)
+                            .frame(height: 12)
+                            .offset(y: -12)
+                    }
+                }
+                .allowsHitTesting(false)
+        }
+        .padding(.top, 6)
     }
 
     // MARK: Attach and shortcuts
@@ -97,7 +112,7 @@ struct ComposerBar: View {
     /// The shortcut has its own circle when it sits outside the field.
     private func shortcut(_ icon: String) -> some View {
         HearthIcon(name: icon, size: 23)
-            .foregroundStyle(.secondary)
+            .foregroundStyle(Color(colours.muted))
             .frame(width: paired ? buttonSide : 23, height: buttonSide)
             .contentShape(Rectangle())
     }
@@ -299,7 +314,7 @@ struct ComposerBar: View {
             mark()
             VStack(alignment: .leading, spacing: 1) {
                 Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(accent).lineLimit(1)
-                Text(line).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                Text(line).font(.subheadline).foregroundStyle(Color(colours.muted)).lineLimit(1)
             }
             Spacer()
             Button(action: dismiss) { HearthIcon(name: "ic_close", size: 18).frame(width: 32, height: 32).contentShape(Rectangle()) }

@@ -175,18 +175,16 @@ at its test in apple/HearthUITests/HearthUITests.swift). From runs
   first Home after sign-in had no Copilot button, an app bug, fixed
   (branch mac-copilot-button: availability read from the app; run
   49053782035 found copilot.open and the Copilot opened and answered).
-  The three now fail at later steps: copilot.summary not appearing after
-  the live line's tap, "Unable to find hit point" for copilot.turns and
-  for the app. Suspected: the Copilot sheet (at least 860 x 600) is
-  taller than the runner's window, as the PDF sheet was.
+  Run 50724545015 showed the Summary and a 55 point overrun of the
+  sheet. Repeat with the adjusted height, visible step checks and
+  Mac scroll wheel and menus.
 - Mac, testBell: the notification stays after Delete. Suspected: the
   test's menuItems["Delete"].firstMatch is the menu bar's Edit > Delete,
   not the row's context menu.
-- Mac, testNotes: note.block.table never found though the table is made
-  (screenshot). Suspected: the block's identifier is not reported on
-  the Mac.
-- Mac, testOffice: office.new.file's label is "". Suspected: a Text's
-  words are its value on the Mac, not its label.
+- Mac, testNotes. The table was drawn inside a text area with no
+  accessible controls. Verify the cells, row creation and saved table.
+- Mac, testOffice. Check the visible value of office.new.file. Its
+  identifier and value were present in run 50724545015.
 - Mac, testPdf. Run 50693305398 put Close and Contents below the
   window and left out the other actions. Check the new reader header
   in light and dark with a small window. Verify the form and signing

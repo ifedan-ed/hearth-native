@@ -6,6 +6,7 @@
 // is read in UTF-16 units, as the core counts. It grows with its lines
 // up to five, then scrolls.
 
+import HearthKit
 import SwiftUI
 import TalkKit
 import UIKit
@@ -32,6 +33,7 @@ struct ComposerField: UIViewRepresentable {
         v.accessibilityIdentifier = "composer.field"
         v.accessibilityLabel = placeholder
         v.placeholder.text = placeholder
+        v.placeholder.textColor = UIColor(context.environment.colours.muted)
         v.text = text
         return v
     }
@@ -141,7 +143,6 @@ struct ComposerField: UIViewRepresentable {
             super.init(frame: frame, textContainer: textContainer)
             placeholder.font = .preferredFont(forTextStyle: .body)
             placeholder.adjustsFontForContentSizeCategory = true
-            placeholder.textColor = .placeholderText
             placeholder.isAccessibilityElement = false
             // A text view scrolls. Its content can be wider than what one
             // sees, so keep the hint inside the visible field. Only the

@@ -165,7 +165,9 @@ struct PdfScreen: View {
                 PdfReaderView(url: model.shown, version: model.version, reader: reader, onTap: tap)
                     .ignoresSafeArea(.container, edges: .bottom)
                 PdfToolLayer(model: model, reader: reader)
-                pageChip
+                #if os(iOS)
+                pageChip.padding(12)
+                #endif
                 if reader.canGoBack { backChip }
             }
         }
@@ -225,7 +227,6 @@ struct PdfScreen: View {
                 .background(.thinMaterial, in: Capsule())
         }
         .buttonStyle(.plain)
-        .padding(12)
         .accessibilityIdentifier("pdf.page.chip")
     }
 
@@ -240,7 +241,12 @@ struct PdfScreen: View {
                 closeButton.keyboardShortcut(.cancelAction)
                 Text(model.entry.name).font(.headline).lineLimit(1).truncationMode(.middle)
                 Spacer(minLength: 0)
-                if model.phase == .ready { actions }
+                if model.phase == .ready {
+                    // PDFKit's Mac scroll view can claim a hit on a button
+                    // drawn over it. Keep Go to page beside the other controls.
+                    pageChip.fixedSize()
+                    actions
+                }
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 8)

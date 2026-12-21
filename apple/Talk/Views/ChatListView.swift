@@ -28,7 +28,7 @@ struct ChatListView: View {
                 ChatRowView(row: row)
                     // The split view supplies white text for a selected
                     // row. Our own selection fill stays pale in light mode.
-                    .foregroundStyle(Color(colours.text), Color(colours.muted))
+                    .foregroundStyle(Color(colours.text))
                     .tag(row.id)
                     .listRowInsets(EdgeInsets(top: 0, leading: 20, bottom: 0, trailing: 20))
                     .listRowSeparator(.hidden)
@@ -206,7 +206,7 @@ struct ChatRowView: View {
     private var time: some View {
         Text(row.time)
             .font(.subheadline.monospacedDigit())
-            .foregroundStyle(row.chat.unread > 0 && !row.chat.muted ? Color(colours.accent) : .secondary)
+            .foregroundStyle(row.chat.unread > 0 && !row.chat.muted ? Color(colours.accent) : Color(colours.muted))
             .lineLimit(1)
             .fixedSize()
     }
@@ -244,13 +244,15 @@ struct RowLineView: View {
         case .message(let sender, let kind, let text, let status):
             HStack(alignment: .top, spacing: 4) {
                 if let status {
-                    Ticks(status: status, colour: .secondary, read: Color(colours.accent), height: icon * 12 / 18)
+                    Ticks(status: status, colour: Color(colours.muted), read: Color(colours.accent), height: icon * 12 / 18)
                 }
                 if let icon = Self.icon(kind) {
-                    HearthIcon(name: icon, size: self.icon).foregroundStyle(.secondary)
+                    HearthIcon(name: icon, size: self.icon).foregroundStyle(Color(colours.muted))
                 }
-                (sender.map { Text("\($0): ").foregroundStyle(.primary) } ?? Text(""))
-                    + Text(text).foregroundStyle(.secondary)
+                // A hierarchical secondary style can fade the text again
+                // inside a selected row. Apply the muted colour directly.
+                (sender.map { Text("\($0): ").foregroundStyle(Color(colours.text)) } ?? Text(""))
+                    + Text(text).foregroundStyle(Color(colours.muted))
             }
             .font(.callout)
             .lineLimit(lines, reservesSpace: reserves)
