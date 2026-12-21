@@ -95,6 +95,9 @@ Files:
   controls ask Office to finish saving before leaving. If the editor
   cannot confirm, retry or cancel to keep editing. Low memory can
   release the idle page without discarding the open document.
+  Turning the phone keeps the editor open. Another link waits until
+  you leave the document. Pull to refresh is off in Office and on
+  shared links, where a pull could reload a document you are editing.
   Typst documents
   open in Hearth's Typst editor (preview, editing with others, export to
   PDF).
@@ -143,6 +146,10 @@ PDF screen (native, over hearth-core-pdf; pages drawn by PdfRenderer):
   Delete annotation stays visible as the tools scroll. Undo and redo
   work until the PDF is saved. The page and its thumbnail show the
   marks, text and strokes, including when the file is opened again.
+  Closing waits for the last field change. If a signed form asks for
+  permission to edit, answer before closing. If Hearth cannot save or
+  queue the new copy, retry or cancel to keep the PDF open. Discard
+  closes the PDF and may lose changes.
 - Fill in: the form a field at a time (text, tick boxes, radio buttons,
   lists), previous and next, a tap on a field goes to it. Forms that need
   their scripts open on Hearth's PDF page.
@@ -390,7 +397,7 @@ build fails. All three are required, with no default. The lane:
                                    same run) and the transfer budgets
                                    (64 MiB down at 40 MB/s, up at 25 MB/s, or
                                    the step fails); needs /dev/kvm
-                                   (HN_ONLY=notes: Notes' flow alone, both devices,
+                                   (HN_ONLY=notes: Notes and folders, both devices,
                                    all three modes; HN_ONLY=capture: Quick
                                    capture's and Scan's flows alone, all three;
                                    HN_ONLY=pdf: the PDF screen's flow and

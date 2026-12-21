@@ -200,18 +200,23 @@ fun PdfScreen(model: PdfModel, core: HearthInterface, onClose: () -> Unit, onWeb
             }
         }
     }
-    val close: () -> Unit = {
-        if (!closing) {
-            closing = true
-            model.goToField(null)
-            scope.launch {
-                model.save()
-                onClose()
+    fun finish(web: Boolean = false) {
+        if (closing || sign.busy) return
+        closing = true
+        scope.launch {
+            try {
+                if (model.saveForClose(web) == PdfModel.Close.Saved) {
+                    if (web) onWeb("/pdf/${model.entry.id}") else onClose()
+                }
+            } finally {
+                closing = false
             }
         }
     }
+    val close: () -> Unit = { finish() }
     BackHandler {
         when {
+            closing || sign.busy -> Unit
             model.field != null -> model.goToField(null)
             foot != Foot.None -> selectFoot(Foot.None)
             else -> close()
@@ -314,6 +319,30 @@ fun PdfScreen(model: PdfModel, core: HearthInterface, onClose: () -> Unit, onWeb
             model.textBox(page, PdfRect(at.x, at.y, at.x + TEXT_BOX_WIDTH, at.y + lines * TEXT_LINE + 8), text)
         }, onDismiss = { textAt = null })
     }
+    model.closeFailure?.let { failure ->
+        AlertDialog(
+            onDismissRequest = { model.answerClose(failure) },
+            title = { Text(stringResource(R.string.pdf_save_failed)) },
+            text = { Text(stringResource(R.string.pdf_discard_warning, failure.words)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    if (model.answerClose(failure)) finish(failure.web)
+                }, modifier = Modifier.testTag("pdf-close-retry")) { Text(stringResource(R.string.retry)) }
+            },
+            dismissButton = {
+                Column {
+                    TextButton(onClick = {
+                        if (model.answerClose(failure)) onClose()
+                    }, modifier = Modifier.testTag("pdf-close-discard")) {
+                        Text(stringResource(R.string.discard), color = MaterialTheme.colorScheme.error)
+                    }
+                    TextButton(onClick = { model.answerClose(failure) }, modifier = Modifier.testTag("pdf-close-cancel")) {
+                        Text(stringResource(com.danvics.hearth.shared.R.string.cancel))
+                    }
+                }
+            },
+        )
+    }
     if (model.needsWeb) {
         AlertDialog(
             onDismissRequest = { model.needsWeb = false },
@@ -321,10 +350,7 @@ fun PdfScreen(model: PdfModel, core: HearthInterface, onClose: () -> Unit, onWeb
             confirmButton = {
                 TextButton(onClick = {
                     model.needsWeb = false
-                    scope.launch {
-                        model.save()
-                        onWeb("/pdf/${model.entry.id}")
-                    }
+                    finish(web = true)
                 }, modifier = Modifier.testTag("pdf-open-web")) { Text(stringResource(R.string.pdf_open_web)) }
             },
             dismissButton = { TextButton(onClick = { model.needsWeb = false }) { Text(stringResource(com.danvics.hearth.shared.R.string.cancel)) } },

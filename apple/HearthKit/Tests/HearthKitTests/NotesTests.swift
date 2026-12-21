@@ -55,6 +55,32 @@ struct NotesListTests {
         #expect(core.listReads == reads)
     }
 
+    @Test(.timeLimit(.minutes(1))) func pagingDuringADeleteFollowsTheDevice() async {
+        let core = FakeCore()
+        let size = Int(NotesModel.pageSize)
+        let notes = (0..<(2 * size + 5)).map { noteRow("p\($0)", .today) }
+        core.noteRows[.all] = notes
+        let model = NotesModel(core: core)
+        defer { model.stop() }
+        model.show(.all)
+        let (gate, open) = AsyncStream<Void>.makeStream()
+        core.beforeNoteDeletion = { for await _ in gate { break } }
+        let deleting = Task { await model.delete("p0") }
+        await observed { model.count == notes.count - 1 }
+        model.more()
+        let first = model.groups.flatMap(\.rows)
+        #expect(first.count > size)
+        #expect(first == Array(notes.dropFirst().prefix(first.count)))
+        open.finish()
+        await deleting.value
+        // The store changes again before the list gets the event.
+        let current = [noteRow("new", .today)] + Array(notes.dropFirst())
+        core.noteRows[.all] = current
+        model.more()
+        #expect(model.groups.flatMap(\.rows) == current)
+        #expect(model.count == current.count)
+    }
+
     @Test func deleteTakesTheRowAwayAtOnce() async {
         let core = FakeCore()
         core.noteRows[.all] = [noteRow("a", .today), noteRow("b", .today)]
@@ -266,6 +292,8 @@ struct NotesIndexTests {
         core.notesObserver?.notesChanged()
         await observed { model.groups.flatMap(\.rows).contains { $0.id == "b" } }
         #expect(index.held == ["b": "b"])
+        #expect(model.groups.flatMap(\.rows).map(\.id) == ["b"])
+        #expect(model.count == 1)
         open.finish()
         await deleting.value
         #expect(index.held == ["b": "b"])
@@ -295,6 +323,8 @@ struct NotesIndexTests {
         await model.delete("a")
         #expect(model.notice != nil)
         #expect(index.held == (removed ? [:] : ["a": "a"]))
+        #expect(model.groups.flatMap(\.rows).map(\.id) == (removed ? [] : ["a"]))
+        #expect(model.count == (removed ? 0 : 1))
     }
 }
 

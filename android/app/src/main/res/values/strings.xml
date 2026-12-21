@@ -347,6 +347,8 @@
     <string name="pdf_go">Go</string>
     <string name="pdf_open">Open</string>
     <string name="pdf_password_wrong">Wrong password</string>
+    <string name="pdf_save_failed">Could not save this PDF</string>
+    <string name="pdf_discard_warning">%1$s\n\nDiscard closes the PDF. You may lose changes that have not reached Hearth.</string>
     <string name="pdf_signed_title">This PDF is signed</string>
     <string name="pdf_signed_change">Change anyway</string>
     <string name="pdf_signature">Signature</string>

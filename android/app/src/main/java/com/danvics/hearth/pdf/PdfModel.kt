@@ -169,7 +169,11 @@ class PdfModel(
     @Volatile private var doc: PdfDocument? = null
     private var local: String? = null
     // A background save may still be queued when the person signs.
-    private var lastUpload: Long? = null
+    @Volatile private var lastUpload: Long? = null
+    // Only the serial worker touches this. saveTo marks the copy clean
+    // before saveEdit can fail, so a retry must still queue those bytes.
+    private var needsUpload = false
+    private var editCount = 0
     private var password: String? = null
     private var search: Job? = null
     private var searchStop: AtomicBoolean? = null
@@ -380,6 +384,44 @@ class PdfModel(
         null
     }
 
+    /** Leave only once every edit is accounted for. A pending question
+     *  belongs to this screen, even when the file is still unchanged. */
+    enum class Close { Saved, Stay, Failed }
+
+    /** Each failed attempt has its own identity, even for the same error.
+     *  A late dismissal cannot clear the failure from a newer retry. */
+    class CloseFailure(val words: String, val web: Boolean)
+    var closeFailure by mutableStateOf<CloseFailure?>(null)
+        private set
+
+    fun answerClose(failure: CloseFailure): Boolean {
+        if (closeFailure !== failure) return false
+        closeFailure = null
+        return true
+    }
+
+    /** An unchanged file succeeds. Snackbars, including an earlier
+     *  success, say nothing about this particular save. */
+    suspend fun saveForClose(web: Boolean = false): Close {
+        if (closeFailure != null) return Close.Failed
+        commitFieldText()
+        val atStart = editCount
+        val error = try {
+            saveEdits()
+            null
+        } catch (e: PdfException) {
+            e.words()
+        } catch (e: CoreException) {
+            e.words()
+        }
+        if (error != null) {
+            closeFailure = CloseFailure(error, web)
+            return Close.Failed
+        }
+        if (askSignatures || needsWeb || atStart != editCount || fieldText != originalText) return Close.Stay
+        return Close.Saved
+    }
+
     /** Signing needs to tell a failed save apart from an unchanged file. */
     private suspend fun saveEdits(): Long? {
         commitFieldText()
@@ -387,11 +429,17 @@ class PdfModel(
         val upload = withContext(worker) {
             val d = doc ?: return@withContext null
             val path = local ?: return@withContext null
-            if (!d.isModified()) return@withContext null
-            d.saveTo(path)
-            core.saveEdit(entry.path, path).also { sendQueued() }
+            if (d.isModified()) {
+                d.saveTo(path)
+                needsUpload = true
+            }
+            if (!needsUpload) return@withContext null
+            core.saveEdit(entry.path, path).also {
+                lastUpload = it
+                needsUpload = false
+                sendQueued()
+            }
         }
-        if (upload != null) lastUpload = upload
         refreshHistory()
         return upload
     }
@@ -455,14 +503,19 @@ class PdfModel(
         askSignatures = false
         val retry = pendingSigned ?: return
         pendingSigned = null
-        scope.launch {
-            withContext(worker) { doc?.agreeSignaturesMayBreak() }
-            edit(retry)
+        // Track the retry immediately so even a prompt Close waits for it.
+        edit { d ->
+            d.agreeSignaturesMayBreak()
+            retry(d)
         }
     }
 
     fun declineSignatures() {
         askSignatures = false
+        if (pendingSigned != null && fieldText == originalText) {
+            originalText = field?.let { fieldOrder.getOrNull(it)?.value?.firstOrNull() }.orEmpty()
+            fieldText = originalText
+        }
         pendingSigned = null
     }
 
@@ -483,6 +536,7 @@ class PdfModel(
      */
     private fun edit(change: (PdfDocument) -> Unit) {
         val d = doc ?: return
+        editCount++
         val job = scope.launch {
             val failed = withContext(worker) {
                 try {
@@ -507,7 +561,12 @@ class PdfModel(
                     askSignatures = true
                 }
                 is PdfException.NeedsScripts -> needsWeb = true
-                else -> notice = failed.words()
+                else -> {
+                    // A refused edit is reported even if saving the rest
+                    // succeeded. Do not leave while reporting the refusal.
+                    editCount++
+                    notice = failed.words()
+                }
             }
             refreshHistory()
         }

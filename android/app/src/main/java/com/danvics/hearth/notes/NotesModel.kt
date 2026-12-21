@@ -167,13 +167,19 @@ class NotesModel(
         reload()
     }
 
-    /** Reads the folder, the notebooks and the counts from the device. */
-    fun reload() {
+    private fun readRows(limit: Int) {
         val nowMs = clock.now()
         val zone = clock.offsetMinutes(nowMs)
-        val keep = rows.size.coerceAtLeast(PAGE)
-        rows = ended(emptyList()) { core.notesList(scope, keep.toUInt(), 0u, nowMs, zone) }.filter { it.id !in deleting }
-        count = ended(0) { core.notesCount(scope).toInt() }
+        val read = ended(emptyList()) { core.notesList(scope, limit.toUInt(), 0u, nowMs, zone) }
+        rows = read.filter { it.id !in deleting }
+        // A delete can still be waiting for the store or just for Hearth.
+        val hidden = read.size - rows.size
+        count = (ended(0) { core.notesCount(scope).toInt() } - hidden).coerceAtLeast(0)
+    }
+
+    /** Reads the folder, the notebooks and the counts from the device. */
+    fun reload() {
+        readRows(rows.size.coerceAtLeast(PAGE))
         allCount = if (scope == NoteScopeArg.All) count else ended(0) { core.notesCount(NoteScopeArg.All).toInt() }
         books = ended(emptyList()) { core.notesBooks() }
         inbox = ended(0L) { core.notesInbox() }
@@ -195,9 +201,21 @@ class NotesModel(
     /** More rows when the list nears its end. */
     fun more() {
         if (rows.size >= count) return
+        // Include the last visible row. A swipe can shorten the list before
+        // the store changes, and a store change can beat its list event.
+        val last = rows.lastOrNull() ?: return readRows(PAGE + deleting.size)
         val nowMs = clock.now()
-        val next = ended(emptyList()) { core.notesList(scope, PAGE.toUInt(), rows.size.toUInt(), nowMs, clock.offsetMinutes(nowMs)) }
-        if (next.isNotEmpty()) rows = rows + next
+        val page = ended(emptyList()) {
+            core.notesList(scope, (PAGE + 1).toUInt(), rows.lastIndex.toUInt(), nowMs, clock.offsetMinutes(nowMs))
+        }
+        val next = page.drop(1)
+        val ids = next.mapTo(hashSetOf()) { it.id }
+        if (page.firstOrNull()?.id != last.id || deleting.any { it in ids } || rows.any { it.id in ids }) {
+            // Read one consistent prefix, including the requested page.
+            readRows(rows.size + PAGE + deleting.size)
+        } else if (next.isNotEmpty()) {
+            rows = rows + next
+        }
     }
 
     /** The lists are on screen or not: while they are and the app is in
@@ -298,8 +316,10 @@ class NotesModel(
         if (open == row.id) open = null
         // Gone from the list at once, and from every read until the core
         // has deleted it; the core's word redraws the list after.
-        deleting += row.id
+        if (!deleting.add(row.id)) return
+        val before = rows.size
         rows = rows.filter { it.id != row.id }
+        if (rows.size < before) count = (count - 1).coerceAtLeast(0)
         found = found.filter { it.id != row.id }
         act(done = { deleting -= row.id }) { core.notesDelete(row.id) }
     }

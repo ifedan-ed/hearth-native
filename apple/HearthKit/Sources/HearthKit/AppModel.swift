@@ -53,6 +53,21 @@ public final class AppModel {
     public private(set) var webScreen: WebScreen?
     /// Closing a page or changing accounts also retires a pending open.
     @ObservationIgnored private var webRequest: UUID?
+    @ObservationIgnored private var webDocuments = Set<UUID>()
+    @ObservationIgnored private var waitingLink: LinkRoute?
+
+    /// The newest incoming link waits for Done or Back to finish the
+    /// active Office document. A previous sheet cannot release a new one.
+    public func webDocument(_ id: UUID, active: Bool) {
+        if active {
+            webDocuments.insert(id)
+            webRequest = nil
+        } else if webDocuments.remove(id) != nil, webDocuments.isEmpty, let next = waitingLink {
+            waitingLink = nil
+            follow(next)
+        }
+    }
+
     /// The PDF open on the PDF screen.
     public private(set) var pdf: PdfModel?
     /// A short message about something that could not be done (a web
@@ -147,6 +162,7 @@ public final class AppModel {
     /// Goes where `r` leads: a link's route, or what the system's search
     /// and quick actions ask for (a file, Files' search, the scan).
     public func follow(_ r: LinkRoute) {
+        guard webDocuments.isEmpty else { waitingLink = r; return }
         switch (r, phase) {
         case (.signInLink(let link), .signedOut):
             Task { await signIn.openLink(link) }
@@ -187,6 +203,7 @@ public final class AppModel {
     /// Opens a screen of Hearth's that is not native yet, signed in.
     public func openWeb(_ path: String, title: String? = nil) async {
         guard account != nil else { return }
+        guard webDocuments.isEmpty else { waitingLink = .webScreen(path); return }
         let request = UUID()
         webRequest = request
         do {
@@ -208,7 +225,10 @@ public final class AppModel {
     /// Opens `entry` on the PDF screen (the one open stays when it is the same file).
     public func openPdf(_ entry: FileEntry, reading: Bool = false) {
         if pdf?.entry.path == entry.path { return }
-        pdf?.close()
+        if pdf != nil {
+            closePdf { [weak self] in self?.openPdf(entry, reading: reading) }
+            return
+        }
         let began = ContinuousClock.now
         let m = PdfModel(core: core, entry: entry, cacheDir: FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0])
         m.reading = reading
@@ -218,12 +238,49 @@ public final class AppModel {
         Task { await m.open() }
     }
 
-    /// The PDF screen closes: it goes at once, its edits are saved behind.
-    public func closePdf() {
-        guard let m = pdf else { return }
-        pdf = nil
+    public struct PdfCloseFailure: Identifiable {
+        public let id = UUID()
+        public let words: String
+        fileprivate let document: UUID
+        fileprivate let afterSave: (@MainActor () -> Void)?
+    }
+
+    public enum PdfCloseChoice { case retry, cancel, discard }
+
+    public private(set) var pdfCloseFailure: PdfCloseFailure?
+
+    /// A refusal or a failed save needs the original sheet to stay up.
+    /// Drop any pending navigation if the session changed while saving.
+    public func closePdf(afterSave: (@MainActor () -> Void)? = nil) {
+        guard let m = pdf, pdfCloseFailure == nil else { return }
         Task {
-            await m.save()
+            let result = await m.saveForClose()
+            guard pdf === m else { return }
+            switch result {
+            case .saved:
+                pdf = nil
+                m.close()
+                afterSave?()
+            case .failed(let words):
+                pdfCloseFailure = PdfCloseFailure(words: words, document: m.id, afterSave: afterSave)
+            case .stay:
+                break
+            }
+        }
+    }
+
+    /// A late answer from an old alert must never dismiss another
+    /// attempt, even if it failed with exactly the same message.
+    public func answerPdfClose(_ choice: PdfCloseChoice, for failure: PdfCloseFailure) {
+        guard pdfCloseFailure?.id == failure.id, let m = pdf, m.id == failure.document else { return }
+        pdfCloseFailure = nil
+        switch choice {
+        case .retry:
+            closePdf(afterSave: failure.afterSave)
+        case .cancel:
+            break
+        case .discard:
+            pdf = nil
             m.close()
         }
     }
@@ -354,6 +411,8 @@ public final class AppModel {
     /// Contacts and Calendar setup's values, Office's last folder); the system's file roots go
     /// with the session (sessionChanged).
     private func signedOut(wiped: Bool) {
+        waitingLink = nil
+        webDocuments.removeAll()
         webScreenClosed()
         if wiped {
             wipe()
@@ -361,6 +420,7 @@ public final class AppModel {
             store.removeAll(prefix: OfficeImport.storePrefix)
         }
         budgets.coldStartAbandoned()
+        pdfCloseFailure = nil
         pdf?.close()
         pdf = nil
         files = nil

@@ -16,9 +16,25 @@ class LinkModel : ViewModel() {
     /** The route not yet followed. */
     val route: StateFlow<LinkRoute?> = pending.asStateFlow()
 
+    // A public link is handled before the signed-in shell. Defer at
+    // the source so it cannot replace an editor before Back has saved.
+    private val documents = mutableSetOf<Any>()
+    private var waiting: LinkRoute? = null
+
+    internal fun holdDocument(): Any = Any().also { documents.add(it) }
+
+    internal fun releaseDocument(owner: Any, sameSession: Boolean) {
+        if (!documents.remove(owner)) return
+        if (!sameSession) waiting = null
+        if (documents.isEmpty()) {
+            waiting?.let { pending.value = it }
+            waiting = null
+        }
+    }
+
     /** A link was opened; a newer one replaces one not yet followed. */
     fun offer(route: LinkRoute) {
-        pending.value = route
+        if (documents.isEmpty()) pending.value = route else waiting = route
     }
 
     /** [route] was followed (or its screen closed). */

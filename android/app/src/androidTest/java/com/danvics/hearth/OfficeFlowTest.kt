@@ -1,6 +1,8 @@
 package com.danvics.hearth
 
+import android.app.UiAutomation
 import android.content.Intent
+import android.provider.Settings
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -18,6 +20,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
 import androidx.test.runner.lifecycle.Stage
+import androidx.test.uiautomator.UiDevice
 import com.danvics.hearth.Flows.backIfShown
 import com.danvics.hearth.Flows.files
 import com.danvics.hearth.Flows.openRow
@@ -164,6 +167,31 @@ class OfficeFlowTest {
         compose.onNodeWithTag("office-import-change", useUnmergedTree = true).assertIsDisplayed()
     }
 
+    /** Turn the device and back with a save still waiting in the page.
+     *  A reload restores the path but loses both the draft and the Promise. */
+    private fun turnWhileSaving(checkPage: () -> Unit) {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val device = UiDevice.getInstance(instrumentation)
+        val rotation = device.displayRotation
+        val auto = Settings.System.getInt(context.contentResolver, Settings.System.ACCELEROMETER_ROTATION, 0)
+        val before = context.resources.configuration.orientation
+        try {
+            check(instrumentation.uiAutomation.setRotation((rotation + 1) % 4))
+            compose.waitUntil(Flows.WAIT) { context.resources.configuration.orientation != before }
+            compose.until("office-close-cancel")
+            checkPage()
+        } finally {
+            try {
+                check(instrumentation.uiAutomation.setRotation(rotation))
+                compose.waitUntil(Flows.WAIT) { context.resources.configuration.orientation == before }
+            } finally {
+                if (auto != 0) instrumentation.uiAutomation.setRotation(UiAutomation.ROTATION_UNFREEZE)
+            }
+        }
+        compose.until("office-close-cancel")
+        checkPage()
+    }
+
     @Test
     fun newDocumentsAndOneFromAnotherAppOpenInTheirEditors() {
         Device.withNewIntents { scenario ->
@@ -205,6 +233,10 @@ class OfficeFlowTest {
             """.trimIndent())
             compose.backIfShown()
             compose.until("office-close-cancel")
+            turnWhileSaving {
+                assertEquals("true", Flows.inPage(scenario, plan,
+                    "window.closeCalls === 1 && document.getElementById('doc').value === 'still here'"))
+            }
             compose.onNodeWithTag("office-close-cancel").performClick()
             compose.waitUntil(Flows.WAIT) { compose.onAllNodes(hasTestTag("office-close-cancel")).fetchSemanticsNodes().isEmpty() }
             scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }

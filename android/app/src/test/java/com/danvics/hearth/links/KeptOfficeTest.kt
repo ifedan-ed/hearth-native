@@ -13,6 +13,15 @@ import org.junit.Test
 
 /** When Android's memory signals drop the kept Office page. */
 class KeptOfficeTest {
+    @Test
+    fun pullToRefreshAndBackGuardTheSameDocuments() {
+        assertTrue(mayHostOffice("/office/7"))
+        assertTrue(mayHostOffice("/s/share?path=%2Fa.docx"))
+        assertFalse(isOfficePath("/s/share"))
+        assertFalse(mayHostOffice("/files/recent"))
+        assertFalse(mayHostOffice("/spaces"))
+    }
+
     @Suppress("DEPRECATION")
     @Test
     fun anEditorSurvivesMemoryWarningsFromOpenUntilClose() = runTest {

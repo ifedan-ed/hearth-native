@@ -2,6 +2,8 @@ package com.danvics.hearth.pdf
 
 import com.danvics.hearth.MainRule
 import com.danvics.hearth.StandIn
+import com.danvics.hearth.core.CoreException
+import com.danvics.hearth.core.HearthInterface
 import com.danvics.hearth.core.PdfFieldInput
 import com.danvics.hearth.core.PdfFormMark
 import com.danvics.hearth.core.PdfPoint
@@ -86,6 +88,63 @@ class PdfModelTest {
                 assertTrue(m.fieldOrder[0].value.firstOrNull().isNullOrEmpty())
                 m.close()
             }
+        }
+    }
+
+    /** Close directly from an active text field. Even after the local
+     *  write succeeds, the queue can fail and must take the same bytes. */
+    @Test
+    fun closeWaitsForConsentAndForTheUploadQueue() = runBlocking {
+        StandIn().use { s ->
+            val real = testCore(s.origin, tmp.root)
+            real.signIn("demo", "demo")
+            real.refreshFolder("/Documents")
+            val entry = real.fileEntry(FORM)!!
+            val file = tmp.newFile("signed.pdf")
+            file.writeBytes(URL("${s.origin}/standin/signed-form.pdf").readBytes())
+            var calls = 0
+            val core = object : HearthInterface by real {
+                override suspend fun openFile(path: String) = real.openFile(path).copy(local = file.path)
+                override fun saveEdit(path: String, local: String): Long {
+                    if (++calls <= 2) throw CoreException.Offline()
+                    return real.saveEdit(path, local)
+                }
+            }
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+            val m = onMain { PdfModel(core, entry, tmp.newFolder("cache"), {}, scope).also { it.open() } }
+            until { onMain { m.phase } == PdfModel.Phase.Ready }
+            withContext(Dispatchers.Main) {
+                m.goToField(0)
+                m.editFieldText("Discard")
+                assertEquals(PdfModel.Close.Stay, m.saveForClose())
+                assertTrue(m.askSignatures)
+                m.declineSignatures()
+                assertEquals("", m.fieldText)
+                m.editFieldText("Ada")
+                assertEquals(PdfModel.Close.Stay, m.saveForClose())
+                assertTrue(m.askSignatures)
+                assertEquals(0, calls)
+                assertEquals("Ada", m.fieldText)
+                m.agreeSignaturesMayBreak()
+                assertEquals(PdfModel.Close.Failed, m.saveForClose())
+                val first = requireNotNull(m.closeFailure)
+                assertEquals(1, calls)
+                assertTrue(m.answerClose(first))
+                assertEquals(PdfModel.Close.Failed, m.saveForClose())
+                val second = requireNotNull(m.closeFailure)
+                assertFalse(m.answerClose(first))
+                assertTrue(m.closeFailure === second)
+                assertEquals(PdfModel.Close.Failed, m.saveForClose())
+                assertEquals(2, calls)
+                assertTrue(m.answerClose(second))
+                m.notice = "Signed"
+                assertEquals(PdfModel.Close.Saved, m.saveForClose())
+                assertEquals(PdfModel.Close.Saved, m.saveForClose())
+                assertEquals(3, calls)
+                m.close()
+            }
+            real.runTransfers(30_000u, null)
+            assertTrue(webSide(s, FORM).contains("\"name\":[\"Ada\"]"))
         }
     }
 

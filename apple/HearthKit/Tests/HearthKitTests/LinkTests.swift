@@ -9,6 +9,13 @@ struct LinkTests {
 
     func route(_ s: String) -> LinkRoute? { router.route(URL(string: s)!) }
 
+    @Test func pullToRefreshAndBackGuardTheSameDocuments() {
+        #expect(LinkRouter.mayHostOffice("/office/7"))
+        #expect(LinkRouter.mayHostOffice("/s/share"))
+        #expect(!LinkRouter.mayHostOffice("/files/recent"))
+        #expect(!LinkRouter.mayHostOffice("/spaces"))
+    }
+
     @Test func selectedDocumentsKeepTheirOwnSignedInPage() throws {
         let here = "https://hearth.test"
         let query = "?path=%2FPublic%20files&file=R%26D%20%2B%2050%25.PDF&expectedFileId=45&expectedEtag=a%2Bb%23v#page=2"

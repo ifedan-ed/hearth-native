@@ -1571,8 +1571,8 @@ emulator_() {
     emulator_end
     return
   fi
-  # HN_ONLY=notes: Notes' flow alone (NotesFlowTest), on the phone and the
-  # tablet in light, dark and large, with its screenshots and budgets.
+  # HN_ONLY=notes: Notes and its folders, on the phone and the tablet
+  # in light, dark and large, with their screenshots and Notes' budgets.
   if [ "${HN_ONLY:-}" = notes ]; then
     for d in phone:pixel_7 tablet:pixel_tablet; do
       step "notes on ${d%%:*}"
@@ -1581,7 +1581,7 @@ emulator_() {
       adb install -r -t "$apks/androidTest/debug/app-debug-androidTest.apk" >/dev/null
       for m in light dark large; do
         mode $m
-        instrument "${d%%:*}-$m" -e class com.danvics.hearth.NotesFlowTest
+        instrument "${d%%:*}-$m" -e class com.danvics.hearth.NotesFlowTest,com.danvics.hearth.NotesFolderTest
       done
       [ "${d%%:*}" = phone ] && notes_speed
       pull_shots

@@ -91,6 +91,26 @@ and `testPlacesAndSearch` exercise the entry with the stand-in. Its
 page reports the destination. Check actual versions against Hearth with
 the release checks in [release.md](release.md).
 
+## Closing a document
+
+The native PDF screen waits for field edits before it closes. Saving
+the local bytes can succeed while adding them to the upload queue
+fails. The next attempt must still queue those bytes. The stand-in
+provides a signed form at `/standin/signed-form.pdf` to test consent,
+cancel, retry and reopening the saved fields.
+
+On a link that can show Office, Back waits for confirmation from the
+editor. While it is open the last incoming link waits. Signing out
+clears that request. A public link can open a document without
+changing the address, so it shares the editor's refresh policy.
+
+## Paging Notes
+
+The device list can change between a swipe and the next page. Read
+the last displayed row again with the page to check the boundary.
+If the order has changed, read the whole visible range together.
+Keep rows being deleted out of that range until the result arrives.
+
 ## Design tokens
 
 `design/tokens.json` holds the web's neutrals, status colours, corners and

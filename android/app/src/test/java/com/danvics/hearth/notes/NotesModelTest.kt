@@ -2,12 +2,15 @@ package com.danvics.hearth.notes
 
 import com.danvics.hearth.MainRule
 import com.danvics.hearth.StandIn
+import com.danvics.hearth.core.HearthInterface
 import com.danvics.hearth.core.NoteFolderKind
 import com.danvics.hearth.core.NoteGroup
+import com.danvics.hearth.core.NoteRow
 import com.danvics.hearth.core.NoteScopeArg
 import com.danvics.hearth.core.NoteStamp
 import com.danvics.hearth.platform.NotesEvents
 import com.danvics.hearth.testCore
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
@@ -114,6 +117,86 @@ class NotesModelTest {
             until { onMain { m.open } != null }
             assertNotNull(onMain { m.fresh })
             assertEquals(onMain { m.open }, onMain { m.fresh })
+        }
+    }
+
+    @Test
+    fun pagingTravelWhileTheSwipeIsReachingTheStore() = runBlocking {
+        StandIn().use { s ->
+            val events = NotesEvents()
+            val real = testCore(s.origin, tmp.root)
+            real.notesObserve(events)
+            real.signIn("demo", "demo")
+            val started = CompletableDeferred<Unit>()
+            val resume = CompletableDeferred<Unit>()
+            val core = object : HearthInterface by real {
+                override suspend fun notesDelete(id: String) {
+                    started.complete(Unit)
+                    resume.await()
+                    real.notesDelete(id)
+                }
+            }
+            val m = onMain { NotesModel(core, events) }
+            until { onMain { m.rows.size == 7 } }
+            onMain { m.show(NoteScopeArg.Section(4102)) }
+            assertEquals(listOf("p-weekend", "p-recipes"), onMain { m.rows.map { it.id } })
+            onMain { m.delete(m.rows.first()) }
+            val pages = try {
+                withTimeout(15_000) { started.await() }
+                onMain {
+                    // The short list is already near the end. Compose requests
+                    // more after the swipe and again after an older list event.
+                    m.more()
+                    val first = m.rows.map { it.id }
+                    m.reload()
+                    m.more()
+                    first to m.rows.map { it.id }
+                }
+            } finally {
+                resume.complete(Unit)
+            }
+            until { real.notesRow("p-weekend", 0, 0) == null && onMain { m.count == 1 } }
+            assertEquals(listOf("p-recipes"), pages.first)
+            assertEquals(listOf("p-recipes"), pages.second)
+            assertEquals(listOf("p-recipes"), onMain { m.rows.map { it.id } })
+        }
+    }
+
+    @Test
+    fun pagingAcrossADeleteAndAnEarlierInsertKeepsTheStoresOrder() = runBlocking {
+        StandIn().use { s ->
+            val real = testCore(s.origin, tmp.root)
+            real.signIn("demo", "demo")
+            real.notesRefresh()
+            val example = real.notesList(NoteScopeArg.All, 1u, 0u, 0, 0).single()
+            val store = (0 until 2 * NotesModel.PAGE + 5).map { example.copy(id = "p$it") }.toMutableList()
+            val resume = CompletableDeferred<Unit>()
+            val core = object : HearthInterface by real {
+                override suspend fun notesRefresh() = Unit
+                override suspend fun notesDelete(id: String) = resume.await()
+                override fun notesCount(scope: NoteScopeArg) = store.size.toUInt()
+                override fun notesList(
+                    scope: NoteScopeArg, limit: UInt, offset: UInt, nowMs: Long, utcOffsetMin: Int,
+                ): List<NoteRow> = store.drop(offset.toInt()).take(limit.toInt())
+            }
+            val m = onMain { NotesModel(core, NotesEvents()) }
+            try {
+                onMain {
+                    assertEquals(NotesModel.PAGE, m.rows.size)
+                    m.delete(m.rows.first())
+                    m.more()
+                    assertEquals(store.drop(1).take(m.rows.size), m.rows)
+                    assertTrue(m.rows.size > NotesModel.PAGE)
+                    store.removeAt(0)
+                    m.reload()
+                    // A change reached the store before its event reached the list.
+                    store.add(0, example.copy(id = "new"))
+                    m.more()
+                    assertEquals(store, m.rows)
+                }
+            } finally {
+                resume.complete(Unit)
+            }
         }
     }
 

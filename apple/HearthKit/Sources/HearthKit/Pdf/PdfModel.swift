@@ -53,6 +53,21 @@ actor PdfWorker {
 
     init(_ doc: PdfDocument) { self.doc = doc }
 
+    // saveTo marks the copy clean before queuing can fail. Retry the
+    // same bytes without writing another revision of a signed PDF.
+    private var needsUpload = false
+
+    func save(local: String, path: String, core: any HearthProtocol) throws -> Int64? {
+        if doc.isModified() {
+            _ = try doc.saveTo(path: local)
+            needsUpload = true
+        }
+        guard needsUpload else { return nil }
+        let upload = try core.saveEdit(path: path, local: local)
+        needsUpload = false
+        return upload
+    }
+
     func run<T: Sendable>(_ body: @Sendable (PdfDocument) throws -> T) throws -> T { try body(doc) }
 }
 
@@ -96,6 +111,8 @@ public final class PdfModel: Identifiable {
     public var editable: Bool { mayEdit && (!reading || editing) }
     /// A signed PDF whose change waits for the person's agreement.
     public private(set) var askSignatures = false
+    public private(set) var closing = false
+    @ObservationIgnored private var editCount = 0
     /// A short line to show (a refusal, a failure); cleared when shown.
     public var notice: String?
     /// The form needs its scripts: it is filled on the web (the screen
@@ -376,17 +393,35 @@ public final class PdfModel: Identifiable {
         }
     }
 
+    /// Keep the field and the sheet in place until the last edit and
+    /// any consent question are settled and the copy has been queued.
+    enum Close: Equatable {
+        case saved, stay, failed(String)
+    }
+
+    /// An unchanged file succeeds. Earlier notices have no bearing on
+    /// the result of this particular save.
+    func saveForClose() async -> Close {
+        guard !closing else { return .stay }
+        closing = true
+        defer { closing = false }
+        commitFieldText()
+        let atStart = editCount
+        do {
+            _ = try await saveEdits()
+        } catch {
+            return .failed(Self.words(error))
+        }
+        guard !askSignatures, !needsWeb, atStart == editCount, fieldText == originalText else { return .stay }
+        return .saved
+    }
+
     /// Signing needs to tell a failed save apart from an unchanged file.
     private func saveEdits() async throws -> Int64? {
         commitFieldText()
         await settle()
         guard let worker, let local else { return nil }
-        let core = core, path = entry.path
-        let id: Int64? = try await worker.run { d in
-            guard d.isModified() else { return nil }
-            _ = try d.saveTo(path: local)
-            return try core.saveEdit(path: path, local: local)
-        }
+        let id = try await worker.save(local: local, path: entry.path, core: core)
         if let id { lastUpload = id }
         await refreshHistory()
         return id
@@ -451,16 +486,21 @@ public final class PdfModel: Identifiable {
     /// signatures invalid (as the web asks); the edit is tried again.
     public func agreeSignaturesMayBreak() {
         askSignatures = false
-        guard let retry = pendingSigned, let worker else { return }
+        guard let retry = pendingSigned else { return }
         pendingSigned = nil
-        Task {
-            _ = try? await worker.run { $0.agreeSignaturesMayBreak() }
-            edit(retry)
+        // Track the retry immediately so even a prompt Close waits for it.
+        edit { d in
+            d.agreeSignaturesMayBreak()
+            try retry(d)
         }
     }
 
     public func declineSignatures() {
         askSignatures = false
+        if pendingSigned != nil, fieldText == originalText, let field, fieldOrder.indices.contains(field) {
+            originalText = fieldOrder[field].value.first ?? ""
+            fieldText = originalText
+        }
         pendingSigned = nil
     }
 
@@ -488,6 +528,7 @@ public final class PdfModel: Identifiable {
     /// asks first; a refusal is shown.
     private func edit(_ change: @escaping @Sendable (PdfDocument) throws -> Void) {
         guard let worker else { return }
+        editCount += 1
         let before = edits
         let shownFile = shownURL
         edits = Task {
@@ -507,6 +548,9 @@ public final class PdfModel: Identifiable {
             } catch PdfError.NeedsScripts {
                 needsWeb = true
             } catch {
+                // Keep the screen for a refused edit even when saving
+                // the other edits succeeded.
+                editCount += 1
                 notice = Self.words(error)
             }
             await refreshHistory()

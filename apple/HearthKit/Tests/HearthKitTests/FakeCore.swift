@@ -285,7 +285,9 @@ final class FakeCore: HearthProtocol, @unchecked Sendable {
     func resolveConflict(id: Int64, how: Resolution) throws { calls.append("resolve \(id) \(how)") }
     func retryTransfer(id: Int64) throws { calls.append("retry \(id)") }
     func runTransfers(budgetMs: UInt64, only: [Int64]?) async throws -> TransfersRun { TransfersRun(finished: 0, offline: false, more: false, waiting: false) }
+    @Locked var refuseEdit = false
     func saveEdit(path: String, local: String) throws -> Int64 {
+        if refuseEdit { throw CoreError.Offline }
         calls.append("save edit \(path) \((try? String(contentsOfFile: local, encoding: .utf8)) ?? "-")")
         return 1
     }

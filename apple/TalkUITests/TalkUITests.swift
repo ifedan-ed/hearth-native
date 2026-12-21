@@ -457,17 +457,24 @@ final class TalkUITests: XCTestCase {
         // Bring the photo into view, then switch to the voice recording.
         let picker = wait("details.mediaKind")
         let photo = element("details.media.a3")
-        for _ in 0..<4 {
-            if photo.exists && photo.isHittable { break }
-            app.swipeUp()
+        // A row just below the sheet can report a hittable point
+        // because XCTest could scroll it into view on the next tap.
+        // Show the actual result even when the picker is on the last line.
+        func reveal(_ row: XCUIElement) -> Bool {
+            let frame = app.frame.insetBy(dx: 0, dy: 8)
+            for attempt in 0...4 {
+                if row.exists, row.isHittable, frame.contains(row.frame) { return true }
+                if attempt < 4 { app.swipeUp() }
+            }
+            return false
         }
-        XCTAssertTrue(photo.exists && photo.isHittable, "Ada's sunset photo is reachable")
+        XCTAssertTrue(reveal(photo), "Ada's sunset photo is visible and reachable")
         shot("details", "03-media")
         let voice = picker.buttons.matching(NSPredicate(format: "label == %@", "Voice messages")).firstMatch
         XCTAssertTrue(voice.exists && voice.isHittable, "Voice messages is reachable")
         voice.tap()
         let recording = wait("details.media.a5")
-        XCTAssertTrue(voice.isSelected && recording.isHittable, "Ada's voice note is reachable")
+        XCTAssertTrue(voice.isSelected && reveal(recording), "Ada's voice note is visible and reachable")
         XCTAssertFalse(photo.exists, "Voice messages replaces Photos and videos")
         shot("details", "04-voice")
         press("details.done")

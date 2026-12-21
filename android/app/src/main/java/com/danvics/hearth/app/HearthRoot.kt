@@ -85,6 +85,7 @@ import com.danvics.hearth.links.ShareScreen
 import com.danvics.hearth.links.WebScreen
 import com.danvics.hearth.links.WebViews
 import com.danvics.hearth.links.KeptOffice
+import com.danvics.hearth.links.mayHostOffice
 import com.danvics.hearth.platform.PasskeyPrompt
 import com.danvics.hearth.provider.SystemFiles
 import com.danvics.hearth.settings.ConnectModel
@@ -155,6 +156,7 @@ fun HearthRoot(services: CoreServices, passkeys: PasskeyPrompt, links: LinkModel
     HearthTheme(primary = signedIn?.account?.primary.orEmpty()) {
         // A share's page needs no account: it opens over whatever is shown.
         (link as? LinkRoute.Share)?.let { share ->
+            HoldDocumentLinks(links, session)
             ShareScreen(share.url, onClose = { links.done(share) })
             return@HearthTheme
         }
@@ -207,6 +209,20 @@ fun HearthRoot(services: CoreServices, passkeys: PasskeyPrompt, links: LinkModel
                 LaunchedEffect(s.epoch) { withContext(Dispatchers.IO) { com.danvics.hearth.platform.AppData.sessionBegan(app) } }
                 Shell(s, services, session, links)
             }
+        }
+    }
+}
+
+/** An external intent must not tear down the page that owns an edit
+ *  or its save prompt. The newest intent can go ahead on return. */
+@Composable
+private fun HoldDocumentLinks(links: LinkModel, session: SessionModel) {
+    DisposableEffect(links, session) {
+        val epoch = (session.session.value as? SessionState.SignedIn)?.epoch
+        val owner = links.holdDocument()
+        onDispose {
+            val current = (session.session.value as? SessionState.SignedIn)?.epoch
+            links.releaseDocument(owner, epoch == current)
         }
     }
 }
@@ -691,6 +707,7 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
         if (entry == null) {
             pdfPath = null
         } else {
+            HoldDocumentLinks(links, session)
             CompositionLocalProvider(com.danvics.hearth.library.LocalReading provides reading) {
             PdfScreen(pdfs.open(entry).also { it.reading = pdfReading }, services.hearth, onClose = { pdfs.closed(); pdfPath = null }, onWeb = { next ->
                 // A form with scripts: saved and closed here, filled on Hearth's page.
@@ -706,13 +723,17 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
     }
 
     web?.let { next ->
-        if (webKept && views.has(KeptOffice.KEY)) {
+        val keptPage = webKept && views.has(KeptOffice.KEY)
+        val key = if (keptPage) KeptOffice.KEY else "open:$next"
+        if (mayHostOffice(next) || mayHostOffice(views.place(key).path)) {
+            HoldDocumentLinks(links, session)
+        }
+        if (keptPage) {
             val close = { kept.close(); web = null; webName = null; webKept = false }
             WebScreen(services.hearth, views, KeptOffice.KEY, KeptOffice.IDLE, webName ?: webTitle(s.account, next), onBack = close, pageHistory = false, followsPage = true)
             return
         }
-        val key = "open:$next"
-        // A second link can replace this page without a Back action.
+        // A second link can replace a non-editor page without Back.
         // Reopening the link must fetch the current authorised document.
         DisposableEffect(views, key) { onDispose { views.drop(key) } }
         val close = { web = null; webName = null }

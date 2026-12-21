@@ -33,6 +33,80 @@ struct PdfStandinTests {
         return String(decoding: data, as: UTF8.self)
     }
 
+    /// Close with a field still active. The original model must own
+    /// both the consent question and a retry after the local write.
+    @Test func closeWaitsForConsentAndForTheUploadQueue() async throws {
+        let local = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".pdf")
+        let (data, _) = try await URLSession.shared.data(from: URL(string: standin! + "/standin/signed-form.pdf")!)
+        try data.write(to: local)
+        defer { try? FileManager.default.removeItem(at: local) }
+        let core = FakeCore()
+        core.kept = account(apps: ["files"])
+        core.openFileLocal = local.path
+        core.refuseEdit = true
+        let app = AppModel(core: core, events: CoreEvents().stream, budgets: budgets(), links: links, store: MemoryStore())
+        app.openPdf(entry("/signed.pdf", id: 871))
+        let m = try #require(app.pdf)
+        try await eventually { m.phase == .ready }
+        m.goToField(0)
+        m.editFieldText("Discard")
+        app.closePdf()
+        try await eventually { m.askSignatures && !m.closing }
+        #expect(app.pdf === m)
+        m.declineSignatures()
+        #expect(m.fieldText.isEmpty)
+        m.editFieldText("Ada")
+        app.closePdf()
+        try await eventually { m.askSignatures && !m.closing }
+        #expect(app.pdf === m)
+        #expect(m.fieldText == "Ada")
+        m.agreeSignaturesMayBreak()
+        app.closePdf()
+        try await eventually { app.pdfCloseFailure != nil }
+        #expect(app.pdf === m)
+        let first = try #require(app.pdfCloseFailure)
+        #expect(first.words == CoreErrors.message(CoreError.Offline))
+        app.answerPdfClose(.retry, for: first)
+        try await eventually { app.pdfCloseFailure != nil }
+        let second = try #require(app.pdfCloseFailure)
+        app.answerPdfClose(.cancel, for: first)
+        app.answerPdfClose(.discard, for: first)
+        #expect(app.pdfCloseFailure?.id == second.id)
+        #expect(app.pdf === m)
+        core.refuseEdit = false
+        m.notice = "Signed"
+        app.answerPdfClose(.retry, for: second)
+        try await eventually { app.pdf == nil }
+        #expect(core.calls.filter { $0.hasPrefix("save edit /signed.pdf ") }.count == 1)
+        let stored = try PdfDocument.open(path: local.path, password: nil)
+        #expect(stored.formFields().first { $0.name == "name" }?.value == ["Ada"])
+
+        // No changes and an unrelated notice must not trap a close.
+        app.openPdf(entry("/signed.pdf", id: 871))
+        let reopened = try #require(app.pdf)
+        try await eventually { reopened.phase == .ready }
+        reopened.notice = "Signed"
+        #expect(await reopened.saveForClose() == .saved)
+
+        // A persistent failure always leaves an explicit way out.
+        core.refuseEdit = true
+        reopened.goToField(0)
+        reopened.editFieldText("Leave")
+        app.closePdf()
+        try await eventually { reopened.askSignatures && !reopened.closing }
+        reopened.agreeSignaturesMayBreak()
+        app.closePdf()
+        try await eventually { app.pdfCloseFailure != nil }
+        let issue = try #require(app.pdfCloseFailure)
+        app.answerPdfClose(.cancel, for: issue)
+        #expect(app.pdf === reopened)
+        app.closePdf()
+        try await eventually { app.pdfCloseFailure != nil }
+        let last = try #require(app.pdfCloseFailure)
+        app.answerPdfClose(.discard, for: last)
+        #expect(app.pdf == nil && app.pdfCloseFailure == nil)
+    }
+
     @Test func annotateFillSaveAndSign() async throws {
         let (core, dir) = try makeCore(MemorySecrets())
         _ = try await core.signIn(login: "demo", password: "demo")

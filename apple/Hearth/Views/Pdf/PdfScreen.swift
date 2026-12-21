@@ -35,6 +35,8 @@ struct PdfScreen: View {
 
     private var editorPrompts: some View {
         readerScreen
+        .disabled(model.closing || sign.busy)
+        .interactiveDismissDisabled()
         .accessibilityIdentifier("pdf.screen")
         .sheet(item: $sheet) { s in sheetView(s) }
         .alert("Go to page", isPresented: $jumpAsked) {
@@ -80,8 +82,10 @@ struct PdfScreen: View {
         .alert("This form runs scripts", isPresented: needsWebShown) {
             Button("Open on the web") {
                 let path = "/pdf/\(model.entry.id)", name = model.entry.name
-                app.closePdf()
-                Task { await app.openWeb(path, title: name) }
+                model.needsWeb = false
+                app.closePdf { [weak app] in
+                    Task { await app?.openWeb(path, title: name) }
+                }
             }
             .accessibilityIdentifier("pdf.open.web")
             Button("Cancel", role: .cancel) { model.needsWeb = false }
@@ -91,8 +95,24 @@ struct PdfScreen: View {
         }
     }
 
+    private var closePrompt: some View {
+        // Only a button carrying this specific failure may clear it.
+        documentPrompts.alert("Could not save this PDF", isPresented: Binding(
+            get: { app.pdfCloseFailure != nil }, set: { _ in }
+        ), presenting: app.pdfCloseFailure) { failure in
+            Button("Retry") { app.answerPdfClose(.retry, for: failure) }
+                .accessibilityIdentifier("pdf.close.retry")
+            Button("Discard", role: .destructive) { app.answerPdfClose(.discard, for: failure) }
+                .accessibilityIdentifier("pdf.close.discard")
+            Button("Cancel", role: .cancel) { app.answerPdfClose(.cancel, for: failure) }
+                .accessibilityIdentifier("pdf.close.cancel")
+        } message: { failure in
+            Text("\(failure.words)\n\nDiscard closes the PDF. You may lose changes that have not reached Hearth.")
+        }
+    }
+
     var body: some View {
-        documentPrompts
+        closePrompt
         .onChange(of: phase) {
             if phase == .background {
                 Task { _ = await model.save() }

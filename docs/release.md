@@ -34,6 +34,13 @@ Release builds run on GitHub's runners with fastlane
 
 For changes to the PDF tools, the device checks in `PdfFlowTest` and
 `testPdf` cover signing from a form and reading the signed copy in place.
+Also try closing a signed form while its last field needs permission
+and retry after a failed write to the upload queue. Check that the
+previous alert cannot discard the new attempt. Rotate an Android
+device while an Office save is pending and check the text after
+cancelling. Delete a note from a folder while reaching the next page
+and check the order against the device store.
+
 For Files, `FilesActionsTest` and `testChanges` cover Rename with a
 file extension.
 

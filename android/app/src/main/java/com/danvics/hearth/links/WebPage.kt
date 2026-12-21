@@ -129,9 +129,10 @@ fun WebPage(
                     // page cannot see into, so the page always looks "at
                     // its top" and a drag down in the document was also
                     // taken as a pull, which shook it (Maintainer, 2026-12-06).
-                    setOnChildScrollUpCallback { _, _ -> !place.scroll.atTop || pinching || isOfficePath(place.path) }
+                    setOnChildScrollUpCallback { _, _ -> !place.scroll.atTop || pinching || mayHostOffice(place.path) }
                     setOnRefreshListener {
-                        place.view.reload()
+                        // A gesture begun before the page changed can finish late.
+                        if (!mayHostOffice(place.path)) place.view.reload()
                         isRefreshing = false
                     }
                 }
@@ -143,7 +144,7 @@ fun WebPage(
                 // An office document fills the view and scrolls itself:
                 // no refresh spinner and no overscroll glow from the view.
                 val office = isOfficePath(place.path)
-                layout.isEnabled = !office
+                layout.isEnabled = !mayHostOffice(place.path)
                 place.view.overScrollMode = if (office) android.view.View.OVER_SCROLL_NEVER else android.view.View.OVER_SCROLL_IF_CONTENT_SCROLLS
                 place.view.alpha = if (place.painted) 1f else 0f
                 layout.setColorSchemeColors(accent.toArgb())
@@ -161,6 +162,10 @@ var SemanticsPropertyReceiver.webPath by WebPath
 
 /** Whether [path] is an office document's page (Hearth's /office/<id>). */
 internal fun isOfficePath(path: String): Boolean = path.startsWith("/office/")
+
+/** A public link can open its editor in front of the same page. Keep
+ *  ordinary scrolling there, but do not let a pull reload the draft. */
+internal fun mayHostOffice(path: String): Boolean = isOfficePath(path) || path.startsWith("/s/")
 
 /**
  * Pull to refresh that never starts during a gesture of two or more

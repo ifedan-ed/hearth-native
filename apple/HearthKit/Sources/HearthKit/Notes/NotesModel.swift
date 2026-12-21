@@ -85,7 +85,7 @@ public final class NotesModel {
     /// The system's search, kept in step with the device's notes (nil:
     /// none, as in tests).
     @ObservationIgnored private var index: NotesIndexSync?
-    /// Keep a note out of Spotlight while its deletion crosses to the core.
+    /// Keep a note out of lists and Spotlight while its deletion crosses to the core.
     @ObservationIgnored private var deleting: Set<String> = []
     /// The pages open in an editor, by id (weakly: an editor that went
     /// away is not kept alive by the list).
@@ -146,27 +146,44 @@ public final class NotesModel {
     /// Reads the shown list again from the device, as many rows as were
     /// shown (at least a page).
     public func reload() {
+        readRows(limit: max(Self.pageSize, UInt32(rows.count)))
+    }
+
+    private func readRows(limit: UInt32) {
         let began = ContinuousClock.now
-        let limit = max(Self.pageSize, UInt32(rows.count))
         let date = now()
         let read = (try? core.notesList(scope: scope.arg, limit: limit, offset: 0, nowMs: Self.ms(date),
                                         utcOffsetMin: format.utcOffsetMinutes(at: date))) ?? []
-        count = Int((try? core.notesCount(scope: scope.arg)) ?? UInt32(read.count))
+        rows = deleting.isEmpty ? read : read.filter { !deleting.contains($0.id) }
+        // A delete can still be waiting for the store or just for Hearth.
+        let hidden = read.count - rows.count
+        count = max(0, Int((try? core.notesCount(scope: scope.arg)) ?? UInt32(read.count)) - hidden)
         inbox = (try? core.notesInbox()) ?? 0
-        rows = read
-        groups = Self.grouped(read, format)
+        groups = Self.grouped(rows, format)
         budgets?.notesListed(rows: read.count, in: ContinuousClock.now - began)
     }
 
     /// Reads the next rows of a long list (the last row came into view).
     public func more() {
         guard rows.count < count else { return }
+        // Include the last visible row. A swipe can shorten the list before
+        // the store changes, and a store change can beat its list event.
+        guard let last = rows.last else {
+            readRows(limit: Self.pageSize + UInt32(deleting.count))
+            return
+        }
         let date = now()
-        let next = (try? core.notesList(scope: scope.arg, limit: Self.pageSize, offset: UInt32(rows.count),
-                                        nowMs: Self.ms(date), utcOffsetMin: format.utcOffsetMinutes(at: date))) ?? []
-        guard !next.isEmpty else { return }
-        rows += next
-        groups = Self.grouped(rows, format)
+        guard let page = try? core.notesList(scope: scope.arg, limit: Self.pageSize + 1, offset: UInt32(rows.count - 1),
+                                             nowMs: Self.ms(date), utcOffsetMin: format.utcOffsetMinutes(at: date)) else { return }
+        let next = page.dropFirst()
+        let ids = Set(next.map(\.id))
+        if page.first?.id != last.id || !ids.isDisjoint(with: deleting) || rows.contains(where: { ids.contains($0.id) }) {
+            // Read one consistent prefix, including the requested page.
+            readRows(limit: Self.pageSize + UInt32(rows.count + deleting.count))
+        } else if !next.isEmpty {
+            rows += next
+            groups = Self.grouped(rows, format)
+        }
     }
 
     /// How long Hearth's answer stands before a list coming into view
@@ -388,11 +405,12 @@ public final class NotesModel {
     /// at once.
     public func delete(_ id: String) async {
         guard deleting.insert(id).inserted else { return }
-        defer { deleting.remove(id) }
-        rows.removeAll { $0.id == id }
-        groups = Self.grouped(rows, format)
+        if let position = rows.firstIndex(where: { $0.id == id }) {
+            rows.remove(at: position)
+            groups = Self.grouped(rows, format)
+            count = max(0, count - 1)
+        }
         index?.removed(id)
-        count = max(0, count - 1)
         do {
             try await core.notesDelete(id: id)
         } catch {
@@ -400,6 +418,7 @@ public final class NotesModel {
             index?.recover(id, core: core, nowMs: Self.ms(date), offset: format.utcOffsetMinutes(at: date))
             notice = CoreErrors.message(error)
         }
+        deleting.remove(id)
         reload()
     }
 

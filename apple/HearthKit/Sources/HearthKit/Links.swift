@@ -60,6 +60,13 @@ public enum LinkRoute: Equatable, Sendable {
 public struct LinkRouter: Sendable {
     /// The app's own scheme.
     public static let scheme = "hearth"
+
+    /// A public link can open Office without changing its address.
+    /// Back and pull to refresh must protect the same pages.
+    public static func mayHostOffice(_ path: String) -> Bool {
+        path.hasPrefix("/office/") || path.hasPrefix("/s/")
+    }
+
     /// Hearth's address (the web places build their own pages from it).
     public let origin: URL
 

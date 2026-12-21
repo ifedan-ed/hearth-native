@@ -802,6 +802,12 @@ impl State {
                     .with_header(Header::from_bytes("Content-Type", "text/html; charset=utf-8").unwrap()),
             );
         }
+        if *m == Method::Get && path == "/standin/signed-form.pdf" {
+            return Some(
+                Response::from_data(hearth_core_pdf::corpus::signed_form())
+                    .with_header(Header::from_bytes("Content-Type", "application/pdf").unwrap()),
+            );
+        }
         if *m == Method::Get && path == "/standin/link-picture.png" {
             return Some(
                 Response::from_data(png::picture(240, 160, [214, 120, 60], [90, 140, 200]))

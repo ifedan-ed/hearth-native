@@ -49,8 +49,11 @@
             android:name=".updates.InstallStatusReceiver"
             android:exported="false" />
 
+        <!-- Compose already adapts to changes in width. Keep the live
+             Office WebView and pending PDF prompts across a resize. -->
         <activity
             android:name=".app.MainActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden"
             android:exported="true"
             android:launchMode="singleTask"
             android:windowSoftInputMode="adjustResize">

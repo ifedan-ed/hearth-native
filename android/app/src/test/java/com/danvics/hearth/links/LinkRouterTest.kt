@@ -8,6 +8,32 @@ class LinkRouterTest {
     private val r = LinkRouter("https://hearth.example")
 
     @Test
+    fun outsideLinksWaitForTheDocumentAndStayWithTheSession() {
+        val links = LinkModel()
+        val share = LinkRoute.Share("https://hearth.example/s/example")
+        links.offer(share)
+        val visitor = links.holdDocument()
+        links.offer(LinkRoute.Files("/Documents"))
+        val latest = LinkRoute.Web("/calendar")
+        links.offer(latest)
+        assertEquals(share, links.route.value)
+        links.done(share)
+        assertNull(links.route.value)
+        links.releaseDocument(visitor, sameSession = true)
+        assertEquals(latest, links.route.value)
+        links.done(latest)
+
+        val signedIn = links.holdDocument()
+        links.offer(share)
+        links.releaseDocument(visitor, sameSession = true)
+        assertNull(links.route.value)
+        links.releaseDocument(signedIn, sameSession = false)
+        assertNull(links.route.value)
+        links.offer(latest)
+        assertEquals(latest, links.route.value)
+    }
+
+    @Test
     fun filesLinksAsTheWebMakesThem() {
         assertEquals(LinkRoute.Files("/"), r.route("https://hearth.example/files"))
         assertEquals(LinkRoute.Files("/"), r.route("https://hearth.example/files/all"))

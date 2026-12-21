@@ -31,7 +31,7 @@ private enum class Notice { Saving, Failed, Older }
 @Composable
 internal fun officeBack(place: WebPlace, back: (() -> Unit)?): (() -> Unit)? {
     val path = place.path
-    if (back == null || (!isOfficePath(path) && !path.startsWith("/s/"))) return back
+    if (back == null || !mayHostOffice(path)) return back
     val leave by rememberUpdatedState(back)
     var pending by remember(place, path) { mutableStateOf<UUID?>(null) }
     var notice by remember(place, path) { mutableStateOf<Notice?>(null) }

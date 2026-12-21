@@ -136,7 +136,13 @@ iOS 26 and macOS 26, Swift 6 with strict concurrency.
   keeps ready on Wi-Fi, readied for the documents Files shows.
   Back and Done wait for Office to confirm the last edit. If a save
   fails, retry or cancel to keep the document open. A memory warning
-  can release the idle page on iPhone and iPad.
+  can release the idle page on iPhone and iPad. Another link waits
+  for the editor to close. Pull to refresh is off in Office and on
+  shared links to avoid reloading an editor during a change.
+- Close a PDF with its Close button. The app waits for the last edit,
+  including consent to change a signed form. If a save or a write to
+  the upload queue fails, retry or cancel to keep the PDF open.
+  Discard closes it and may lose changes.
 - PDFs: the PDF screen, native over hearth-core-pdf with the pages
   drawn by PDFKit (full screen on iPhone and iPad, a sheet on the Mac):
   the pages, "3 of 12" with a tap to go to a page, the pages as small

@@ -28,6 +28,31 @@ struct AppModelTests {
         #expect(app.webScreen == nil && app.notice == nil)
     }
 
+    @Test func outsideLinksWaitForTheDocumentAndStayWithTheSession() async throws {
+        let core = FakeCore()
+        core.kept = account(apps: ["files"])
+        let app = AppModel(core: core, events: CoreEvents().stream, budgets: budgets(), links: links, store: MemoryStore())
+        await app.openWeb("/office/12")
+        let first = UUID()
+        app.webDocument(first, active: true)
+        app.follow(.folder("/Documents"))
+        await app.openWeb("/calendar")
+        #expect(app.route == nil)
+        #expect(core.requestedWebPath == "/office/12")
+        app.webScreenClosed()
+        app.webDocument(first, active: false)
+        try await until { core.requestedWebPath == "/calendar" }
+
+        let second = UUID()
+        app.webDocument(second, active: true)
+        app.follow(.folder("/Documents"))
+        app.webDocument(first, active: false)
+        #expect(app.route == nil)
+        await app.signOut()
+        app.webDocument(second, active: false)
+        #expect(app.route == nil)
+    }
+
     @Test func aLibraryUsesItsOwnGrantEvenWhenFilesAlreadyKnowsTheId() async throws {
         let core = FakeCore()
         core.kept = account(apps: ["files", "spaces"])

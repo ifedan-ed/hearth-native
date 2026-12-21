@@ -91,7 +91,7 @@ final class WebPlace: NSObject, WKNavigationDelegate {
         view.backgroundColor = .clear
         view.scrollView.backgroundColor = .clear
         refresh.addAction(UIAction { [weak self] action in
-            self?.view.reload()
+            if let self, !self.mayHaveOffice { self.view.reload() }
             (action.sender as? UIRefreshControl)?.endRefreshing()
         }, for: .valueChanged)
         view.scrollView.refreshControl = refresh
@@ -102,12 +102,11 @@ final class WebPlace: NSObject, WKNavigationDelegate {
         urlWatch = view.observe(\.url, options: [.initial, .new]) { [weak self] view, _ in
             MainActor.assumeIsolated {
                 let path = view.url?.path ?? ""
-                let office = WebPlace.isOffice(path)
-                let guarded = office || path.hasPrefix("/s/")
+                let guarded = LinkRouter.mayHostOffice(path)
                 self?.mayHaveOffice = guarded
                 view.allowsBackForwardNavigationGestures = !guarded
                 #if os(iOS)
-                self?.officeShown(office)
+                self?.officeShown(WebPlace.isOffice(path))
                 #endif
             }
         }
@@ -131,7 +130,9 @@ final class WebPlace: NSObject, WKNavigationDelegate {
         let scroll = view.scrollView
         scroll.isScrollEnabled = !shown
         scroll.bounces = !shown
-        scroll.refreshControl = shown ? nil : refresh
+        // Keep ordinary public link scrolling, but a pull must not
+        // reload the document currently open over the link.
+        scroll.refreshControl = mayHaveOffice ? nil : refresh
         if shown { scroll.setContentOffset(.zero, animated: false) }
     }
     #endif
@@ -370,6 +371,8 @@ struct WebScreenView: View {
     /// Only a sheet offers Done. History Back uses the same save check.
     var done: (() -> Void)? = nil
     @Environment(\.colours) private var colours
+    @Environment(AppModel.self) private var app
+    @State private var documentID = UUID()
     @State private var pending: Exit?
     @State private var warning: ExitWarning?
 
@@ -446,7 +449,14 @@ struct WebScreenView: View {
         .navigationBarTitleDisplayMode(.inline)
         #endif
         .interactiveDismissDisabled(place.mayHaveOffice)
-        .onDisappear { pending = nil; warning = nil }
+        .onChange(of: place.mayHaveOffice, initial: true) {
+            app.webDocument(documentID, active: place.mayHaveOffice)
+        }
+        .onDisappear {
+            pending = nil
+            warning = nil
+            app.webDocument(documentID, active: false)
+        }
         .task(id: pending?.id) {
             guard let request = pending else { return }
             // The page times out first. Keep an unresponsive web process
