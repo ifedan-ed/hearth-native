@@ -188,32 +188,47 @@ class NotesPasteTest {
             copy("# not a heading\n- not an item")
             val screen = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
             check(screen.wait(Until.hasObject(By.text("from the web")), 5_000))
-            // The test clock owns Compose's pointer timeouts. Press
-            // inside a word, even on a wide tablet field.
-            val line = compose.onNode(tagStarts("field:") and hasText("from the web"))
-            line.performTouchInput {
-                longClick(position = androidx.compose.ui.geometry.Offset(minOf(center.x, center.y), center.y))
-            }
-            compose.waitForIdle()
             val item = By.text("Paste as plain text")
-            val paste = settled(screen, By.text("Paste"))
-            if (!screen.hasObject(item) && paste != null) {
-                // Use the overflow beside Paste, never the note's own
-                // menu. A short overflow list can itself need scrolling.
-                val row = paste.visibleBounds
-                val more = screen.findObjects(By.desc("More options")).firstOrNull {
-                    it.visibleBounds.centerY() in row.top until row.bottom
-                } ?: throw AssertionError("No overflow beside Paste")
-                more.click()
-                if (!screen.wait(Until.hasObject(item), 3_000)) {
-                    val overflow = By.scrollable(true).hasDescendant(By.text("Select all"))
-                    screen.findObject(overflow)?.scroll(Direction.DOWN, 1f)
+            /** Opens the field's menu on a word of the line and taps
+             *  Paste as plain text; whether the plain text arrived. */
+            fun pastePlain(attempt: Int): Boolean {
+                // The test clock owns Compose's pointer timeouts. Press
+                // inside a word, even on a wide tablet field.
+                val line = compose.onNode(tagStarts("field:") and hasText("from the web"))
+                line.performTouchInput {
+                    longClick(position = androidx.compose.ui.geometry.Offset(minOf(center.x, center.y), center.y))
                 }
+                compose.waitForIdle()
+                val paste = settled(screen, By.text("Paste"))
+                if (!screen.hasObject(item) && paste != null) {
+                    // Use the overflow beside Paste, never the note's own
+                    // menu. A short overflow list can itself need scrolling.
+                    val row = paste.visibleBounds
+                    val more = screen.findObjects(By.desc("More options")).firstOrNull {
+                        it.visibleBounds.centerY() in row.top until row.bottom
+                    } ?: throw AssertionError("No overflow beside Paste")
+                    more.click()
+                    if (!screen.wait(Until.hasObject(item), 3_000)) {
+                        val overflow = By.scrollable(true).hasDescendant(By.text("Select all"))
+                        screen.findObject(overflow)?.scroll(Direction.DOWN, 1f)
+                    }
+                }
+                val plain = settled(screen, item)
+                    ?: throw AssertionError("The menu does not offer Paste as plain text")
+                Device.shot(if (attempt == 0) "paste-menu" else "paste-menu-again")
+                plain.click()
+                return runCatching { compose.waitUntil(10_000) { onPage("# not a heading") && onPage("- not an item") } }.isSuccess
             }
-            val plain = settled(screen, item)
-                ?: throw AssertionError("The menu does not offer Paste as plain text")
-            Device.shot("paste-menu")
-            plain.click()
+            // The system's floating toolbar sometimes takes a tap on its
+            // overflow item as closing the overflow (the tablet at large
+            // text, 2026-12-21): the menu is back at its first row and
+            // nothing was pasted. Once more, kept as a picture and in the
+            // log, so a repeat shows in the results.
+            if (!pastePlain(0)) {
+                Device.shot("paste-plain-missed")
+                android.util.Log.w("NotesPasteTest", "Paste as plain text: the first tap pasted nothing; trying once more")
+                pastePlain(1)
+            }
             waitFor("plain") { onPage("# not a heading") && onPage("- not an item") }
             Device.shot("paste-plain")
 
