@@ -47,7 +47,8 @@ struct PdfStandinTests {
         let app = AppModel(core: core, events: CoreEvents().stream, budgets: budgets(), links: links, store: MemoryStore())
         app.openPdf(entry("/signed.pdf", id: 871))
         let m = try #require(app.pdf)
-        try await eventually { m.phase == .ready }
+        // The first page shows before the form's fields are read.
+        try await eventually { m.phase == .ready && !m.fieldOrder.isEmpty }
         m.goToField(0)
         m.editFieldText("Discard")
         app.closePdf()
@@ -84,7 +85,7 @@ struct PdfStandinTests {
         // No changes and an unrelated notice must not trap a close.
         app.openPdf(entry("/signed.pdf", id: 871))
         let reopened = try #require(app.pdf)
-        try await eventually { reopened.phase == .ready }
+        try await eventually { reopened.phase == .ready && !reopened.fieldOrder.isEmpty }
         reopened.notice = "Signed"
         #expect(await reopened.saveForClose() == .saved)
 

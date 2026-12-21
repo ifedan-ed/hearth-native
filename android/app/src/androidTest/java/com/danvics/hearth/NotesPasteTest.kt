@@ -2,15 +2,17 @@ package com.danvics.hearth
 
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.graphics.Rect
+import android.os.SystemClock
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
-import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
@@ -22,8 +24,10 @@ import androidx.compose.ui.test.swipeDown
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
+import androidx.test.uiautomator.BySelector
 import androidx.test.uiautomator.Direction
 import androidx.test.uiautomator.UiDevice
+import androidx.test.uiautomator.UiObject2
 import androidx.test.uiautomator.Until
 import com.danvics.hearth.Flows.WAIT
 import com.danvics.hearth.Flows.toAllNotes
@@ -80,6 +84,21 @@ class NotesPasteTest {
         }
     }
 
+    /** The object [selector] finds once it has stopped moving: the
+     *  system's text menu and its overflow grow into place, and a tap
+     *  taken from their first bounds can land beside the item. */
+    private fun settled(screen: UiDevice, selector: BySelector, timeout: Long = 5_000): UiObject2? {
+        var last: Rect? = null
+        val end = SystemClock.uptimeMillis() + timeout
+        while (SystemClock.uptimeMillis() < end) {
+            val bounds = runCatching { screen.findObject(selector)?.visibleBounds }.getOrNull()
+            if (bounds != null && bounds == last) return screen.findObject(selector)
+            last = bounds
+            SystemClock.sleep(200)
+        }
+        return null
+    }
+
     /** Puts [text] (and [html], when given) on the clipboard, as copying
      *  it in another app would. */
     private fun copy(text: String, html: String? = null) {
@@ -126,8 +145,17 @@ class NotesPasteTest {
 
             // Formatted HTML at the end keeps its formatting.
             copy("Bold words and a link", "<p><b>Bold words</b> and <a href=\"https://example.org/x\">a link</a></p><ul><li>from the web</li></ul>")
-            compose.onAllNodes(tagStarts("field:")).onLast().performClick()
-            compose.onAllNodes(tagStarts("field:")).onLast().performSemanticsAction(SemanticsActions.PasteText)
+            // A tap after the table puts the caret on an empty line at
+            // the note's end. The last field in the semantics tree need
+            // not be the last line on the page (the list keeps lines it
+            // composed out of order), and a paste there went into the code.
+            compose.onNodeWithTag("page-end").performClick()
+            val end = tagStarts("field:") and isFocused()
+            waitFor("end-line") {
+                compose.onAllNodes(end).fetchSemanticsNodes().singleOrNull()
+                    ?.config?.getOrElseNullable(SemanticsProperties.EditableText) { null }?.text?.isEmpty() == true
+            }
+            compose.onNode(end).performSemanticsAction(SemanticsActions.PasteText)
             // The editor moves the caret to the last pasted line itself.
             // A test scroll here can hide a line trapped behind the tools.
             fun lineVisible(tools: String): Boolean {
@@ -168,7 +196,7 @@ class NotesPasteTest {
             }
             compose.waitForIdle()
             val item = By.text("Paste as plain text")
-            val paste = screen.wait(Until.findObject(By.text("Paste")), 5_000)
+            val paste = settled(screen, By.text("Paste"))
             if (!screen.hasObject(item) && paste != null) {
                 // Use the overflow beside Paste, never the note's own
                 // menu. A short overflow list can itself need scrolling.
@@ -182,7 +210,7 @@ class NotesPasteTest {
                     screen.findObject(overflow)?.scroll(Direction.DOWN, 1f)
                 }
             }
-            val plain = screen.wait(Until.findObject(item), 3_000)
+            val plain = settled(screen, item)
                 ?: throw AssertionError("The menu does not offer Paste as plain text")
             Device.shot("paste-menu")
             plain.click()
