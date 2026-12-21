@@ -415,6 +415,8 @@ public final class CopilotModel {
                 guard let self, self.followed == me else { return }
                 self.writing = false
                 refused()
+                // The follow-up belongs to the turn that did not start.
+                self.unqueue()
                 self.say(error)
                 return
             }

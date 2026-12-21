@@ -98,6 +98,8 @@ struct CopilotReadTests {
         #expect(!model.canSend("Keep this"))
         #expect(!model.send("Keep this"))
         #expect(model.queued == "Next")
+        model.unqueue()
+        #expect(model.recover("") == "Next")
     }
 
     @Test(.timeLimit(.minutes(1))) func aRefusalKeepsFilesAddedWhileSending() async throws {
@@ -106,7 +108,9 @@ struct CopilotReadTests {
         model.newChat()
         await model.attach(7)
         core.beforeReply = { await model.attach(8) }
-        model.send("Compare")
+        #expect(model.send("Compare"))
+        #expect(model.send("Next"))
+        #expect(model.queued == "Next")
         while model.writing {
             try Task.checkCancellation()
             await Task.yield()
@@ -114,10 +118,9 @@ struct CopilotReadTests {
         #expect(model.returned == "Compare")
         #expect(model.attached.map(\.id) == [7, 8])
         #expect(model.notice == "Question refused")
-        // A cancelled queue entry can follow that refusal before
-        // either has been taken back into the busy field.
-        model.queued = "Next"
-        model.unqueue()
+        // A refusal also returns the follow-up. It must never
+        // run after some other, later question.
+        #expect(model.queued == nil)
         #expect(model.recover("Keep this") == "Compare")
         #expect(model.recover("") == "Next")
         #expect(model.returned == "Keep this")

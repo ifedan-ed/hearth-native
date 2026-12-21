@@ -508,6 +508,8 @@ class CopilotModel(
                 writing = false
                 if (chat == null) return@launch
                 onRefused()
+                // The follow-up belongs to the turn that did not start.
+                unqueue()
                 say(e)
                 return@launch
             }

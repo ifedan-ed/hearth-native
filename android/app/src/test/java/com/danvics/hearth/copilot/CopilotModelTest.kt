@@ -84,6 +84,9 @@ class CopilotModelTest {
                     assertTrue(m.canSend("Question"))
                     assertTrue(m.send("Question"))
                     assertTrue(m.canSend("Next"))
+                    assertTrue(m.send("Cancel"))
+                    m.unqueue()
+                    assertEquals("Cancel", m.recover(""))
                     assertTrue(m.send("Next"))
                     assertFalse(m.canSend("Keep this"))
                     assertFalse(m.send("Keep this"))
@@ -94,9 +97,9 @@ class CopilotModelTest {
                 finish.complete(Unit)
                 until { onMain { !m.writing && m.returned == "Question" } }
                 onMain {
-                    // A refusal and a cancelled queue entry arrive while
-                    // a third question is still being typed.
-                    m.unqueue()
+                    // A refusal also returns the follow-up. It must
+                    // never run after some other, later question.
+                    assertEquals(null, m.queued)
                     assertEquals("Question", m.recover("Keep this"))
                     assertEquals("Next", m.recover(""))
                     assertEquals("Keep this", m.returned)
