@@ -1,6 +1,7 @@
 // Hearth's notifications, as the web's bell lists them: newest first, the
 // unread ones marked. A tap opens what it is about (marked read); a swipe
-// deletes one (the whole way, or its Delete) or marks it read; the menu
+// from the trailing edge deletes one (the whole way, or its Delete), from
+// the leading edge marks it read; the menu
 // marks all read or clears all. The list is the core's, which follows
 // Hearth while the sheet is open or not (NotificationsModel), so one
 // deleted on the web leaves here by itself. Label and control only.
@@ -27,21 +28,31 @@ struct NotificationsView: View {
             ForEach(bell.items, id: \.id) { item in
                 Button { open(item) } label: { NotificationRow(item: item) }
                     .accessibilityIdentifier("bell.item.\(item.id)")
-                    .swipeActions(edge: .trailing) {
-                        Button("Delete", role: .destructive) { bell.delete(item.id) }
-                            .accessibilityIdentifier("bell.delete.\(item.id)")
+                    // As Mail has them: Read from the leading edge in the
+                    // accent colour, Delete alone from the trailing edge
+                    // in red; a full swipe does either.
+                    .swipeActions(edge: .leading) {
                         if !item.read {
-                            Button("Read") { bell.markRead(item.id) }
-                                .accessibilityIdentifier("bell.read.\(item.id)")
+                            Button { bell.markRead(item.id) } label: {
+                                Label("Read", systemImage: "envelope.open")
+                            }
+                            .tint(.accentColor)
+                            .accessibilityIdentifier("bell.read.\(item.id)")
                         }
+                    }
+                    .swipeActions(edge: .trailing) {
+                        Button(role: .destructive) { bell.delete(item.id) } label: {
+                            Label("Delete", systemImage: "trash")
+                        }
+                        .accessibilityIdentifier("bell.delete.\(item.id)")
                     }
                     // The same two where there is a pointer (the Mac, an
                     // iPad with a mouse) or a long press.
                     .contextMenu {
                         if !item.read {
-                            Button("Mark read") { bell.markRead(item.id) }
+                            Button("Mark read", systemImage: "envelope.open") { bell.markRead(item.id) }
                         }
-                        Button("Delete", role: .destructive) { bell.delete(item.id) }
+                        Button("Delete", systemImage: "trash", role: .destructive) { bell.delete(item.id) }
                     }
             }
         }

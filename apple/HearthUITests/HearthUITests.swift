@@ -200,7 +200,7 @@ final class HearthUITests: XCTestCase {
         }
         #endif
         #if os(iOS)
-        element("bell.item.3").swipeLeft()
+        element("bell.item.3").swipeRight()
         shot("demo", "02-bell-swipe")
         tap("bell.read.3")
         #endif
