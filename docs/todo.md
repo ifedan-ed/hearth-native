@@ -153,9 +153,9 @@ at its test in apple/HearthUITests/HearthUITests.swift). From runs
 - iPad, testPdf's contents (pdf.outline.1), all four modes: the
   simulator's software keyboard covers the lower half and the More menu
   is still open; the test's blind tap to close the menu (dx 0.5, dy 0.9)
-  lands on the keyboard. The test now closes More in the upper left
-  page margin and checks that the menu went away. Recheck all four
-  modes with the screenshots after each close tap (pdf-01a-*,
+  landed on the keyboard. After an upper margin tap also opened
+  Pages, the test now taps beside Read and checks both panels closed.
+  Recheck all four modes after each close tap (pdf-01a-*,
   pdf-01b-before-contents).
 - iPad, photo shares (testShareAVideoAndAPhotoToFiles "no Select in
   Photos" and no "Photo" tile, testShareTwoPhotosToANote and
@@ -168,9 +168,8 @@ at its test in apple/HearthUITests/HearthUITests.swift). From runs
   before Share, and tap again if not.
 - iPhone, testCopilotSelect at the largest text, one xxxl mode per run:
   the answer's top stays at y 344 and showTop's 84-point drag never
-  moves the chat. Suspected: settle timing; wait for the chat to stop
-  laying out (hittable, frame unchanged) and drag at least a swipe's
-  length.
+  moves the chat. The test now uses the visible chat and composer
+  bounds to position the wrapped answer. Recheck both xxxl modes.
 - Mac, testCopilot, testCopilotParity, testCopilotDrawingOpens: the
   first Home after sign-in had no Copilot button, an app bug, fixed
   (branch mac-copilot-button: availability read from the app; run

@@ -478,6 +478,21 @@ private struct Composer: View {
     @Environment(\.colours) private var colours
 
     var body: some View {
+        #if os(iOS)
+        // Keep this view and its unsent draft alive. While a question is
+        // being edited the only input above the keyboard is that editor.
+        // Leave Stop available if an answer starts in the meantime.
+        if let key = model.editing, !model.writing, model.turns.contains(where: { $0.key == key }) {
+            EmptyView()
+        } else {
+            controls
+        }
+        #else
+        controls
+        #endif
+    }
+
+    private var controls: some View {
         VStack(alignment: .leading, spacing: 6) {
             chips
             if model.blind {

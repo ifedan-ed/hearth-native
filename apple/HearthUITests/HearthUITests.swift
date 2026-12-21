@@ -923,6 +923,9 @@ final class HearthUITests: XCTestCase {
     /// and signed; then closed, and the stand-in reads, as the web would,
     /// the comments, the values and the signing the app made.
     func testPdf() throws {
+        // On the iPad in run 50724545015 the test reached signature
+        // placement at 285 s. Leave room to sign and read the saved file.
+        if device == "ipad" { executionTimeAllowance = 420 }
         try requireStandin()
         continueAfterFailure = true
         launch(reset: true)
@@ -963,9 +966,17 @@ final class HearthUITests: XCTestCase {
             #if os(macOS)
             app.typeKey(.escape, modifierFlags: [])
             #else
-            // Tap the left page margin above the keyboard even if the
-            // simulator leaves it open after sign-in.
-            element("pdf.pages").coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.15)).tap()
+            // With large text the menu reaches the left page margin.
+            // Use the exposed strip beside Read, above any keyboard.
+            let read = element("pdf.menu.read").frame
+            let screen = app.frame
+            let gap = read.minX - screen.minX
+            guard gap > 0 else {
+                XCTFail("No exposed margin to the left of the PDF menu: \(read)")
+                return
+            }
+            app.coordinate(withNormalizedOffset: .zero)
+                .withOffset(CGVector(dx: min(4, gap / 2), dy: read.midY - screen.minY)).tap()
             #endif
             XCTAssertTrue(poll(seconds: 5) { !element("pdf.menu.read").exists }, "More is still open")
         }
@@ -983,6 +994,8 @@ final class HearthUITests: XCTestCase {
         XCTAssertTrue(held, "Read stayed on: the PDF did not reach the Library")
 
         closeMore()
+        XCTAssertFalse(element("pdf.thumb.0").exists, "Dismissing More opened Pages")
+        XCTAssertTrue(element("pdf.outline").isHittable, "Contents must be available after closing More")
         shot("pdf", "01b-before-contents")
         tap("pdf.outline")
         wait("pdf.outline.1")
@@ -1121,9 +1134,22 @@ final class HearthUITests: XCTestCase {
         wait("pdf.field.text")
         let name = element("pdf.field.text")
         XCTAssertEqual(name.value as? String, "Adaq")
-        name.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
+        #if os(iOS)
+        // Fill focuses the old value as the keyboard rises. Put the caret
+        // in the blank space after the word and prove it is at the end.
+        XCTAssertTrue(poll { name.isHittable && (name.value(forKey: "hasKeyboardFocus") as? Bool) == true })
+        name.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.5)).tap()
+        name.typeText("x")
+        XCTAssertEqual(name.value as? String, "Adaqx")
         name.typeText(XCUIKeyboardKey.delete.rawValue)
-        XCTAssertEqual(name.value as? String, "Ada")
+        XCTAssertEqual(name.value as? String, "Adaq")
+        #else
+        name.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
+        #endif
+        name.typeText(XCUIKeyboardKey.delete.rawValue)
+        let edited = name.value as? String
+        if edited != "Ada" { shot("pdf", "06c-backspace") }
+        XCTAssertEqual(edited, "Ada")
         tap("pdf.more")
         tap("pdf.menu.sign")
         wait("pdf.sign.pad")
@@ -1359,9 +1385,7 @@ final class HearthUITests: XCTestCase {
         XCTAssertEqual(copied(), "Harbour")
 
         // A press and a drag: from that word to one a few lines down.
-        showTop(text)
-        let bottom = min(text.frame.maxY, element("copilot.field").frame.minY - 60)
-        let down = max(40, min(220, bottom - text.frame.minY - 20))
+        let down = showTop(text)
         let start = text.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 12, dy: 10))
         start.press(forDuration: 1.2, thenDragTo: start.withOffset(CGVector(dx: text.frame.width * 0.5, dy: down)))
         shot("select", "03-drag")
@@ -1439,8 +1463,17 @@ final class HearthUITests: XCTestCase {
         XCTAssertTrue(link.waitForExistence(timeout: 10), "the answer's link is not a link")
         let limit = element("copilot.field").frame.minY - 20
         for _ in 0..<8 where link.frame.maxY > limit { drag(by: -150) }
-        link.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        // A wrapped link's frame spans both lines. Its centre may be
+        // blank. Tap inside the start of the final line, on "folder"
+        // when it wraps, or on "Documents" when both words fit.
+        let frame = link.frame
+        let word = link.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 1))
+            .withOffset(CGVector(dx: min(16, frame.width / 2), dy: -min(12, frame.height / 2)))
+        XCTAssertTrue(element("copilot.turns").frame.contains(word.screenPoint) && word.screenPoint.y < limit,
+                      "The link is outside the visible answer")
+        word.tap()
         wait("file.Contract.pdf")
+        XCTAssertFalse(element("copilot.field").exists, "The Copilot stayed over Documents")
         shot("select", "05-link-opened")
 
         // The Copilot's button leads Files' top, not the folder.
@@ -1728,6 +1761,46 @@ final class HearthUITests: XCTestCase {
     }
     #endif
 
+    #if os(iOS)
+    /// Editing an earlier question must leave the unsent next question
+    /// alone. Exercise Cancel with both fields holding different words.
+    func testCopilotEditKeepsDraft() throws {
+        try requireStandin()
+        launch(reset: true)
+        signIn("demo", "demo")
+        wait("home")
+        tap("copilot.open")
+        ask("One")
+        let draft = "Later"
+        type("copilot.field", draft)
+        let field = element("copilot.field")
+        XCTAssertEqual(field.value as? String, draft)
+
+        let edit = element("copilot.edit")
+        let turns = element("copilot.turns")
+        for _ in 0..<4 {
+            if edit.exists && edit.isHittable && edit.frame.maxY < field.frame.minY { break }
+            turns.swipeDown()
+        }
+        XCTAssertTrue(edit.isHittable && edit.frame.maxY < field.frame.minY, "The original question's Edit is covered")
+        edit.tap()
+        wait("copilot.edit.field")
+        let editing = element("copilot.edit.field")
+        XCTAssertEqual(editing.value as? String, "One")
+        editing.tap()
+        editing.typeText(", changed")
+        XCTAssertEqual(editing.value as? String, "One, changed")
+        XCTAssertFalse(field.exists, "The next question is still open during an edit")
+        let cancel = element("copilot.edit.cancel")
+        XCTAssertTrue(cancel.isHittable, "The edit has no reachable Cancel")
+        cancel.tap()
+        wait("copilot.field")
+        XCTAssertFalse(editing.exists, "Cancel kept the edit open")
+        XCTAssertEqual(field.value as? String, draft, "Cancel lost the unsent question")
+        XCTAssertFalse(element("copilot.version.previous").exists, "Cancel sent the edit")
+    }
+    #endif
+
     /// What the web's Copilot does besides asking, on the stand-in's chats
     /// (kept as a tree of versions, as Hearth keeps them): a question
     /// edited and its versions' arrows; an answer given again and its
@@ -1759,7 +1832,20 @@ final class HearthUITests: XCTestCase {
         edit.tap()
         edit.typeText(", again")
         shot("parity", "01-editing")
+        #if os(iOS)
+        // The editor and both actions must be reachable as soon as the
+        // text is entered, with no swipe or keyboard dismissal by the test.
+        let keyboard = app.keyboards.firstMatch
+        XCTAssertTrue(keyboard.exists, "The edit lost its keyboard")
+        XCTAssertFalse(element("copilot.field").exists, "Ask Copilot covers the edit actions")
+        for id in ["copilot.edit.field", "copilot.edit.cancel", "copilot.edit.send"] {
+            let item = element(id)
+            XCTAssertTrue(item.isHittable && item.isEnabled, "\(id) is not reachable")
+            XCTAssertLessThanOrEqual(item.frame.maxY, keyboard.frame.minY + 1, "\(id) is under the keyboard")
+        }
+        #endif
         tap("copilot.edit.send")
+        XCTAssertTrue(edit.waitForNonExistence(timeout: 5), "Send did not submit the edit")
         wait("copilot.version.previous", timeout: 60)
         XCTAssertTrue(poll(seconds: 60) { !self.element("copilot.stop").exists }, "the edited question was not answered")
         shot("parity", "02-versions")
@@ -1890,13 +1976,9 @@ final class HearthUITests: XCTestCase {
         #endif
         tap("copilot.folder.Garden")
         shot("parity", "14-folder")
-        #if os(macOS)
-        // The Home search field remains behind the chat window.
+        // The Home search field can remain behind the chat window.
         let search = app.searchFields.matching(NSPredicate(format: "placeholderValue == 'Search chats' OR label == 'Search chats'")).firstMatch
         XCTAssertTrue(poll(seconds: 5) { search.exists && search.isHittable }, "The chat search is not reachable")
-        #else
-        let search = app.searchFields.firstMatch
-        #endif
         if search.waitForExistence(timeout: 5) {
             // The bar's search field takes the keyboard once it opens.
             search.tap()
@@ -1906,14 +1988,35 @@ final class HearthUITests: XCTestCase {
             // Emptied, the list is back.
             search.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 4))
             #if os(iOS)
-            // The search closed (its X; Cancel before iOS 26): left open, it
-            // stays over the Archive and takes the bar with its Chats button.
-            let close = [app.buttons["Close"].firstMatch, app.buttons["Cancel"].firstMatch].first { $0.exists }
-            close?.tap()
+            // Clearing the iPad sidebar restores its rows. Its Close button
+            // dismisses Copilot itself. The phone has a separate search bar.
+            if split {
+                let hide = app.keyboards.buttons.matching(NSPredicate(format: "label ==[c] 'Hide keyboard' OR label ==[c] 'Dismiss keyboard'")).firstMatch
+                if hide.exists && hide.isHittable { hide.tap() }
+            } else {
+                let close = app.buttons.matching(NSPredicate(format: "label IN {'Close', 'Cancel'} AND identifier != 'copilot.close'")).firstMatch
+                if close.exists && close.isHittable { close.tap() }
+            }
+            wait("copilot.folder.Garden")
             #endif
         }
-        find("copilot.archive")
-        tap("copilot.archive")
+        func openArchive() {
+            #if os(iOS)
+            // The iPad's history is in the leading column. The main
+            // place's swipe would only scroll the answer beside it.
+            let history = element("copilot.chats")
+            let archive = element("copilot.archive")
+            for _ in 0..<6 {
+                if archive.exists && archive.isHittable { break }
+                history.swipeUp()
+            }
+            XCTAssertTrue(archive.exists && archive.isHittable, "Archive is not reachable in Chats")
+            #else
+            find("copilot.archive")
+            #endif
+            tap("copilot.archive")
+        }
+        openArchive()
         XCTAssertTrue(app.staticTexts["Nothing archived"].waitForExistence(timeout: 10), "the archive did not open")
         shot("parity", "16-archive")
         // A chat archived is listed in the Archive; taken out of it there,
@@ -1942,8 +2045,7 @@ final class HearthUITests: XCTestCase {
         tap("copilot.chat.archive")
         #endif
         XCTAssertTrue(one.waitForNonExistence(timeout: 10), "an archived chat left the chats")
-        find("copilot.archive")
-        tap("copilot.archive")
+        openArchive()
         XCTAssertTrue(one.waitForExistence(timeout: 10), "the archived chat is in the Archive")
         shot("parity", "17-archived")
         #if os(macOS)
@@ -2036,33 +2138,38 @@ final class HearthUITests: XCTestCase {
 
     /// Scrolls the chat until the top of `e` is in view under the bar,
     /// with room below it for a drag.
-    private func showTop(_ e: XCUIElement) {
-        // Known problem (testCopilotSelect, iPhone, one xxxl mode per run, now
-        // and then): the answer's top stays at y 344, below the 320 limit, and
-        // the 84-point drag does not move the chat in 40 tries. Suspected
-        // cause: settle timing; a short drag on a chat still laying out is
-        // taken as nothing (docs/todo.md, "Test stability (later)").
+    @discardableResult
+    private func showTop(_ e: XCUIElement) -> CGFloat {
+        // Check the whole gesture against the visible chat and composer.
+        // At the largest type the question wraps, pushing the first word
+        // lower even at the start of the chat.
+        let turns = element("copilot.turns")
+        let view = turns.frame.intersection(app.frame)
+        let top = max(140, view.minY)
+        let bottom = min(view.maxY, element("copilot.field").frame.minY - 60)
+        let down = min(220, bottom - top - 20)
+        guard down >= 40 else {
+            XCTFail("No room to select across lines above the composer")
+            return 0
+        }
+        let target = (top + bottom - down - 20) / 2
         for _ in 0..<40 {
-            // Far above (the largest text sizes), or out of the lazy
-            // list's laid-out rows (its frame is then infinite, and it lies
-            // above: the steps here only ever look back up the chat): a
-            // whole swipe towards the chat's start.
-            guard e.exists, e.frame.minY.isFinite, e.frame.minY > -400 else {
-                app.swipeDown()
+            let frame = e.exists ? e.frame : CGRect.null
+            guard frame.minY.isFinite, frame.minY > -400 else {
+                turns.swipeDown()
                 continue
             }
-            let y = e.frame.minY
-            if y < 140 {
-                drag(by: 180 - y)
-            } else if y > 320 {
-                drag(by: 260 - y)
-            } else {
-                return
+            // The press starts ten points into the text. Leave another
+            // ten below the end of the drag.
+            if frame.minY >= top && frame.minY + down + 20 <= min(bottom, frame.maxY) {
+                return down
             }
+            drag(by: target - frame.minY)
         }
         shot("failed", "show-top")
         let texts = app.textViews.allElementsBoundByIndex.map { "\($0.identifier) \($0.frame.minY) \(String((($0.value as? String) ?? "").prefix(20)).debugDescription)" }
         XCTFail("the answer's top did not come into view: exists \(e.exists), frame \(e.frame); text views: \(texts)")
+        return 0
     }
 
     /// A finger's drag down (positive) or up by `dy` points, at most half
@@ -2302,6 +2409,8 @@ final class HearthUITests: XCTestCase {
     /// Add to My files), Shared by you, Links, Offline; a PDF opened from
     /// the item menu (the PDF screen); the search's results.
     func testPlacesAndSearch() throws {
+        // With the largest text this covers several screens of scrolling.
+        executionTimeAllowance = 300
         try requireStandin()
         launch(reset: true)
         signIn("demo", "demo")
@@ -2344,7 +2453,11 @@ final class HearthUITests: XCTestCase {
         wait("file.Contract.pdf")
 
         search("contr")
-        Thread.sleep(forTimeInterval: 2)
+        // The folder behind the results also has a Contract.pdf row.
+        let match = element("search.results").descendants(matching: .any)
+            .matching(identifier: "file.Contract.pdf").firstMatch
+        XCTAssertTrue(poll(seconds: 10) { match.exists && match.isHittable },
+                      "Contract.pdf did not appear in the search results")
         shot("files", "03-search")
     }
 
@@ -4062,7 +4175,17 @@ final class HearthUITests: XCTestCase {
 
     private func signIn(_ user: String, _ password: String) {
         type("signin.login", user)
+        #if os(iOS)
+        guard poll(seconds: 5, { self.element("signin.login").value as? String == user }) else {
+            XCTFail("The login field did not receive the username")
+            return
+        }
+        #endif
         type("signin.password", password)
+        guard poll(seconds: 5, { self.element("signin.submit").isEnabled }) else {
+            XCTFail("Sign in is disabled after filling both fields")
+            return
+        }
         tap("signin.submit")
     }
 
@@ -4153,6 +4276,16 @@ final class HearthUITests: XCTestCase {
         // tap there would drop the selection the app made (a suggested
         // name selected so typing replaces it).
         if (e.value(forKey: "hasKeyboardFocus") as? Bool) != true { e.tap() }
+        #if os(iOS)
+        // The form can appear before the simulator's keyboard is ready.
+        // Confirm focus before typing each sign-in field just once.
+        if id == "signin.login" || id == "signin.password" {
+            guard poll(seconds: 5, { (e.value(forKey: "hasKeyboardFocus") as? Bool) == true }) else {
+                XCTFail("\(id) did not get keyboard focus")
+                return
+            }
+        }
+        #endif
         e.typeText(text)
     }
 
@@ -4467,12 +4600,19 @@ final class HearthUITests: XCTestCase {
     private func search(_ text: String) {
         let field = app.searchFields.firstMatch
         #if os(iOS)
-        // The search field shows when the list is pulled down.
-        if !field.waitForExistence(timeout: 3) {
-            app.swipeDown()
+        // Returning from a preview keeps the folder's scroll position.
+        // On a phone with large text a single swipe may not reach the top.
+        let list = element("files.list")
+        for _ in 0..<4 {
+            if field.exists && field.isHittable { break }
+            list.swipeDown(velocity: .fast)
         }
         #endif
-        XCTAssertTrue(field.waitForExistence(timeout: 5), "no search field")
+        guard poll(seconds: 5, { field.exists && field.isHittable }) else {
+            shot("failed", "search-field")
+            XCTFail("no usable search field in Documents")
+            return
+        }
         field.tap()
         field.typeText(text)
     }

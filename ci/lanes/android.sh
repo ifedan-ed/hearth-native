@@ -70,6 +70,10 @@ mkdir -p "$out"
 # a run of one step (talk, handoff) never clears another's.
 shots=$out/shots/${HN_ONLY:-all}
 export CARGO_BUILD_JOBS=${HN_JOBS:-$(nproc)}
+# Use the Android image's installed compiler. Reading every target in
+# rust-toolchain.toml through rustup would install Apple targets here too.
+rust_version=$(sed -n 's/^channel = "\(.*\)"/\1/p' core/rust-toolchain.toml)
+export RUSTUP_TOOLCHAIN=${rust_version:?missing Rust version in core/rust-toolchain.toml}
 step() { echo "== $* ($(date +%H:%M:%S))"; }
 
 # The core's own crates as changed now: a build machine's cargo target is
