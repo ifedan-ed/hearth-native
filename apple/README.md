@@ -71,6 +71,10 @@ iOS 26 and macOS 26, Swift 6 with strict concurrency.
   Copilot as the web's. On iPhone and iPad a finished
   answer and each question are selectable in place with the system's
   handles and menu (Copy, Select All, Look Up, Translate, Share).
+  An offline chat keeps its saved messages and offers Retry. The history
+  list has its own Retry. Pressing Return follows the Send button and
+  keeps the draft while a file uploads or another question is queued.
+  Tap Unsent to recover a refused question without losing newer text.
 - Notes (native): the lists follow Hearth live while on screen with the
   app in front. The list as Apple Notes shows it (the folder's name
   as the large title with its count, notes in rounded cards by Pinned,

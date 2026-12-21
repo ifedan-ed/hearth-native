@@ -127,24 +127,29 @@ class CopilotModel(
     /** The turn whose question is being edited in place (its key). */
     var editing by mutableStateOf<Long?>(null)
 
-    /** Hearth could not be reached at the last refresh. */
-    var offline by mutableStateOf(false)
+    /** The list and the selected chat retry separately. A successful
+     *  list refresh cannot make an unavailable chat look empty. */
+    var historyOffline by mutableStateOf(false)
         private set
+    var threadOffline by mutableStateOf(false)
+        private set
+    val offline: Boolean get() = historyOffline || threadOffline
 
-    private val problems = MutableSharedFlow<String>(extraBufferCapacity = 4)
+    /** One ordered stream keeps a retry's dismissal with its own error. */
+    internal enum class Read { HISTORY, THREAD }
+    internal sealed interface Notice {
+        data class Failure(val words: String, val read: Read? = null) : Notice
+        data class Settled(val read: Read) : Notice
+    }
 
-    /** Refusals and failures, for the snackbar. */
-    val problem: SharedFlow<String> = problems.asSharedFlow()
-
-    /** A failure was told since Hearth last answered a read. */
-    private var unsettled = false
-
-    private val settles = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
-
-    /** Hearth answered a read again after a failure was told (a read
-     *  while Hearth restarted): the failure's snackbar goes rather than
-     *  outlive the retry that succeeded. */
-    val settled: SharedFlow<Unit> = settles.asSharedFlow()
+    private val notices = MutableSharedFlow<Notice>(extraBufferCapacity = 8)
+    internal val notice: SharedFlow<Notice> = notices.asSharedFlow()
+    private val unsettled = mutableSetOf<Read>()
+    private val threadFailure get() = Read.THREAD in unsettled
+    private var listRead = 0
+    private var refreshing = false
+    internal var composer = 0
+        private set
 
     private val told = MutableSharedFlow<Banner>(extraBufferCapacity = 4)
 
@@ -152,12 +157,24 @@ class CopilotModel(
      *  snackbar. */
     val banner: SharedFlow<Banner> = told.asSharedFlow()
 
-    /** The words of a question Hearth refused, given back to the field. */
-    var returned by mutableStateOf<String?>(null)
+    /** An unsent question waits here if the field is already busy.
+     *  Drafts belong to this composer and are never sent automatically. */
+    private var drafts by mutableStateOf<List<String>>(emptyList())
+    val returned: String? get() = drafts.firstOrNull()
+
+    /** Exchange the draft in the field for the next unsent question. */
+    fun recover(current: String): String {
+        val next = returned ?: return current
+        drafts = if (current.isEmpty()) drafts.drop(1) else drafts.drop(1) + current
+        return next
+    }
 
     /** The turn followed: another start, chat or new chat moves it on,
      *  and an older turn's updates are no longer taken here. */
     private var following = 0
+    // A successful live update supersedes an earlier manual read without
+    // disturbing the answer task's ownership of its queue.
+    private var watched = 0
 
     /** The watch for turns made elsewhere, while a chat is open. */
     private var watching: Job? = null
@@ -198,17 +215,36 @@ class CopilotModel(
 
     /** Hearth's chats, folders and settings brought to the device. */
     fun refresh() {
+        val request = ++listRead
+        val overlap = refreshing
+        refreshing = true
         viewModelScope.launch {
             try {
-                if (core.refreshChats()) reload()
-                prefs = core.refreshPrefs()
-                folders = core.refreshFolders()
-                offline = false
-                settle()
+                if (request != listRead) return@launch
+                // An earlier refresh can be the one that updated the local
+                // store. A later one may then report nothing changed.
+                val changed = core.refreshChats()
+                if (request != listRead) return@launch
+                if (changed || overlap) reload()
+                val settings = core.refreshPrefs()
+                if (request != listRead) return@launch
+                prefs = settings
+                val groups = core.refreshFolders()
+                if (request != listRead) return@launch
+                folders = groups
+                settle(Read.HISTORY)
             } catch (e: CoreException.Offline) {
-                offline = true
+                if (request == listRead) {
+                    settle(Read.HISTORY)
+                    historyOffline = true
+                }
             } catch (e: CoreException) {
-                say(e)
+                if (request == listRead) {
+                    historyOffline = false
+                    if (!threadFailure) say(e, Read.HISTORY)
+                }
+            } finally {
+                if (request == listRead) refreshing = false
             }
         }
     }
@@ -220,21 +256,46 @@ class CopilotModel(
     fun open(id: Long) {
         if (chat == id && (turns.isNotEmpty() || writing)) return
         watch()
-        following++
+        if (chat != id) {
+            settle(Read.THREAD)
+            resetComposer()
+        }
         writing = false
         chat = id
-        resetComposer()
         val kept = ended(null) { core.thread(id) }
         title = kept?.title ?: chats.firstOrNull { it.id == id }?.title.orEmpty()
         show(kept)
+        readThread(id, opening = true) { core.refreshThread(id) }
+    }
+
+    /** Retry even a cached chat, without closing its editor. */
+    fun retryThread(id: Long) {
+        if (chat != id || id == 0L || writing || !threadOffline) return
+        readThread(id, opening = true) { core.refreshThread(id) }
+    }
+
+    /** Check after the read too. Opening B and then returning to A
+     *  makes A's earlier request obsolete even if the id agrees. */
+    private fun readThread(id: Long, opening: Boolean = false, read: suspend () -> CopilotThread) {
+        val turn = ++following
+        val seen = watched
+        fun current() = chat == id && following == turn && seen == watched && !writing
         viewModelScope.launch {
+            if (!current()) return@launch
             try {
-                if (chat == id && !writing) show(core.refreshThread(id))
-                settle()
-            } catch (e: CoreException.Offline) {
-                offline = true
+                val thread = read()
+                if (!current()) return@launch
+                show(thread)
+                settle(Read.THREAD)
             } catch (e: CoreException) {
-                say(e)
+                if (!current()) return@launch
+                if (opening && e is CoreException.Offline) {
+                    settle(Read.THREAD)
+                    threadOffline = true
+                } else {
+                    if (opening) threadOffline = false
+                    say(e, Read.THREAD)
+                }
             }
         }
     }
@@ -242,6 +303,7 @@ class CopilotModel(
     /** A new chat, empty until its first question (in [folder]: a
      *  project's instructions and files are told from its first question). */
     fun newChat(folder: Long = 0L) {
+        settle(Read.THREAD)
         following++
         writing = false
         chat = 0
@@ -254,6 +316,9 @@ class CopilotModel(
 
     /** What belongs to the chat left behind. */
     private fun resetComposer() {
+        composer++
+        drafts = emptyList()
+        uploading = emptyList()
         summary = null
         editing = null
         attached = emptyList()
@@ -264,8 +329,13 @@ class CopilotModel(
 
     /** Back to the list (phones). */
     fun close() {
+        settle(Read.THREAD)
+        // A final answer can arrive after archive or delete. Never let
+        // its queued question start a new conversation from the list.
+        following++
+        writing = false
         chat = null
-        summary = null
+        resetComposer()
         watching?.cancel()
         watching = null
     }
@@ -288,8 +358,13 @@ class CopilotModel(
                     val changed = w.changed()
                     val id = chat ?: continue
                     if (id == 0L || (changed != 0L && changed != id) || writing) continue
+                    val turn = following
                     val fresh = core.refreshThread(id)
-                    if (chat == id && !writing) show(fresh)
+                    if (chat == id && following == turn && !writing) {
+                        watched++
+                        show(fresh)
+                        settle(Read.THREAD)
+                    }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: CoreException) {
@@ -308,27 +383,26 @@ class CopilotModel(
     /** The turns above the first one shown. */
     fun older() {
         val id = chat ?: return
-        if (!more || id == 0L) return
-        viewModelScope.launch {
-            try {
-                show(core.older(id))
-            } catch (e: CoreException) {
-                say(e)
-            }
-        }
+        if (!more || id == 0L || writing) return
+        readThread(id) { core.older(id) }
     }
+
+    /** Both the button and hardware Enter need a complete question
+     *  and, while writing, room for it in the queue. */
+    fun canSend(text: String): Boolean = text.isNotBlank() && uploading.isEmpty() &&
+        !blind && (!writing || queued == null)
 
     /** Sends [text] in the chat open (a new chat when none is): at the
      *  chat's end, or after the answer Branch from here marked. While an
      *  answer is being written it waits in the queue and goes when that
      *  ends. The words come back to the field ([returned]) when Hearth
-     *  refuses them. */
-    fun send(text: String) {
+     *  refuses them. True only when the field can let the words go. */
+    fun send(text: String): Boolean {
+        if (!canSend(text)) return false
         val q = text.trim()
-        if (q.isEmpty() || blind) return
         if (writing) {
-            if (queued == null) queued = q
-            return
+            queued = q
+            return true
         }
         if (chat == null) newChat()
         val id = chat ?: 0L
@@ -340,22 +414,18 @@ class CopilotModel(
             folder = folder, edit = 0L, after = branching ?: 0L,
         )
         branching = null
-        start {
-            try {
-                core.send(id, question)
-            } catch (e: CoreException) {
-                attached = files
-                returned = q
-                throw e
-            }
-        }
+        start(onRefused = {
+            attached = files + attached
+            drafts = drafts + q
+        }) { core.send(id, question) }
+        return true
     }
 
     /** Takes the queued question back (its words to the field). */
     fun unqueue() {
         val q = queued ?: return
         queued = null
-        returned = q
+        drafts = drafts + q
     }
 
     /** Sends [text] as a new version of turn [key]'s question; the earlier
@@ -408,13 +478,7 @@ class CopilotModel(
     fun show(message: Long = 0L, run: Long = 0L) {
         val id = chat ?: return
         if (id == 0L || writing || (message == 0L && run == 0L)) return
-        viewModelScope.launch {
-            try {
-                show(core.show(id, message, run))
-            } catch (e: CoreException) {
-                say(e)
-            }
-        }
+        readThread(id) { core.show(id, message, run) }
     }
 
     /** Stops the answer being written; Hearth keeps what was written. */
@@ -432,7 +496,7 @@ class CopilotModel(
 
     /** Starts a turn and follows it to its end; then the queued question
      *  goes. */
-    private fun start(open: suspend () -> CopilotRunInterface) {
+    private fun start(onRefused: () -> Unit = {}, open: suspend () -> CopilotRunInterface) {
         if (writing) return
         writing = true
         val me = ++following
@@ -440,7 +504,10 @@ class CopilotModel(
             val run = try {
                 open()
             } catch (e: CoreException) {
-                if (following == me) writing = false
+                if (following != me) return@launch
+                writing = false
+                if (chat == null) return@launch
+                onRefused()
                 say(e)
                 return@launch
             }
@@ -455,7 +522,8 @@ class CopilotModel(
             writing = false
             queued?.let { q ->
                 queued = null
-                send(q)
+                // The attachments or model can change while it waits.
+                if (!send(q)) drafts = drafts + q
             }
         }
     }
@@ -471,6 +539,7 @@ class CopilotModel(
         val settled = u.thread
         if (u.finished && settled != null) {
             show(settled)
+            settle(Read.THREAD)
             reload()
         } else {
             turns = turns.take(u.cut.toInt()) + u.turn
@@ -717,11 +786,13 @@ class CopilotModel(
 
     /** Attaches a file of Files (its id) to the next question. */
     fun attach(file: Long) {
+        val target = composer
         viewModelScope.launch {
             try {
-                attached = attached + core.attach(file)
+                val item = core.attach(file)
+                if (target == composer) attached = attached + item else core.unattach(item.id)
             } catch (e: CoreException) {
-                say(e)
+                if (target == composer) say(e)
             }
         }
     }
@@ -730,14 +801,16 @@ class CopilotModel(
      *  once sent) to attach to the next question; Hearth keeps it in
      *  "Copilot uploads". */
     fun upload(copy: File, name: String, mime: String) {
+        val target = composer
         uploading = uploading + name
         viewModelScope.launch {
             try {
-                attached = attached + core.upload(copy.path, name, mime)
+                val item = core.upload(copy.path, name, mime)
+                if (target == composer) attached = attached + item else core.unattach(item.id)
             } catch (e: CoreException) {
-                say(e)
+                if (target == composer) say(e)
             } finally {
-                uploading = uploading - name
+                if (target == composer) uploading = uploading - name
                 copy.delete()
             }
         }
@@ -745,12 +818,13 @@ class CopilotModel(
 
     /** Takes an attachment off. */
     fun unattach(a: CopilotAttachment) {
+        val target = composer
         attached = attached - a
         viewModelScope.launch {
             try {
                 core.unattach(a.id)
             } catch (e: CoreException) {
-                say(e)
+                if (target == composer) say(e)
             }
         }
     }
@@ -760,7 +834,7 @@ class CopilotModel(
 
     /** Tells a failure in its own words (read aloud's). */
     fun failed(words: String) {
-        problems.tryEmit(words)
+        notices.tryEmit(Notice.Failure(words))
     }
 
     private suspend fun <T> quiet(f: suspend () -> T): T? = try {
@@ -776,19 +850,21 @@ class CopilotModel(
         null
     }
 
-    private fun say(e: CoreException) {
+    private fun say(e: CoreException, read: Read? = null) {
         val w = e.words()
-        if (w.isNotEmpty()) {
-            unsettled = true
-            problems.tryEmit(w)
-        }
+        // Offline is a state on a read, but a failed action needs a
+        // message. The screen supplies the localised word for it.
+        if (w.isEmpty() && e !is CoreException.Offline) return
+        if (read != null) unsettled.add(read)
+        notices.tryEmit(Notice.Failure(w, read))
     }
 
-    /** A read Hearth answered: a failure told before it is over. */
-    private fun settle() {
-        if (!unsettled) return
-        unsettled = false
-        settles.tryEmit(Unit)
+    private fun settle(read: Read) {
+        when (read) {
+            Read.HISTORY -> historyOffline = false
+            Read.THREAD -> threadOffline = false
+        }
+        if (unsettled.remove(read)) notices.tryEmit(Notice.Settled(read))
     }
 
     private fun <T> ended(otherwise: T, f: () -> T): T = try {

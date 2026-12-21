@@ -33,8 +33,8 @@ struct PdfScreen: View {
     @State private var password = ""
     @State private var sign = PdfSignState()
 
-    var body: some View {
-        Group { readerScreen }
+    private var editorPrompts: some View {
+        readerScreen
         .accessibilityIdentifier("pdf.screen")
         .sheet(item: $sheet) { s in sheetView(s) }
         .alert("Go to page", isPresented: $jumpAsked) {
@@ -61,6 +61,10 @@ struct PdfScreen: View {
             .accessibilityIdentifier("pdf.textbox.place")
             Button("Cancel", role: .cancel) { textAt = nil; textBoxText = "" }
         }
+    }
+
+    private var documentPrompts: some View {
+        editorPrompts
         .alert("Password", isPresented: passwordAsked) {
             SecureField("Password", text: $password).accessibilityIdentifier("pdf.password")
             Button("Open") { Task { await model.open(password: password) } }
@@ -85,7 +89,15 @@ struct PdfScreen: View {
         .alert(model.notice ?? "", isPresented: noticeShown) {
             Button("OK") { model.notice = nil }
         }
-        .onChange(of: phase) { if phase == .background { Task { await model.save() } } }
+    }
+
+    var body: some View {
+        documentPrompts
+        .onChange(of: phase) {
+            if phase == .background {
+                Task { _ = await model.save() }
+            }
+        }
         .onChange(of: model.hit) { reader.marks = marks }
         .onChange(of: model.hits.count) { reader.marks = marks }
         .onChange(of: model.field) {

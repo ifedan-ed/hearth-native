@@ -200,6 +200,8 @@ final class TalkLiveTests: XCTestCase {
         var shown: Set<String> = []
         var away = false
         var chatOpen: String?
+        var noticeAt: Double?
+        var openedAt: Double?
         var acted = 0.0
         var joinMs = -1.0
         var endedSeenAt = 0.0
@@ -263,7 +265,7 @@ final class TalkLiveTests: XCTestCase {
         init(_ d: String) { description = d }
     }
 
-    private func step(_ r: Run, _ s: [String: Any], end: Double) throws {
+    private func step(_ r: Run, _ s: [String: Any], at: Double, end: Double) throws {
         let chat = s["chat"] as? String ?? ""
         switch s["do"] as! String {
         case "call":
@@ -338,8 +340,20 @@ final class TalkLiveTests: XCTestCase {
             element("composer.send").tap()
             event(r, "edited")
         case "waitText":
-            try openChat(r, chat)
-            let m = try message(s["text"] as! String)
+            let timeout: TimeInterval
+            if r.noticeAt == at {
+                // A failed or misdirected tap must not be repaired by
+                // navigating to the intended chat from the list.
+                guard let opened = r.openedAt, r.chatOpen == title(chat), element("composer.field").exists else {
+                    throw Failure("the notification did not leave its chat open")
+                }
+                timeout = (min(end, opened + 90_000) - now) / 1000
+                guard timeout > 0 else { throw Failure("no time left for the notified message") }
+            } else {
+                try openChat(r, chat)
+                timeout = 90
+            }
+            let m = try message(s["text"] as! String, timeout: timeout)
             event(r, "arrived", ["text": s["text"] as! String])
             if (s["preview"] as? Bool) == true {
                 let card = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'linkcard.'")).firstMatch
@@ -399,6 +413,7 @@ final class TalkLiveTests: XCTestCase {
             event(r, "read")
         case "close":
             app.terminate()
+            guard app.state == .notRunning else { throw Failure("Talk still running before the message") }
             r.away = true
         case "tapNotification":
             // The chat's notification from Hearth (APNs), its name over
@@ -408,21 +423,29 @@ final class TalkLiveTests: XCTestCase {
             let name = title(chat)
             let banner = springboard.descendants(matching: .any)
                 .matching(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS 'New message'", name)).firstMatch
-            if !banner.waitForExistence(timeout: 45) {
+            let deadline = min(end, at + 60_000)
+            if !banner.waitForExistence(timeout: min(45, max(0, (deadline - now) / 1000))) {
                 let top = springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.01))
                 top.press(forDuration: 0.1, thenDragTo: springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.7)))
             }
-            guard banner.waitForExistence(timeout: 15) else {
+            guard banner.waitForExistence(timeout: max(0, (deadline - now) / 1000)), now <= deadline else {
                 shot("\(r.id)-no-notification")
                 throw Failure("no notification of \(name)")
             }
             event(r, "notified")
             shot("\(r.id)-notification")
             banner.tap()
+            event(r, "noticeTapped")
             r.away = false
             r.chatOpen = nil
-            guard element("composer.field").waitForExistence(timeout: 30) else { throw Failure("the tap opened no chat") }
+            let openBy = min(end, now + 30_000)
+            let heading = app.descendants(matching: .any)
+                .matching(NSPredicate(format: "identifier == 'chat.title' AND label CONTAINS %@", name)).firstMatch
+            guard heading.waitForExistence(timeout: max(0, (openBy - now) / 1000)),
+                  element("composer.field").waitForExistence(timeout: max(0, (openBy - now) / 1000)),
+                  now <= openBy else { throw Failure("the tap did not open the expected chat") }
             r.chatOpen = name
+            r.openedAt = now
             event(r, "opened")
         default:
             throw Failure("unknown step \(s["do"] ?? "")")
@@ -440,16 +463,21 @@ final class TalkLiveTests: XCTestCase {
             let at = start + (st["at"] as! Double) * 1000
             waitTick(r, until: at)
             let name = st["do"] as! String
-            // A step whose time is long gone (an earlier one held up) is
-            // not done: the plan's clock is what the other clients follow.
-            if now > at + 30_000 {
+            if name == "tapNotification" {
+                r.noticeAt = at
+                r.openedAt = nil
+            }
+            // Only the check of the message opened by this tap depends
+            // on the time the app opened. All other steps use the plan.
+            let due = name == "waitText" && r.noticeAt == at ? (r.openedAt ?? at) : at
+            if now > min(end, due + 30_000) {
                 event(r, "failed", ["step": name, "why": "late"])
                 failures.append("\(id): \(name): late")
                 continue
             }
             event(r, name)
             do {
-                try step(r, st, end: end)
+                try step(r, st, at: at, end: end)
             } catch {
                 shot("fail-\(id)-\(name)")
                 event(r, "failed", ["step": name, "why": "\(error)"])

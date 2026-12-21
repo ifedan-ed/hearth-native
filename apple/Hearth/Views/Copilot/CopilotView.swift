@@ -148,6 +148,21 @@ struct CopilotScreen: View {
     }
 }
 
+/// The retry stays with the list or chat it reads. Cached data stays usable.
+struct CopilotOffline: View {
+    let identifier: String
+    let retry: () -> Void
+
+    var body: some View {
+        HStack {
+            Label("Offline", systemImage: "wifi.slash").foregroundStyle(.secondary)
+            Spacer()
+            Button("Retry", action: retry)
+                .accessibilityIdentifier(identifier)
+        }
+    }
+}
+
 /// The chat open: its turns, the answer drawn as it streams, the field.
 private struct ChatView: View {
     let model: CopilotModel
@@ -268,6 +283,17 @@ private struct ChatView: View {
                     }
                     .buttonStyle(.glass)
                     .accessibilityIdentifier("copilot.jump")
+                }
+                if model.threadOffline, let id = model.chat, !model.writing {
+                    CopilotOffline(identifier: "copilot.retry.chat") {
+                        Task { await model.retryThread(id) }
+                    }
+                    .padding(.horizontal, 16)
+                } else if !wide, model.historyOffline, model.chat == 0, !model.writing {
+                    CopilotOffline(identifier: "copilot.retry.history") {
+                        Task { await model.refresh() }
+                    }
+                    .padding(.horizontal, 16)
                 }
                 if let b = model.banner { Banner(banner: b, model: model, link: link) }
                 Composer(model: model, core: core, typing: $typing)
@@ -394,6 +420,7 @@ private struct Composer: View {
     let core: any HearthProtocol
     @FocusState.Binding var typing: Bool
     @State private var text = ""
+    @State private var pickerOwner = UUID()
     @State private var picking = false
     @State private var importing = false
     @State private var photos: [PhotosPickerItem] = []
@@ -446,6 +473,7 @@ private struct Composer: View {
                     if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, model.queued == nil {
                         Button(action: send) { Label { Text("Send") } icon: { Image("ic_send") } }
                             .labelStyle(.iconOnly)
+                            .disabled(!model.canSend(text))
                             .accessibilityIdentifier("copilot.queue")
                     }
                     Button { Task { await model.stop() } } label: { Label { Text("Stop") } icon: { Image("ic_stop_filled") } }
@@ -458,8 +486,7 @@ private struct Composer: View {
                         .labelStyle(.iconOnly)
                         .buttonStyle(.borderedProminent)
                         .buttonBorderShape(.circle)
-                        .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || model.blind
-                            || !model.uploading.isEmpty)
+                        .disabled(!model.canSend(text))
                         .accessibilityIdentifier("copilot.send")
                 }
             }
@@ -472,45 +499,52 @@ private struct Composer: View {
         .padding(.bottom, 8)
         .frame(maxWidth: .infinity)
         .background(Color(colours.page))
-        // Words Hearth refused (or a question taken out of the queue) come
-        // back to the field.
-        .onChange(of: model.returned) {
-            if let r = model.returned {
-                if text.isEmpty { text = r }
-                model.returned = nil
-            }
+        // Restore into an empty field. If the person has already typed
+        // something else, leave the unsent question on its own chip.
+        .onChange(of: model.returned, initial: true) {
+            if text.isEmpty { text = model.recover(text) }
         }
         .sheet(isPresented: $picking) {
             FilesPicker(core: core) { f in
                 picking = false
-                Task { await model.attach(f.id) }
+                Task { [owner = pickerOwner] in
+                    if owner == model.composer { await model.attach(f.id) }
+                }
             }
         }
         .fileImporter(isPresented: $importing, allowedContentTypes: [.item], allowsMultipleSelection: true) { r in
             guard case .success(let urls) = r else { return }
-            for u in urls { Task { await upload(u) } }
+            for u in urls {
+                Task { [owner = pickerOwner] in
+                    if owner == model.composer { await upload(u) }
+                }
+            }
         }
         .photosPicker(isPresented: $choosingPhotos, selection: $photos, maxSelectionCount: 10, matching: .images)
         .onChange(of: photos) {
             let items = photos
             photos = []
-            for (i, item) in items.enumerated() { Task { await upload(item, i) } }
+            for (i, item) in items.enumerated() {
+                Task { [owner = pickerOwner] in await upload(item, i, owner: owner) }
+            }
         }
         #if os(iOS)
         // The photo or the scan's pages go up as a picked photo does.
         .fullScreenCover(isPresented: $shooting) {
-            CameraPicker(photosOnly: true) { file in Task { await model.upload(taken: file) } }.ignoresSafeArea()
+            CameraPicker(photosOnly: true) { [owner = pickerOwner] file in
+                Task { await model.upload(taken: file, for: owner) }
+            }.ignoresSafeArea()
         }
         .fullScreenCover(isPresented: $scanning) {
-            DocumentCamera { pages in Task { await model.upload(scan: pages) } }.ignoresSafeArea()
+            DocumentCamera { [owner = pickerOwner] pages in
+                Task { await model.upload(scan: pages, for: owner) }
+            }.ignoresSafeArea()
         }
         #endif
     }
 
     private func send() {
-        let t = text
-        guard !t.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
-        model.send(t)
+        guard model.send(text) else { return }
         text = ""
         typing = false
     }
@@ -519,6 +553,13 @@ private struct Composer: View {
     @ViewBuilder private var chips: some View {
         if model.branching != nil {
             chip("Branch from here", icon: "ic_branch", id: "copilot.branching") { model.branch(from: nil) }
+        }
+        if let q = model.returned {
+            Button { text = model.recover(text) } label: {
+                Label { Text("Unsent: \(q)").lineLimit(1) } icon: { Image("ic_edit") }.font(.footnote)
+            }
+            .buttonStyle(.bordered)
+            .accessibilityIdentifier("copilot.unsent")
         }
         if let q = model.queued {
             chip(q, icon: "ic_clock", id: "copilot.queued") { model.unqueue() }
@@ -559,23 +600,28 @@ private struct Composer: View {
         .accessibilityIdentifier(id)
     }
 
+    private func pick(_ presented: Binding<Bool>) {
+        pickerOwner = model.composer
+        presented.wrappedValue = true
+    }
+
     private var attach: some View {
         Menu {
-            Button { picking = true } label: { Label { Text("Files") } icon: { Image("ic_app_files") } }
+            Button { pick($picking) } label: { Label { Text("Files") } icon: { Image("ic_app_files") } }
                 .accessibilityIdentifier("copilot.attach.files")
-            Button { choosingPhotos = true } label: { Label { Text("Photos") } icon: { Image("ic_image") } }
+            Button { pick($choosingPhotos) } label: { Label { Text("Photos") } icon: { Image("ic_image") } }
                 .accessibilityIdentifier("copilot.attach.photos")
             #if os(iOS)
             if CameraPicker.supported {
-                Button { shooting = true } label: { Label { Text("Take photo") } icon: { Image("ic_camera") } }
+                Button { pick($shooting) } label: { Label { Text("Take photo") } icon: { Image("ic_camera") } }
                     .accessibilityIdentifier("copilot.attach.camera")
             }
             if DocumentCamera.supported {
-                Button { scanning = true } label: { Label { Text("Scan document") } icon: { Image("ic_scan") } }
+                Button { pick($scanning) } label: { Label { Text("Scan document") } icon: { Image("ic_scan") } }
                     .accessibilityIdentifier("copilot.attach.scan")
             }
             #endif
-            Button { importing = true } label: { Label { Text("Device") } icon: { Image("ic_upload") } }
+            Button { pick($importing) } label: { Label { Text("Device") } icon: { Image("ic_upload") } }
                 .accessibilityIdentifier("copilot.attach.device")
         } label: {
             Label { Text("Attach") } icon: { Image("ic_attach") }
@@ -610,8 +656,10 @@ private struct Composer: View {
     }
 
     /// A photo, written to a file as the library gives it, and uploaded.
-    private func upload(_ item: PhotosPickerItem, _ n: Int) async {
-        guard let data = try? await item.loadTransferable(type: Data.self) else { return }
+    private func upload(_ item: PhotosPickerItem, _ n: Int, owner: UUID) async {
+        guard owner == model.composer,
+              let data = try? await item.loadTransferable(type: Data.self),
+              owner == model.composer else { return }
         let type = item.supportedContentTypes.first ?? .jpeg
         let ext = type.preferredFilenameExtension ?? "jpg"
         let copy = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)

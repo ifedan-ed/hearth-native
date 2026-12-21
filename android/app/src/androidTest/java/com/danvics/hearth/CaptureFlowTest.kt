@@ -5,7 +5,12 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.net.Uri
+import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
@@ -138,11 +143,29 @@ class CaptureFlowTest {
 
     /** The note [title] in the list shown, waited for (scrolled to). */
     private fun ComposeTestRule.note(title: String, wait: Long = WAIT) {
-        waitUntil(wait) {
-            if (onAllNodes(hasTestTag("note:$title")).fetchSemanticsNodes().isNotEmpty()) return@waitUntil true
-            runCatching { onNodeWithTag("notes-rows").performScrollToNode(hasTestTag("note:$title")) }
-            false
+        val core = Device.services().hearth
+        val tag = hasTestTag("note:$title")
+        try {
+            waitUntil(wait) {
+                if (onAllNodes(tag).fetchSemanticsNodes().isNotEmpty()) return@waitUntil true
+                // A captured link starts with its host as the title. Do not keep
+                // scrolling the list end to end while the title is still pending.
+                val rows = core.notesList(NoteScopeArg.All, 100u, 0u, System.currentTimeMillis(), 0)
+                if (rows.any { it.title == title }) runCatching { onNodeWithTag("notes-rows").performScrollToNode(tag) }
+                false
+            }
+        } catch (e: ComposeTimeoutException) {
+            val rows = core.notesList(NoteScopeArg.All, 100u, 0u, System.currentTimeMillis(), 0)
+            val link = rows.firstOrNull { it.snippet.contains("/standin/link") }
+            val listed = rows.any { it.title == title }
+            val pending = link?.id?.startsWith("local-")
+            Device.shot("failed-capture-list")
+            throw AssertionError(
+                "Capture missing in UI, rows=${rows.size}, title on device=$listed, link on device=${link != null}, link pending=$pending",
+                e,
+            )
         }
+        onNodeWithTag("note:$title").assertIsDisplayed()
     }
 
     private fun ComposeTestRule.allNotes() {
@@ -165,7 +188,7 @@ class CaptureFlowTest {
             Device.network(false)
             compose.openCapture()
             Device.shot("capture-sheet")
-            compose.onNodeWithTag("capture-text").performTextInput("Measure the hall cupboard\nWidth and depth")
+            compose.onNodeWithTag("capture-text").assertIsFocused().performTextInput("Measure the hall cupboard\nWidth and depth")
             compose.onNodeWithTag("capture-photos").performClick()
             compose.until("capture-picture")
             compose.waitForIdle()
@@ -189,13 +212,16 @@ class CaptureFlowTest {
 
             // A link, from Files' New: its page's title becomes the note's.
             compose.openCaptureFromNew()
-            compose.onNodeWithTag("capture-text").performTextInput("${Device.origin}/standin/link")
-            compose.onNodeWithTag("capture-save").performClick()
+            val link = "${Device.origin}/standin/link"
+            compose.onNodeWithTag("capture-text").performTextInput(link)
+            compose.onNodeWithTag("capture-text").assertTextEquals(link)
+            compose.onNodeWithTag("capture-save").assertIsEnabled().performClick()
             compose.allNotes()
             compose.note("Autumn walk in the hills", wait = 30_000)
             compose.waitUntil(WAIT) {
                 val rows = Device.services().hearth.notesList(NoteScopeArg.All, 100u, 0u, System.currentTimeMillis(), 0)
-                rows.any { it.title.startsWith("Voice note ") && !it.id.startsWith("local-") }
+                rows.any { it.title.startsWith("Voice note ") && !it.id.startsWith("local-") } &&
+                    rows.any { it.title == "Autumn walk in the hills" && !it.id.startsWith("local-") }
             }
             Device.shot("capture-listed")
 

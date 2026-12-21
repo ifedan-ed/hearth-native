@@ -139,6 +139,30 @@ class NotesModelTest {
     }
 
     @Test
+    fun aLinkSavedBeforeSwitchingToNotesReplacesTheHostWithItsTitle() = runBlocking {
+        StandIn().use { s ->
+            val events = NotesEvents()
+            val core = testCore(s.origin, tmp.root)
+            core.notesObserve(events)
+            core.signIn("demo", "demo")
+            val m = onMain { NotesModel(core, events) }
+            until { onMain { m.count } == 7 }
+            val url = "${s.origin}/standin/link"
+            onMain {
+                m.capture(CaptureDraft(text = url))
+                m.reload() // The shell reads the local list on the Notes tab tap.
+                m.show(NoteScopeArg.All)
+            }
+            until {
+                onMain { m.rows }.any { it.title == "Autumn walk in the hills" && !it.id.startsWith("local-") }
+            }
+            val link = onMain { m.rows }.single { it.snippet.contains(url) }
+            assertEquals("Autumn walk in the hills", link.title)
+            assertTrue(onMain { m.inInbox(link) })
+        }
+    }
+
+    @Test
     fun notebooksAndSectionsMadeRenamedMovedAndDeleted() = runBlocking {
         StandIn().use { s ->
             val events = NotesEvents()

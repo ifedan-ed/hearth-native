@@ -55,6 +55,11 @@ struct ChatList: View {
 
     var body: some View {
         List {
+            if model.historyOffline {
+                CopilotOffline(identifier: "copilot.retry.history") {
+                    Task { await model.refresh() }
+                }
+            }
             if let found {
                 Section(archive ? "Archive" : "Found") {
                     if found.isEmpty { Text(archive ? "Nothing archived" : "No chats match").foregroundStyle(.secondary) }

@@ -166,6 +166,10 @@ PDF screen (native, over hearth-core-pdf; pages drawn by PdfRenderer):
   Transfers).
 
 Copilot (native, over hearth-core-copilot; when the account has it):
+- An offline chat keeps its saved messages and offers Retry. The history
+  list has its own Retry. Enter follows the Send button and keeps the
+  draft while a file uploads or another question is queued.
+  Tap Unsent to recover a refused question without losing newer text.
 - Its button leads the bars of Home, Files, Notes and the Library (the
   account stays at the end); on tablets the same button in the detail's
   bar. Phones open the chat, with Chats in its bar; tablets show the chats

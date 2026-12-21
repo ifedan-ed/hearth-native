@@ -66,6 +66,7 @@ struct Fixture {
     secrets: Arc<Mem>,
     told: Arc<Told>,
     talk: Arc<Talk>,
+    me_public: Vec<u8>,
     ben: Keyring,
 }
 
@@ -79,16 +80,17 @@ impl Fixture {
         // The person's identity and Ben's, as made on their devices.
         let unlock = *hearth_crypt::random_key().unwrap();
         let me = Identity::generate().unwrap();
+        let me_public = me.public_bundle();
         let ids = vec![KeptIdentity {
             pgen: 1,
-            public: b64(&me.public_bundle()),
+            public: b64(&me_public),
             sealed: b64(&talk::seal_identity(&unlock, &me, ME as u64, 1).unwrap()),
         }];
         let ben_id = Identity::generate().unwrap();
         let ben_public = ben_id.public_bundle();
         let mut ben = Keyring::new(BEN as u64);
         ben.add_identity(1, ben_id);
-        ben.add_person(ME as u64, 1, &me.public_bundle()).unwrap();
+        ben.add_person(ME as u64, 1, &me_public).unwrap();
         store.put_talk_signer(BEN, 1, &ben_public[5 + 1216..], "ben").unwrap();
         store
             .put_talk_people(&[
@@ -98,7 +100,7 @@ impl Fixture {
             .unwrap();
         let talk = Self::start(&rt, &dir, &store, &secrets, &told);
         talk.keep(&unlock, ids, "tag").unwrap();
-        Fixture { rt, dir, store, secrets, told, talk, ben }
+        Fixture { rt, dir, store, secrets, told, talk, me_public, ben }
     }
 
     /// The "app" (re)started over the same store and secrets; Hearth is
@@ -500,6 +502,95 @@ fn a_call_notice_can_open_after_the_room_key_arrives() {
         .unwrap();
     f.talk.open_row(&notice);
     assert_eq!(f.talk.lock_live().call_keys.get(&(9, 7)), Some(&([42; 32], 0)));
+}
+
+#[test]
+fn joining_a_group_call_refreshes_once_for_a_late_room_key() {
+    use wiremock::matchers::{method, path, query_param};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    for deliver in [false, true] {
+        let mut f = Fixture::new();
+        let server = f.rt.block_on(MockServer::start());
+        let app = hearth_core_api::AppId { platform: "android".into(), build: 1 };
+        Arc::get_mut(&mut f.talk).unwrap().api = hearth_core_api::Client::new(&server.uri(), &app).unwrap();
+
+        // A new group rang before the device had the notice or room key.
+        // Only the list request can supply the missing generation.
+        let generation = f.ben.new_generation(9, 1).unwrap();
+        let payload = json!({"v": 1, "notice": "call", "key": b64(&[42; 32])});
+        let notice = f.message(9, 7, BEN, kind::NOTICE, 0, payload);
+        let time = "2026-12-19T12:00:00Z";
+        let call = json!({
+            "id": 13, "room": 9, "startSeq": 7, "keySeq": 0, "startedBy": BEN,
+            "startedAt": time, "video": false, "people": [BEN, ME, 5], "joined": [BEN]
+        });
+        let joining = json!({"call": call, "token": "test", "url": "wss://example.invalid"});
+        let page = json!({
+            "messages": [{"room": 9, "seq": 7, "sender": BEN, "kind": kind::NOTICE,
+                          "gen": 1, "at": time, "body": b64(&notice.body)}],
+            "signers": [], "more": false
+        });
+        let mut keys = Vec::new();
+        if deliver {
+            keys.push(json!({
+                "room": 9, "gen": 1, "creator": BEN, "creatorPgen": 1,
+                "commitment": b64(&generation.commitment), "signature": b64(&generation.signature),
+                "wrap": b64(&f.ben.wrap_for(&f.me_public, 9, 1).unwrap())
+            }));
+        }
+        let list = json!({
+            "me": {
+                "ready": true, "sealedCopy": false, "newKeysSealedCopy": false, "tag": "tag",
+                "switches": {"online": true, "lastSeen": true, "typing": true, "requireTwoFactor": false}
+            },
+            "rooms": [{
+                "id": 9, "kind": "group", "name": "Weekend", "gen": 1, "rotate": false,
+                "lastSeq": 7, "lastAt": time, "members": 3, "readSeq": 0, "msgs": 0,
+                "unread": 0, "role": "member", "waiting": !deliver, "copilot": false,
+                "standard": false, "open": {}, "favourite": false, "muted": false,
+                "threadUnread": 0, "scheduled": 0, "scheduledStale": 0, "call": call
+            }],
+            "keys": keys, "keysTo": keys.len(), "signers": [], "requests": [], "calls": true
+        });
+        f.rt.block_on(async {
+            Mock::given(method("POST"))
+                .and(path("/api/v1/talk/rooms/9/calls/13/join"))
+                .respond_with(ResponseTemplate::new(200).set_body_json(joining))
+                .expect(if deliver { 2 } else { 1 })
+                .mount(&server)
+                .await;
+            Mock::given(method("GET"))
+                .and(path("/api/v1/talk/rooms/9/messages"))
+                .and(query_param("after", "6"))
+                .and(query_param("limit", "1"))
+                .respond_with(ResponseTemplate::new(200).set_body_json(page))
+                .expect(1)
+                .mount(&server)
+                .await;
+            Mock::given(method("GET"))
+                .and(path("/api/v1/talk/rooms"))
+                .and(query_param("keysAfter", "0"))
+                .respond_with(ResponseTemplate::new(200).set_body_json(list))
+                .expect(1)
+                .mount(&server)
+                .await;
+            let result = f.talk.join_call(9, 13).await;
+            if deliver {
+                let joined = result.unwrap();
+                assert_eq!(joined.key, vec![42; 32]);
+                assert_eq!(f.talk.lock_live().joined.get(&13), Some(&(9, 7, 0)));
+                f.talk.left_call(13);
+                // A rejoin takes a fresh ticket but needs neither GET.
+                assert_eq!(f.talk.join_call(9, 13).await.unwrap(), joined);
+            } else {
+                assert!(matches!(result, Err(crate::Error::Crypto)));
+                assert!(!f.talk.lock_live().joined.contains_key(&13));
+                assert!(!f.talk.lock_live().call_keys.contains_key(&(9, 7)));
+            }
+            server.verify().await;
+        });
+    }
 }
 
 #[test]

@@ -199,7 +199,6 @@ fun CaptureSheet(
     }
     // A sheet closed while recording keeps nothing of it.
     DisposableEffect(Unit) { onDispose { if (recorder.startedAt != 0L) recorder.discard() } }
-    LaunchedEffect(Unit) { focus.requestFocus() }
 
     ModalBottomSheet(onDismissRequest = ::cancel, sheetState = sheet, containerColor = MaterialTheme.colorScheme.surfaceContainer) {
         Column(Modifier.navigationBarsPadding().imePadding().testTag("capture-sheet")) {
@@ -225,6 +224,8 @@ fun CaptureSheet(
                     cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                     modifier = Modifier.fillMaxWidth().focusRequester(focus).testTag("capture-text"),
                 )
+                // The sheet has its own composition. Request focus once the field is attached.
+                LaunchedEffect(focus) { focus.requestFocus() }
             }
             if (draft.links.isNotEmpty()) {
                 for (l in draft.links) {

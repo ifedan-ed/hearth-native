@@ -160,6 +160,8 @@ class NotesFlowTest {
             compose.until("format-panel")
             compose.onNodeWithTag("style-heading").performClick()
             compose.onNodeWithTag("style-heading").assertIsSelected()
+            // The first save gives the page a new id. Its row must stay in view.
+            if (beside) compose.onNodeWithTag("note:Packing").assertIsDisplayed()
             Device.shot("note-format")
             compose.onNodeWithTag("bar-format").performClick()
             compose.onAllNodes(tagStarts("field:")).onFirst().performTextInput("\n")

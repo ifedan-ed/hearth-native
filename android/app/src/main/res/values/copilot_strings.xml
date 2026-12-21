@@ -20,11 +20,13 @@
     <string name="copilot_chats">Chats</string>
     <string name="copilot_ask">Ask Copilot</string>
     <string name="copilot_send">Send</string>
+    <string name="copilot_unsent">Unsent: %s</string>
     <string name="copilot_stop">Stop</string>
     <string name="copilot_summary">Summary</string>
     <string name="copilot_again">Answer again</string>
     <string name="copilot_go_on">Continue</string>
     <string name="copilot_attach">Attach</string>
+    <string name="copilot_attach_unreadable">Could not read this file. Choose it again.</string>
     <string name="copilot_model">Model</string>
     <string name="copilot_show_in_files">Show in Files</string>
     <string name="copilot_download">Download</string>

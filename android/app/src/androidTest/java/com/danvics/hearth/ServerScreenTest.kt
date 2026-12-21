@@ -8,7 +8,10 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.core.app.ActivityScenario
@@ -42,11 +45,14 @@ class ServerScreenTest {
             compose.until("server-continue")
             Device.shot("server-empty")
             compose.onNodeWithTag("server").performTextInput("http://127.0.0.1:1")
-            compose.onNodeWithTag("server-continue").performClick()
+            // The first tap can fall in the moving keyboard inset. Exercise Go
+            // on the address and then the button on the corrected form.
+            compose.onNodeWithTag("server-continue").assertIsEnabled()
+            compose.onNodeWithTag("server").performImeAction()
             compose.waitUntilExactlyOneExists(hasText(ctx.getString(SharedR.string.server_unreachable)), 30_000)
             Device.shot("server-unreachable")
             compose.onNodeWithTag("server").performTextReplacement(Device.origin)
-            compose.onNodeWithTag("server-continue").performClick()
+            compose.onNodeWithTag("server-continue").performScrollTo().assertIsEnabled().performClick()
             compose.until("login")
             assertTrue(compose.onAllNodes(hasTestTag("server") and hasText(Device.origin.removePrefix("https://"), substring = true)).fetchSemanticsNodes().isNotEmpty())
             Device.shot("server-signin")

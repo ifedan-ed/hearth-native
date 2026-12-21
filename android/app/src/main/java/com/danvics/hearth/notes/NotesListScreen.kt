@@ -6,6 +6,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -37,7 +38,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -67,6 +67,7 @@ import com.danvics.hearth.core.NoteScopeArg
 import com.danvics.hearth.ui.EmptyState
 import com.danvics.hearth.ui.Gutter
 import com.danvics.hearth.ui.hearthColours
+import kotlinx.coroutines.flow.first
 
 /** Runs of white space (a snippet's line breaks among them). */
 private val SPACES = Regex("\\s+")
@@ -113,15 +114,26 @@ fun NotesList(
     }
     val rows = if (searching) model.found else model.rows
     val groups by remember(rows) { derivedStateOf { NoteText.groups(rows) } }
-    // On tablets the list keeps its first visible key when New inserts
-    // a page above it. Reveal that page once, even if its row arrives
-    // later. Typing, sync and the change to Hearth's id keep our scroll.
-    var revealed by remember(model.opened) { mutableStateOf(false) }
-    if (!revealed && !searching && selected != null && selected == model.fresh) {
-        val index = NoteText.revealIndex(groups, selected)
-        if (index != null) SideEffect {
-            list.requestScrollToItem(index)
-            revealed = true
+    // A new note can move while the previous editor finishes saving.
+    // Recheck the new row when Hearth replaces the device id. Once the
+    // person drags the list, leave their place alone.
+    var revealed by remember(model.opened) { mutableStateOf<String?>(null) }
+    var moved by remember(model.opened) { mutableStateOf(false) }
+    if (!moved && !searching && selected != null && selected == model.fresh) {
+        LaunchedEffect(list, model.opened) {
+            list.interactionSource.interactions.first { it is DragInteraction.Start }
+            moved = true
+        }
+        if (revealed != selected) {
+            val index = NoteText.revealIndex(groups, selected)
+            if (index != null) LaunchedEffect(list, selected, index) {
+                val view = list.layoutInfo
+                val visible = view.visibleItemsInfo.any {
+                    it.key == "row:$selected" && it.offset >= view.viewportStartOffset && it.offset + it.size <= view.viewportEndOffset
+                }
+                if (!moved && (revealed == null || !visible)) list.scrollToItem(index)
+                revealed = selected
+            }
         }
     }
     val h24 = DateFormat.is24HourFormat(context)
