@@ -99,6 +99,23 @@ class NotesPasteTest {
         return null
     }
 
+    /** Performs the accessibility click of the first clickable node
+     *  holding [text] (or its nearest clickable ancestor) in any window,
+     *  the system's floating text menu included. */
+    private fun clickItem(text: String): Boolean {
+        val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+        for (window in automation.windows) {
+            val root = window.root ?: continue
+            for (node in root.findAccessibilityNodeInfosByText(text)) {
+                if (node.text?.toString() != text) continue
+                var target: android.view.accessibility.AccessibilityNodeInfo? = node
+                while (target != null && !target.isClickable) target = target.parent
+                if (target != null && target.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK)) return true
+            }
+        }
+        return false
+    }
+
     /** Puts [text] (and [html], when given) on the clipboard, as copying
      *  it in another app would. */
     private fun copy(text: String, html: String? = null) {
@@ -216,7 +233,10 @@ class NotesPasteTest {
                 val plain = settled(screen, item)
                     ?: throw AssertionError("The menu does not offer Paste as plain text")
                 Device.shot(if (attempt == 0) "paste-menu" else "paste-menu-again")
-                plain.click()
+                // A tap at the item's centre was taken by the toolbar as
+                // closing its overflow; the item's own click action goes
+                // to the menu itself (the tap stays the fallback).
+                if (!clickItem("Paste as plain text")) plain.click()
                 return runCatching { compose.waitUntil(10_000) { onPage("# not a heading") && onPage("- not an item") } }.isSuccess
             }
             // The system's floating toolbar sometimes takes a tap on its
