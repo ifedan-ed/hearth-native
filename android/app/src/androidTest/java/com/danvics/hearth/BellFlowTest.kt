@@ -1,6 +1,7 @@
 package com.danvics.hearth
 
 import android.app.NotificationManager
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
@@ -9,6 +10,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
+import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.danvics.hearth.Flows.WAIT
@@ -91,8 +93,28 @@ class BellFlowTest {
 
             // Swiped towards the end: read, and it stays. Towards the
             // start: deleted, here and on Hearth, and off the shade.
+            // Each direction held part of the way first, as a finger
+            // shows what the swipe will do, then let go to spring back.
+            fun held(dx: Float, name: String) {
+                // Short of the row's threshold, and still before the
+                // finger lifts, so neither the distance nor a fling acts.
+                compose.onNodeWithTag("bell-item:3").performTouchInput {
+                    down(center)
+                    repeat(4) { moveBy(Offset(dx * 10.dp.toPx(), 0f), delayMillis = 40) }
+                    repeat(6) { moveBy(Offset.Zero, delayMillis = 50) }
+                }
+                compose.waitForIdle()
+                Device.shot(name)
+                compose.onNodeWithTag("bell-item:3").performTouchInput {
+                    repeat(6) { moveBy(Offset.Zero, delayMillis = 50) }
+                    up()
+                }
+                compose.waitForIdle()
+            }
+            held(1f, "bell-2-swipe-read")
             compose.onNodeWithTag("bell-item:3").performTouchInput { swipeRight() }
             compose.waitUntilExactlyOneExists(hasTestTag("bell-read:3"), WAIT)
+            held(-1f, "bell-2-swipe-delete")
             compose.onNodeWithTag("bell-item:3").performTouchInput { swipeLeft() }
             compose.waitUntilDoesNotExist(hasTestTag("bell-item:3"), 5_000)
             waitFor({ "Hearth still has the deleted one: ${hearths()}" }) { hearths() == "[1]" }

@@ -201,6 +201,7 @@ final class HearthUITests: XCTestCase {
         #endif
         #if os(iOS)
         element("bell.item.3").swipeLeft()
+        shot("demo", "02-bell-swipe")
         tap("bell.read.3")
         #endif
         tap("bell.more")
@@ -244,6 +245,7 @@ final class HearthUITests: XCTestCase {
         // Deleted here: gone at once, and on Hearth.
         #if os(iOS)
         element("bell.item.3").swipeLeft()
+        shot("bell", "02-swipe-delete")
         tap("bell.delete.3")
         #else
         // Known problem (Mac, light and dark, main's runs to Hearth 29): the
