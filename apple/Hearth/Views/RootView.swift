@@ -85,7 +85,20 @@ struct RootView: View {
         #if os(iOS)
         .fullScreenCover(item: pdfScreen) { PdfScreen(model: $0) }
         #else
-        .sheet(item: pdfScreen) { PdfScreen(model: $0).frame(minWidth: 900, minHeight: 640) }
+        // The sheet starts below this window's toolbar. Keep its bottom
+        // edge and the controls for annotations, forms and signing in view.
+        .background {
+            GeometryReader { window in
+                let insets = window.safeAreaInsets
+                let width = window.size.width - insets.leading - insets.trailing
+                let height = window.size.height - insets.top - insets.bottom
+                Color.clear.sheet(item: pdfScreen) { model in
+                    PdfScreen(model: model)
+                        .frame(width: min(900, max(0, width - 32)), height: min(640, max(0, height - 32)))
+                        .presentationSizing(.fitted)
+                }
+            }
+        }
         #endif
         .sheet(item: publicLink) { link in
             WebSheet(request: URLRequest(url: link.url), title: "Shared link") { app.routeOpened() }

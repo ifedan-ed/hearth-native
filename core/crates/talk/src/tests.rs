@@ -176,6 +176,41 @@ impl Fixture {
 }
 
 #[test]
+fn filtering_a_snapshot_matches_the_store_search() {
+    let mut f = Fixture::new();
+    f.room(1, "group", "Équipe");
+    f.room(2, "group", "Weekend");
+    let matches = Talk::room_name_filter("éQU");
+    let selected: Vec<_> = f.talk.rooms().unwrap().into_iter().filter(|r| matches(&r.name)).collect();
+    assert_eq!(selected, f.talk.search_rooms("éQU").unwrap());
+    assert_eq!(selected.len(), 1);
+    assert_eq!(selected[0].id, 1);
+}
+
+#[test]
+fn only_a_stored_list_confirms_the_time_its_request_started() {
+    let f = Fixture::new();
+    assert_eq!(f.talk.list_requested_ms(), 0);
+    let mut stamp = f.talk.list_stamp();
+    assert!(stamp.requested_ms > 0);
+    // A reply much later must not settle notifications posted since.
+    stamp.requested_ms = 123;
+    let list = serde_json::from_value(json!({
+        "me": {
+            "ready": true, "sealedCopy": false, "newKeysSealedCopy": false, "tag": "tag",
+            "switches": {"online": true, "lastSeen": true, "typing": true, "requireTwoFactor": false}
+        },
+        "rooms": [], "keys": [], "keysTo": 0, "signers": [], "requests": [], "calls": true
+    }))
+    .unwrap();
+    f.rt.block_on(f.talk.take_list(list, stamp)).unwrap();
+    assert_eq!(f.talk.list_requested_ms(), 123);
+    // The fixture is offline. A failed refresh must not advance the time.
+    assert!(f.rt.block_on(f.talk.sync_rooms()).is_err());
+    assert_eq!(f.talk.list_requested_ms(), 123);
+}
+
+#[test]
 fn a_late_receipt_does_not_clear_a_new_arrival() {
     let mut f = Fixture::new();
     f.room(1, "direct", "");

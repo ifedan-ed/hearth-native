@@ -247,8 +247,15 @@ impl Talk {
     /// The rooms whose name (or other person's name) has `query` in it,
     /// ignoring case.
     pub fn search_rooms(&self, query: &str) -> Result<Vec<Room>> {
+        let matches = Self::room_name_filter(query);
+        Ok(self.rooms()?.into_iter().filter(|r| matches(&r.name)).collect())
+    }
+
+    /// Also used when the app has the list already. Searching that copy
+    /// must match the store's search, without opening the previews again.
+    pub fn room_name_filter(query: &str) -> impl Fn(&str) -> bool {
         let q = query.to_lowercase();
-        Ok(self.rooms()?.into_iter().filter(|r| r.name.to_lowercase().contains(&q)).collect())
+        move |name| name.to_lowercase().contains(&q)
     }
 
     /// Unread written messages in every room not muted (the badge).

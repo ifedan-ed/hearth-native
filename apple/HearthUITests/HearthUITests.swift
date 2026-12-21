@@ -897,15 +897,22 @@ final class HearthUITests: XCTestCase {
         tap("file.Documents")
         find("file.Harbour form.pdf")
         tap("file.Harbour form.pdf")
-        // Known problem (Mac, light and dark): pdf.pages and pdf.more are not
-        // found. The screenshot shows the PDF sheet (at least 900 x 640) taller
-        // than the runner's small window, its bar (Close, More) off the window.
-        // Suspected cause: the runner's screen size; to be checked on a real
-        // Mac whether a small window loses the bar too (docs/todo.md, "Test
-        // stability (later)").
         wait("pdf.pages", timeout: 20)
         Thread.sleep(forTimeInterval: 1)
         shot("pdf", "01-reader")
+        #if os(macOS)
+        // A visible page alone used to pass for an open reader even with
+        // the sheet buttons outside the window and most actions missing.
+        let host = app.windows.firstMatch.frame.insetBy(dx: -1, dy: -1)
+        let sheet = app.sheets.firstMatch
+        XCTAssertTrue(sheet.exists && host.contains(sheet.frame), "the PDF sheet fits inside its window")
+        let scroll = app.scrollViews["pdf.pages"].firstMatch
+        XCTAssertTrue(scroll.exists && !scroll.frame.isEmpty && host.contains(scroll.frame), "PDFKit exposes its visible pages")
+        for id in ["pdf.close", "pdf.outline", "pdf.search", "pdf.annotate", "pdf.more", "pdf.page.chip"] {
+            let control = element(id)
+            XCTAssertTrue(control.exists && control.isHittable && host.contains(control.frame), "\(id) is reachable in the reader")
+        }
+        #endif
 
         // Read: the PDF joins the Library (the web's Read), and the
         // menu's Read is then off.
@@ -916,9 +923,13 @@ final class HearthUITests: XCTestCase {
         // The menu is looked at again until the Library has the file
         // (Hearth's answer): closed beside itself in between.
         func closeMore() {
+            #if os(macOS)
+            app.typeKey(.escape, modifierFlags: [])
+            #else
             // Tap the left page margin above the keyboard even if the
             // simulator leaves it open after sign-in.
             element("pdf.pages").coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.15)).tap()
+            #endif
             XCTAssertTrue(poll(seconds: 5) { !element("pdf.menu.read").exists }, "More is still open")
         }
         var held = false
@@ -1030,16 +1041,26 @@ final class HearthUITests: XCTestCase {
         shot("pdf", "06-fill")
         tap("pdf.field.next")
         wait("pdf.field.check")
+        #if os(macOS)
+        app.checkBoxes["pdf.field.check"].firstMatch.click()
+        #else
         // The switch at the row's end (a tap on its middle lands on the label).
         element("pdf.field.check").coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
+        #endif
         tap("pdf.field.next")
         wait("pdf.field.radio.large")
         tap("pdf.field.radio.large")
         tap("pdf.field.next")
         wait("pdf.field.choice")
         tap("pdf.field.choice")
+        #if os(macOS)
+        let blue = app.menuItems["Blue"].firstMatch
+        XCTAssertTrue(blue.waitForExistence(timeout: 5), "Blue is in the choice menu")
+        blue.click()
+        #else
         let blue = app.buttons["Blue"].firstMatch
         if blue.waitForExistence(timeout: 5) { blue.tap() }
+        #endif
         shot("pdf", "06b-choice")
         tap("pdf.field.done")
 
@@ -1107,6 +1128,11 @@ final class HearthUITests: XCTestCase {
         XCTAssertTrue(web.contains("\"kind\":\"Square\""), web)
         XCTAssertTrue(web.contains("\"size\":[\"large\"]"), web)
         XCTAssertTrue(web.contains("\"colour\":[\"Blue\"]"), web)
+        // A checkbox's on-state comes from the PDF itself.
+        let saved = try XCTUnwrap(try JSONSerialization.jsonObject(with: Data(web.utf8)) as? [String: Any])
+        let fields = try XCTUnwrap(saved["fields"] as? [String: [String]])
+        let agree = try XCTUnwrap(fields["agree"]?.first)
+        XCTAssertFalse(agree.isEmpty || agree == "Off", "the checkbox is still ticked in the saved form")
     }
 
     /// A password, then a wrong and a right authenticator code.
@@ -1217,7 +1243,7 @@ final class HearthUITests: XCTestCase {
         shot("drawing", "04-opened", query: false)
         XCTAssertFalse(app.staticTexts["That is not a folder"].exists, "Open treated the file as a folder")
         #if os(iOS)
-        closePreview(signedInAgain: false)
+        closePreview()
         // Below the fold at the largest text.
         find("file.Sketch.svg")
         shot("drawing", "05-its-folder")
@@ -2099,12 +2125,15 @@ final class HearthUITests: XCTestCase {
         shot("system", "01-search")
         app.terminate()
 
-        // A PDF opens on the PDF screen, as from its row.
-        launch(reset: false, link: "hearth:///file/Documents/Contract.pdf")
+        // The stand-in's Contract.pdf has a matching name for search,
+        // but only the PDF fixtures have pages the reader can open.
+        launch(reset: false, link: "hearth:///file/Documents/Turned.pdf")
         wait("pdf.screen", timeout: 20)
-        Thread.sleep(forTimeInterval: 2)
+        wait("pdf.pages")
+        XCTAssertEqual(element("pdf.page.chip").label, "1 of 2")
         shot("system", "02-file")
         tap("pdf.close")
+        XCTAssertTrue(element("pdf.pages").waitForNonExistence(timeout: 10), "the linked PDF stayed open")
         app.terminate()
 
         launch(reset: false, link: "hearth:///file/Documents/Gone.pdf")
@@ -2147,12 +2176,14 @@ final class HearthUITests: XCTestCase {
         files()
         tap("file.Documents")
         wait("file.Contract.pdf")
-        openMenu("Contract.pdf")
+        openMenu("Harbour form.pdf")
         shot("files", "01-menu")
         choose("action.open", "Open")
-        Thread.sleep(forTimeInterval: 3)
+        wait("pdf.pages")
+        XCTAssertEqual(element("pdf.page.chip").label, "1 of 2")
         shot("files", "02-opened", query: false)
-        closePreview()
+        tap("pdf.close")
+        XCTAssertTrue(element("pdf.pages").waitForNonExistence(timeout: 10), "the PDF stayed open over Files")
         wait("file.Contract.pdf")
 
         search("contr")
@@ -3133,7 +3164,7 @@ final class HearthUITests: XCTestCase {
         onScreen("file.Welcome.txt").tap()
         Thread.sleep(forTimeInterval: 3)
         shot("offline", "06-opened-network-off", query: false)
-        closePreview(signedInAgain: false)
+        closePreview()
     }
 
     /// A star in the app (a row's swipe on iOS, its menu on the Mac)
@@ -4289,17 +4320,11 @@ final class HearthUITests: XCTestCase {
         field.typeText(text)
     }
 
-    /// Closes Quick Look or the PDF screen (Done or Close on iOS; on the
-    /// Mac Quick Look's panel takes no synthesized keys, so the app is
-    /// started again, signed in, and Documents opened unless
-    /// `signedInAgain` is false).
-    private func closePreview(signedInAgain: Bool = true) {
+    /// Mac Quick Look takes no synthesized keys. It is the last
+    /// action of the offline test, so the app can stop here.
+    private func closePreview() {
         #if os(macOS)
         app.terminate()
-        guard signedInAgain else { return }
-        launch(reset: false)
-        files()
-        tap("file.Documents")
         #else
         // A PDF opens on Hearth's PDF screen, whose button is Close.
         let close = app.buttons["pdf.close"].firstMatch

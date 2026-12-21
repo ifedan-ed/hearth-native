@@ -270,8 +270,6 @@ struct PdfReaderView: PlatformViewRepresentable {
         reader.attached(v)
         #if os(iOS)
         v.accessibilityIdentifier = "pdf.pages"
-        #else
-        v.setAccessibilityIdentifier("pdf.pages")
         #endif
         return v
     }
@@ -308,6 +306,9 @@ struct PdfReaderView: PlatformViewRepresentable {
         v.layoutIfNeeded()
         #else
         v.layoutSubtreeIfNeeded()
+        // On Mac, PDFKit exposes the document's scroll view to VoiceOver.
+        // Installing an edited document can replace that view.
+        v.documentView?.enclosingScrollView?.setAccessibilityIdentifier("pdf.pages")
         #endif
         CATransaction.commit()
         reader.pageChanged()

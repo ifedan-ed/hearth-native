@@ -33,8 +33,12 @@ interface TalkService {
     // Chats.
     /** Pinned first, then newest. */
     fun rooms(): List<Room>
+    /** Device time before requesting the last list applied to the store.
+     *  Zero when the list is cached or the service has no server. */
+    fun listRequestedMs(): Long = 0L
     fun room(id: Long): Room?
-    fun searchRooms(query: String): List<Room>
+    /** Filter a snapshot already read from the store, in its existing order. */
+    fun searchRooms(rooms: List<Room>, query: String): List<Room>
     fun unreadTotal(): Int
     suspend fun syncRooms()
     /** A chat's photo as a file on the device; null when it has none. */

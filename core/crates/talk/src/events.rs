@@ -45,9 +45,12 @@ pub(crate) struct Live {
     /// How many call events the live stream has told, and per room the
     /// count at its last one: a chat list asked for before a room's last
     /// call event is older than that event, and its word on the call is
-    /// not taken over the event's ([Talk::call_stamp], take_list).
+    /// not taken over the event's ([Talk::list_stamp], take_list).
     pub(crate) calls_told: u64,
     pub(crate) call_told: HashMap<i64, u64>,
+    /// Local time before requesting the last list applied to the store.
+    /// A notification posted since can be ahead of that list.
+    pub(crate) list_requested_ms: i64,
     /// Member requests currently collecting newer read events.
     pub(crate) member_fetches: HashMap<i64, crate::sync::MemberFetch>,
 }

@@ -27,6 +27,7 @@ import com.danvics.hearth.core.TalkLinkPreview
 import com.danvics.hearth.core.TalkPackState
 import com.danvics.hearth.core.TalkSticker
 import com.danvics.hearth.core.TalkStickerPack
+import com.danvics.hearth.core.talkMatchRoomNames
 import com.danvics.hearth.core.talkSearchStickers
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -88,8 +89,12 @@ class CoreTalk private constructor(private val talk: TalkInterface, private val 
     override fun stop() = talk.stop()
 
     override fun rooms() = read("rooms", emptyList()) { talk.rooms().map { it.app() } }
+    override fun listRequestedMs() = talk.listRequestedMs()
     override fun room(id: Long) = read("room", null) { talk.room(id)?.app() }
-    override fun searchRooms(query: String) = read("search", emptyList()) { talk.searchRooms(query).map { it.app() } }
+    override fun searchRooms(rooms: List<Room>, query: String): List<Room> {
+        val matched = talkMatchRoomNames(rooms.map { it.name }, query)
+        return rooms.filterIndexed { index, _ -> matched[index] }
+    }
     override fun unreadTotal() = read("unread", 0) { talk.unreadTotal().toInt() }
     override suspend fun syncRooms() = talk.syncRooms()
     override suspend fun picture(roomId: Long) = talk.picture(roomId)

@@ -20,13 +20,19 @@ pub(crate) struct MemberFetch {
 /// A chat's page size from Hearth (as the web's).
 pub const PAGE: u32 = 50;
 
+/// What was known just before asking Hearth for a chat list.
+pub(crate) struct ListStamp {
+    calls: u64,
+    pub(crate) requested_ms: i64,
+}
+
 impl Talk {
     /// Reads the chat list from Hearth.
     pub async fn sync_rooms(&self) -> Result<()> {
         // Asked and taken under one lock (Talk.listing): the list taken
         // last is the one asked for last.
         let _one = self.listing.lock().await;
-        let since = self.call_stamp();
+        let since = self.list_stamp();
         let list = self.api.talk_rooms(Some(self.keys_to()?)).await?;
         self.take_list(list, since).await?;
         drop(_one);
@@ -37,19 +43,25 @@ impl Talk {
         Ok(())
     }
 
-    /// The live stream's call events so far, taken just before a chat list
-    /// is asked for and handed to [Talk::take_list] with its answer.
-    pub(crate) fn call_stamp(&self) -> u64 {
-        self.lock_live().calls_told
+    /// The live stream's call events so far and the device's time,
+    /// handed to [Talk::take_list] with the answer.
+    pub(crate) fn list_stamp(&self) -> ListStamp {
+        ListStamp { calls: self.lock_live().calls_told, requested_ms: hearth_core_store::now_ms() }
+    }
+
+    /// Local Unix ms when the last successful list was requested. Zero
+    /// while only cached rooms are available, including offline launches.
+    pub fn list_requested_ms(&self) -> i64 {
+        self.lock_live().list_requested_ms
     }
 
     /// Takes a talk-rooms answer: keys first (so the rooms' last messages
     /// open), then the rooms, then the members waiting for keys. [since]
-    /// is [Talk::call_stamp] from before the list was asked for: a room
+    /// is [Talk::list_stamp] from before the list was asked for: a room
     /// whose call the live stream told of after that keeps the stored
     /// call (a list read just before a call started would otherwise end
     /// it here, and the call's banner would go until the next event).
-    pub(crate) async fn take_list(&self, list: types::TalkList, since: u64) -> Result<()> {
+    pub(crate) async fn take_list(&self, list: types::TalkList, since: ListStamp) -> Result<()> {
         self.take_signers(&list.signers)?;
         let failed = self.take_room_keys(&list.keys)?;
         // The key number is moved on only once every key opened, so a key
@@ -79,7 +91,7 @@ impl Talk {
             .collect();
         let newer: Vec<i64> = {
             let live = self.lock_live();
-            live.call_told.iter().filter(|(_, n)| **n > since).map(|(r, _)| *r).collect()
+            live.call_told.iter().filter(|(_, n)| **n > since.calls).map(|(r, _)| *r).collect()
         };
         if !newer.is_empty() {
             for row in rows.iter_mut().filter(|r| newer.contains(&r.id)) {
@@ -94,6 +106,7 @@ impl Talk {
         }
         self.store.put_talk_rooms(&rows, self.me)?;
         self.store.put_talk_messages(&lasts)?;
+        self.lock_live().list_requested_ms = since.requested_ms;
         self.observer.rooms_changed();
         self.answer_requests(&list.requests).await;
         Ok(())

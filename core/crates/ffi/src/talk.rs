@@ -902,6 +902,14 @@ pub fn chat_push(payload: String) -> Option<ChatPush> {
     })
 }
 
+/// Match a list the app holds already, in the same order. Only the names
+/// cross the bindings and the store is not read again for each keystroke.
+#[uniffi::export]
+pub fn talk_match_room_names(names: Vec<String>, query: String) -> Vec<bool> {
+    let matches = core_talk::Talk::room_name_filter(&query);
+    names.iter().map(|name| matches(name)).collect()
+}
+
 /// What Talk tells the app, from any thread.
 #[uniffi::export(with_foreign)]
 pub trait TalkObserver: Send + Sync {
@@ -1084,6 +1092,12 @@ impl Talk {
     /// Stops it (the app in the background).
     pub fn stop(&self) {
         self.inner.stop()
+    }
+
+    /// Device time (Unix ms) before requesting the last successful list.
+    /// A cached list alone cannot dismiss a chat notification.
+    pub fn list_requested_ms(&self) -> i64 {
+        self.inner.list_requested_ms()
     }
 
     /// The chat list: pinned first, then the newest.

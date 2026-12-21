@@ -464,7 +464,10 @@ docs/design.md (Hearth Talk) has the look.
   sender, a voice note's length, ticks for one's own), time, unread count
   in a pill or muted mark; swipe towards the end for Read, towards the start for Pin
   and Mute; touch and hold a chat for Pin, Mute, Read and, for a group,
-  Leave. Mute is Hearth's (the person's, on every device). The chat's
+  Leave. Search filters the current list without reloading the previews.
+  A new alert stays visible if it arrived after the last refresh began,
+  even when an older copy of the list says the chat is read.
+  Mute is Hearth's (the person's, on every device). The chat's
   photo and name open its details: Mute, a group's name and picture, the
   members (Add people, Remove for the owner, Leave), and its photos and
   videos, files and voice messages. New chat opens Saved Messages (the

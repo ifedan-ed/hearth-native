@@ -133,7 +133,12 @@ private fun Shell(parts: TalkParts, server: String, locked: Boolean, onSignOut: 
     val context = LocalContext.current
     val times = remember { Times(ZoneId.systemDefault(), System::currentTimeMillis) }
     val session = com.danvics.hearth.talk.platform.LocalTalkSession.current
-    val list: ChatListModel = viewModel(key = "list-$session") { ChatListModel(talk, times) }
+    val list: ChatListModel = viewModel(key = "list-$session") {
+        val app = context.applicationContext
+        ChatListModel(talk, times) { rooms, before ->
+            com.danvics.hearth.talk.platform.ChatNotifications.clearRead(app, rooms, before)
+        }
+    }
     val pictures = remember(talk) { Pictures { r -> talk.picture(r.id) } }
     var place by rememberSaveable { mutableStateOf(Place.Chats) }
     var open by rememberSaveable { mutableStateOf<Long?>(null) }
@@ -167,15 +172,6 @@ private fun Shell(parts: TalkParts, server: String, locked: Boolean, onSignOut: 
                 newChat = false
                 com.danvics.hearth.talk.platform.ChatNotifications.opened.value = null
             }
-        }
-    }
-    // A chat read (here, or on another device while the app is open) loses
-    // its notification: the push of its reading reaches a closed app.
-    val listed by list.ui.collectAsState()
-    LaunchedEffect(listed) {
-        val shown = com.danvics.hearth.talk.platform.ChatNotifications.shown(context)
-        for (r in listed.pinned + listed.rows) {
-            if (r.room.unread == 0 && r.room.id in shown) com.danvics.hearth.talk.platform.ChatNotifications.clear(context, r.room.id)
         }
     }
     val request by Calls.requests.collectAsState()

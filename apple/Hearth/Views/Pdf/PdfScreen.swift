@@ -34,15 +34,7 @@ struct PdfScreen: View {
     @State private var sign = PdfSignState()
 
     var body: some View {
-        NavigationStack {
-            content
-                .navigationTitle(model.entry.name)
-                #if os(iOS)
-                .navigationBarTitleDisplayMode(.inline)
-                #endif
-                .toolbar { bar }
-                .safeAreaInset(edge: .bottom) { footer }
-        }
+        Group { readerScreen }
         .accessibilityIdentifier("pdf.screen")
         .sheet(item: $sheet) { s in sheetView(s) }
         .alert("Go to page", isPresented: $jumpAsked) {
@@ -207,39 +199,70 @@ struct PdfScreen: View {
 
     // MARK: The bar
 
-    @ToolbarContentBuilder private var bar: some ToolbarContent {
-        ToolbarItem(placement: .cancellationAction) {
-            Button { app.closePdf() } label: { Image("ic_close") }
-                .accessibilityLabel("Close")
-                .accessibilityIdentifier("pdf.close")
-        }
-        if model.phase == .ready {
-            ToolbarItemGroup(placement: .primaryAction) {
-                // Contents, in the bar itself when the PDF has one (Maintainer,
-                // 2026-12-09: in More nobody found it).
-                if !model.outline.isEmpty {
-                    Button { sheet = .outline } label: { Image("ic_pdf_outline") }
-                        .accessibilityLabel("Contents")
-                        .accessibilityIdentifier("pdf.outline")
-                }
-                Button { selectFoot(foot == .search ? .none : .search) } label: { Image("ic_search") }
-                    .accessibilityLabel("Search")
-                    .accessibilityIdentifier("pdf.search")
-                // Opened to read: the tools wait behind Edit.
-                if model.mayEdit && !model.editable {
-                    Button("Edit") { model.editing = true }
-                        .accessibilityIdentifier("pdf.edit")
-                }
-                if model.editable {
-                    Button {
-                        selectFoot(foot == .annotate ? .none : .annotate)
-                    } label: { Image("ic_pen") }
-                        .accessibilityLabel("Annotate")
-                        .accessibilityIdentifier("pdf.annotate")
-                }
-                more
+    /// On Mac a sheet puts cancellation and the first primary action
+    /// into its bottom button row. Keep the whole toolbar in the sheet.
+    @ViewBuilder private var readerScreen: some View {
+        #if os(macOS)
+        VStack(spacing: 0) {
+            HStack(spacing: 12) {
+                closeButton.keyboardShortcut(.cancelAction)
+                Text(model.entry.name).font(.headline).lineLimit(1).truncationMode(.middle)
+                Spacer(minLength: 0)
+                if model.phase == .ready { actions }
             }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .background(.bar)
+            Divider()
+            content.frame(maxWidth: .infinity, maxHeight: .infinity)
+            footer
         }
+        .accessibilityElement(children: .contain)
+        #else
+        NavigationStack {
+            content
+                .navigationTitle(model.entry.name)
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) { closeButton }
+                    if model.phase == .ready {
+                        ToolbarItemGroup(placement: .primaryAction) { actions }
+                    }
+                }
+                .safeAreaInset(edge: .bottom) { footer }
+        }
+        #endif
+    }
+
+    private var closeButton: some View {
+        Button { app.closePdf() } label: { Image("ic_close") }
+            .accessibilityLabel("Close")
+            .accessibilityIdentifier("pdf.close")
+    }
+
+    /// Keep Contents on the toolbar whenever the PDF has an outline.
+    @ViewBuilder private var actions: some View {
+        if !model.outline.isEmpty {
+            Button { sheet = .outline } label: { Image("ic_pdf_outline") }
+                .accessibilityLabel("Contents")
+                .accessibilityIdentifier("pdf.outline")
+        }
+        Button { selectFoot(foot == .search ? .none : .search) } label: { Image("ic_search") }
+            .accessibilityLabel("Search")
+            .accessibilityIdentifier("pdf.search")
+        // Opened to read: the tools wait behind Edit.
+        if model.mayEdit && !model.editable {
+            Button("Edit") { model.editing = true }
+                .accessibilityIdentifier("pdf.edit")
+        }
+        if model.editable {
+            Button {
+                selectFoot(foot == .annotate ? .none : .annotate)
+            } label: { Image("ic_pen") }
+                .accessibilityLabel("Annotate")
+                .accessibilityIdentifier("pdf.annotate")
+        }
+        more
     }
 
     private var more: some View {

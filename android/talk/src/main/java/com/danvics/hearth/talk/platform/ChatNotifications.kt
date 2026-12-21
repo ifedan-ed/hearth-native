@@ -52,6 +52,7 @@ object ChatNotifications {
     }
 
     /** Shows (or brings up to date) a chat's notification. */
+    @Synchronized
     fun show(context: Context, p: ChatPush) {
         if (onScreen == p.roomId) return
         val nm = context.getSystemService(NotificationManager::class.java) ?: return
@@ -79,10 +80,23 @@ object ChatNotifications {
         context.getSystemService(NotificationManager::class.java)?.cancel(tag(room), ID)
     }
 
+    /** A later push may already have replaced this room's notification.
+     *  Check the current post under the same lock as show(). */
+    @Synchronized
+    fun clearRead(context: Context, rooms: Set<Long>, beforeMs: Long) {
+        val nm = context.getSystemService(NotificationManager::class.java) ?: return
+        for (notice in nm.activeNotifications) {
+            val room = roomOf(notice) ?: continue
+            if (room in rooms && notice.postTime < beforeMs) nm.cancel(notice.tag, ID)
+        }
+    }
+
     /** The chats whose notification shows now. */
     fun shown(context: Context): Set<Long> =
-        context.getSystemService(NotificationManager::class.java)?.activeNotifications.orEmpty()
-            .filter { it.id == ID }.mapNotNull { it.tag?.removePrefix("talk-")?.toLongOrNull() }.toSet()
+        context.getSystemService(NotificationManager::class.java)?.activeNotifications.orEmpty().mapNotNull(::roomOf).toSet()
+
+    private fun roomOf(notice: android.service.notification.StatusBarNotification): Long? =
+        if (notice.id == ID) notice.tag?.removePrefix("talk-")?.toLongOrNull() else null
 
     private fun channel(context: Context, nm: NotificationManager) {
         if (nm.getNotificationChannel(CHANNEL) != null) return

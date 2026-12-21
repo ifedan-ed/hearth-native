@@ -150,7 +150,10 @@ iOS 26 and macOS 26, Swift 6 with strict concurrency.
   cross or dot in a printed box. A tick on an interactive checkbox
   toggles its value. Delete annotation stays visible as the tools
   scroll. Sign finishes the current text field, waits for the edits
-  to upload and keeps the signed copy open at the same page.
+  to upload and keeps the signed copy open at the same page. On Mac
+  the reader fits the current window, with Close, Contents, Search,
+  Annotate and More above the pages. Contents appears when the PDF
+  has an outline.
 - Scan: VisionKit's document camera, then one screen with the pages in a
   grid (drag to reorder; tap a page to rotate, crop or delete it; add
   pages) above the save form: PDF (the default, made by the core) or a

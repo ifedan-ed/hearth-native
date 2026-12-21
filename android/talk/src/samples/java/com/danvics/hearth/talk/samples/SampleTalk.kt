@@ -96,7 +96,7 @@ class SampleTalk(
 
     override fun rooms(): List<Room> = rooms.values.sortedWith(compareByDescending<Room> { it.pinned }.thenByDescending { it.lastAtMs })
     override fun room(id: Long): Room? = rooms[id]
-    override fun searchRooms(query: String): List<Room> = rooms().filter { it.name.contains(query.trim(), ignoreCase = true) }
+    override fun searchRooms(rooms: List<Room>, query: String): List<Room> = rooms.filter { it.name.contains(query.trim(), ignoreCase = true) }
     override fun unreadTotal(): Int = rooms.values.filter { !it.muted }.sumOf { it.unread }
     override suspend fun syncRooms() = Unit
     override suspend fun picture(roomId: Long): String? = pictures[roomId]?.let(files)

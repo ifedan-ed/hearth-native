@@ -178,7 +178,7 @@ at its test in apple/HearthUITests/HearthUITests.swift). From runs
   The three now fail at later steps: copilot.summary not appearing after
   the live line's tap, "Unable to find hit point" for copilot.turns and
   for the app. Suspected: the Copilot sheet (at least 860 x 600) is
-  taller than the runner's window, as the PDF sheet is.
+  taller than the runner's window, as the PDF sheet was.
 - Mac, testBell: the notification stays after Delete. Suspected: the
   test's menuItems["Delete"].firstMatch is the menu bar's Edit > Delete,
   not the row's context menu.
@@ -187,10 +187,10 @@ at its test in apple/HearthUITests/HearthUITests.swift). From runs
   the Mac.
 - Mac, testOffice: office.new.file's label is "". Suspected: a Text's
   words are its value on the Mac, not its label.
-- Mac, testPdf: pdf.pages and pdf.more not found; the PDF sheet (at
-  least 900 x 640) is taller than the runner's window and its bar falls
-  outside it. Suspected: the runner's small screen. Check on a real Mac
-  whether a small window loses the bar too (then an app bug).
+- Mac, testPdf. Run 50693305398 put Close and Contents below the
+  window and left out the other actions. Check the new reader header
+  in light and dark with a small window. Verify the form and signing
+  steps through to the saved copy.
 - Mac, testSystemActions: hearth:///search opens Files with an empty
   search field. An app problem. Runs 49053782035 and 49066720535: one
   window, My files selected, the field empty and the stack's query empty
