@@ -184,11 +184,13 @@ async fn lists_and_groups() {
     let (h, _) = device(&s.1, dir.path(), false).await;
     let books = h.notes_books().unwrap();
     assert_eq!(books.iter().map(|b| b.name.as_str()).collect::<Vec<_>>(), ["Personal", "Work"]);
-    let rows = h.notes_list(NoteScopeArg::All, 100, 0, now(), 0).unwrap();
+    // The stand-in stamps Groceries 40 minutes before startup. Check the
+    // UTC day of that edit and the first millisecond of the next one.
+    let updated = h.notes_row("p-groceries".into(), 0, 0).unwrap().unwrap().updated_ms;
+    let day = 86_400_000;
+    let midnight = (updated.div_euclid(day) + 1) * day;
+    let rows = h.notes_list(NoteScopeArg::All, 100, 0, midnight - 1, 0).unwrap();
     assert_eq!(rows[0].title, "Groceries");
-    // Known problem: the stand-in stamps Groceries 40 minutes before now,
-    // so from midnight to 00:40 UTC it is yesterday's (Previous7) and this
-    // fails (the test machine's core lane, 2026-12-14 00:27); docs/todo.md.
     assert_eq!(rows[0].group, NoteGroup::Today);
     assert_eq!(rows[0].stamp, NoteStamp::Time);
     assert_eq!(rows[1].group, NoteGroup::Previous7);
@@ -196,6 +198,10 @@ async fn lists_and_groups() {
     assert!(matches!(rows.last().unwrap().group, NoteGroup::Month { .. } | NoteGroup::Year { .. }));
     assert_eq!(rows[0].section, "Notes");
     assert_eq!(rows[0].notebook, "Personal");
+    let next = h.notes_list(NoteScopeArg::All, 100, 0, midnight, 0).unwrap();
+    assert_eq!(next[0].id, rows[0].id);
+    assert_eq!(next[0].group, NoteGroup::Previous7);
+    assert_eq!(next[0].stamp, NoteStamp::Weekday);
     // Pinned first.
     h.notes_pin("p-recipes".into(), true).unwrap();
     let rows = h.notes_list(NoteScopeArg::All, 100, 0, now(), 0).unwrap();

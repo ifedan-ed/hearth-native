@@ -365,17 +365,7 @@ final class SampleMedia: CallMedia, CallStage {
 
     func connect(_ join: CallTicket, microphone: Bool, camera: Bool) async throws {
         self.camera = camera
-        // The other side answers at once, or after the test's wait
-        // (HEARTH_TEST_ANSWER_AFTER: the caller's Calling and ringback).
-        let wait = Samples.answerAfter
-        if wait > 0 {
-            Task { @MainActor [weak self] in
-                try? await Task.sleep(for: .seconds(wait))
-                self?.changed?(.remote(present: true, video: true))
-            }
-        } else {
-            changed?(.remote(present: true, video: true))
-        }
+        if !Samples.manualAnswer { answer() }
         if group(join.roomId) {
             changed?(.people([
                 CallPerson(id: "s1", name: "Mum", video: camera, lastSpokeAt: Date(timeIntervalSince1970: 1)),
@@ -386,6 +376,10 @@ final class SampleMedia: CallMedia, CallStage {
             ]))
         }
         if breakout { deliver(CallTopic.breakouts, #"{"v":1}"#, fromSomeone: false) }
+    }
+
+    func answer() {
+        changed?(.remote(present: true, video: true))
     }
 
     /// Media always arriving: a sample call never says Reconnecting.

@@ -502,14 +502,19 @@ final class TalkUITests: XCTestCase {
     func testReplyAndCancel() throws {
         openAda()
         for round in 1...3 {
-            reveal(element("message.a4"), down: true)
-            inView(element("message.a4")).press(forDuration: 1.2)
+            let message = element("message.a4")
+            // Once the row exists, inView already scrolls it clear of
+            // the keyboard and composer before the press. Avoid another
+            // search through the history on each return to this message.
+            if !message.exists { reveal(message, down: true) }
+            inView(message).press(forDuration: 1.2)
             menuButton("Reply").tap()
             wait("composer.reply.cancel")
             if !keyboardShown() { press("composer.field") }
             shot("reply", "0\(round)-quote")
-            press("composer.reply.cancel")
-            XCTAssertTrue(element("composer.reply.cancel").waitForNonExistence(timeout: 10), "the quote goes (round \(round))")
+            let cancel = element("composer.reply.cancel")
+            finger(cancel)
+            XCTAssertTrue(cancel.waitForNonExistence(timeout: 10), "the quote goes (round \(round))")
             lowerKeyboard()
         }
     }
@@ -755,7 +760,7 @@ final class TalkUITests: XCTestCase {
     /// A call started here rings until the other side answers: Calling,
     /// the ringback playing; once answered, the clock and no tone.
     func testRingback() throws {
-        launch(reset: true, answerAfter: 5)
+        launch(reset: true, manualAnswer: true)
         wait("signin.login")
         type("signin.login", "demo")
         type("signin.password", "demo")
@@ -768,7 +773,12 @@ final class TalkUITests: XCTestCase {
         XCTAssertTrue(ring.waitForExistence(timeout: 10))
         XCTAssertTrue(eventually(timeout: 4) { ring.label == "playing" }, "the ringback while it rings: \(ring.label)")
         shot("call", "05-calling")
-        XCTAssertTrue(eventually(timeout: 15) { ring.label == "stopped" }, "answered: the ringback stops")
+        // The peer used to answer after five seconds, sometimes before
+        // the simulator had queried the caller's first frame.
+        ring.tap()
+        XCTAssertTrue(eventually(timeout: 15) {
+            ring.label == "stopped" && (ring.value as? String) == "answered"
+        }, "the peer has joined, the clock is running and the ringback has stopped")
         tap("call.end")
         XCTAssertTrue(element("call.end").waitForNonExistence(timeout: 5), "the call screen closes")
     }
@@ -1172,12 +1182,12 @@ final class TalkUITests: XCTestCase {
 
     /// Starts the app on the stand-in; `samples`: the mockups' chats
     /// instead of the core's Talk.
-    private func launch(reset: Bool, samples: Bool = true, breakout: Int = 0, answerAfter: Int = 0) {
+    private func launch(reset: Bool, samples: Bool = true, breakout: Int = 0, manualAnswer: Bool = false) {
         app = XCUIApplication()
         app.launchEnvironment["HEARTH_TEST_ORIGIN"] = env["HN_STANDIN_ORIGIN"]
         if samples { app.launchEnvironment["HEARTH_TEST_TALK"] = "samples" }
         if breakout > 0 { app.launchEnvironment["HEARTH_TEST_BREAKOUT"] = String(breakout) }
-        if answerAfter > 0 { app.launchEnvironment["HEARTH_TEST_ANSWER_AFTER"] = String(answerAfter) }
+        if manualAnswer { app.launchEnvironment["HEARTH_TEST_MANUAL_ANSWER"] = "1" }
         if reset { app.launchEnvironment["HEARTH_TEST_RESET"] = "1" }
         if env["HN_TEXT"] == "xxxl" {
             app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]

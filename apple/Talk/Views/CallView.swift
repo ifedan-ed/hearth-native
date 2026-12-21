@@ -60,12 +60,18 @@ struct CallView: View {
         .onChange(of: call.ringing, initial: true) { _, on in Ringback.shared.set(ringing: on) }
         .onDisappear { Ringback.shared.set(ringing: false) }
         #if HEARTH_TEST_SEAMS
-        // Whether the ringback plays, for the UI tests (not drawn).
+        // The test observes the real tone, then signals the sample
+        // peer to join. Only the sample media accepts this signal.
         .overlay(alignment: .topTrailing) {
-            Color.clear.frame(width: 1, height: 1)
-                .accessibilityElement()
+            if Samples.manualAnswer, let peer = calls?.stage as? SampleMedia {
+                Button { peer.answer() } label: {
+                    Color.clear.frame(width: 44, height: 44).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
                 .accessibilityLabel(Ringback.shared.playing ? "playing" : "stopped")
+                .accessibilityValue(call.elapsed(at: .now) == nil ? "waiting" : "answered")
                 .accessibilityIdentifier("test.ringback")
+            }
         }
         #endif
         // Setup can already have failed by the time the cover appears.

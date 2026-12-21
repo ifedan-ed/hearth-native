@@ -5,6 +5,7 @@ import com.danvics.hearth.StandIn
 import com.danvics.hearth.core.NoteFolderKind
 import com.danvics.hearth.core.NoteGroup
 import com.danvics.hearth.core.NoteScopeArg
+import com.danvics.hearth.core.NoteStamp
 import com.danvics.hearth.platform.NotesEvents
 import com.danvics.hearth.testCore
 import kotlinx.coroutines.Dispatchers
@@ -20,6 +21,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import java.time.Instant
+import java.time.ZoneOffset
 import java.util.Locale
 
 /** Notes' lists over the core, against the stand-in's notes. */
@@ -40,17 +43,39 @@ class NotesModelTest {
             val core = testCore(s.origin, tmp.root)
             core.notesObserve(events)
             core.signIn("demo", "demo")
-            val m = onMain { NotesModel(core, events) }
+            val offset = ZoneOffset.ofHoursMinutes(5, 45)
+            val clock = object : NotesModel.Clock {
+                var millis = 0L
+                override fun now() = millis
+                override fun offsetMinutes(at: Long) = offset.totalSeconds / 60
+            }
+            val m = onMain { NotesModel(core, events, clock) }
             // Hearth's notes arrive behind the (empty) first read.
-            until { onMain { m.count } == 7 }
-            val rows = onMain { m.rows }
+            until { onMain { m.count == 7 && m.rows.size == 7 } }
+            // Groceries was changed 40 minutes before startup, possibly yesterday.
+            // Read the same list on each side of its next local midnight.
+            val changed = Instant.ofEpochMilli(onMain { m.rows.first().updatedMs })
+            val midnight = changed.atOffset(offset).toLocalDate().plusDays(1)
+                .atStartOfDay().toInstant(offset).toEpochMilli()
+            suspend fun rowsAt(millis: Long) = onMain {
+                clock.millis = millis
+                m.reload()
+                m.rows
+            }
+            val rows = rowsAt(midnight - 1)
             assertEquals("Groceries", rows.first().title)
             val groups = NoteText.groups(rows)
             assertEquals(NoteGroup.Today, groups.first().first)
+            assertEquals(NoteStamp.TIME, rows.first().stamp)
             assertEquals(NoteGroup.Previous7, groups[1].first)
             // Headings for the months and years are the locale's words.
             val named = groups.map { NoteText.heading(it.first, { g -> g.toString() }, Locale.UK) }
             assertTrue(named.drop(3).all { it.first().isLetterOrDigit() })
+
+            val after = rowsAt(midnight).first()
+            assertEquals(rows.first().id, after.id)
+            assertEquals(NoteGroup.Previous7, after.group)
+            assertEquals(NoteStamp.WEEKDAY, after.stamp)
 
             // A section's notes; the folders' counts.
             onMain { m.show(NoteScopeArg.Section(4103)) }

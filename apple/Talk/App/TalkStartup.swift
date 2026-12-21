@@ -135,18 +135,18 @@ enum Samples {
         #endif
     }
 
-    /// A sample's file by its name; a PNG unless the name gives its type
-    /// ("sticker_wave.webp", "voice_sample.wav").
-    /// A sample call's other side answers after this many seconds (test
-    /// builds' HEARTH_TEST_ANSWER_AFTER, TalkUITests.testRingback); 0: at once.
-    static var answerAfter: Double {
+    /// In the ringback test the sample peer waits for the caller's
+    /// screen to be observed. All other sample calls answer immediately.
+    static var manualAnswer: Bool {
         #if HEARTH_TEST_SEAMS
-        Double(ProcessInfo.processInfo.environment["HEARTH_TEST_ANSWER_AFTER"] ?? "") ?? 0
+        ProcessInfo.processInfo.environment["HEARTH_TEST_MANUAL_ANSWER"] == "1"
         #else
-        0
+        false
         #endif
     }
 
+    /// A sample's file by its name; a PNG unless the name gives its type
+    /// ("sticker_wave.webp", "voice_sample.wav").
     @Sendable static func url(_ name: String) -> URL? {
         let ext = (name as NSString).pathExtension
         return Bundle.main.url(forResource: ext.isEmpty ? name : (name as NSString).deletingPathExtension,

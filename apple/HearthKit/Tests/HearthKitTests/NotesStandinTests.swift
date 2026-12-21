@@ -37,11 +37,34 @@ struct NotesStandinTests {
         notes.show(.all)
         await notes.refresh()
         try await eventually { notes.groups.first?.rows.contains { $0.title == "Groceries" } ?? false }
-        // Groceries was changed 40 minutes before the stand-in started:
-        // today, unless the day began since (a run just after midnight).
-        let today = Calendar.current.startOfDay(for: Date()) < Date().addingTimeInterval(-40 * 60)
-        #expect(notes.groups.first?.title == (today ? "Today" : "Previous 7 Days"))
+        let first = try #require(notes.groups.first)
+        let groceries = try #require(first.rows.first { $0.title == "Groceries" })
+        #expect(groceries.group == .today || groceries.group == .previous7)
+        #expect(first.title == (groceries.group == .today ? "Today" : "Previous 7 Days"))
         #expect(notes.books.map(\.name).contains("Personal"))
+
+        // Check the headings across midnight in UTC−03:30. Use the edit
+        // that arrived from Hearth, even if the stand-in started yesterday.
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try #require(TimeZone(secondsFromGMT: -210 * 60))
+        let format = NoteFormat(timeZone: calendar.timeZone)
+        let changed = Date(timeIntervalSince1970: Double(groceries.updatedMs) / 1000)
+        let midnight = try #require(calendar.dateInterval(of: .day, for: changed)?.end)
+        func firstGroup(at date: Date) throws -> NotesGroup {
+            let rows = try core.notesList(scope: .all, limit: NotesModel.pageSize, offset: 0,
+                                          nowMs: NotesModel.ms(date), utcOffsetMin: format.utcOffsetMinutes(at: date))
+            return try #require(NotesModel.grouped(rows, format).first)
+        }
+        let before = try firstGroup(at: midnight.addingTimeInterval(-0.001))
+        #expect(before.title == "Today")
+        #expect(before.rows.first?.id == groceries.id)
+        #expect(before.rows.first?.group == .today)
+        #expect(before.rows.first?.stamp == .time)
+        let after = try firstGroup(at: midnight)
+        #expect(after.title == "Previous 7 Days")
+        #expect(after.rows.first?.id == groceries.id)
+        #expect(after.rows.first?.group == .previous7)
+        #expect(after.rows.first?.stamp == .weekday)
 
         // Never opened on this device: its lines come with the first sync
         // of the page's run, handed over as changes from elsewhere.
