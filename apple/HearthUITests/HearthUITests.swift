@@ -923,9 +923,12 @@ final class HearthUITests: XCTestCase {
     /// and signed; then closed, and the stand-in reads, as the web would,
     /// the comments, the values and the signing the app made.
     func testPdf() throws {
-        // On the iPad in run 50724545015 the test reached signature
-        // placement at 285 s. Leave room to sign and read the saved file.
-        if device == "ipad" { executionTimeAllowance = 420 }
+        // In run 50724545015 the slowest iPhone reached the form at
+        // 238 s and iPad reached signing at 285 s. This bounds the
+        // whole script. The checks for individual controls stay timed.
+        #if os(iOS)
+        executionTimeAllowance = 480
+        #endif
         try requireStandin()
         continueAfterFailure = true
         launch(reset: true)
@@ -1805,9 +1808,7 @@ final class HearthUITests: XCTestCase {
     /// (kept as a tree of versions, as Hearth keeps them): a question
     /// edited and its versions' arrows; an answer given again and its
     /// answers' arrows; Branch from here and its chip; an answer saved as
-    /// PDF; a presentation's slides and a figure; a proposal confirmed;
-    /// the history's folder, a chat moved there, the search and the
-    /// archive. Each step is kept as a screenshot.
+    /// PDF, a presentation's slides and a figure, and a proposal confirmed.
     func testCopilotParity() throws {
         try requireStandin()
         continueAfterFailure = true
@@ -1946,15 +1947,40 @@ final class HearthUITests: XCTestCase {
                       "the proposal was not confirmed")
         shot("parity", "12-confirmed")
 
-        // The history: a folder, the chat moved into it, the search, the
-        // archive.
+        _ = standinCall("POST", "/standin/copilot", #"{"delay_ms":25}"#)
+    }
+
+    /// The history has its own fixture so a slow editor or proposal
+    /// cannot keep the folder, search and archive checks from running.
+    func testCopilotHistory() throws {
+        try requireStandin()
+        executionTimeAllowance = 420
+        launch(reset: true)
+        signIn("demo", "demo")
+        wait("home")
+        _ = standinCall("POST", "/standin/copilot", #"{"delay_ms":5}"#)
+        tap("copilot.open")
+        ask("One")
+        ask("A seed list")
         if element("copilot.list").waitForExistence(timeout: 3) { tap("copilot.list") }
         wait("copilot.chats")
         tap("copilot.folder.new")
-        let name = app.textFields["Name"].firstMatch
-        XCTAssertTrue(name.waitForExistence(timeout: 10), "no name field")
+        #if os(macOS)
+        let prompt = app.sheets.matching(NSPredicate(format: "label == 'alert'")).firstMatch
+        #else
+        let prompt = app.alerts.firstMatch
+        #endif
+        let name = prompt.textFields.firstMatch
+        XCTAssertTrue(name.waitForExistence(timeout: 10), "no folder name field")
+        if (name.value(forKey: "hasKeyboardFocus") as? Bool) != true { name.tap() }
         name.typeText("Garden")
-        app.buttons["Save"].firstMatch.tap()
+        XCTAssertEqual(name.value as? String, "Garden")
+        shot("parity", "12a-folder-name")
+        #if os(macOS)
+        prompt.buttons["copilot.name.save"].firstMatch.tap()
+        #else
+        prompt.buttons["Save"].firstMatch.tap()
+        #endif
         wait("copilot.folder.Garden")
         let row = element("copilot.chat.One")
         XCTAssertTrue(row.waitForExistence(timeout: 10), "the chat is not listed")
@@ -1982,7 +2008,7 @@ final class HearthUITests: XCTestCase {
         if search.waitForExistence(timeout: 5) {
             // The bar's search field takes the keyboard once it opens.
             search.tap()
-            search.typeText("mail")
+            search.typeText("seed")
             XCTAssertTrue(app.staticTexts["Found"].waitForExistence(timeout: 10) || app.otherElements["Found"].exists, "no search results")
             shot("parity", "15-search")
             // Emptied, the list is back.
@@ -3243,7 +3269,7 @@ final class HearthUITests: XCTestCase {
         tap("new.menu")
         choose("new.typst", "New Typst document")
         wait("typst.new.template")
-        app.segmentedControls["typst.new.template"].buttons["Letter"].tap()
+        segment("Letter")
         XCTAssertEqual(element("typst.new.name").value as? String, "Letter")
         XCTAssertEqual(shownText("typst.new.file"), "Letter.typ")
         shot("office", "07-new-typst")

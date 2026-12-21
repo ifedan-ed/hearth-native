@@ -119,7 +119,18 @@ internal fun ServerField(current: String?, onKept: () -> Unit, enabled: Boolean,
             imeAction = if (withContinue) ImeAction.Go else ImeAction.Next,
             autoCorrectEnabled = false,
         ),
-        keyboardActions = KeyboardActions(onNext = { use() }, onGo = { use() }),
+        keyboardActions = KeyboardActions(
+            onNext = {
+                // Keep Android's normal move to the account field when
+                // the server is already checked. Leaving normalises it.
+                if (current != null && ServerAddress.origin(text) == current) {
+                    defaultKeyboardAction(ImeAction.Next)
+                } else {
+                    use()
+                }
+            },
+            onGo = { use() },
+        ),
         modifier = Modifier.fillMaxWidth().testTag("server").onFocusChanged {
             if (!withContinue && focused && !it.isFocused) use()
             focused = it.isFocused

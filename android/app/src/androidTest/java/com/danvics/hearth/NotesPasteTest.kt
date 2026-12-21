@@ -8,8 +8,8 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
@@ -92,7 +92,7 @@ class NotesPasteTest {
 
     @Test
     fun markdownHtmlAndPlainPastes() {
-        Device.launch().use {
+        Device.launch().use { scenario ->
             compose.until("login")
             compose.password("demo", "demo")
             compose.until("home")
@@ -128,29 +128,64 @@ class NotesPasteTest {
             copy("Bold words and a link", "<p><b>Bold words</b> and <a href=\"https://example.org/x\">a link</a></p><ul><li>from the web</li></ul>")
             compose.onAllNodes(tagStarts("field:")).onLast().performClick()
             compose.onAllNodes(tagStarts("field:")).onLast().performSemanticsAction(SemanticsActions.PasteText)
-            waitFor("html") { onPage("from the web") }
+            // The editor moves the caret to the last pasted line itself.
+            // A test scroll here can hide a line trapped behind the tools.
+            fun lineVisible(tools: String): Boolean {
+                var keyboard = false
+                scenario.onActivity { activity ->
+                    keyboard = androidx.core.view.ViewCompat.getRootWindowInsets(activity.window.decorView)
+                        ?.isVisible(androidx.core.view.WindowInsetsCompat.Type.ime()) == true
+                }
+                if (!keyboard) return false
+                val field = compose.onAllNodes(tagStarts("field:") and hasText("from the web"))
+                    .fetchSemanticsNodes().singleOrNull() ?: return false
+                val lines = compose.onNodeWithTag("note-lines").fetchSemanticsNode().boundsInRoot
+                val panel = compose.onAllNodes(hasTestTag(tools)).fetchSemanticsNodes()
+                    .singleOrNull()?.boundsInRoot ?: return false
+                return field.config.getOrElseNullable(SemanticsProperties.Focused) { null } == true &&
+                    panel.height > 0 && lines.bottom <= panel.top + 1f &&
+                    field.size.height > 0 && field.positionInRoot.y >= lines.top - 1f &&
+                    field.positionInRoot.y + field.size.height <= lines.bottom + 1f
+            }
+            waitFor("html") { lineVisible("format-bar") }
             Device.shot("paste-html")
+            compose.onNodeWithTag("bar-format").performClick()
+            compose.until("format-panel")
+            waitFor("html-format") { lineVisible("format-panel") }
+            Device.shot("paste-html-format")
+            compose.onNodeWithTag("bar-format").performClick()
+            waitFor("html-return") { lineVisible("format-bar") }
 
             // Paste as plain text, from the field's menu: the signs stay.
             copy("# not a heading\n- not an item")
-            // The field's menu is the system's floating bar: found on the
-            // screen, behind its overflow when the bar is too narrow. The
-            // touch is made twice at most: at the largest text the system's
-            // clipboard preview, just shown for the copy, took the first one
-            // (EAS, phone-large).
             val screen = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
-            val item = By.text("Paste as plain text")
-            for (attempt in 1..2) {
-                compose.onAllNodes(tagStarts("field:")).onLast().performTouchInput { longClick() }
-                if (!screen.wait(Until.hasObject(item), 5_000)) screen.findObject(By.desc("More options"))?.click()
-                // The overflow's list scrolls at the largest text.
-                if (!screen.wait(Until.hasObject(item), 3_000)) screen.findObject(By.scrollable(true))?.scroll(Direction.DOWN, 1f)
-                if (screen.wait(Until.hasObject(item), 3_000)) break
-                Device.shot("paste-menu-try-$attempt")
+            check(screen.wait(Until.hasObject(By.text("from the web")), 5_000))
+            // The test clock owns Compose's pointer timeouts. Press
+            // inside a word, even on a wide tablet field.
+            val line = compose.onNode(tagStarts("field:") and hasText("from the web"))
+            line.performTouchInput {
+                longClick(position = androidx.compose.ui.geometry.Offset(minOf(center.x, center.y), center.y))
             }
-            assertTrue("the menu offers Paste as plain text", screen.hasObject(item))
+            compose.waitForIdle()
+            val item = By.text("Paste as plain text")
+            val paste = screen.wait(Until.findObject(By.text("Paste")), 5_000)
+            if (!screen.hasObject(item) && paste != null) {
+                // Use the overflow beside Paste, never the note's own
+                // menu. A short overflow list can itself need scrolling.
+                val row = paste.visibleBounds
+                val more = screen.findObjects(By.desc("More options")).firstOrNull {
+                    it.visibleBounds.centerY() in row.top until row.bottom
+                } ?: throw AssertionError("No overflow beside Paste")
+                more.click()
+                if (!screen.wait(Until.hasObject(item), 3_000)) {
+                    val overflow = By.scrollable(true).hasDescendant(By.text("Select all"))
+                    screen.findObject(overflow)?.scroll(Direction.DOWN, 1f)
+                }
+            }
+            val plain = screen.wait(Until.findObject(item), 3_000)
+                ?: throw AssertionError("The menu does not offer Paste as plain text")
             Device.shot("paste-menu")
-            screen.findObject(item).click()
+            plain.click()
             waitFor("plain") { onPage("# not a heading") && onPage("- not an item") }
             Device.shot("paste-plain")
 

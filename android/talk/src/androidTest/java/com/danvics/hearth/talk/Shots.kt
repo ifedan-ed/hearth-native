@@ -7,6 +7,8 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
 import com.danvics.hearth.talk.app.TalkActivity
@@ -74,6 +76,23 @@ object Shots {
             compose.onNode(hasTestTag("send")).performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
             compose.waitUntilDoesNotExist(hasTestTag("send"), 5_000)
         }
+    }
+
+    /** Typing can move Send by the full height of the keyboard. Wait for
+     *  the button to clear it and settle before a real tap or hold. */
+    fun awaitSendAboveKeyboard(compose: ComposeTestRule, scenario: ActivityScenario<TalkActivity>) {
+        val ime = WindowInsetsCompat.Type.ime()
+        compose.waitUntil(10_000) {
+            var top = 0
+            scenario.onActivity { activity ->
+                val root = activity.window.decorView
+                val insets = ViewCompat.getRootWindowInsets(root)
+                if (insets != null && insets.isVisible(ime)) top = root.height - insets.getInsets(ime).bottom
+            }
+            val send = compose.onAllNodes(hasTestTag("send")).fetchSemanticsNodes().singleOrNull()?.boundsInWindow
+            send != null && send.width > 0 && send.height > 0 && send.bottom <= top
+        }
+        compose.untilStill("send", quietMs = 400)
     }
 
     /** A line in files/shots/<what>-<prefix>.txt (pulled with the shots). */

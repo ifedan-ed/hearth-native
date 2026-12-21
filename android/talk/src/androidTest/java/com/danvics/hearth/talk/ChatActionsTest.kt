@@ -145,14 +145,12 @@ class ChatActionsTest {
      *  (changed, then sent at once). */
     @Test
     fun sendLater() {
-        Shots.samples().use { Shots.guard("sendLater") {
+        Shots.samples().use { scenario -> Shots.guard("sendLater") {
             compose.until("pinned:Ada Okafor")
             compose.onNodeWithTag("pinned:Ada Okafor").performClick()
             compose.until("messages")
-            compose.onNodeWithTag("field").performTextInput("Happy birthday!")
-            // Known problem (the test machine, phone dark, 2026-12-16, once in six
-            // modes): the hold on Send just after typing opened no menu,
-            // the keyboard still up and the text unsent (docs/todo.md).
+            compose.onNodeWithTag("field").performClick().performTextInput("Happy birthday!")
+            Shots.awaitSendAboveKeyboard(compose, scenario)
             compose.onNodeWithTag("send").performTouchInput { longClick() }
             compose.until("later-menu")
             Shots.shot("chat-send-later")

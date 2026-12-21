@@ -1,6 +1,10 @@
 package com.danvics.hearth.talk
 
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasStateDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -39,7 +43,7 @@ class ComposerAdditionsTest {
 
     @Test
     fun picker() {
-        Shots.samples().use { Shots.guard("picker") {
+        Shots.samples().use { scenario -> Shots.guard("picker") {
             openAda()
             Shots.shot("chat-telegram")
             compose.onNodeWithTag("stickers").performClick()
@@ -59,12 +63,21 @@ class ComposerAdditionsTest {
             compose.onNodeWithTag("picker-gif:sample-ball").performClick()
             compose.waitUntilDoesNotExist(hasTestTag("picker"), 10_000)
             Shots.shot("picker-gif-sent")
-            compose.onNodeWithTag("field").performTextInput("/xkcd 2")
-            compose.onNodeWithTag("send").performClick()
+            compose.onNodeWithTag("field").performClick().performTextInput("/xkcd 2")
+            Shots.awaitSendAboveKeyboard(compose, scenario)
+            compose.onNodeWithTag("field").assertTextEquals("/xkcd 2")
+            compose.onNodeWithTag("send").assertIsDisplayed().performTouchInput { click() }
+            compose.until("picker")
             compose.until("picker-comic:2")
+            compose.onNodeWithTag("picker-tab:Xkcd").assertIsSelected()
+            compose.onNodeWithTag("picker-search").assertTextEquals("2")
             Shots.shot("picker-xkcd")
-            compose.onNodeWithTag("picker-comic:2").performClick()
+            compose.onNodeWithTag("picker-comic:2").assertIsDisplayed().performClick()
             compose.waitUntilDoesNotExist(hasTestTag("picker"), 10_000)
+            // The third sample send (after the sticker and GIF) is a picture.
+            compose.until("picture:local-3")
+            compose.onNodeWithTag("picture:local-3").assertIsDisplayed()
+            compose.onNodeWithTag("field").assertTextEquals("")
         } }
     }
 

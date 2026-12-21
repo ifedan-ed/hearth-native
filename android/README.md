@@ -281,8 +281,9 @@ Notes (native, over hearth-core-notes; the same notes as Hearth's web):
   pause. Only your own steps: a change made by someone else (or merged
   from Hearth) is never undone, and a step of yours it touches is
   dropped. Each note's history lasts while it is open.
-  The format bar floats over the keyboard: Aa (the format panel),
-  checklist, table, attach, draw.
+  The bar above the keyboard holds Aa, checklist, table, attach and
+  draw. Aa opens a format panel above the bar. The note scrolls to keep
+  the active line visible when the panel opens or the keyboard moves.
 - Drawings: full screen, the stroke under the pen drawn in the display's
   front buffer (graphics-core's GLFrontBufferedRenderer, drawn by the app)
   with motion prediction; saved strokes drawn

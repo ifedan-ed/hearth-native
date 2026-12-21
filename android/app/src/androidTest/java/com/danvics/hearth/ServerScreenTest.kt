@@ -4,16 +4,20 @@ import com.danvics.hearth.shared.R as SharedR
 import android.content.Context
 import android.content.Intent
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -35,13 +39,37 @@ import org.junit.runner.RunWith
 class ServerScreenTest {
     @get:Rule val compose = createEmptyComposeRule()
 
+    // Correcting the address can bring the keyboard back. Wait for
+    // Continue to settle above it and tap the button just once.
+    private fun continueAboveKeyboard(scenario: ActivityScenario<MainActivity>) {
+        val button = compose.onNodeWithTag("server-continue")
+        val ime = WindowInsetsCompat.Type.ime()
+        var lastTop: Float? = null
+        compose.waitUntil(Flows.WAIT) {
+            var keyboardTop = 0
+            scenario.onActivity { activity ->
+                val view = activity.window.decorView
+                val insets = ViewCompat.getRootWindowInsets(view)
+                if (insets != null && insets.isVisible(ime)) keyboardTop = view.height - insets.getInsets(ime).bottom
+            }
+            if (keyboardTop <= 0) return@waitUntil false
+            val node = button.performScrollTo().fetchSemanticsNode()
+            val bounds = node.boundsInWindow
+            val shown = node.size.height > 0 && bounds.height >= node.size.height - 1f && bounds.bottom <= keyboardTop + 1f
+            val still = shown && lastTop == bounds.top
+            lastTop = if (shown) bounds.top else null
+            still
+        }
+        button.assertIsDisplayed().assertIsEnabled().performClick()
+    }
+
     @Test
     fun theServerIsTypedCheckedAndKept() {
         val ctx = InstrumentationRegistry.getInstrumentation().targetContext
         Device.signedOut()
         ctx.getSharedPreferences("server", Context.MODE_PRIVATE).edit().clear().commit()
         ctx.getSharedPreferences("hearth-test-origin", Context.MODE_PRIVATE).edit().clear().commit()
-        ActivityScenario.launch<MainActivity>(Intent(ctx, MainActivity::class.java)).use {
+        ActivityScenario.launch<MainActivity>(Intent(ctx, MainActivity::class.java)).use { scenario ->
             compose.until("server-continue")
             Device.shot("server-empty")
             compose.onNodeWithTag("server").performTextInput("http://127.0.0.1:1")
@@ -51,11 +79,20 @@ class ServerScreenTest {
             compose.onNodeWithTag("server").performImeAction()
             compose.waitUntilExactlyOneExists(hasText(ctx.getString(SharedR.string.server_unreachable)), 30_000)
             Device.shot("server-unreachable")
-            compose.onNodeWithTag("server").performTextReplacement(Device.origin)
-            compose.onNodeWithTag("server-continue").performScrollTo().assertIsEnabled().performClick()
+            compose.onNodeWithTag("server").performScrollTo().performClick().performTextReplacement(Device.origin)
+            continueAboveKeyboard(scenario)
             compose.until("login")
             assertTrue(compose.onAllNodes(hasTestTag("server") and hasText(Device.origin.removePrefix("https://"), substring = true)).fetchSemanticsNodes().isNotEmpty())
             Device.shot("server-signin")
+            // Next must stay on a bad address and move to the account
+            // when the person keeps the server they just checked.
+            val address = compose.onNodeWithTag("server")
+            address.performScrollTo().performClick().performTextReplacement("no address")
+            address.performImeAction()
+            compose.onNode(hasText(ctx.getString(SharedR.string.not_an_address))).assertExists()
+            address.assertIsFocused().performTextReplacement(Device.origin)
+            address.performImeAction()
+            compose.onNodeWithTag("login").assertIsFocused()
             compose.password("demo", "demo")
             compose.until("home")
         }

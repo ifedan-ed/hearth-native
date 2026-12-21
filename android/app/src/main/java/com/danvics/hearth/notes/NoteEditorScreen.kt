@@ -14,14 +14,14 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -283,7 +283,10 @@ private fun Editor(
     onBack?.let { back -> BackHandler(enabled = drawing == null) { back() } }
 
     Box(Modifier.fillMaxSize().testTag("note-editor")) {
-        Column(Modifier.fillMaxSize()) {
+        // Give the list the space left above the tools. Padding the
+        // scrollable content alone still lets a focused line sit under
+        // the bar when the keyboard opens or the tools change height.
+        Column(Modifier.fillMaxSize().imePadding().navigationBarsPadding()) {
             TopBar(
                 onBack = onBack,
                 editing = editing,
@@ -302,13 +305,11 @@ private fun Editor(
                     modifier = Modifier
                         .widthIn(max = PAGE_MAX)
                         .fillMaxSize()
-                        .imePadding()
                         .drawWithContent {
                             drawContent()
                             Timings.end(NotesModel.OPEN_SPAN)
                         }
                         .testTag("note-lines"),
-                    contentPadding = PaddingValues(bottom = 96.dp),
                 ) {
                     item(key = "title") {
                         TitleField(title, editor, page, type, titleFocus, onTitle = { notes.titled(editor.id(), it) }, onPaste = { clip, plain -> paste(TITLE, clip, plain) }) { focused = TITLE }
@@ -322,9 +323,11 @@ private fun Editor(
                         }
                     }
                     item(key = "end") {
-                        // The rest of the page: a tap puts the caret at the end.
+                        // A tap after the last line puts the caret there.
+                        // Even at the end of a short landscape viewport,
+                        // leave space for the actual note above this target.
                         Box(
-                            Modifier.fillMaxWidth().height(240.dp).clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
+                            Modifier.fillMaxWidth().fillParentMaxHeight(0.35f).clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
                                 if (!page.canEdit) return@clickable
                                 val last = page.lines.lastOrNull()
                                 if (last != null && last.hasText) page.focus = Focus(last.key, Int.MAX_VALUE) else page.insertBlock(last?.key, Line(page.newKey(), NoteLineKind.PARAGRAPH))
@@ -333,27 +336,32 @@ private fun Editor(
                     }
                 }
             }
-        }
-        if (page.canEdit) {
-            Column(
-                Modifier.align(Alignment.BottomCenter).widthIn(max = PAGE_MAX).fillMaxWidth().imePadding().navigationBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                if (formatOpen) {
-                    val t = target()
-                    FormatPanel(page, t, t?.let { page.line(it.key) }, type)
-                }
-                FormatBar(
-                    formatOpen = formatOpen,
-                    onFormat = { formatOpen = !formatOpen },
-                    onChecklist = {
+            if (page.canEdit) {
+                Column(
+                    Modifier.align(Alignment.CenterHorizontally).widthIn(max = PAGE_MAX).fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    if (formatOpen) {
                         val t = target()
-                        if (t != null) page.toggleList(t.key, NoteLineKind.TASK) else page.insertBlock(null, Line(page.newKey(), NoteLineKind.TASK, depth = 1))
-                    },
-                    onTable = { page.insertBlock(target()?.key, page.newTable()) },
-                    onAttach = { attach = true },
-                    onDraw = ::newDrawing,
-                )
+                        // Measure the bar first. In a short landscape window
+                        // keep space for the caret and scroll just the panel.
+                        BoxWithConstraints(Modifier.weight(1f, fill = false)) {
+                            val lineSpace = minOf(64.dp, maxHeight / 2)
+                            FormatPanel(page, t, t?.let { page.line(it.key) }, type, Modifier.heightIn(max = maxHeight - lineSpace))
+                        }
+                    }
+                    FormatBar(
+                        formatOpen = formatOpen,
+                        onFormat = { formatOpen = !formatOpen },
+                        onChecklist = {
+                            val t = target()
+                            if (t != null) page.toggleList(t.key, NoteLineKind.TASK) else page.insertBlock(null, Line(page.newKey(), NoteLineKind.TASK, depth = 1))
+                        },
+                        onTable = { page.insertBlock(target()?.key, page.newTable()) },
+                        onAttach = { attach = true },
+                        onDraw = ::newDrawing,
+                    )
+                }
             }
         }
         drawing?.let { src ->
