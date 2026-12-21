@@ -130,6 +130,9 @@ iOS 26 and macOS 26, Swift 6 with strict concurrency.
   page leaves out its header), kept loaded for the session. Office
   documents and books open full screen in one Hearth page the app
   keeps ready on Wi-Fi, readied for the documents Files shows.
+  Back and Done wait for Office to confirm the last edit. If a save
+  fails, retry or cancel to keep the document open. A memory warning
+  can release the idle page on iPhone and iPad.
 - PDFs: the PDF screen, native over hearth-core-pdf with the pages
   drawn by PDFKit (full screen on iPhone and iPad, a sheet on the Mac):
   the pages, "3 of 12" with a tap to go to a page, the pages as small
@@ -400,7 +403,9 @@ and sign-in screens. The apps share no group: Talk's settings and data
   the kind (Encrypted, or Standard, which Hearth can read: an open lock
   beside its name in the list and the header; with one person there may
   be one chat of each kind, and the Encrypted one then has a closed lock
-  in the list).
+  in the list). On iPad the selected chat keeps the list's text colours
+  on its shaded background. Copy, Forward and Delete keep their full
+  names for VoiceOver even when only their icons fit.
 - Standard rooms: bots' and the Copilot's messages under their names with
   a bot mark, guests' with "Guest", polls to vote on.
 - A chat: one's own bubbles at the trailing side in a tint of the
@@ -465,6 +470,8 @@ and sign-in screens. The apps share no group: Talk's settings and data
   Every selected mode must run a case. The job lists test timeouts
   even when the runner restarts. On iPad the keyboard checks
   look for visible software keys, excluding a remaining accessory bar.
+  The check for two direct chats with one person resets the stand-in
+  before sign-in and at teardown and scrolls the list in its own pane.
   The live matrix has a separate job with its own temporary account.
 
 Maestro flows (`flows/maestro/*-ios.yaml`, `*-android.yaml`) drive the

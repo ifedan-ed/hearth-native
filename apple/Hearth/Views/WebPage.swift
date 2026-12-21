@@ -38,6 +38,10 @@ final class WebPlace: NSObject, WKNavigationDelegate {
     /// The page has somewhere to go back to (a book opened from Library,
     /// a mail from its list): the bar shows back (WebScreenView).
     private(set) var canGoBack = false
+    /// Both Office and a public link can host the editor. A WebKit
+    /// history gesture would bypass the check made by the bar's Back.
+    private(set) var mayHaveOffice = false
+    @ObservationIgnored private var urlWatch: NSKeyValueObservation?
     /// Hearth, by its origin: the pages this view keeps (nil: any).
     @ObservationIgnored private let hearth: LinkRouter?
     @ObservationIgnored private var backWatch: NSKeyValueObservation?
@@ -53,6 +57,22 @@ final class WebPlace: NSObject, WKNavigationDelegate {
     init(hearth: LinkRouter?) {
         self.hearth = hearth
         let config = WKWebViewConfiguration()
+        #if HEARTH_TEST_SEAMS
+        // A held save, then a refusal that also releases the cancelled
+        // request, then a successful retry. Only the test's Office page.
+        if ProcessInfo.processInfo.environment["HEARTH_TEST_OFFICE_CLOSE"] == "1" {
+            config.userContentController.addUserScript(WKUserScript(source: """
+                if (location.pathname.startsWith('/office/')) {
+                    let release, calls = 0;
+                    window.hearthOfficeClose = () => {
+                        if (++calls === 1) return new Promise(resolve => { release = resolve })
+                        if (calls === 2) { release(true); return Promise.resolve(false) }
+                        return Promise.resolve(true)
+                    }
+                }
+                """, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
+        }
+        #endif
         #if os(iOS)
         config.applicationNameForUserAgent = "Mobile/15E148 HearthApp/\(Self.version)"
         #else
@@ -75,17 +95,22 @@ final class WebPlace: NSObject, WKNavigationDelegate {
             (action.sender as? UIRefreshControl)?.endRefreshing()
         }, for: .valueChanged)
         view.scrollView.refreshControl = refresh
-        // An office document's page is the editor alone, filling the
-        // view and scrolling its own canvas: the view's outer scrolling
-        // is switched off while one is shown (officeShown).
-        urlWatch = view.observe(\.url, options: [.initial, .new]) { [weak self] view, _ in
-            let path = view.url?.path ?? ""
-            Task { @MainActor in self?.officeShown(WebPlace.isOffice(path)) }
-        }
         FormBar.hide(in: view)
         NotificationCenter.default.addObserver(self, selector: #selector(keyboard(_:)), name: UIResponder.keyboardWillShowNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(keyboard(_:)), name: UIResponder.keyboardWillHideNotification, object: nil)
         #endif
+        urlWatch = view.observe(\.url, options: [.initial, .new]) { [weak self] view, _ in
+            MainActor.assumeIsolated {
+                let path = view.url?.path ?? ""
+                let office = WebPlace.isOffice(path)
+                let guarded = office || path.hasPrefix("/s/")
+                self?.mayHaveOffice = guarded
+                view.allowsBackForwardNavigationGestures = !guarded
+                #if os(iOS)
+                self?.officeShown(office)
+                #endif
+            }
+        }
         backWatch = view.observe(\.canGoBack, options: [.initial, .new]) { [weak self] view, _ in
             MainActor.assumeIsolated { self?.canGoBack = view.canGoBack }
         }
@@ -94,7 +119,6 @@ final class WebPlace: NSObject, WKNavigationDelegate {
     #if os(iOS)
     /// The view's own pull to refresh, kept to put back after an editor.
     @ObservationIgnored private let refresh = UIRefreshControl()
-    @ObservationIgnored private var urlWatch: NSKeyValueObservation?
 
     /// An office document is (or is no longer) what the page shows. The
     /// editor draws and scrolls the document itself inside a frame that
@@ -343,20 +367,66 @@ struct WebScreenView: View {
     /// to another file by itself: the kept Office page, a web sheet);
     /// `title` until the page names something.
     var followsPage = false
+    /// Only a sheet offers Done. History Back uses the same save check.
+    var done: (() -> Void)? = nil
     @Environment(\.colours) private var colours
+    @State private var pending: Exit?
+    @State private var warning: ExitWarning?
+
+    /// The exact exit the person asked for. Ignore replies for a
+    /// cancelled attempt or a different page in this web view.
+    private struct Exit {
+        let id = UUID()
+        let url: URL?
+        let throughHistory: Bool
+    }
+
+    /// Only an older editor without the bridge offers a manual exit.
+    private struct ExitWarning {
+        let request: Exit
+        let older: Bool
+    }
+
+    private func finish(_ request: Exit) {
+        guard place.view.url == request.url else { return }
+        if request.throughHistory { place.view.goBack() }
+        else { done?() }
+    }
+
+    /// The page waits for the editor, without navigating. WebKit's
+    /// asynchronous call waits for the Promise, including a rejection.
+    private func leave(throughHistory: Bool) {
+        guard pending == nil else { return }
+        let request = Exit(url: place.view.url, throughHistory: throughHistory)
+        guard place.mayHaveOffice else { finish(request); return }
+        pending = request
+        place.view.callAsyncJavaScript("""
+            if (typeof window.hearthOfficeClose === 'undefined')
+                return document.querySelector('.office-stage') ? 'older' : 'safe'
+            return (await window.hearthOfficeClose()) === true ? 'safe' : 'stay'
+            """, arguments: [:], in: nil, in: .page) { result in
+            guard pending?.id == request.id else { return }
+            pending = nil
+            guard place.view.url == request.url else { return }
+            let reply = (try? result.get()) as? String
+            if reply == "safe" { finish(request) }
+            else { warning = ExitWarning(request: request, older: reply == "older") }
+        }
+    }
 
     var body: some View {
         ZStack(alignment: .top) {
             Color(colours.page).ignoresSafeArea()
             WebPlaceView(place: place)
                 .opacity(place.painted ? 1 : 0)
+                .allowsHitTesting(pending == nil)
                 .ignoresSafeArea(edges: .bottom)
             if place.unreachable {
                 ContentUnavailableView {
                     Label { Text("Cannot reach Hearth") } icon: { HearthIcon(name: "ic_offline", size: 48) }
                 }
             }
-            if place.loading {
+            if place.loading || pending != nil {
                 ProgressView().progressViewStyle(.linear).tint(Color(colours.accent)).frame(height: 2)
             }
         }
@@ -375,13 +445,49 @@ struct WebScreenView: View {
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         #endif
+        .interactiveDismissDisabled(place.mayHaveOffice)
+        .onDisappear { pending = nil; warning = nil }
+        .task(id: pending?.id) {
+            guard let request = pending else { return }
+            // The page times out first. Keep an unresponsive web process
+            // from leaving the native bar stuck in Saving.
+            do { try await Task.sleep(for: .seconds(17)) } catch { return }
+            guard pending?.id == request.id else { return }
+            pending = nil
+            warning = ExitWarning(request: request, older: false)
+        }
+        .alert("Save not confirmed", isPresented: Binding(
+            get: { warning != nil }, set: { if !$0 { warning = nil } }
+        ), presenting: warning) { issue in
+            if issue.older {
+                Button("Leave", role: .destructive) { finish(issue.request) }
+            } else {
+                Button("Retry") {
+                    if issue.request.url == place.view.url { leave(throughHistory: issue.request.throughHistory) }
+                }
+                .accessibilityIdentifier("office.close.retry")
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: { issue in
+            if issue.older { Text("This version of Hearth cannot confirm the save. Save in Office before leaving.") }
+            else { Text("Your document is still open. Check your connection and try again.") }
+        }
         .toolbar {
-            // Back through the page's own history (a book opened from
-            // Library goes back to Library), as the edge swipe does.
-            if place.canGoBack {
+            if pending != nil {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { pending = nil }
+                        .accessibilityIdentifier("office.close.cancel")
+                }
+            } else if done != nil {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Done") { leave(throughHistory: false) }
+                        .accessibilityIdentifier("web.done")
+                }
+            }
+            if place.canGoBack && pending == nil {
                 ToolbarItem(placement: .navigation) {
                     Button {
-                        place.view.goBack()
+                        leave(throughHistory: true)
                     } label: {
                         Label { Text("Back") } icon: { Image(systemName: "chevron.backward") }
                     }
@@ -445,13 +551,7 @@ struct WebSheet: View {
 
     var body: some View {
         NavigationStack {
-            WebScreenView(place: place, title: title, followsPage: true)
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) {
-                        Button("Done", action: done)
-                            .accessibilityIdentifier("web.done")
-                    }
-                }
+            WebScreenView(place: place, title: title, followsPage: true, done: done)
         }
         .onAppear { place.start(request) }
         #if os(macOS)

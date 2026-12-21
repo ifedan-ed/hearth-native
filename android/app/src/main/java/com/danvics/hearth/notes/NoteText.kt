@@ -28,6 +28,18 @@ object NoteText {
         return out
     }
 
+    /** In the list each heading takes one item. Keep the heading above
+     *  its first row. A new page may still be waiting for the list. */
+    fun revealIndex(groups: List<Pair<NoteGroup, List<NoteRow>>>, id: String): Int? {
+        var heading = 0
+        for ((_, rows) in groups) {
+            val row = rows.indexOfFirst { it.id == id }
+            if (row >= 0) return if (row == 0) heading else heading + 1 + row
+            heading += 1 + rows.size
+        }
+        return null
+    }
+
     /** A group's heading; [fixed] gives Pinned, Today, Previous 7 Days
      *  and Previous 30 Days in the app's language. */
     fun heading(g: NoteGroup, fixed: (NoteGroup) -> String, locale: Locale = Locale.getDefault()): String = when (g) {

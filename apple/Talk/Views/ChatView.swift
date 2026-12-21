@@ -546,23 +546,40 @@ struct SelectionBar: View {
     @Environment(\.colours) private var colours
 
     var body: some View {
-        HStack {
-            Button { UIPasteboard.general.string = chat.selectedText; chat.endSelecting() } label: { Label("Copy", image: "ic_copy") }
-                .accessibilityIdentifier("selection.copy")
-            Spacer()
-            Button(action: forward) { Label("Forward", image: "ic_forward") }
-                .accessibilityIdentifier("selection.forward")
-            Spacer()
-            Button(role: .destructive, action: delete) { Label("Delete", image: "ic_delete") }
-                .foregroundStyle(Color(colours.danger))
-                .accessibilityIdentifier("selection.delete")
+        // Keep the words together. Where even the titles alone would
+        // wrap, the icons still have their full names for VoiceOver.
+        ViewThatFits(in: .horizontal) {
+            actions.labelStyle(.titleAndIcon)
+            actions.labelStyle(.titleOnly)
+            actions.labelStyle(.iconOnly)
         }
-        .labelStyle(.titleAndIcon)
         .padding(.horizontal, 24)
-        .padding(.vertical, 14)
+        .padding(.vertical, 2)
         .glass(Capsule())
         .padding(.horizontal, 16)
         .padding(.bottom, 8)
+    }
+
+    private var actions: some View {
+        HStack {
+            Button { UIPasteboard.general.string = chat.selectedText; chat.endSelecting() } label: { action("Copy", "ic_copy") }
+                .accessibilityIdentifier("selection.copy")
+            Spacer()
+            Button(action: forward) { action("Forward", "ic_forward") }
+                .accessibilityIdentifier("selection.forward")
+            Spacer()
+            Button(role: .destructive, action: delete) { action("Delete", "ic_delete") }
+                .foregroundStyle(Color(colours.danger))
+                .accessibilityIdentifier("selection.delete")
+        }
+    }
+
+    /// Keep a full touch target even when only an icon fits.
+    private func action(_ title: LocalizedStringKey, _ image: String) -> some View {
+        Label(title, image: image)
+            .fixedSize(horizontal: true, vertical: false)
+            .frame(minWidth: 44, minHeight: 44)
+            .contentShape(Rectangle())
     }
 }
 

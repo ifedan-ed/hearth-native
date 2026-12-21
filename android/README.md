@@ -91,7 +91,11 @@ Files:
   folder scans last went to. The PDF is made by the core, the same file
   on every platform; queued like any upload, so it works offline.
 - Office documents and books open in one Hearth page the app keeps
-  ready on Wi-Fi, readied for the documents Files shows. Typst documents
+  ready on Wi-Fi, readied for the documents Files shows. Both Back
+  controls ask Office to finish saving before leaving. If the editor
+  cannot confirm, retry or cancel to keep editing. Low memory can
+  release the idle page without discarding the open document.
+  Typst documents
   open in Hearth's Typst editor (preview, editing with others, export to
   PDF).
 - PDFs: the PDF screen (below).

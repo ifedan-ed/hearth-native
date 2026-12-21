@@ -89,16 +89,13 @@ fun WebPage(
         }
         onDispose { place.chooser = null }
     }
-    // The page's own history first; then the screen's back, if it has one.
-    BackHandler(enabled = (pageHistory && place.canGoBack) || onBack != null) {
-        if (pageHistory && place.view.canGoBack()) place.view.goBack() else onBack?.invoke()
-    }
     val ground = MaterialTheme.colorScheme.background
     val accent = MaterialTheme.colorScheme.primary
     // Back in the bar whenever the page has somewhere to go back to (a
     // book opened from Library, a mail from its list), as the system's
     // back gesture does; else the screen's own back, if any.
-    val back: (() -> Unit)? = if (pageHistory && place.canGoBack) ({ place.view.goBack() }) else onBack
+    val back = officeBack(place, if (pageHistory && place.canGoBack) ({ place.view.goBack() }) else onBack)
+    BackHandler(enabled = back != null) { back?.invoke() }
     // The covered foot: how far the view reaches into the system's bars
     // at the screen's foot (none with the phones' foot below it; the
     // gesture bar on a screen opened over it, and on tablets). With the

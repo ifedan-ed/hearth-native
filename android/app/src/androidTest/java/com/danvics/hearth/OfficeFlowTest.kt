@@ -187,9 +187,31 @@ class OfficeFlowTest {
             compose.until("office-template:Letter")
             Device.shot("office-new-document")
             compose.onNodeWithTag("office-create").performClick()
-            compose.officeContent(scenario, "/office/${idOf("/Documents/Plan.docx")}", "Plan.docx", "document made by the stand-in\n")
+            val plan = "/office/${idOf("/Documents/Plan.docx")}"
+            compose.officeContent(scenario, plan, "Plan.docx", "document made by the stand-in\n")
             Device.shot("office-new-opened")
+
+            // Hold the first save. Its late success cannot dismiss the second
+            // attempt, which failed. The third one, Retry, can leave.
+            Flows.inPage(scenario, plan, """
+                let release;
+                window.closeCalls = 0;
+                window.hearthOfficeClose = () => {
+                    if (++window.closeCalls === 1) return new Promise(resolve => { release = resolve })
+                    if (window.closeCalls === 2) { release(true); return Promise.resolve(false) }
+                    return Promise.resolve(true)
+                }
+                document.getElementById('doc').value = 'still here'; true
+            """.trimIndent())
             compose.backIfShown()
+            compose.until("office-close-cancel")
+            compose.onNodeWithTag("office-close-cancel").performClick()
+            compose.waitUntil(Flows.WAIT) { compose.onAllNodes(hasTestTag("office-close-cancel")).fetchSemanticsNodes().isEmpty() }
+            scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+            compose.until("office-close-retry")
+            assertEquals("true", Flows.inPage(scenario, plan, "window.closeCalls === 2 && document.getElementById('doc').value === 'still here'"))
+            compose.onNodeWithTag("office-close-retry").performClick()
+            compose.waitUntil(Flows.WAIT) { compose.onAllNodes(hasTestTag("web-page")).fetchSemanticsNodes().isEmpty() }
 
             // From another app: the folder to pick, then Office.
             handOver("Minutes.docx", "minutes")

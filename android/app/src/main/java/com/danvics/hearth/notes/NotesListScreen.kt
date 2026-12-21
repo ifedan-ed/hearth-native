@@ -37,6 +37,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -112,6 +113,17 @@ fun NotesList(
     }
     val rows = if (searching) model.found else model.rows
     val groups by remember(rows) { derivedStateOf { NoteText.groups(rows) } }
+    // On tablets the list keeps its first visible key when New inserts
+    // a page above it. Reveal that page once, even if its row arrives
+    // later. Typing, sync and the change to Hearth's id keep our scroll.
+    var revealed by remember(model.opened) { mutableStateOf(false) }
+    if (!revealed && !searching && selected != null && selected == model.fresh) {
+        val index = NoteText.revealIndex(groups, selected)
+        if (index != null) SideEffect {
+            list.requestScrollToItem(index)
+            revealed = true
+        }
+    }
     val h24 = DateFormat.is24HourFormat(context)
     val fixed = groupNames()
 

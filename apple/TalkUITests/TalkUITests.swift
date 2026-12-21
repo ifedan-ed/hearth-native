@@ -390,6 +390,11 @@ final class TalkUITests: XCTestCase {
         menuButton("Select").tap()
         wait("selection.count")
         shot("hold", "06-selecting")
+        for action in ["Copy", "Forward", "Delete"] {
+            let button = try element("selection." + action.lowercased()).snapshot()
+            XCTAssertEqual(button.label, action)
+            XCTAssertGreaterThanOrEqual(min(button.frame.width, button.frame.height), 44, "\(action) has a full touch target")
+        }
         press("selection.cancel")
         XCTAssertTrue(element("selection.count").waitForNonExistence(timeout: 5), "Cancel ends selecting")
 
@@ -433,11 +438,38 @@ final class TalkUITests: XCTestCase {
         press("find.done")
         XCTAssertTrue(element("find.field").waitForNonExistence(timeout: 5), "Done closes Find")
         press("chat.title")
-        wait("details.mute")
+        let mute = wait("details.mute")
+        XCTAssertEqual(mute.value as? String, "0", "Ada starts unmuted")
         shot("details", "02-details")
-        element("details.mute").tap()
-        wait("details.mediaKind")
+        // SwiftUI can expose the whole row as the switch. Touch its
+        // trailing control once and check that the setting survives Done.
+        mute.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 0.5))
+            .withOffset(CGVector(dx: -24, dy: 0)).tap()
+        XCTAssertTrue(eventually(timeout: 5) { mute.value as? String == "1" }, "Mute switched on")
+        shot("details", "02-muted")
+        press("details.done")
+        XCTAssertTrue(mute.waitForNonExistence(timeout: 5), "Done closes details")
+        press("chat.title")
+        wait("details.mute")
+        XCTAssertEqual(mute.value as? String, "1", "Ada is still muted after reopening details")
+
+        // At the largest text size the picker can exist below the sheet.
+        // Bring the photo into view, then switch to the voice recording.
+        let picker = wait("details.mediaKind")
+        let photo = element("details.media.a3")
+        for _ in 0..<4 {
+            if photo.exists && photo.isHittable { break }
+            app.swipeUp()
+        }
+        XCTAssertTrue(photo.exists && photo.isHittable, "Ada's sunset photo is reachable")
         shot("details", "03-media")
+        let voice = picker.buttons.matching(NSPredicate(format: "label == %@", "Voice messages")).firstMatch
+        XCTAssertTrue(voice.exists && voice.isHittable, "Voice messages is reachable")
+        voice.tap()
+        let recording = wait("details.media.a5")
+        XCTAssertTrue(voice.isSelected && recording.isHittable, "Ada's voice note is reachable")
+        XCTAssertFalse(photo.exists, "Voice messages replaces Photos and videos")
+        shot("details", "04-voice")
         press("details.done")
     }
 
@@ -484,12 +516,11 @@ final class TalkUITests: XCTestCase {
         let firsts = NSPredicate(format: "label IN %@", ["Open link", "Copy link", "Share link", "Reply", "Reply in thread", "Copy"])
         let menu = app.collectionViews.matching(NSPredicate(format: "identifier != 'chat.column'")).containing(firsts).firstMatch
         let list = menu.exists ? menu : app.scrollViews.containing(firsts).firstMatch
-        var swipes = 0
-        while swipes < 8, !(b.exists && b.isHittable) {
+        for _ in 0..<8 {
+            if b.exists && b.isHittable { return b }
             list.swipeUp(velocity: .slow)
-            swipes += 1
         }
-        XCTAssertTrue(b.waitForExistence(timeout: 5), "\(name) is not in the menu")
+        XCTAssertTrue(b.waitForExistence(timeout: 5) && b.isHittable, "\(name) is not reachable in the menu")
         return b
     }
 
@@ -979,17 +1010,21 @@ final class TalkUITests: XCTestCase {
     /// chat. Through the core, on the stand-in; reset after (the other
     /// tests start from one chat with Ben).
     func testTwoDirectChatsWithOnePerson() async throws {
-        // (The stand-in reset with the address alone: the block may not
-        // hold the test case.)
+        // A previous test interrupted while creating a group can leave
+        // an extra row. Start and finish with the same two seeded chats.
+        // Capture just the address, keeping the test out of its teardown.
         let reset = URL(string: env["HN_STANDIN_ORIGIN"]! + "/standin/reset")!
-        addTeardownBlock {
+        let resetChats: @Sendable () async throws -> Void = {
             var r = URLRequest(url: reset)
             r.httpMethod = "POST"
             r.httpBody = Data("{}".utf8)
             r.setValue("application/json", forHTTPHeaderField: "Content-Type")
-            _ = try? await URLSession.shared.data(for: r)
+            let (_, response) = try await URLSession.shared.data(for: r)
+            XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 204, "the stand-in reset its chats")
         }
         launch(reset: true, samples: false)
+        try await resetChats()
+        addTeardownBlock(resetChats)
         wait("signin.login")
         type("signin.login", "demo")
         type("signin.password", "demo")
@@ -1015,19 +1050,29 @@ final class TalkUITests: XCTestCase {
         shot("twins", "01-standard-chat")
 
         let encrypted = element("chat.Ben Okafor.encrypted")
-        if !(encrypted.exists && encrypted.isHittable) { app.navigationBars.buttons.firstMatch.tap() }
+        let chats = element("chats")
+        if device == "iphone" || !chats.exists { app.navigationBars.buttons.firstMatch.tap() }
         XCTAssertTrue(encrypted.waitForExistence(timeout: 20), "the Encrypted chat is told apart")
         XCTAssertTrue(encrypted.label.contains("Encrypted"), "its mark: \(encrypted.label)")
         shot("twins", "02-list")
-        // At the largest text the other row is further down.
+        // At the largest text the other row is further down. On iPad
+        // a swipe at the app's centre moves the conversation beside it.
+        func show(_ row: XCUIElement, below: Bool) {
+            for _ in 0..<4 {
+                if row.exists && row.isHittable { return }
+                if below { chats.swipeUp() } else { chats.swipeDown() }
+            }
+            XCTAssertTrue(row.exists && row.isHittable, "the chat is reachable in the list")
+        }
         let standardRow = element("chat.Ben Okafor")
-        for _ in 0..<4 where !standardRow.exists { app.swipeUp() }
+        show(standardRow, below: true)
         XCTAssertTrue(standardRow.label.contains("Standard"), "the Standard one's mark")
-        for _ in 0..<4 where !(encrypted.exists && encrypted.isHittable) { app.swipeDown() }
+        show(encrypted, below: false)
 
         encrypted.tap()
         wait("composer.field", timeout: 20)
         XCTAssertTrue(title.waitForExistence(timeout: 10))
+        XCTAssertTrue(title.label.contains("Ben Okafor"), "the header shows the selected person")
         XCTAssertFalse(title.label.contains("Standard"), "the Encrypted row opens the Encrypted chat: \(title.label)")
         shot("twins", "03-encrypted-chat")
     }
@@ -1258,18 +1303,20 @@ final class TalkUITests: XCTestCase {
         XCTAssertTrue(reachable, "\(e) is reachable", file: file, line: line)
     }
 
-    private func wait(_ id: String, timeout: TimeInterval = 15, file: StaticString = #filePath, line: UInt = #line) {
-        if !element(id).waitForExistence(timeout: timeout) {
+    /// XCTest's wait polls after a second, even for a visible control.
+    /// Query once now and wait only for a control still on its way.
+    @discardableResult
+    private func wait(_ id: String, timeout: TimeInterval = 15, file: StaticString = #filePath, line: UInt = #line) -> XCUIElement {
+        let e = element(id)
+        if !e.exists && !e.waitForExistence(timeout: timeout) {
             shot("failed", id)
             XCTFail("\(id) did not appear", file: file, line: line)
         }
+        return e
     }
 
-    private func tap(_ id: String) {
-        let e = element(id)
-        if !e.waitForExistence(timeout: 10) { shot("failed", id) }
-        XCTAssertTrue(e.exists, "\(id) did not appear")
-        e.tap()
+    private func tap(_ id: String, file: StaticString = #filePath, line: UInt = #line) {
+        wait(id, timeout: 10, file: file, line: line).tap()
     }
 
     /// A keyboard can still belong to the previous field or screen.
@@ -1280,8 +1327,7 @@ final class TalkUITests: XCTestCase {
     /// During the transition from Server the first touch can miss. Allow
     /// one more touch, then require focus before typing exactly once.
     private func type(_ id: String, _ text: String, file: StaticString = #filePath, line: UInt = #line) {
-        wait(id, timeout: 10, file: file, line: line)
-        let field = element(id)
+        let field = wait(id, timeout: 10, file: file, line: line)
         func focus() -> Bool {
             if hasKeyboardFocus(field) { return true }
             field.tap()
@@ -1299,11 +1345,8 @@ final class TalkUITests: XCTestCase {
 
     /// The chat's composer bar, `id` one of its controls: waited for, then
     /// tapped where a finger lands (finger).
-    private func press(_ id: String) {
-        let e = element(id)
-        if !e.waitForExistence(timeout: 10) { shot("failed", id) }
-        XCTAssertTrue(e.exists, "\(id) did not appear")
-        finger(e)
+    private func press(_ id: String, file: StaticString = #filePath, line: UInt = #line) {
+        finger(wait(id, timeout: 10, file: file, line: line))
     }
 
     /// Types `text` into the composer's field, tapped as a finger does.
@@ -1356,6 +1399,9 @@ final class TalkUITests: XCTestCase {
     /// the frame and keys together so a slide cannot split the two reads.
     private func keyboardFrame() -> CGRect? {
         let candidate = app.keyboards.firstMatch
+        // A snapshot of a missing keyboard retries for several seconds.
+        // The visibility decision still reads the frame and keys together.
+        guard candidate.exists else { return nil }
         guard let keyboard = try? candidate.snapshot() else {
             if candidate.exists { XCTFail("Could not read the keyboard frame") }
             return nil

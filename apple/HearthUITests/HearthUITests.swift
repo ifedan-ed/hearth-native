@@ -971,8 +971,33 @@ final class HearthUITests: XCTestCase {
         tap("pdf.tool.text")
         let pages = element("pdf.pages")
         pages.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.1)).tap()
-        type("pdf.textbox.field", "Adaq")
-        let box = element("pdf.textbox.field")
+        // As in testLibraryPdfReads, iOS 26 can omit the identifiers
+        // inside a SwiftUI alert. Its single field and action belong to
+        // the alert, above the scrolling page and the toolbar's own Done.
+        func alertText(_ id: String, _ value: String) -> XCUIElement {
+            #if os(iOS)
+            let field = app.alerts.firstMatch.textFields.firstMatch
+            if !field.waitForExistence(timeout: 5) { shot("failed", id) }
+            XCTAssertTrue(field.exists, "\(id) did not appear in the alert")
+            if (field.value(forKey: "hasKeyboardFocus") as? Bool) != true { field.tap() }
+            field.typeText(value)
+            return field
+            #else
+            type(id, value)
+            return element(id)
+            #endif
+        }
+        func alertButton(_ id: String, _ label: String) {
+            #if os(iOS)
+            let button = app.alerts.firstMatch.buttons[label].firstMatch
+            if !button.waitForExistence(timeout: 10) { shot("failed", id) }
+            XCTAssertTrue(button.exists, "\(label) did not appear in the alert")
+            button.tap()
+            #else
+            tap(id)
+            #endif
+        }
+        let box = alertText("pdf.textbox.field", "Adaq")
         XCTAssertEqual(box.value as? String, "Adaq")
         box.typeText(XCUIKeyboardKey.delete.rawValue)
         XCTAssertEqual(box.value as? String, "Ada")
@@ -982,7 +1007,7 @@ final class HearthUITests: XCTestCase {
         box.typeKey(.forwardDelete, modifierFlags: [])
         XCTAssertEqual(box.value as? String, "Ada")
         #endif
-        tap("pdf.textbox.place")
+        alertButton("pdf.textbox.place", "Done")
         // Mark three printed boxes and delete just the dot.
         for (i, mark) in ["tick", "cross", "dot"].enumerated() {
             tap("pdf.marks")
@@ -1051,8 +1076,8 @@ final class HearthUITests: XCTestCase {
         // and date" is offered.
         wait("pdf.sign.nameDate")
         tap("pdf.page.chip")
-        type("pdf.jump.field", "2")
-        tap("pdf.jump.go")
+        _ = alertText("pdf.jump.field", "2")
+        alertButton("pdf.jump.go", "Go")
         XCTAssertTrue(poll(seconds: 10) { element("pdf.page.chip").label == "2 of 2" })
         pages.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5)).tap()
         shot("pdf", "08-sign-place")
@@ -2838,6 +2863,30 @@ final class HearthUITests: XCTestCase {
         guard let id = (hits?["pages"] as? [[String: Any]])?.first(where: { $0["title"] as? String == title })?["id"] as? String
         else { return [:] }
         return (try? JSONSerialization.jsonObject(with: standinCall("GET", "/api/v1/notes/pages/\(id)"))) as? [String: Any] ?? [:]
+    }
+
+    /// Completing an earlier save after Cancel must not close an editor
+    /// whose current save failed. Retry leaves only on success.
+    func testOfficeClose() throws {
+        try requireStandin()
+        app = XCUIApplication()
+        app.launchEnvironment["HEARTH_TEST_HANDOVER"] = "Review.docx"
+        app.launchEnvironment["HEARTH_TEST_OFFICE_CLOSE"] = "1"
+        launchPrepared(reset: true)
+        signIn("demo", "demo")
+        wait("office.import.open", timeout: 30)
+        tap("office.import.open")
+        wait("web.done", timeout: 30)
+        let editorSave = app.webViews.buttons["Save"].firstMatch
+        XCTAssertTrue(editorSave.waitForExistence(timeout: 20))
+        tap("web.done")
+        tap("office.close.cancel")
+        tap("web.done")
+        wait("office.close.retry")
+        XCTAssertTrue(element("web.done").exists)
+        tap("office.close.retry")
+        XCTAssertTrue(editorSave.waitForNonExistence(timeout: 10))
+        XCTAssertTrue(element("web.done").waitForNonExistence(timeout: 10))
     }
 
     /// Office around its editor: a new document named on New's sheet and

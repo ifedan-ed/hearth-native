@@ -24,6 +24,19 @@ class NoteTextTest {
     }
 
     @Test
+    fun aNewPageIsRevealedAfterPinnedRowsAndGroupHeadings() {
+        val groups = NoteText.groups(listOf(
+            row("a", NoteGroup.Pinned), row("b", NoteGroup.Pinned),
+            row("new", NoteGroup.Today), row("older", NoteGroup.Today),
+            row("week", NoteGroup.Previous7),
+        ))
+        assertEquals(3, NoteText.revealIndex(groups, "new")) // Today and its first row
+        assertEquals(5, NoteText.revealIndex(groups, "older"))
+        assertEquals(6, NoteText.revealIndex(groups, "week"))
+        assertEquals(null, NoteText.revealIndex(groups, "missing"))
+    }
+
+    @Test
     fun timesAsTheirStampSays() {
         // 2026-11-29 21:50 UTC, a Sunday.
         val at = 1_795_989_000_000L

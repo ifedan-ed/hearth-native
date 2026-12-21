@@ -123,6 +123,10 @@
     <string name="replace">Replace</string>
     <string name="discard">Discard</string>
     <string name="retry">Retry</string>
+    <string name="office_close_saving">Saving changes…</string>
+    <string name="office_close_failed">Could not confirm the save. Your document is still open. Check your connection and try again.</string>
+    <string name="office_close_older">This version of Hearth cannot confirm the save. Save in Office before leaving.</string>
+    <string name="office_close_leave">Leave</string>
     <string name="not_sent">Not sent</string>
     <string name="drop">Drop</string>
     <string name="change_mkdir">New folder %1$s</string>

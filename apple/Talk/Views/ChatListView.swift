@@ -26,6 +26,9 @@ struct ChatListView: View {
             }
             ForEach(list.rows) { row in
                 ChatRowView(row: row)
+                    // The split view supplies white text for a selected
+                    // row. Our own selection fill stays pale in light mode.
+                    .foregroundStyle(Color(colours.text), Color(colours.muted))
                     .tag(row.id)
                     .listRowInsets(EdgeInsets(top: 0, leading: 20, bottom: 0, trailing: 20))
                     .listRowSeparator(.hidden)
