@@ -893,7 +893,8 @@ fn typing_is_said_in_each_room_and_for_each_message() {
 
         // Another room at the same moment; refused, it is said again soon
         // and not at every key.
-        let refused = ResponseTemplate::new(503).set_body_json(json!({"status": 503, "code": "busy", "message": "Try again"}));
+        let refused =
+            ResponseTemplate::new(503).set_body_json(json!({"status": 503, "code": "busy", "message": "Try again"}));
         let trip = || Mock::given(method("POST")).and(path("/api/v1/talk/rooms/2/typing"));
         trip().respond_with(refused).up_to_n_times(1).mount(&server).await;
         trip().respond_with(ResponseTemplate::new(204)).mount(&server).await;

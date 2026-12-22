@@ -2,6 +2,9 @@
 // stand-in Hearth: the list from Hearth, a chat, a send answered by Ben.
 
 import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 import HearthCore
 import Testing
 @testable import HearthKit
