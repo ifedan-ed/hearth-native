@@ -1751,7 +1751,7 @@ if len(reports) != 1:
     sys.exit(1)
 commands = json.loads(reports[0].read_text())
 for setup in commands[:-1]:
-    if setup["metadata"]["status"] != "COMPLETED" or not set(setup["command"]) <= {"defineVariablesCommand", "applyConfigurationCommand"}:
+    if setup["metadata"]["status"] != "COMPLETED" or not set(setup["command"]) <= {"defineVariablesCommand", "applyConfigurationCommand", "runScriptCommand"}:
         sys.exit(1)
 last = commands[-1]
 error = last["metadata"].get("error") or {}

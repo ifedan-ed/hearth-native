@@ -1,6 +1,7 @@
 package com.danvics.hearth
 
 import android.net.Uri
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasTestTag
@@ -9,6 +10,7 @@ import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -51,10 +53,14 @@ class FilesActionsTest {
 
     /** Taps the node tagged [tag], found in the unmerged tree: list items
      *  merge their children's semantics, and the tags inside them (a
-     *  row's menu, a share's role) are on those children. */
+     *  row's menu, a share's role) are on those children. An item of New's
+     *  menu is pressed by its own action: at the largest text the menu
+     *  fills a tablet's height, and a touch sent while it still opened
+     *  missed the last ones, the menu staying open. */
     private fun tap(tag: String) {
         compose.mark(tag)
-        compose.onNodeWithTag(tag, useUnmergedTree = true).performClick()
+        val node = compose.onNodeWithTag(tag, useUnmergedTree = true)
+        if (tag.startsWith("new-")) node.performSemanticsAction(SemanticsActions.OnClick) else node.performClick()
     }
 
     /** New: the round button by the pill on a phone (its sheet), Files'

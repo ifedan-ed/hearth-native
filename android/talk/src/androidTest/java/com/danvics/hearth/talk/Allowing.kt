@@ -36,6 +36,16 @@ object Allowing {
     private fun press(device: UiDevice, ids: String, ms: Long): Boolean {
         clear(device)
         val button = device.wait(Until.findObject(By.res(Pattern.compile("com\\.(google\\.)?android\\.permissioncontroller:id/($ids)"))), ms) ?: return false
+        // A touch on a question that is only just opening is lost, and the
+        // question stays: pressed once it has been still for a second.
+        var was = button.visibleBounds
+        var since = System.currentTimeMillis()
+        while (System.currentTimeMillis() - since < 1_000) {
+            Thread.sleep(100)
+            val now = button.visibleBounds
+            if (now != was) since = System.currentTimeMillis()
+            was = now
+        }
         button.click()
         // Gone, so Talk is in front again (its screens cannot be read behind it).
         device.wait(Until.gone(By.pkg(question)), 5_000)
