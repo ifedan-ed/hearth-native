@@ -71,7 +71,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/pdf-engine
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@v4
         with:
           path: core/target-swift
           key: swift-linux-${{ hashFiles('core/Cargo.lock', 'core/rust-toolchain.toml', 'ci/images/swift.Dockerfile') }}
@@ -81,6 +81,13 @@ jobs:
           docker build -q -t hn-swift -f ci/images/swift.Dockerfile ci/images
           docker run --rm -v "$PWD:/src" -w /src -e CARGO_TARGET_DIR=/src/core/target-swift \
             -e HN_OUT=/src/.work/out hn-swift ci/lanes/swift.sh
+      # Written by main alone: a branch's own is 2 GB nobody else can read,
+      # and a few of them put main's out of GitHub's 10 GB.
+      - if: github.ref == 'refs/heads/main'
+        uses: actions/cache/save@v4
+        with:
+          path: core/target-swift
+          key: swift-linux-${{ hashFiles('core/Cargo.lock', 'core/rust-toolchain.toml', 'ci/images/swift.Dockerfile') }}
 
   core:
     runs-on: macos-26
@@ -97,7 +104,7 @@ jobs:
           path: .work/apple-core
           key: apple-core-${{ steps.hash.outputs.hash }}
       - if: steps.cache.outputs.cache-hit != 'true'
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: |
             ~/.cargo/registry
@@ -114,6 +121,15 @@ jobs:
           name: apple-core
           path: .work/apple-core
           retention-days: 14
+      # Written by main alone: a branch's own is 2 GB nobody else can read,
+      # and a few of them put main's out of GitHub's 10 GB.
+      - if: github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            core/target
+          key: apple-core-target-${{ hashFiles('core/Cargo.lock', 'core/rust-toolchain.toml') }}
 
   quick:
     needs: core
