@@ -68,18 +68,6 @@ at its test in apple/HearthUITests/HearthUITests.swift). From runs
 48932309839 (Mac), 48978095801 and 48985829082 (iPad), 48992778004
 (iPhone).
 
-- Android CopilotFlowTest on the test machine's tablet in light (the first
-  mode after the tablet boots), 2026-12-14: once followsAfterContinue's
-  Continue did not show within 20 s of Stop and askWatchTheStepsAndRead-
-  TheAnswer then never saw the working steps; once (a repeat run)
-  followsOnlyAtTheEnd found Jump to latest gone after the keyboard, which
-  is right when the answer ended meanwhile (the check now asks that only
-  while the answer is written). Every other mode and the phone passed.
-  Again on branch live-events (2026-12-15): the whole lane's tablet in
-  large (askWatchTheStepsAndReadTheAnswer, followsOnlyAtTheEnd: the
-  answer finished before the check) and, the Copilot alone, the tablet's
-  light; the phone's three modes and the other tablet modes passed.
-  Marked "Known problem" at the tests.
 - HearthKit on macOS (GitHub's quick job, run 49091420835):
   StandinTests aWipedDeviceRunsTheWipeAndSignsOut read the wipe's flag
   false once after the account was gone (suspected: the wipe closure

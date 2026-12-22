@@ -258,8 +258,8 @@ private fun Chat(
     // After each layout, as the web's scroll handler: the rule reads where
     // the list is now.
     LaunchedEffect(list) {
-        snapshotFlow { list.place to list.layoutInfo.below() }
-            .collect { (now, below) -> follows = rule.follows(follows, now, below, near) }
+        snapshotFlow { Triple(list.place, list.layoutInfo.below(), list.layoutInfo.viewportSize.height) }
+            .collect { (now, below, tall) -> follows = rule.follows(follows, now, below, near, tall) }
     }
     // To the end in a task of its own: a drag that starts meanwhile
     // cancels the scroll, not the watch below.

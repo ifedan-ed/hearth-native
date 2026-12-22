@@ -97,16 +97,7 @@ class CopilotFlowTest {
             compose.onNodeWithTag("copilot").performClick()
             compose.until("copilot-field")
             Device.shot("copilot-new-chat")
-            compose.onNodeWithTag("copilot-field").performTextInput("Make a page from my welcome file")
-            // Send turns on with the words; a slow first frame can lag the
-            // typing, and a tap on it still off does nothing.
-            compose.waitUntil(WAIT) {
-                compose.onNodeWithTag("copilot-send").fetchSemanticsNode().config.getOrNull(SemanticsProperties.Disabled) == null
-            }
-            compose.onNodeWithTag("copilot-send").performClick()
-            // Known problem (the test machine, tablet, light, 2026-12-14, once, right
-            // after followsAfterContinue failed): the working steps never
-            // showed; docs/todo.md, "Test stability (later)".
+            ask("Make a page from my welcome file", wait = false)
             compose.until("copilot-working")
             Device.shot("copilot-working")
             // The Summary, live: it moves on while open.
@@ -321,10 +312,7 @@ class CopilotFlowTest {
             ask("Write a longer note", wait = false)
             compose.until("copilot-stop")
             Thread.sleep(2_000)
-            compose.onNodeWithTag("copilot-stop").performClick()
-            // Known problem (the test machine, tablet, light, 2026-12-14, once in
-            // three tablet light runs): Continue did not show within 20 s
-            // of Stop; docs/todo.md, "Test stability (later)".
+            compose.onNodeWithTag("copilot-stop").press()
             compose.waitUntil(20_000) { shown("copilot-go-on") }
             // The continuation slow enough to read and flick during it.
             Device.web("POST", "/standin/copilot", """{"delay_ms":150}""")

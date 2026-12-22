@@ -17,6 +17,9 @@ internal class ChatFollow {
      *  far into it. */
     private var was = Place(0, 0)
 
+    /** How tall its view was then. */
+    private var tallWas = 0
+
     /** A position in the list: [index] of the first item shown, [offset]
      *  pixels into it. */
     data class Place(val index: Int, val offset: Int) : Comparable<Place> {
@@ -33,11 +36,21 @@ internal class ChatFollow {
      * else (words below, the keyboard shown) leaves [follows] as it was.
      * Items put in above keep the one shown (the list is keyed), which
      * reads as a move down, never up.
+     *
+     * Nor does a move up count while the view grows ([tall], its height):
+     * the keyboard goes as a question is sent, the list at its end comes
+     * down with it, and the new turn is put in below. Seen together, as a
+     * busy phone shows them, that is a move up with the end out of view,
+     * and the question just asked and its answer stayed out of sight (as
+     * the iPhone's rule says of its own keyboard).
      */
-    fun follows(follows: Boolean, now: Place, below: Float, near: Float): Boolean {
+    fun follows(follows: Boolean, now: Place, below: Float, near: Float, tall: Int): Boolean {
         val before = was
+        val grew = tall > tallWas
         was = now
+        tallWas = tall
         return when {
+            now < before && grew -> follows
             now < before -> if (below > 1f) false else follows
             now > before && below <= near -> true
             else -> follows
