@@ -32,7 +32,7 @@ import traceback
 import urllib.request
 
 HEARTH, APKS, OUT = (pathlib.Path(a).resolve() for a in sys.argv[1:4])
-URL = "https://10.0.2.2:8443"
+URL = "https://10.0.2.2.sslip.io:8443"
 USER, PASSWORD = "ada", "task-apps-check-9"
 TLS = ssl.create_default_context(cafile=str(HEARTH / "ca.pem"))
 OUT.mkdir(parents=True, exist_ok=True)
