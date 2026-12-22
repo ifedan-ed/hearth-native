@@ -124,12 +124,8 @@ impl Talk {
                 .await?;
             return Ok(());
         };
-        let held = self
-            .held_later(room)
-            .await?
-            .into_iter()
-            .find(|h| h.later.id == id)
-            .ok_or(Error::Missing("the message"))?;
+        let held =
+            self.held_later(room).await?.into_iter().find(|h| h.later.id == id).ok_or(Error::Missing("the message"))?;
         let mut payload = held.payload.unwrap_or_default();
         payload.v = Some(1);
         payload.text = Some(text);
