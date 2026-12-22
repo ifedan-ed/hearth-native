@@ -52,6 +52,14 @@ public final class ThreadModel {
         reload()
     }
 
+    /// The person changed the field: the chat's others are told they are
+    /// typing, as from the chat's own field.
+    public func write(_ text: String) {
+        guard text != draft else { return }
+        draft = text
+        if !text.isEmpty { talk.typing(roomId: roomId) }
+    }
+
     public func send() {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }

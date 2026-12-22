@@ -109,10 +109,10 @@ public final class ChatModel {
     public private(set) var items: [ChatItem] = []
     /// Who is typing now (from the live stream).
     public private(set) var typingNames: [String] = []
-    /// The field's text. Typing tells the others (the core throttles).
+    /// The field's text, whoever put it there (a kept draft, a message
+    /// being changed); the person's own keys come by ``write(_:)``.
     public var draft = "" {
         didSet {
-            if !draft.isEmpty && draft != oldValue { talk.typing(roomId: roomId) }
             if draft != oldValue { followLink() }
         }
     }
@@ -255,6 +255,16 @@ public final class ChatModel {
     }
 
     // MARK: Writing
+
+    /// The person changed the field (keys, dictation, a paste): the others
+    /// are told they are typing (the core throttles). Words put there by
+    /// the app tell nobody: a draft kept from before, on opening its chat,
+    /// showed as typing.
+    public func write(_ text: String) {
+        guard text != draft else { return }
+        draft = text
+        if !text.isEmpty { talk.typing(roomId: roomId) }
+    }
 
     /// Sends the draft (as a reply when one is being written). The bubble
     /// shows at once (optimistic); its ticks follow.
@@ -475,7 +485,7 @@ public final class ChatModel {
     /// the draft changes, and the selection to show comes back.
     public func format(_ mark: DraftMark, selection: Range<Int>) -> Range<Int> {
         let (text, sel) = Drafts.apply(mark, to: draft, selection: selection)
-        draft = text
+        write(text)
         return sel
     }
 

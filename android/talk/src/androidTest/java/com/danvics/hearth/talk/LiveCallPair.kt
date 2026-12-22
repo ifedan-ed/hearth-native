@@ -23,25 +23,17 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
-import com.danvics.hearth.core.CoreConfig
-import com.danvics.hearth.core.CoreObserver
-import com.danvics.hearth.core.Hearth
-import com.danvics.hearth.core.SecretStore
 import com.danvics.hearth.signin.ServerChoice
 import com.danvics.hearth.talk.app.TalkActivity
 import com.danvics.hearth.talk.call.LiveKitEngine
 import com.danvics.hearth.talk.model.CallInvite
 import com.danvics.hearth.talk.model.CallJoin
-import com.danvics.hearth.talk.model.CoreTalk
 import com.danvics.hearth.talk.model.TalkEvent
 import com.danvics.hearth.talk.platform.CallPush
 import com.danvics.hearth.talk.platform.Calls
-import java.io.File
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.regex.Pattern
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -91,21 +83,13 @@ class LiveCallPair {
     /** The person at the other end. Kept on the device between the runs:
      *  one phone of theirs, with their Talk's keys. */
     private inner class Other(user: String, pass: String) {
-        private val dir = File(ctx.noBackupFilesDir, "pair-other").apply { mkdirs() }
-        private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        private val phone = LivePeer("pair-other", user, pass)
+        private val scope = phone.scope
+        val name = phone.name
+        val talk = phone.talk
         /** Calls that rang there, and calls heard over. */
         val rang = CopyOnWriteArrayList<CallInvite>()
         val over = CopyOnWriteArrayList<Long>()
-        private val hearth = Hearth(
-            CoreConfig(origin = Shots.origin, dataDir = File(dir, "core").path, platform = "android", build = BuildConfig.VERSION_CODE.toUInt(),
-                version = BuildConfig.VERSION_NAME, deviceName = "The other end"),
-            Kept(File(dir, "secrets.json")), Quiet,
-        )
-        private val me = runBlocking {
-            hearth.restoreKept() ?: run { hearth.signIn(user, pass); checkNotNull(hearth.account()) }
-        }
-        val name: String = me.displayName
-        val talk = CoreTalk.of(hearth)
         private var engine: LiveKitEngine? = null
         private var at: CallJoin? = null
 
@@ -119,8 +103,6 @@ class LiveCallPair {
                     }
                 }
             }
-            note("other: keys ${runBlocking { talk.open() }}")
-            talk.start()
         }
 
         /** The Encrypted chat with the app's account, once its Talk is set up. */
@@ -165,22 +147,6 @@ class LiveCallPair {
             engine = null
             at = null
         }
-    }
-
-    private class Kept(private val file: File) : SecretStore {
-        private val held = if (file.exists()) JSONObject(file.readText()) else JSONObject()
-        @Synchronized override fun get(key: String): String? = if (held.has(key)) held.getString(key) else null
-        @Synchronized override fun set(key: String, value: String) { held.put(key, value); file.writeText(held.toString()) }
-        @Synchronized override fun delete(key: String) { held.remove(key); file.writeText(held.toString()) }
-    }
-
-    private object Quiet : CoreObserver {
-        override fun folderChanged(path: String) = Unit
-        override fun signedOut() = Unit
-        override fun wiped() = Unit
-        override fun transfersChanged() = Unit
-        override fun transferProgress(id: Long, done: Long, size: Long, perSecond: Long) = Unit
-        override fun transferNotice(text: String) = Unit
     }
 
     private fun waitFor(what: String, ms: Long = 20_000, ok: () -> Boolean) {

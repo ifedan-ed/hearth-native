@@ -18,7 +18,8 @@
 //! Controls for tests: `POST /standin/talk/ring` `{"room": n}` makes Ben
 //! call (answers `{"call", "key"}`); `POST /standin/talk/big` adds the
 //! room "Archive" with 10,000 messages (for the scroll budget);
-//! `POST /standin/talk/typing` `{"room": n}` makes Ben type;
+//! `POST /standin/talk/typing` `{"room": n}` makes Ben type, and
+//! `POST /standin/talk/typed` lists who said they were typing, and where;
 //! `POST /standin/talk/push` lists demo's push tokens and the call pushes
 //! sent to the VoIP ones; `POST /standin/talk/bots` `{"room": n}` (or
 //! `{"name": "..."}`, the newest room of that name) writes
@@ -153,6 +154,9 @@ pub(crate) struct Talk {
     /// sent to the VoIP ones (`POST /standin/talk/push`).
     push_tokens: Vec<(String, String)>,
     pushes: Vec<Value>,
+    /// Who said they were typing, and in which room, each time
+    /// (`POST /standin/talk/typed`).
+    typed: Vec<Value>,
     /// Messages to send later, as Hearth's talk_scheduled keeps them.
     scheduled: Vec<Sched>,
     next_scheduled: i64,
@@ -253,6 +257,7 @@ impl Talk {
             next_room: 1,
             next_attachment: 1,
             next_call: 1,
+            typed: Vec::new(),
             clock: 0,
             streams: Vec::new(),
             push_tokens: Vec::new(),
@@ -865,6 +870,7 @@ impl Talk {
                 let room: i64 = room.parse().ok()?;
                 let others: Vec<i64> = self.room(room)?.members.iter().copied().filter(|m| *m != user).collect();
                 self.publish(&others, json!({"t": "typing", "room": room, "user": user}));
+                self.typed.push(json!({"room": room, "user": user}));
                 Some((204, Value::Null, None))
             }
             (Method::Put, ["rooms", room, "favourite"]) => {
@@ -1222,6 +1228,7 @@ impl Talk {
                 Some((200, json!({"call": c["id"], "key": B64.encode(key)})))
             }
             "/standin/talk/push" => Some((200, self.push_log())),
+            "/standin/talk/typed" => Some((200, json!({"typed": self.typed}))),
             "/standin/talk/bots" => {
                 // By id, or by name for a UI test that made the room.
                 let room = body["room"].as_i64().unwrap_or_else(|| {

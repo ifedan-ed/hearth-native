@@ -338,6 +338,27 @@ struct ChatModelTests {
         #expect(MessageText.members(2) == "2 members")
     }
 
+    /// The person's own changes to the field tell the others, a correction
+    /// too; an emptied field, a kept draft and a message put there to be
+    /// changed do not. A thread's field as the chat's.
+    @Test func onlyThePersonsOwnKeysAreTyping() throws {
+        let talk = samples()
+        let chat = ChatModel(talk: talk, roomId: 17, time: talkTime, now: { talkNow })
+        chat.draft = "Kept from before"
+        #expect(talk.typed.isEmpty)
+        chat.write("Kept from before!")
+        chat.write("Kept from before")
+        chat.write("Kept from before")
+        #expect(talk.typed == [17, 17])
+        chat.write("")
+        chat.cancelEdit()
+        #expect(talk.typed == [17, 17])
+        let thread = ThreadModel(talk: talk, roomId: 17, rootKey: "none", time: talkTime, now: { talkNow })
+        thread.write("Yes")
+        #expect(talk.typed == [17, 17, 17])
+        #expect(thread.draft == "Yes")
+    }
+
     @Test func aGroupsStatusIsItsSizeAndTyping() {
         let chat = ChatModel(talk: samples(), roomId: 17, time: talkTime, now: { talkNow })
         #expect(chat.status == "10 members")

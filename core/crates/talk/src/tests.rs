@@ -45,7 +45,9 @@ impl Observer for Told {
     fn room_changed(&self, room: i64) {
         self.0.lock().unwrap().push(format!("room {room}"));
     }
-    fn typing(&self, _: i64, _: Vec<String>) {}
+    fn typing(&self, room: i64, names: Vec<String>) {
+        self.0.lock().unwrap().push(format!("typing {room} {}", names.join(",")));
+    }
     fn call_incoming(&self, _: crate::CallInvite) {}
     fn call_changed(&self, _: i64, _: i64, _: bool) {}
     fn ring_stopped(&self, room: i64, call: i64) {
@@ -986,6 +988,102 @@ fn a_send_that_did_not_get_through_is_tried_again() {
         assert_eq!(page.last().map(|m| (m.seq, m.status.clone())), Some((4, Status::Sent)));
         server.verify().await;
     });
+}
+
+/// "Typing" is said at most every three seconds in each room, again for
+/// the next message however soon after the last, and tried again soon when
+/// it did not get through.
+#[test]
+fn typing_is_said_in_each_room_and_for_each_message() {
+    use wiremock::matchers::{method, path};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    let mut f = Fixture::new();
+    let server = f.rt.block_on(MockServer::start());
+    let app = hearth_core_api::AppId { platform: "android".into(), build: 1 };
+    Arc::get_mut(&mut f.talk).unwrap().api = hearth_core_api::Client::new(&server.uri(), &app).unwrap();
+    f.room(1, "direct", "");
+    f.room(2, "group", "Trip");
+    f.rt.block_on(async {
+        let said = async |room: i64| {
+            let to = format!("/api/v1/talk/rooms/{room}/typing");
+            server.received_requests().await.unwrap().iter().filter(|r| r.url.path() == to).count()
+        };
+        Mock::given(method("POST"))
+            .and(path("/api/v1/talk/rooms/1/typing"))
+            .respond_with(ResponseTemplate::new(204))
+            .mount(&server)
+            .await;
+        for _ in 0..5 {
+            f.talk.typing(1).await.unwrap();
+        }
+        assert_eq!(said(1).await, 1, "once for a run of keys");
+        f.talk.send_text(1, "On my way", None).unwrap();
+        f.talk.typing(1).await.unwrap();
+        f.talk.typing(1).await.unwrap();
+        assert_eq!(said(1).await, 2, "the next message, begun at once");
+
+        // Another room at the same moment; refused, it is said again soon
+        // and not at every key.
+        let refused =
+            ResponseTemplate::new(503).set_body_json(json!({"status": 503, "code": "busy", "message": "Try again"}));
+        let trip = || Mock::given(method("POST")).and(path("/api/v1/talk/rooms/2/typing"));
+        trip().respond_with(refused).up_to_n_times(1).mount(&server).await;
+        trip().respond_with(ResponseTemplate::new(204)).mount(&server).await;
+        assert!(f.talk.typing(2).await.is_err());
+        f.talk.typing(2).await.unwrap();
+        assert_eq!(said(2).await, 1);
+        *f.talk.lock_live().typing_sent.get_mut(&2).unwrap() -= 1000;
+        f.talk.typing(2).await.unwrap();
+        assert_eq!(said(2).await, 2);
+    });
+}
+
+/// Who types shows at once, goes as their message comes, and shows too for
+/// someone this device has not met (a group never opened here), whose name
+/// is read then; one's own typing on another device shows nothing.
+#[test]
+fn typing_shows_whoever_writes() {
+    use wiremock::matchers::{method, path};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    let mut f = Fixture::new();
+    let server = f.rt.block_on(MockServer::start());
+    let app = hearth_core_api::AppId { platform: "android".into(), build: 1 };
+    Arc::get_mut(&mut f.talk).unwrap().api = hearth_core_api::Client::new(&server.uri(), &app).unwrap();
+    f.room(3, "group", "Trip");
+    let member = |user: i64, name: &str| {
+        json!({"user": user, "username": name.to_lowercase(), "displayName": name, "role": "member",
+               "guest": false, "readSeq": 0, "pending": false})
+    };
+    let room = json!({"guests": [], "members": [member(ME, "Demo"), member(BEN, "Ben Okafor"), member(5, "Cara")]});
+    f.rt.block_on(
+        Mock::given(method("GET"))
+            .and(path("/api/v1/talk/rooms/3"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(room))
+            .expect(1)
+            .mount(&server),
+    );
+    let writes = |user: i64| {
+        let ev = json!({"t": "typing", "room": 3, "user": user});
+        f.talk.take_event(serde_json::from_value(ev).unwrap()).unwrap();
+    };
+    writes(ME);
+    assert!(f.talk.typing_names(3).is_empty(), "one's own other device");
+    writes(BEN);
+    assert_eq!(f.talk.typing_names(3), ["Ben Okafor"]);
+    let row = f.message(3, 8, BEN, kind::MESSAGE, 0, json!({"v": 1, "text": "Here"}));
+    f.talk.take_event(message_event(&row, Some(1))).unwrap();
+    assert!(f.talk.typing_names(3).is_empty(), "his message came");
+    writes(5);
+    let until = Instant::now() + Duration::from_secs(5);
+    while f.talk.typing_names(3).is_empty() && Instant::now() < until {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(f.talk.typing_names(3), ["Cara"]);
+    let told = f.told.0.lock().unwrap().clone();
+    assert!(told.contains(&"typing 3 Cara".to_string()), "{told:?}");
+    f.rt.block_on(server.verify());
 }
 
 /// In a call the live stream runs with the app behind (and for a call

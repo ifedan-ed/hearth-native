@@ -16,8 +16,9 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
 
-/// How long someone shows as typing after their last signal.
-const TYPING_MS: i64 = 6000;
+/// How long someone shows as typing after their last signal (the web's
+/// time too; a writer says it again every three seconds, send.rs).
+const TYPING_MS: i64 = 5000;
 /// The first wait before a dropped stream is opened again; it doubles up
 /// to [`RETRY_MAX`] while it keeps failing (as the web's).
 const RETRY: Duration = Duration::from_secs(1);
@@ -26,8 +27,8 @@ const RETRY_MAX: Duration = Duration::from_secs(30);
 /// The live state kept in memory: who types, the stream, calls' keys.
 #[derive(Default)]
 pub(crate) struct Live {
-    /// When this device last said it is typing (Unix ms).
-    pub(crate) typing_sent: i64,
+    /// When this device last said it is typing (Unix ms), by room.
+    pub(crate) typing_sent: HashMap<i64, i64>,
     /// Per room: who types, until when.
     pub(crate) typing: HashMap<i64, Vec<(i64, i64)>>,
     /// The app is in front: the stream runs. Behind, it runs for as long
@@ -268,9 +269,19 @@ impl Talk {
                     list.push((ev.user, until));
                 }
                 self.tell_typing(ev.room);
-                // Told again when it runs out, so the line goes away.
                 let me = self.clone();
                 let room = ev.room;
+                let met = ev.user == 0 || self.store.talk_people()?.iter().any(|p| p.user == ev.user);
+                self.rt.spawn(async move {
+                    // Someone this device has not met: a group's members are
+                    // read as it is opened, and until then nothing showed in
+                    // the list, having no name to show.
+                    if !met && me.sync_members(room).await.is_ok() {
+                        me.tell_typing(room);
+                    }
+                });
+                // Told again when it runs out, so the line goes away.
+                let me = self.clone();
                 self.rt.spawn(async move {
                     tokio::time::sleep(Duration::from_millis(TYPING_MS as u64 + 50)).await;
                     me.tell_typing(room);

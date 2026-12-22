@@ -260,6 +260,9 @@ async fn talk_end_to_end() {
     // Typing over the stream.
     post(&s.1, "/standin/talk/typing", &format!("{{\"room\":{room}}}"));
     until("Ben typing", || told.typing.lock().unwrap().iter().any(|(r, n)| *r == room && n == &["Ben Okafor"])).await;
+    let row = talk.rooms().unwrap().into_iter().find(|r| r.id == room).unwrap();
+    assert_eq!(row.typing, ["Ben Okafor"], "in the list too");
+    until("Ben stopped", || told.typing.lock().unwrap().last().is_some_and(|(r, n)| *r == room && n.is_empty())).await;
 
     // A file sealed into the chat and opened again.
     let photo = dir.path().join("photo.jpg");

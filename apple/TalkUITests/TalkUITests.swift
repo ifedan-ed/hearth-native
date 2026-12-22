@@ -982,6 +982,50 @@ final class TalkUITests: XCTestCase {
         shot("standin", "02-answered")
     }
 
+    /// "typing…" both ways through the core: keys in the composer tell
+    /// Hearth, the next message's at once after the last is sent; Ben
+    /// writing shows under his name and, back in the list, in his row.
+    func testTyping() async throws {
+        launch(reset: true, samples: false)
+        wait("signin.login")
+        type("signin.login", "demo")
+        type("signin.password", "demo")
+        tap("signin.submit")
+        wait("chat.Ben Okafor", timeout: 30)
+        tap("chat.Ben Okafor")
+        wait("composer.field")
+        func typed() async throws -> Int { (try await standin("/standin/talk/typed")["typed"] as? [Any] ?? []).count }
+        let before = try await typed()
+        compose("Hello")
+        let first = try await typed()
+        XCTAssertGreaterThan(first, before, "keys in the field are typing")
+        press("composer.send")
+        element("composer.field").typeText("And")
+        let second = try await typed()
+        XCTAssertGreaterThan(second, first, "the next message, begun at once")
+
+        let title = element("chat.title")
+        let writing = NSPredicate(format: "label CONTAINS %@", "typing…")
+        // Ben answers "Hello" too, which takes his typing away: until then
+        // he is asked to write again.
+        var shown = false
+        for _ in 0..<5 where !shown {
+            _ = try await standin("/standin/talk/typing", body: ["room": 1])
+            shown = await XCTWaiter().fulfillment(of: [expectation(for: writing, evaluatedWith: title)], timeout: 3) == .completed
+        }
+        XCTAssertTrue(shown, "under the name")
+        shot("typing", "01-header")
+        let gone = expectation(for: NSCompoundPredicate(notPredicateWithSubpredicate: writing), evaluatedWith: title)
+        let ended = await XCTWaiter().fulfillment(of: [gone], timeout: 9)
+        XCTAssertEqual(ended, .completed, "it goes by itself")
+        if device != "ipad" { app.navigationBars.buttons.firstMatch.tap() }
+        wait("chat.Ben Okafor")
+        _ = try await standin("/standin/talk/typing", body: ["room": 1])
+        let row = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", "Ben Okafor", "typing…")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 4), "in the list")
+        shot("typing", "02-list")
+    }
+
     /// A Standard group made from New chat (the kind picked for a group
     /// is Standard), marked in its header and in the list; the Copilot
     /// answering "@Copilot" as the server, under its name with the bot mark;
