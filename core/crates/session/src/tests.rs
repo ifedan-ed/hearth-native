@@ -297,16 +297,18 @@ fn page_parts(page: &str) -> (String, String) {
 }
 
 fn answer(state: &str, iss: &str, rest: &str) -> String {
-    let q = url::form_urlencoded::Serializer::new(String::new())
-        .extend_pairs([("state", state), ("iss", iss)])
-        .finish();
+    let q =
+        url::form_urlencoded::Serializer::new(String::new()).extend_pairs([("state", state), ("iss", iss)]).finish();
     format!("hearthtalk://signin?{q}&{rest}")
 }
 
 /// The exchanges `s` was asked for.
 async fn exchanges(s: &MockServer) -> Vec<serde_json::Value> {
     let all = s.received_requests().await.unwrap();
-    all.iter().filter(|r| r.url.path().ends_with("/exchange")).map(|r| serde_json::from_slice(&r.body).unwrap()).collect()
+    all.iter()
+        .filter(|r| r.url.path().ends_with("/exchange"))
+        .map(|r| serde_json::from_slice(&r.body).unwrap())
+        .collect()
 }
 
 #[tokio::test]
@@ -346,10 +348,7 @@ async fn an_answer_nobody_here_asked_for_changes_nothing() {
     }
     assert!(exchanges(&s).await.is_empty() && mem.get(keys::WEB_SIGN_IN).is_some());
     // Cancel on the page: no error, and the sign-in is over.
-    assert_eq!(
-        sess.web_sign_in_finish(&answer(&state, &s.uri(), "error=access_denied")).await.unwrap(),
-        None
-    );
+    assert_eq!(sess.web_sign_in_finish(&answer(&state, &s.uri(), "error=access_denied")).await.unwrap(), None);
     assert_eq!(sess.web_sign_in_finish(&answer(&state, &s.uri(), "code=c1")).await.unwrap(), None);
     assert!(exchanges(&s).await.is_empty());
 }

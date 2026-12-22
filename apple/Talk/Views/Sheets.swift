@@ -189,7 +189,7 @@ struct UnlockView: View {
     @Environment(\.openURL) private var openURL
 
     private var here: Bool {
-        ServerAddress.origin(origin.absoluteString).map(LaunchSettings.passkeyServers.contains) ?? false
+        ServerAddress.origin(origin.absoluteString).map { LaunchSettings.passkeyServers.contains($0) } ?? false
     }
 
     var body: some View {

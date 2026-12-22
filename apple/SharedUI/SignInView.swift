@@ -36,7 +36,7 @@ struct SignInView: View {
     /// The passkeys of the servers built into the app are asked for here;
     /// every other server's on its own page.
     private var ways: PasskeyWays {
-        PasskeyWays(native: current.map(LaunchSettings.passkeyServers.contains) ?? false, web: offers.web)
+        PasskeyWays(native: current.map { LaunchSettings.passkeyServers.contains($0) } ?? false, web: offers.web)
     }
 
     private func passkey() {

@@ -97,8 +97,7 @@ impl Session {
     /// back to. None when there is nothing to do: the person pressed
     /// Cancel, or the address answers no sign-in of this app's.
     pub async fn web_sign_in_finish(&self, answer: &str) -> Result<Option<Step>, Error> {
-        let Some(waiting) =
-            self.secrets.get(keys::WEB_SIGN_IN).and_then(|j| serde_json::from_str::<Waiting>(&j).ok())
+        let Some(waiting) = self.secrets.get(keys::WEB_SIGN_IN).and_then(|j| serde_json::from_str::<Waiting>(&j).ok())
         else {
             return Ok(None);
         };
