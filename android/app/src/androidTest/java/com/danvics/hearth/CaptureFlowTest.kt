@@ -319,6 +319,33 @@ class CaptureFlowTest {
         }
     }
 
+    /** The phone turned (the activity made anew) while a shared file is
+     *  still being read: it is uploaded once, and the sheet closes. It was
+     *  dropped as if cancelled. The file is a pipe: its reading lasts until
+     *  the test writes to it. */
+    @Test
+    fun aTurnWhileASharedFileIsReadKeepsTheUpload() {
+        Device.launch().use {
+            compose.until("login")
+            compose.password("demo", "demo")
+            compose.until("home")
+        }
+        val before = listed("/")
+        val dir = File(context.cacheDir, "share-test/${System.nanoTime()}").apply { mkdirs() }
+        val pipe = File(dir, "Slow.jpg")
+        android.system.Os.mkfifo(pipe.path, android.system.OsConstants.S_IRUSR or android.system.OsConstants.S_IWUSR)
+        ActivityScenario.launch<CaptureActivity>(shareIntent(arrayListOf(Uri.fromFile(pipe)))).use { sheet ->
+            compose.until("share-save")
+            compose.onNodeWithTag("share-save").performClick()
+            compose.until("share-busy")
+            sheet.recreate()
+            compose.until("share-busy")
+            pipe.outputStream().use { it.write(ByteArray(2048)) }
+            compose.waitUntil(WAIT) { sheet.state == androidx.lifecycle.Lifecycle.State.DESTROYED }
+        }
+        compose.waitUntil(60_000) { (listed("/") - before) == setOf("Slow.jpg") }
+    }
+
     @Test
     fun twoPhotosSharedToANoteBothArrive() {
         Device.launch().use {

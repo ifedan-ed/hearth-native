@@ -750,6 +750,46 @@ fn a_call_is_sealed_again_when_the_rooms_keys_moved_on() {
     assert_eq!(again.messages(1, None, 50).unwrap().last().unwrap().body, Body::Call { video: false });
 }
 
+/// A version before this one could keep a generation of its own that Hearth
+/// had refused, in place of the room's. Its key number says every key was
+/// taken; the updated app asks for all of them again and takes the room's.
+#[test]
+fn an_updated_device_takes_the_rooms_key_over_a_wrong_one() {
+    use wiremock::matchers::{method, path, query_param};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    let mut f = Fixture::new();
+    f.room(1, "direct", "");
+    let made = f.ben.new_generation(1, 2).unwrap();
+    f.talk.keep_room_key(1, 2, &[7; 32]).unwrap();
+    f.store.set_setting("talk.keys_to", "9").unwrap();
+    let list = list_with_key(&f, 1, 2, &made);
+    let server = f.rt.block_on(MockServer::start());
+    let app = hearth_core_api::AppId { platform: "android".into(), build: 1 };
+    let mut updated = Fixture::start(&f.rt, &f.dir, &f.store, &f.secrets, &f.told);
+    Arc::get_mut(&mut updated).unwrap().api = hearth_core_api::Client::new(&server.uri(), &app).unwrap();
+    let held = |t: &Talk| t.with_ring(|r| Ok(r.room_key(1, 2).map(|k| **k))).unwrap();
+    assert_eq!(held(&updated), Some([7; 32]), "the wrong key as it was kept");
+    f.rt.block_on(async {
+        // Asked from the start once; the next list asks after what it took.
+        for after in ["0", "9"] {
+            Mock::given(method("GET"))
+                .and(path("/api/v1/talk/rooms"))
+                .and(query_param("keysAfter", after))
+                .respond_with(ResponseTemplate::new(200).set_body_json(list.clone()))
+                .expect(1)
+                .mount(&server)
+                .await;
+        }
+        updated.sync_rooms().await.unwrap();
+        updated.sync_rooms().await.unwrap();
+        server.verify().await;
+    });
+    assert_eq!(held(&updated), Some(*made.key));
+    let again = Fixture::start(&f.rt, &f.dir, &f.store, &f.secrets, &f.told);
+    assert_eq!(held(&again), Some(*made.key), "and it is the one kept");
+}
+
 /// The first message in a new key can be told before the key: it waits, is
 /// no error, and opens by itself once the list brings the key. It could not
 /// be read until the app started again.

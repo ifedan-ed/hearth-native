@@ -29,7 +29,13 @@ enum DeviceWipe {
         forgetWebData()
         // The share sheet's last folders (the App Group's shared values).
         GroupSettings().removeAll(prefix: ShareToFiles.storePrefix)
-        // Which upload answers which request of the Files app.
+        forgetFilesRequests()
+    }
+
+    /// Which upload answers which request of the Files app: gone at every
+    /// end of a session, as the uploads are. The next sign-in numbers its
+    /// transfers from the start, and an old number would name another's.
+    static func forgetFilesRequests() {
         GroupSettings().removeAll(prefix: ProviderRetry.storePrefix)
     }
 
@@ -45,6 +51,7 @@ enum DeviceWipe {
         case .wiped: run()
         case .signedOut:
             FilesDomain.signedOut()
+            forgetFilesRequests()
             forgetWebData()
         }
         NoteSpotlight().removeAll()

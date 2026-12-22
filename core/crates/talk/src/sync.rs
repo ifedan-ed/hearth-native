@@ -27,20 +27,24 @@ pub(crate) struct ListStamp {
 }
 
 impl Talk {
-    /// Reads the chat list from Hearth.
+    /// Reads the chat list from Hearth, and seals again what waits for it.
     pub async fn sync_rooms(&self) -> Result<()> {
-        // Asked and taken under one lock (Talk.listing): the list taken
-        // last is the one asked for last.
-        let _one = self.listing.lock().await;
-        let since = self.list_stamp();
-        let list = self.api.talk_rooms(Some(self.keys_to()?)).await?;
-        self.take_list(list, since).await?;
-        drop(_one);
+        self.read_rooms().await?;
         // A message to send later whose keys moved on is sealed again now.
         if self.store.talk_rooms()?.iter().any(|r| r.scheduled_stale) {
             self.reseal_stale().await?;
         }
         Ok(())
+    }
+
+    /// Reads the chat list, with its keys, and nothing more.
+    pub(crate) async fn read_rooms(&self) -> Result<()> {
+        // Asked and taken under one lock (Talk.listing): the list taken
+        // last is the one asked for last.
+        let _one = self.listing.lock().await;
+        let since = self.list_stamp();
+        let list = self.api.talk_rooms(Some(self.keys_to()?)).await?;
+        self.take_list(list, since).await
     }
 
     /// The live stream's call events so far and the device's time,

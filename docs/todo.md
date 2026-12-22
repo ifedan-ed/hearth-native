@@ -2,8 +2,25 @@
 
 Work agreed but not started, newest first.
 
+## Files app (iPhone)
+
+- A new file saved into Hearth from another app and changed again before
+  its first upload is confirmed (review of next-apps, 2026-12-22): if iOS
+  then asks for the same item with the newer contents, the extension goes
+  on with the first upload and says it is saved. An edit carries a stamp
+  (size and time); a new file has none. See first, on a real iPhone, what
+  iOS asks and whether a repeated request keeps the file's time: a stamp
+  that changes by itself would bring a cancelled upload back.
+
 ## Talk
 
+- Talk calls, someone taken out of a call (review of next-apps,
+  2026-12-22): every phone still in it makes the next call key, where the
+  web lets one device do it. Phones take call keys as they arrive, the web
+  by Hearth's keySeq; two told out of order could leave phones and web
+  unable to hear each other. Take none older than the one in use, read the
+  call's keys again when a list brings room keys, and let one device make
+  the key. Try it with two phones and the web.
 - Talk (iPhone), the live check's outgoing call (simulator, runs of
   2026-12-17): CallKit asks the app to end its call 1.4 s after it starts
   (CXEndCallAction, not requested by the app: its log shows start, then

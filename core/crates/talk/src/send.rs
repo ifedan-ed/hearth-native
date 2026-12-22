@@ -294,9 +294,11 @@ impl Talk {
     }
 
     /// The list again, for its keys. One that cannot be read is no refusal
-    /// of the message that needed it: that one waits, as when offline.
+    /// of the message that needed it: that one waits, as when offline. The
+    /// list alone: another chat's message to send later that cannot be
+    /// sealed again (its key is not here) is no reason to hold this one up.
     async fn refresh_keys(&self) -> Result<()> {
-        self.sync_rooms().await.map_err(|e| match e {
+        self.read_rooms().await.map_err(|e| match e {
             Error::Api(ApiError::SignedOut | ApiError::Wiped) => e,
             _ => Error::Api(ApiError::Offline),
         })

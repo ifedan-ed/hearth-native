@@ -53,6 +53,22 @@ class UploadsTest {
         assertEquals(listOf("a=a", "b=b"), sent)
     }
 
+    /** The device's store failed at the second of three: the first is on its way, the others leave nothing in staging. */
+    @Test
+    fun aFailureWhileQueuingLeavesOnlyTheQueuedFile() {
+        val names = listOf("a", "b", "c")
+        val e = runCatching {
+            Uploads.queueAll(names, names, { File(tmp.root, it) }, { true }, { it.byteInputStream() }) { _, name ->
+                check(name != "b") { "store" }
+                sent += name
+                1L
+            }
+        }.exceptionOrNull()
+        assertEquals("store", e?.message)
+        assertEquals(listOf("a"), sent)
+        assertEquals(listOf("a"), left())
+    }
+
     /** The sheet cancelled while a slow file is read: it was uploaded all the same. */
     @Test
     fun aShareCancelledWhileItIsReadIsNotUploaded() {

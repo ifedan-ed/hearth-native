@@ -56,7 +56,11 @@ const LOCAL_AAD: &[u8] = b"hearth native talk device v1";
 /// The setting holding the sealed identities.
 const IDENTITIES: &str = "talk.identities";
 /// The setting holding the last key number taken (talk-rooms' keysTo).
-pub(crate) const KEYS_TO: &str = "talk.keys_to";
+/// Versions before Hearth Talk 0.2.7 counted under "talk.keys_to" and could
+/// keep a generation of their own that Hearth had refused in place of the
+/// room's. The number starts anew under this name, so an updated device
+/// takes every room's key from Hearth once more, over what it kept.
+pub(crate) const KEYS_TO: &str = "talk.keys_taken_to";
 
 /// The name of one of Talk's secrets for the person `me`.
 fn secret_name(what: &str, me: i64) -> String {

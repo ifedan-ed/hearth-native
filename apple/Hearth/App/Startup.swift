@@ -69,6 +69,7 @@ enum Startup {
                     runner.foreground()
                 } else {
                     FilesDomain.signedOut()
+                    DeviceWipe.forgetFilesRequests()
                     runner.stop()
                     search.clear()
                     // The extension heard of a wipe before the app heard

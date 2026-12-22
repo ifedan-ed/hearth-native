@@ -9,6 +9,7 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -47,7 +48,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.IntentCompat
-import androidx.lifecycle.lifecycleScope
 import com.danvics.hearth.R
 import com.danvics.hearth.app.HearthApplication
 import com.danvics.hearth.app.MainActivity
@@ -58,18 +58,16 @@ import com.danvics.hearth.files.FilesModel
 import com.danvics.hearth.files.FolderPicker
 import com.danvics.hearth.files.OfficeDocs
 import com.danvics.hearth.share.ShareDestination
+import com.danvics.hearth.share.ShareSave
 import com.danvics.hearth.share.ShareTarget
 import com.danvics.hearth.share.SharedKind
-import com.danvics.hearth.shortcuts.AppShortcuts
 import com.danvics.hearth.transfers.Uploads
 import com.danvics.hearth.ui.HearthTheme
 import java.time.Instant
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import com.danvics.hearth.shared.R as SharedR
 
 /**
@@ -91,8 +89,8 @@ import com.danvics.hearth.shared.R as SharedR
  * opens to sign in.
  */
 class CaptureActivity : ComponentActivity() {
-    /** Files' Save at work (the streams being copied, a document brought). */
-    private var busy by mutableStateOf(false)
+    /** Files' Save, going on while this activity is made anew. */
+    private val files: ShareSave by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
@@ -106,12 +104,13 @@ class CaptureActivity : ComponentActivity() {
         val core = services.hearth
         val shared = Shared.read(this, intent)
         setContent {
+            LaunchedEffect(files.done) { if (files.done) finish() }
             HearthTheme(primary = core.account()?.primary.orEmpty()) {
                 var destination by remember { mutableStateOf(ShareTarget.destination(shared.streams.size)) }
                 val choice: @Composable () -> Unit = { DestinationChoice(destination) { destination = it } }
                 when (destination) {
                     ShareDestination.FILES ->
-                        FilesShareSheet(core, shared, choice, busy, onSave = { dir -> saveFiles(core, shared, dir) }, onDismiss = { finish() })
+                        FilesShareSheet(core, shared, choice, files.busy, onSave = { dir -> files.save(core, shared, dir) }, onDismiss = { finish() })
                     ShareDestination.NOTE -> {
                         var draft by remember { mutableStateOf<CaptureDraft?>(null) }
                         LaunchedEffect(Unit) { draft = Shared.draft(this@CaptureActivity, shared) }
@@ -120,39 +119,6 @@ class CaptureActivity : ComponentActivity() {
                         }
                     }
                 }
-            }
-        }
-    }
-
-    /** The streams copied and queued into [dir] while this activity
-     *  holds the sender's grant, then "Uploading" and back; one office
-     *  document brought into [dir] and opened in Office. A failure is
-     *  said and the sheet stays. */
-    private fun saveFiles(core: HearthInterface, shared: Shared.Items, dir: String) {
-        val app = applicationContext
-        busy = true
-        lifecycleScope.launch {
-            try {
-                if (shared.office) {
-                    val s = shared.streams.single()
-                    val made = OfficeDocs.bring(this@CaptureActivity, core, s.uri, s.name, dir)
-                    startActivity(AppShortcuts.openFile(app, made.path).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                } else {
-                    withContext(Dispatchers.IO) {
-                        // Cancel while a file is still being read (slow, from
-                        // the network): it is not uploaded after all.
-                        Uploads.queueShared(app, core, shared.streams.map { it.uri }, dir, shared.streams.map { it.name }) { isActive }
-                    }
-                    Toast.makeText(app, R.string.uploading, Toast.LENGTH_SHORT).show()
-                }
-                ShareFolder.remember(app, dir)
-                finish()
-            } catch (e: CoreException) {
-                busy = false
-                Toast.makeText(app, e.words(), Toast.LENGTH_LONG).show()
-            } catch (e: java.io.IOException) {
-                busy = false
-                Toast.makeText(app, e.message ?: app.getString(R.string.failed), Toast.LENGTH_LONG).show()
             }
         }
     }

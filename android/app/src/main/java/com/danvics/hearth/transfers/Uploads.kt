@@ -31,7 +31,8 @@ object Uploads {
      *  never over one there, a taken name becoming "Name (2).ext" with no
      *  conflict to settle (the core's upload_new). [wanted] turns false
      *  when the person closes the sheet while the files are still read:
-     *  nothing is queued then. */
+     *  nothing is queued then. [queued] hears of each one handed over, so
+     *  a try after a failure can leave those out. */
     fun queueShared(
         context: Context,
         core: HearthInterface,
@@ -39,7 +40,10 @@ object Uploads {
         dir: String,
         names: List<String>,
         wanted: () -> Boolean,
-    ): List<Long> = queueWith(context, core, uris, names, wanted) { staged, name -> core.uploadNew(staged.path, true, dir, name) }
+        queued: () -> Unit,
+    ): List<Long> = queueWith(context, core, uris, names, wanted) { staged, name ->
+        core.uploadNew(staged.path, true, dir, name).also { queued() }
+    }
 
     /** Each of [uris] copied into staging under its name (made distinct
      *  within the batch) and handed to [send]; the transfers' work
@@ -52,9 +56,15 @@ object Uploads {
         wanted: () -> Boolean = { true },
         send: (File, String) -> Long,
     ): List<Long> {
-        val ids = queueAll(uris, ShareTarget.distinct(names), { stage(core, it) }, wanted, { context.contentResolver.openInputStream(it) }, send)
-        if (ids.isNotEmpty()) Work.transfers(context)
-        return ids
+        // Those handed over go, also when a later one could not be.
+        var any = false
+        try {
+            return queueAll(uris, ShareTarget.distinct(names), { stage(core, it) }, wanted, { context.contentResolver.openInputStream(it) }) { file, name ->
+                send(file, name).also { any = true }
+            }
+        } finally {
+            if (any) Work.transfers(context)
+        }
     }
 
     /**
@@ -63,6 +73,8 @@ object Uploads {
      * from the network, its connection lost) leaves nothing queued and
      * nothing in staging, so trying again never sends the others twice.
      * Throws an IOException that says so. No longer [wanted]: nothing.
+     * When [send] itself fails, those before it stay queued and the rest
+     * leave staging.
      */
     internal fun <T> queueAll(
         sources: List<T>,
@@ -94,7 +106,13 @@ object Uploads {
             staged.forEach(File::delete)
             return emptyList()
         }
-        return staged.zip(names).map { (file, name) -> send(file, name) }
+        val ids = mutableListOf<Long>()
+        try {
+            for ((file, name) in staged.zip(names)) ids += send(file, name)
+        } finally {
+            staged.drop(ids.size).forEach(File::delete)
+        }
+        return ids
     }
 
     /** Queues a file already in staging (the camera's picture). */
