@@ -42,6 +42,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.danvics.hearth.app.SessionModel
 import com.danvics.hearth.app.SessionState
+import com.danvics.hearth.core.CoreException
 import com.danvics.hearth.platform.PasskeyPrompt
 import com.danvics.hearth.platform.PasskeyUnavailable
 import androidx.activity.compose.rememberLauncherForActivityResult
