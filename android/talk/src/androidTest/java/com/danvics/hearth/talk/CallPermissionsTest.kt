@@ -54,6 +54,12 @@ class CallPermissionsTest {
      *  while muted). */
     private fun state(tag: String, says: String) = compose.waitUntilAtLeastOneExists(hasTestTag(tag) and hasStateDescription(says), 10_000)
 
+    /** The call's screen drawn, which asks. Under the test rule it is drawn
+     *  only while the test waits on it; the question over it ends the wait. */
+    private fun drawn() {
+        runCatching { compose.until("call") }
+    }
+
     private fun end() {
         compose.onNodeWithTag("call-end").performClick()
         compose.waitUntilDoesNotExist(hasTestTag("call"), 5_000)
@@ -67,16 +73,17 @@ class CallPermissionsTest {
         Shots.samples().use { Shots.guard("ask-call") {
             openAda()
             compose.onNodeWithTag("voice-call").performClick()
+            drawn()
             assertTrue("the microphone was not asked for", Allowing.asked(device))
             Shots.shot("ask-microphone")
             Allowing.allow(device)
-            compose.until("call")
+            compose.untilBack("call")
             state("call-mic", "off")
             assertTrue(held(Manifest.permission.RECORD_AUDIO))
             compose.onNodeWithTag("call-camera").performClick()
             assertTrue("the camera was not asked for", Allowing.asked(device))
             Allowing.allow(device)
-            compose.until("self-view")
+            compose.untilBack("self-view")
             Shots.shot("ask-camera-on")
             end()
         } }
@@ -97,9 +104,10 @@ class CallPermissionsTest {
             nm.activeNotifications.first { it.notification.channelId == Calls.CHANNEL_RING }.notification.contentIntent.send()
             compose.until("ring-answer")
             compose.onNodeWithTag("ring-answer").performClick()
+            drawn()
             assertTrue("nothing was asked for", Allowing.asked(device))
             Allowing.allowAll(device)
-            compose.until("self-view")
+            compose.untilBack("self-view")
             state("call-mic", "off")
             end()
         } }
@@ -114,7 +122,7 @@ class CallPermissionsTest {
             compose.onNodeWithTag("mic").performTouchInput { down(center); up() }
             assertTrue("the microphone was not asked for", Allowing.asked(device))
             Allowing.allow(device)
-            compose.until("camera")
+            compose.untilBack("camera")
             compose.onNodeWithTag("camera").performClick()
             assertTrue("the camera was not asked for", Allowing.asked(device))
             Allowing.allow(device)
@@ -134,13 +142,13 @@ class CallPermissionsTest {
             openAda()
             for (tag in listOf("camera", "mic")) {
                 if (tag == "mic") compose.onNodeWithTag(tag).performTouchInput { down(center); up() } else compose.onNodeWithTag(tag).performClick()
-                compose.until("app-settings")
+                compose.untilBack("app-settings")
                 Shots.shot("refused-$tag")
                 device.pressBack()
                 compose.waitUntilDoesNotExist(hasTestTag("app-settings"), 5_000)
             }
             compose.onNodeWithTag("video-call").performClick()
-            compose.until("call")
+            compose.untilBack("call")
             state("call-mic", "on")
             assertEquals(0, compose.onAllNodes(hasTestTag("self-view")).fetchSemanticsNodes().size)
             compose.waitUntil(15_000) {
@@ -148,7 +156,7 @@ class CallPermissionsTest {
             }
             for (tag in listOf("call-mic", "call-camera")) {
                 compose.onNodeWithTag(tag).performClick()
-                compose.until("app-settings")
+                compose.untilBack("app-settings")
                 Shots.shot("refused-$tag")
                 device.pressBack()
                 compose.waitUntilDoesNotExist(hasTestTag("app-settings"), 5_000)

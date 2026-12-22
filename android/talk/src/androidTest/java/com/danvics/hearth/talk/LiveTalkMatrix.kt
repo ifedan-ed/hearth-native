@@ -450,8 +450,9 @@ class LiveTalkMatrix {
                     openChat(chat)
                     compose.onNodeWithTag(if (s.optBoolean("video")) "video-call" else "voice-call").performClick()
                     event("tapped")
+                    runCatching { compose.waitUntilAtLeastOneExists(hasTestTag("call"), 30_000) }
                     allow()
-                    compose.waitUntilAtLeastOneExists(hasTestTag("call"), 30_000)
+                    compose.untilBack("call")
                     answerTapped = now()
                     chatOpen = null
                 }
@@ -482,8 +483,9 @@ class LiveTalkMatrix {
                     checkNotNull(answer) { "no Answer on the ringing call's notification" }.click()
                     answerTapped = now()
                     event("answered")
+                    runCatching { compose.waitUntilAtLeastOneExists(hasTestTag("call"), 30_000) }
                     allow()
-                    compose.waitUntilAtLeastOneExists(hasTestTag("call"), 30_000)
+                    compose.untilBack("call")
                     chatOpen = null
                 }
                 "mute", "unmute" -> compose.onNodeWithTag("call-mic").performClick()

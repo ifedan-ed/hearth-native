@@ -137,6 +137,10 @@ class LiveCallPair {
             return room
         }
 
+        fun say(room: Long, text: String) {
+            talk.sendText(room, text, null)
+        }
+
         private suspend fun enter(j: CallJoin) = withContext(Dispatchers.Main) {
             at = j
             engine = LiveKitEngine(ctx).also { it.connect(j, microphone = !refused, video = false) }
@@ -257,6 +261,8 @@ class LiveCallPair {
             }
             other = Other(userB, passB)
             val room = other.chat(user)
+            // A chat with nothing said in it is in its maker's list alone.
+            other.say(room, "Hello")
             compose.waitUntilAtLeastOneExists(hasTestTag("row:${other.name}"), 60_000)
             compose.onNodeWithTag("row:${other.name}").performClick()
             compose.until("voice-call")
@@ -264,6 +270,8 @@ class LiveCallPair {
 
             note("1. the app calls, the other answers, the app hangs up; a touch after")
             compose.onNodeWithTag("voice-call").performClick()
+            // Drawn only while the test waits on it (CallPermissionsTest).
+            runCatching { compose.until("call") }
             if (!refused) Allowing.allowAll(device)
             waitFor("it rings there") { other.rang.size == 1 }
             other.answer(other.rang[0])
@@ -303,7 +311,9 @@ class LiveCallPair {
             waitFor("the other end hears it was declined", 5_000) { third in other.over }
             assertEquals(null, Calls.connection.value)
             other.leave()
-            device.pressBack()
+            // The shade away, where Decline was pressed in it (Back would
+            // leave the chat where it was not).
+            shell("cmd statusbar collapse")
             pause(1_000)
 
             note("4. the other calls and gives up")

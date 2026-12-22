@@ -175,6 +175,14 @@ object Shots {
 @OptIn(ExperimentalTestApi::class)
 fun ComposeTestRule.until(tag: String) = waitUntilAtLeastOneExists(hasTestTag(tag), 20_000)
 
+/** As [until], just after another app's screen was over Talk's: until Talk
+ *  is in front again there is no composition to ask, which throws. */
+fun ComposeTestRule.untilBack(tag: String) {
+    val end = android.os.SystemClock.uptimeMillis() + 10_000
+    while (runCatching { onAllNodes(hasTestTag(tag)).fetchSemanticsNodes() }.isFailure && android.os.SystemClock.uptimeMillis() < end) Thread.sleep(100)
+    until(tag)
+}
+
 /**
  * Waits (up to 5 s) until the node tagged [tag] is on screen and still:
  * its bounds unchanged over every read (a frame or so apart) for [quietMs],

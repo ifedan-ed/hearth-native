@@ -37,6 +37,8 @@ object Allowing {
         clear(device)
         val button = device.wait(Until.findObject(By.res(Pattern.compile("com\\.(google\\.)?android\\.permissioncontroller:id/($ids)"))), ms) ?: return false
         button.click()
+        // Gone, so Talk is in front again (its screens cannot be read behind it).
+        device.wait(Until.gone(By.pkg(question)), 5_000)
         device.waitForIdle()
         return true
     }
