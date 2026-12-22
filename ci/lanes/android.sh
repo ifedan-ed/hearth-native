@@ -623,7 +623,7 @@ talk_tests() {
     mode $m
     instrument "handoff-$name-$m" -e class com.danvics.hearth.HandoffSide#signIn
     # LiveTalkPresence and LiveTalkMatrix run against live Hearth only (live, HN_ONLY=talk-presence, talk-call).
-    use_runner=$talk_runner instrument "talk-$name-$m" -e notClass com.danvics.hearth.talk.LiveTalkPresence,com.danvics.hearth.talk.LiveTalkMatrix,com.danvics.hearth.talk.LiveCallPair,com.danvics.hearth.talk.CallPermissionsTest
+    use_runner=$talk_runner instrument "talk-$name-$m" -e notClass com.danvics.hearth.talk.LiveTalkPresence,com.danvics.hearth.talk.LiveTalkMatrix,com.danvics.hearth.talk.LiveCallPair,com.danvics.hearth.talk.LiveTyping,com.danvics.hearth.talk.CallPermissionsTest
   done
   mode light
   talk_permissions "$name"
@@ -1814,6 +1814,7 @@ live() {
   [ "${HN_ONLY:-}" = talk-presence ] && { live_talk_presence; return; }
   [ "${HN_ONLY:-}" = talk-call ] && { live_talk_call; return; }
   [ "${HN_ONLY:-}" = talk-pair ] && { live_talk_pair; return; }
+  [ "${HN_ONLY:-}" = talk-typing ] && { live_talk_typing; return; }
   [ "${HN_ONLY:-}" = typst ] && { live_typst; return; }
   [ "${HN_ONLY:-}" = speed ] && { live_speed; return; }
   build
@@ -1984,6 +1985,45 @@ live_talk_pair() {
   instrument live-pair-closed -e permissions asked -e class $pair#withTalkClosed
   talk_refuse
   instrument live-pair-refused -e permissions refused -e class $pair#calls
+  adb shell rm -f /data/local/tmp/hearth-live
+  pull_shots
+  [ -n "${HN_ATTACHED:-}" ] || halt
+  if [ ${#failed[@]} -gt 0 ]; then echo "failed: ${failed[*]}" >&2; return 1; fi
+}
+
+# live, HN_ONLY=talk-typing: "typing…" between Hearth Talk, Hearth's web
+# page in Chromium on this machine (ci/talk-live/typing-web.mjs; `npm i
+# playwright` and its Chromium in HN_WEB_MODULES beforehand) and a second
+# phone's core (LiveTyping), on the real Hearth with three temporary
+# accounts (HN_LIVE_USER, _USER_B the web's, _USER_C and their passwords).
+# HN_ATTACHED=1 as for talk-pair.
+live_talk_typing() {
+  : "${HN_LIVE_USER_B:?three temporary accounts}" "${HN_LIVE_PASSWORD_B:?}" "${HN_LIVE_USER_C:?}" "${HN_LIVE_PASSWORD_C:?}" "${HN_WEB_MODULES:?}"
+  [ -n "${HN_ATTACHED:-}" ] || build
+  rm -rf "$shots"
+  mkdir -p "$shots"
+  adb start-server >/dev/null
+  local secret=$root/.work/hearth-live web
+  if [ -n "${HN_ATTACHED:-}" ]; then prepare; else boot phone pixel_7; fi
+  adb install -r -t "$talk_apks/debug/talk-debug.apk" >/dev/null
+  adb install -r -t "$talk_apks/androidTest/debug/talk-debug-androidTest.apk" >/dev/null
+  ( umask 077; printf '%s\n%s\n%s\n%s\n%s\n%s\n' "$HN_LIVE_USER" "$HN_LIVE_PASSWORD" "$HN_LIVE_USER_B" "$HN_LIVE_PASSWORD_B" "$HN_LIVE_USER_C" "$HN_LIVE_PASSWORD_C" > "$secret" )
+  adb push "$secret" /data/local/tmp/hearth-live >/dev/null
+  rm -f "$secret"
+  mode light
+  cp ci/talk-live/typing-web.mjs "$HN_WEB_MODULES/"
+  HN_WEB_PORT=18991 HN_WEB_SHOTS=$shots node "$HN_WEB_MODULES/typing-web.mjs" > "$out/typing-web.txt" 2>&1 &
+  web=$!
+  local i
+  for i in $(seq 1 90); do grep -q 'is ready' "$out/typing-web.txt" && break; kill -0 "$web" 2>/dev/null || break; sleep 1; done
+  if grep -q 'is ready' "$out/typing-web.txt"; then
+    adb reverse tcp:18991 tcp:18991 >/dev/null
+    origin=$HN_LIVE_ORIGIN use_runner=$talk_runner instrument live-typing -e class com.danvics.hearth.talk.LiveTyping
+  else
+    cat "$out/typing-web.txt" >&2
+    failed+=("typing-web")
+  fi
+  kill "$web" 2>/dev/null || true
   adb shell rm -f /data/local/tmp/hearth-live
   pull_shots
   [ -n "${HN_ATTACHED:-}" ] || halt

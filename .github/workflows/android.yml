@@ -24,6 +24,12 @@ on:
         required: false
         default: false
 
+      talk_typing:
+        description: "Only the live check of typing… between Talk, the web and a second phone (LiveTyping); its secrets are set for the run and deleted after"
+        type: boolean
+        required: false
+        default: false
+
 env:
   CARGO_TERM_COLOR: never
   CARGO_INCREMENTAL: "0"
@@ -31,7 +37,7 @@ env:
 
 jobs:
   build:
-    if: ${{ !inputs.talk_class && !inputs.talk_pair }}
+    if: ${{ !inputs.talk_class && !inputs.talk_pair && !inputs.talk_typing }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -98,7 +104,7 @@ jobs:
   # photos"). The lane fails on a wrong one; the dumped lists are kept
   # whatever happens.
   permissions:
-    if: ${{ !inputs.talk_class && !inputs.talk_pair }}
+    if: ${{ !inputs.talk_class && !inputs.talk_pair && !inputs.talk_typing }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -156,7 +162,7 @@ jobs:
           key: android-core-${{ hashFiles('core/Cargo.lock', 'core/rust-toolchain.toml') }}
 
   emulator:
-    if: ${{ !inputs.talk_pair }}
+    if: ${{ !inputs.talk_pair && !inputs.talk_typing }}
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
@@ -262,7 +268,7 @@ jobs:
   # Hearth Talk's calls with the person at the other end, on a real Hearth
   # (docs/development.md, "Talk's live check"): by hand only.
   talk-pair:
-    if: ${{ inputs.talk_pair }}
+    if: ${{ inputs.talk_pair || inputs.talk_typing }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -322,17 +328,26 @@ jobs:
             sleep 10
           done
           [ -f "$image/system.img" ] || { echo "the system image could not be installed" >&2; exit 1; }
-      - name: Calls between the two on the emulator
+      - name: Hearth's web page beside it
+        if: ${{ inputs.talk_typing }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/web" && cd "$RUNNER_TEMP/web"
+          npm init -y >/dev/null && npm install --no-audit --no-fund playwright@1.65.1
+          npx playwright install --with-deps chromium
+      - name: The people on the emulator
         uses: reactivecircus/android-emulator-runner@v2
         env:
           HN_OUT: ${{ github.workspace }}/.work/out
-          HN_ONLY: talk-pair
+          HN_ONLY: ${{ inputs.talk_typing && 'talk-typing' || 'talk-pair' }}
+          HN_WEB_MODULES: ${{ runner.temp }}/web
           HN_ATTACHED: "1"
           HN_LIVE_ORIGIN: ${{ secrets.HN_LIVE_ORIGIN }}
           HN_LIVE_USER: ${{ secrets.HN_TALKQ_USER }}
           HN_LIVE_PASSWORD: ${{ secrets.HN_TALKQ_PASSWORD }}
           HN_LIVE_USER_B: ${{ secrets.HN_TALKQ_USER_B }}
           HN_LIVE_PASSWORD_B: ${{ secrets.HN_TALKQ_PASSWORD_B }}
+          HN_LIVE_USER_C: ${{ secrets.HN_TALKQ_USER_C }}
+          HN_LIVE_PASSWORD_C: ${{ secrets.HN_TALKQ_PASSWORD_C }}
           # The call's sound is captured and sent (silence): no host device.
           QEMU_AUDIO_DRV: none
         with:
@@ -354,7 +369,7 @@ jobs:
   # The Maestro flows (flows/maestro/*-android.yaml) on a phone emulator,
   # the debug build against the stand-in (ci/lanes/android.sh maestro).
   maestro:
-    if: ${{ !inputs.talk_class && !inputs.talk_pair }}
+    if: ${{ !inputs.talk_class && !inputs.talk_pair && !inputs.talk_typing }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
