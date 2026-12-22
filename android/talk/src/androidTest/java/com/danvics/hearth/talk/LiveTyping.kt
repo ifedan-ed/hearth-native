@@ -241,6 +241,14 @@ class LiveTyping {
         pause(1_500)
         if (withWeb) shownWithin("$name: the app writes the next message at once, the web's header", again, webShown().firstOrNull { it.header && it.atMs >= again - 200 }?.atMs)
         if (withOther) shownWithin("$name: the app writes the next message at once, the second phone", again, other.typing.firstOrNull { it.room == room && it.names.isNotEmpty() && it.atMs >= again - 200 }?.atMs)
+        // And a short one straight after that, as people write.
+        if (withWeb) webShown()
+        other.typing.clear()
+        sendFromApp()
+        val (third, _) = typeInApp("no")
+        pause(800)
+        if (withWeb) shownWithin("$name: the app writes a third short message, the web's header", third, webShown().firstOrNull { it.header && it.atMs >= third - 200 }?.atMs)
+        if (withOther) shownWithin("$name: the app writes a third short message, the second phone", third, other.typing.firstOrNull { it.room == room && it.names.isNotEmpty() && it.atMs >= third - 200 }?.atMs)
         sendFromApp()
         pause(1_000)
 
