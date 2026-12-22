@@ -15,7 +15,8 @@ jobs:
         with:
           fetch-depth: 0
       - name: The core as it was
-        run: git checkout -q "$(git log --format=%H --grep='^Check: the tests on the core as it was' -1)"
+        run: |
+          git checkout -q "$(git log --format=%H --grep='^Check: the tests on the core as it was' -1)"
       - uses: ./.github/actions/pdf-engine
       - uses: actions/cache/restore@v4
         with:
