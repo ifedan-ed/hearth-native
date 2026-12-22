@@ -87,6 +87,16 @@
                 <data android:pathPrefix="/reader/" />
                 <data android:pathPrefix="/app/signin/" />
             </intent-filter>
+            <!-- Back from signing in on the server's own page in the browser
+                 (signin/WebSignIn.kt). Hearth's page names this package, so
+                 a browser hands it to no other app; what any app sends here
+                 is taken only as the answer to a sign-in this app began. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="hearth" android:host="signin" />
+            </intent-filter>
             <!-- Open in Hearth: an office document another app (Mail,
                  Files) opens with Hearth goes into a folder of Hearth's
                  and opens in Office (Maintainer, 2026-12-04;

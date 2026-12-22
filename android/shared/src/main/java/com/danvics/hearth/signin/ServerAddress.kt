@@ -76,22 +76,54 @@ object ServerCheck {
      *  its tests are the app module's (this module has none of its own). */
     fun signupInAnswer(body: String): Boolean = signup.containsMatchIn(body)
 
+    // The answer's "webSignin" ({"passkeys": true, "sso": "Name"}), which
+    // holds no braces of its own.
+    private val webSignin = Regex(""""webSignin"\s*:\s*\{((?:[^"}]|"(?:[^"\\]|\\.)*")*)\}""")
+    private val passkeys = Regex(""""passkeys"\s*:\s*true""")
+    private val sso = Regex(""""sso"\s*:\s*"((?:[^"\\]|\\.)*)"""")
+
+    /** What Hearth's [body] says its own sign-in page offers the apps; null
+     *  when it has none (a server from before it). */
+    fun webSignInInAnswer(body: String): WebSignIn? {
+        val inside = webSignin.find(body)?.groupValues?.get(1) ?: return null
+        return WebSignIn(passkeys.containsMatchIn(inside), sso.find(inside)?.groupValues?.get(1)?.let(::unescaped)?.takeIf { it.isNotBlank() })
+    }
+
+    /** A JSON string's text. */
+    private fun unescaped(s: String): String = Regex("""\\(u[0-9a-fA-F]{4}|.)""").replace(s) { m ->
+        val e = m.groupValues[1]
+        when {
+            e.length == 5 -> e.substring(1).toInt(16).toChar().toString()
+            e == "n" || e == "t" || e == "r" -> " "
+            else -> e
+        }
+    }
+
+    /** What the sign-in screen offers on a server beyond a password. */
+    data class Offers(val signup: Boolean, val web: WebSignIn?)
+
     /**
-     * Whether the Hearth at [origin] lets people create accounts from its
-     * sign-in page: the sign-in then links to [createAccount]. False when
-     * it cannot be asked. Blocking: called off the main thread.
+     * What the Hearth at [origin] offers: accounts created from its sign-in
+     * page (the sign-in then links to [createAccount]) and signing in on
+     * that page. Nothing when it cannot be asked. Blocking: called off the
+     * main thread.
      */
-    fun signupOn(origin: String): Boolean = try {
+    fun offers(origin: String): Offers = try {
         val connection = java.net.URI("$origin/api/v1/apps/native").toURL().openConnection() as java.net.HttpURLConnection
         try {
             connection.connectTimeout = 15_000
             connection.readTimeout = 15_000
-            connection.responseCode == 200 && signupInAnswer(connection.inputStream.use { it.readBytes().decodeToString() })
+            if (connection.responseCode != 200) {
+                Offers(false, null)
+            } else {
+                val body = connection.inputStream.use { it.readBytes().decodeToString() }
+                Offers(signupInAnswer(body), webSignInInAnswer(body))
+            }
         } finally {
             connection.disconnect()
         }
     } catch (e: Exception) {
-        false
+        Offers(false, null)
     }
 
     /** The web page that creates an account on the Hearth at [origin]. */

@@ -18,11 +18,16 @@
 //! token (the secret store's names are per app, not per server, so a
 //! change of server must not carry the token along).
 //!
+//! On a server whose passkeys the app cannot ask for itself, the person
+//! signs in on the server's own web page and the app trades a one-time code
+//! for its session (browser.rs).
+//!
 //! Sync has its own credential: a device token from the device grant
 //! (Hearth's docs/sync-api.md, section 3), approved by the person in the
 //! system browser. The sync engine uses it; browsing uses the app session.
 
 mod accounts;
+mod browser;
 mod email;
 mod grant;
 mod signing;
@@ -61,6 +66,8 @@ pub mod keys {
     pub const SYNC_TOKEN: &str = "sync-token";
     /// The sync device's id (`d_...`).
     pub const SYNC_DEVICE: &str = "sync-device";
+    /// A sign-in on the web page waiting for its answer (browser.rs).
+    pub const WEB_SIGN_IN: &str = "web-sign-in";
 }
 
 /// The signed-in person and what the apps need to draw their frame.
@@ -457,7 +464,7 @@ impl Session {
     pub fn forget(&self) {
         self.cancel();
         self.api.set_token(None);
-        for k in [keys::SESSION, keys::ORIGIN, keys::ACCOUNT, keys::SYNC_TOKEN, keys::SYNC_DEVICE] {
+        for k in [keys::SESSION, keys::ORIGIN, keys::ACCOUNT, keys::SYNC_TOKEN, keys::SYNC_DEVICE, keys::WEB_SIGN_IN] {
             self.secrets.delete(k);
         }
         *self.account.write().unwrap_or_else(|e| e.into_inner()) = None;

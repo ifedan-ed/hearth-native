@@ -39,6 +39,9 @@ sealed interface SignInError {
 
     /** No passkey could be used. */
     data object PasskeyUnavailable : SignInError
+
+    /** No browser to open the server's sign-in page in. */
+    data object NoBrowser : SignInError
 }
 
 /** The sign-in screen's state. */
@@ -78,11 +81,12 @@ interface SignInOutcome {
 
 /**
  * Sign-in: a password, then a second factor when the account has one (an
- * authenticator code, a backup code, a passkey), or a passkey alone. Each
- * step is one core call; this model only keeps what was typed and what
- * went wrong.
+ * authenticator code, a backup code, a passkey), or a passkey alone, or the
+ * server's own page in the browser ([webSignIn]). Each step is one core
+ * call; this model only keeps what was typed and what went wrong. [client]
+ * is the app as Hearth knows it there: "hearth" or "talk".
  */
-class SignInModel(private val core: HearthInterface, private val outcome: SignInOutcome) : ViewModel() {
+class SignInModel(private val core: HearthInterface, private val outcome: SignInOutcome, private val client: String) : ViewModel() {
     private val state = MutableStateFlow(SignInUi())
 
     /** The screen's state. */
@@ -111,19 +115,58 @@ class SignInModel(private val core: HearthInterface, private val outcome: SignIn
         attempt { core.secondFactor(method, s.code) }
     }
 
-    /** Step two with a passkey. */
-    fun secondFactorPasskey(prompt: PasskeyPrompt) = attempt {
-        val request = core.secondFactorPasskeyBegin()
-        val answer = prompt.get(request.requestJson) ?: return@attempt null
-        core.secondFactorPasskeyFinish(answer)
+    /** Step two with a passkey; on the server's page the whole sign-in is
+     *  done there, passkey and all. */
+    fun secondFactorPasskey(prompt: PasskeyPrompt, ways: PasskeyWays, browser: PageOpener) = attempt {
+        askHereOrThere(ways, browser) {
+            val request = core.secondFactorPasskeyBegin()
+            prompt.get(request.requestJson)?.let { core.secondFactorPasskeyFinish(it) }
+        }
     }
 
     /** A passkey alone, instead of the password. */
-    fun passkeyAlone(prompt: PasskeyPrompt) = attempt {
-        val request = core.passkeyBegin()
-        val answer = prompt.get(request.requestJson) ?: return@attempt null
-        core.passkeyFinish(request.id, answer)
+    fun passkeyAlone(prompt: PasskeyPrompt, ways: PasskeyWays, browser: PageOpener) = attempt {
+        askHereOrThere(ways, browser) {
+            val request = core.passkeyBegin()
+            prompt.get(request.requestJson)?.let { core.passkeyFinish(request.id, it) }
+        }
     }
+
+    /**
+     * The passkey asked for by the app ([here]) where the server lets it,
+     * else on the server's page. Also there when the device itself cannot:
+     * no Google Play services or other passkey provider, no passkey in it, or
+     * Google unable to read the server's assetlinks.json (a server only its
+     * own network reaches). A person who closes the prompt has answered:
+     * nothing further opens.
+     */
+    private suspend fun askHereOrThere(ways: PasskeyWays, browser: PageOpener, here: suspend () -> SignInStep?): SignInStep? {
+        val page = ways.web?.takeIf { it.passkeys }
+        // An older server, asked by the app or not at all.
+        if (ways.native || page == null) {
+            try {
+                return here()
+            } catch (e: PasskeyUnavailable) {
+                if (page == null) throw e
+            }
+        }
+        return onThePage(browser)
+    }
+
+    /** Signs in on the server's own page, in any way it has (the
+     *  organisation's sign-in among them). */
+    fun webSignIn(browser: PageOpener) = attempt { onThePage(browser) }
+
+    /** Opens the page; the sign-in goes on when the browser comes back
+     *  ([webAnswer]). Nothing waits meanwhile: a person who comes back by
+     *  themselves finds the form as it was. */
+    private suspend fun onThePage(browser: PageOpener): SignInStep? {
+        if (!browser.open(core.webSignInBegin(client))) throw NoBrowser()
+        return null
+    }
+
+    /** The browser came back to the app with [url] (SignInReturn). */
+    fun webAnswer(url: String) = attempt { core.webSignInFinish(url) }
 
     /** From the second step back to the password. */
     fun back() {
@@ -213,6 +256,8 @@ class SignInModel(private val core: HearthInterface, private val outcome: SignIn
                 state.update { it.copy(busy = false, error = SignInError.Offline) }
             } catch (e: PasskeyUnavailable) {
                 state.update { it.copy(busy = false, error = SignInError.PasskeyUnavailable) }
+            } catch (e: NoBrowser) {
+                state.update { it.copy(busy = false, error = SignInError.NoBrowser) }
             } catch (e: CoreException) {
                 state.update { it.copy(busy = false, error = SignInError.Hearth(e.words())) }
             }

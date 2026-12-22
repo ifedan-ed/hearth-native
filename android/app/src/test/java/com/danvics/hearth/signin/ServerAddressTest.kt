@@ -46,7 +46,7 @@ class ServerCheckTest {
 
     @Test fun nothingListeningIsUnreachable() {
         assertEquals(ServerCheck.Answer.UNREACHABLE, ServerCheck.check("http://127.0.0.1:1"))
-        assertEquals(false, ServerCheck.signupOn("http://127.0.0.1:1"))
+        assertEquals(ServerCheck.Offers(signup = false, web = null), ServerCheck.offers("http://127.0.0.1:1"))
     }
 
     // Create account is linked only where Hearth's answer says sign-ups are on.
@@ -56,5 +56,29 @@ class ServerCheckTest {
         assertEquals(false, ServerCheck.signupInAnswer("""{"api":3,"minBuild":{},"signup":false}"""))
         assertEquals(false, ServerCheck.signupInAnswer("""{"api":3,"minBuild":{}}"""))
         assertEquals("https://hearth.example.org/?signup", ServerCheck.createAccount("https://hearth.example.org"))
+    }
+
+    // The server's own sign-in page: offered by one that says it has it.
+    @Test fun webSignInIsReadFromTheAnswer() {
+        assertEquals(WebSignIn(true, null), ServerCheck.webSignInInAnswer("""{"api":1,"signup":false,"webSignin":{"passkeys":true}}"""))
+        assertEquals(WebSignIn(false, "A \"B\" & {C}"), ServerCheck.webSignInInAnswer("""{"webSignin":{"passkeys":false,"sso":"A \"B\" \u0026 {C}"}}"""))
+        assertNull(ServerCheck.webSignInInAnswer("""{"api":1,"minBuild":{},"signup":true}"""))
+        com.danvics.hearth.StandIn().use { s ->
+            assertEquals(WebSignIn(true, null), ServerCheck.offers(s.origin).web)
+            s.post("/standin/web-signin", """{"on":true,"sso":"Acme"}""")
+            assertEquals("Acme", ServerCheck.offers(s.origin).web?.sso)
+            s.post("/standin/web-signin", """{"on":false}""")
+            assertNull(ServerCheck.offers(s.origin).web)
+        }
+    }
+
+    // A passkey belongs to a host name, and Android looks for the file on
+    // its port 443, whatever port the server is on.
+    @Test fun whereAServersAssetLinksAre() {
+        assertEquals("https://hearth.example.org/.well-known/assetlinks.json", AssetLinks.fileFor("https://hearth.example.org"))
+        assertEquals("https://files.home.example.org/.well-known/assetlinks.json", AssetLinks.fileFor("https://files.home.example.org:8443"))
+        assertNull(AssetLinks.fileFor("http://hearth.example.org"))
+        assertNull(AssetLinks.fileFor("https://192.0.2.4"))
+        assertNull(AssetLinks.fileFor("https://[2001:db8::1]:8443"))
     }
 }

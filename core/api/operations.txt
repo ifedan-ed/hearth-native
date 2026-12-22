@@ -25,6 +25,10 @@ web-ticket
 # code: Hearth makes it, Talk exchanges it for a session of its own)
 app-handoff
 app-handoff-exchange
+# Signed in on the server's own web page, in the system's browser sheet (a
+# one-time code and a PKCE verifier: a passkey on any server)
+app-signin-start
+app-signin-exchange
 # The server's API version and the oldest builds it serves
 apps-native
 apps-native-report

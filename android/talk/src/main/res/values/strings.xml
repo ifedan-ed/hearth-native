@@ -77,6 +77,8 @@
     <string name="recording">Recording</string>
     <string name="slide_cancel">Release to send</string>
     <string name="unlock">Unlock</string>
+    <string name="unlock_in_browser">On this server your passkey opens Talk only in the browser</string>
+    <string name="open_in_browser">Open in the browser</string>
     <string name="unlock_failed">Could not unlock</string>
     <string name="talk_unavailable">Talk is not available</string>
     <string name="reply_in_thread">Reply in thread</string>

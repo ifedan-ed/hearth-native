@@ -3,6 +3,7 @@ package com.danvics.hearth.signin
 import com.danvics.hearth.ui.AppIconLayers
 import com.danvics.hearth.ui.AppMark
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.ReportDrawn
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -31,6 +32,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -59,9 +61,10 @@ import kotlinx.coroutines.withContext
 /**
  * Sign-in: the server ([server], the one in use; another Hearth typed
  * there is checked and kept, then [onServerKept] starts the app again
- * over it), username or email and password, or a passkey (offered only
- * for the Hearth they were registered with: [passkeysOffered]); then the
- * second factor the account has. Labels and controls only. [mark] is
+ * over it), username or email and password, or a passkey, asked for by the
+ * app or on the server's own page in the browser, whichever this server
+ * and this device allow (PasskeyWays), or the organisation's sign-in on
+ * that page; then the second factor the account has. Labels and controls only. [mark] is
  * the app's own mark over the form (Hearth's or Hearth Talk's).
  * [continueAs] is the name Hearth is signed in as on this device (Hearth
  * Talk's handoff, Handoff); its button runs [onContinue]. Hearth passes null.
@@ -73,11 +76,28 @@ fun SignInScreen(
     passkeys: PasskeyPrompt,
     server: String,
     onServerKept: () -> Unit,
-    passkeysOffered: Boolean,
     continueAs: String?,
     onContinue: () -> Unit,
 ) {
     val ui by model.ui.collectAsState()
+    val activity = checkNotNull(LocalActivity.current) { "sign-in is drawn in an activity" }
+    val browser = remember(activity) { SystemBrowser(activity) }
+    // What the server lets this app offer, asked once it is known.
+    val offers by produceState(ServerCheck.Offers(signup = false, web = null), server) {
+        value = withContext(Dispatchers.IO) { ServerCheck.offers(server) }
+    }
+    val native by produceState(false, server) {
+        value = withContext(Dispatchers.IO) { AssetLinks.letsIn(activity.applicationContext, server) }
+    }
+    val ways = PasskeyWays(native, offers.web)
+    // The browser came back from the server's page.
+    val answer by SignInReturn.waiting.collectAsState()
+    LaunchedEffect(answer) {
+        answer?.let {
+            SignInReturn.taken()
+            model.webAnswer(it)
+        }
+    }
     ReportDrawn()
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Column(
@@ -96,9 +116,9 @@ fun SignInScreen(
                 val email = ui.email
                 when {
                     other != null -> OtherDeviceStep(ui, other, model)
-                    ui.secondStep -> SecondStep(ui, model, passkeys)
+                    ui.secondStep -> SecondStep(ui, model, passkeys, ways, browser)
                     email != null -> EmailCodeStep(ui, email, model)
-                    else -> FirstStep(ui, model, passkeys, server, onServerKept, passkeysOffered, continueAs, onContinue)
+                    else -> FirstStep(ui, model, passkeys, server, onServerKept, offers, ways, browser, continueAs, onContinue)
                 }
             }
         }
@@ -112,7 +132,9 @@ private fun FirstStep(
     passkeys: PasskeyPrompt,
     server: String,
     onServerKept: () -> Unit,
-    passkeysOffered: Boolean,
+    offers: ServerCheck.Offers,
+    ways: PasskeyWays,
+    browser: PageOpener,
     continueAs: String?,
     onContinue: () -> Unit,
 ) {
@@ -163,12 +185,16 @@ private fun FirstStep(
     Button(onClick = submit, enabled = !ui.busy, modifier = Modifier.fillMaxWidth().height(52.dp).testTag("sign-in")) {
         Text(stringResource(R.string.sign_in))
     }
-    // Passkeys work for the Hearth whose domain the app's assetlinks name
-    // (where they were registered) alone.
-    if (passkeysOffered) {
-        OutlinedButton(onClick = { model.passkeyAlone(passkeys) }, enabled = !ui.busy, modifier = Modifier.fillMaxWidth().height(52.dp).testTag("passkey")) {
+    if (ways.offered) {
+        OutlinedButton(onClick = { model.passkeyAlone(passkeys, ways, browser) }, enabled = !ui.busy, modifier = Modifier.fillMaxWidth().height(52.dp).testTag("passkey")) {
             Icon(painterResource(R.drawable.ic_fingerprint), null)
             Text(stringResource(R.string.sign_in_passkey), Modifier.padding(start = 8.dp))
+        }
+    }
+    // The organisation's sign-in, on the server's own page.
+    offers.web?.sso?.let { name ->
+        OutlinedButton(onClick = { model.webSignIn(browser) }, enabled = !ui.busy, modifier = Modifier.fillMaxWidth().height(52.dp).testTag("sso")) {
+            Text(stringResource(R.string.sign_in_with, name))
         }
     }
     OutlinedButton(onClick = model::useEmail, enabled = !ui.busy, modifier = Modifier.fillMaxWidth().height(52.dp).testTag("email-code")) {
@@ -176,8 +202,7 @@ private fun FirstStep(
         Text(stringResource(R.string.email_code), Modifier.padding(start = 8.dp))
     }
     // The server lets people create accounts: its web page does it.
-    val signupOn by produceState(false, server) { value = withContext(Dispatchers.IO) { ServerCheck.signupOn(server) } }
-    if (signupOn) {
+    if (offers.signup) {
         val uri = LocalUriHandler.current
         TextButton(onClick = { uri.openUri(ServerCheck.createAccount(server)) }, enabled = !ui.busy, modifier = Modifier.fillMaxWidth().testTag("signup")) {
             Text(stringResource(R.string.create_account))
@@ -247,7 +272,7 @@ private fun OtherDeviceStep(ui: SignInUi, other: OtherDevice, model: SignInModel
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun SecondStep(ui: SignInUi, model: SignInModel, passkeys: PasskeyPrompt) {
+private fun SecondStep(ui: SignInUi, model: SignInModel, passkeys: PasskeyPrompt, ways: PasskeyWays, browser: PageOpener) {
     BackHandler(onBack = model::back)
     val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
@@ -267,7 +292,7 @@ private fun SecondStep(ui: SignInUi, model: SignInModel, passkeys: PasskeyPrompt
     }
     if (ui.factor == Factor.Passkey) {
         Problem(ui.error)
-        Button(onClick = { model.secondFactorPasskey(passkeys) }, enabled = !ui.busy, modifier = Modifier.fillMaxWidth().height(52.dp).testTag("use-passkey")) {
+        Button(onClick = { model.secondFactorPasskey(passkeys, ways, browser) }, enabled = !ui.busy, modifier = Modifier.fillMaxWidth().height(52.dp).testTag("use-passkey")) {
             Icon(painterResource(R.drawable.ic_fingerprint), null)
             Text(stringResource(R.string.use_passkey), Modifier.padding(start = 8.dp))
         }
@@ -312,6 +337,7 @@ private fun Problem(e: SignInError?) {
         is SignInError.Hearth -> e.message
         SignInError.Offline -> stringResource(R.string.error_offline)
         SignInError.PasskeyUnavailable -> stringResource(R.string.error_passkey)
+        SignInError.NoBrowser -> stringResource(R.string.error_no_browser)
     }
     Text(text, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag("error"))
 }

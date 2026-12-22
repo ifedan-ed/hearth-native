@@ -8,6 +8,7 @@ import androidx.activity.enableEdgeToEdge
 import com.danvics.hearth.platform.CredentialManagerPasskeys
 import com.danvics.hearth.signin.ServerChoice
 import com.danvics.hearth.signin.ServerScreen
+import com.danvics.hearth.signin.SignInReturn
 import com.danvics.hearth.talk.R
 import androidx.lifecycle.lifecycleScope
 import com.danvics.hearth.talk.platform.Calls
@@ -27,7 +28,9 @@ import com.danvics.hearth.talk.ui.TalkTheme
  * extras: it acts on the ringing call's own answer token ([Calls.answer]),
  * which nothing outside this process knows, and on a message
  * notification's chat ([ChatNotifications.EXTRA_ROOM]), which opens one of
- * the person's own chats and nothing more.
+ * the person's own chats and nothing more. An address back from the
+ * browser ([SignInReturn]) is taken only as the answer to a sign-in Talk
+ * began itself.
  *
  * Over the lock screen it shows only while the system holds a call of
  * Talk's (ringing or live), and then only the call (LockScreen).
@@ -38,6 +41,8 @@ class TalkActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         answered(intent)
         ChatNotifications.fromIntent(intent)
+        // Back from signing in on the server's own page.
+        SignInReturn.offer(intent, "hearthtalk")
         // Over the lock screen, and the screen on, for a call and no
         // longer: set as the system's call comes and goes.
         lifecycleScope.launch {
@@ -64,6 +69,8 @@ class TalkActivity : ComponentActivity() {
         setIntent(intent)
         answered(intent)
         ChatNotifications.fromIntent(intent)
+        // Back from signing in on the server's own page.
+        SignInReturn.offer(intent, "hearthtalk")
     }
 
     /**

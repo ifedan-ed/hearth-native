@@ -120,7 +120,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import com.danvics.hearth.BuildConfig
 
 /** Width from which the app uses the sidebar. */
 private val WIDE = 600.dp
@@ -162,7 +161,7 @@ fun HearthRoot(services: CoreServices, passkeys: PasskeyPrompt, links: LinkModel
         }
         when (val s = state) {
             SessionState.SignedOut -> {
-                val model: SignInModel = viewModel(key = "signin-${services.origin}") { SignInModel(services.hearth, session) }
+                val model: SignInModel = viewModel(key = "signin-${services.origin}") { SignInModel(services.hearth, session, "hearth") }
                 // A mailed sign-in link is followed here.
                 LaunchedEffect(link) {
                     val l = link as? LinkRoute.SignIn ?: return@LaunchedEffect
@@ -194,8 +193,6 @@ fun HearthRoot(services: CoreServices, passkeys: PasskeyPrompt, links: LinkModel
                     // Another Hearth kept: the activity is made again over
                     // a core for it (HearthApplication.services).
                     onServerKept = { activity?.recreate() },
-                    // Passkeys work for the Hearth the app's assetlinks name.
-                    passkeysOffered = services.origin == BuildConfig.HEARTH_ORIGIN || services.origin == BuildConfig.HEARTH_PUBLIC_ORIGIN,
                     // Hearth is where a handoff comes from, never where it goes.
                     continueAs = null, onContinue = {},
                 )

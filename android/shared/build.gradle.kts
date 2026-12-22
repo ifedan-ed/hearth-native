@@ -237,6 +237,8 @@ dependencies {
     api(libs.androidx.lifecycle.viewmodel.compose)
     api(libs.androidx.credentials)
     api(libs.androidx.credentials.play)
+    // The server's own sign-in page, in a browser tab (signin/WebSignIn.kt).
+    implementation(libs.androidx.browser)
     api(libs.kotlinx.coroutines.android)
     api(libs.firebase.messaging)
     api(platform(libs.compose.bom))

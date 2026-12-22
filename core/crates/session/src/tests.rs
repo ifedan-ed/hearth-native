@@ -261,3 +261,137 @@ async fn a_web_ticket_names_the_exchange() {
     assert_eq!(t.exchange_url, format!("{}/api/v1/auth/web-ticket/exchange", s.uri()));
     assert_eq!((t.ticket.as_str(), t.expires_in, t.next.as_str()), ("t", 60, "/mail"));
 }
+
+/// A Hearth that signs apps in on its web page: it remembers the start's
+/// body in the page's address, and its exchange takes the code `c1` with the
+/// verifier of that start's challenge.
+async fn web_page_hearth() -> MockServer {
+    let s = MockServer::start().await;
+    let origin = s.uri();
+    Mock::given(method("POST"))
+        .and(path("/api/v1/auth/app-signin/start"))
+        .and(body_partial_json(
+            serde_json::json!({"client": "talk", "platform": "android", "deviceName": "Ada's phone"}),
+        ))
+        .respond_with(move |r: &Request| {
+            let b: serde_json::Value = serde_json::from_slice(&r.body).unwrap();
+            let (c, st) = (b["challenge"].as_str().unwrap(), b["state"].as_str().unwrap());
+            assert!(b.get("verifier").is_none() && c.len() == 43 && st.len() == 43 && c != st);
+            ResponseTemplate::new(201)
+                .set_body_json(serde_json::json!({"url": format!("{origin}/connect/app/{c}.{st}"), "expiresIn": 600}))
+        })
+        .mount(&s)
+        .await;
+    Mock::given(path("/api/v1/auth/app-signin/exchange"))
+        .and(body_partial_json(serde_json::json!({"client": "talk", "code": "c1"})))
+        .respond_with(ResponseTemplate::new(200).set_body_json(boot("app9", &[])))
+        .mount(&s)
+        .await;
+    s
+}
+
+/// The challenge and the state in [`web_page_hearth`]'s page address.
+fn page_parts(page: &str) -> (String, String) {
+    let (c, s) = page.rsplit('/').next().unwrap().split_once('.').unwrap();
+    (c.into(), s.into())
+}
+
+fn answer(state: &str, iss: &str, rest: &str) -> String {
+    let q = url::form_urlencoded::Serializer::new(String::new())
+        .extend_pairs([("state", state), ("iss", iss)])
+        .finish();
+    format!("hearthtalk://signin?{q}&{rest}")
+}
+
+/// The exchanges `s` was asked for.
+async fn exchanges(s: &MockServer) -> Vec<serde_json::Value> {
+    let all = s.received_requests().await.unwrap();
+    all.iter().filter(|r| r.url.path().ends_with("/exchange")).map(|r| serde_json::from_slice(&r.body).unwrap()).collect()
+}
+
+#[tokio::test]
+async fn the_web_page_signs_in_with_a_code_and_its_verifier() {
+    let s = web_page_hearth().await;
+    let (sess, mem) = session(&s.uri());
+    let page = sess.web_sign_in_begin("talk", "Ada's phone", "android").await.unwrap();
+    let (challenge, state) = page_parts(&page);
+
+    // The app was ended while the browser was in front: a new one over the
+    // same secret store takes the answer.
+    let again =
+        Session::new(Client::new(&s.uri(), &AppId { platform: "android".into(), build: 1 }).unwrap(), mem.clone());
+    let to = answer(&state, &s.uri(), "code=c1");
+    let Some(Step::SignedIn(a)) = again.web_sign_in_finish(&to).await.unwrap() else { panic!() };
+    assert_eq!(a.username, "ada");
+    assert_eq!(mem.get(keys::SESSION).as_deref(), Some("app9"));
+    let sent = exchanges(&s).await;
+    let verifier = sent[0]["verifier"].as_str().unwrap();
+    let made = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(sha2::Sha256::digest(verifier));
+    assert_eq!(made, challenge, "the verifier of this sign-in's own challenge");
+    // Once: the same answer again does nothing.
+    assert_eq!(again.web_sign_in_finish(&to).await.unwrap(), None);
+    assert_eq!(exchanges(&s).await.len(), 1);
+    assert!(mem.get(keys::WEB_SIGN_IN).is_none());
+}
+
+#[tokio::test]
+async fn an_answer_nobody_here_asked_for_changes_nothing() {
+    let s = web_page_hearth().await;
+    let (sess, mem) = session(&s.uri());
+    assert_eq!(sess.web_sign_in_finish(&answer("x", &s.uri(), "code=c1")).await.unwrap(), None, "none is waiting");
+    let (_, state) = page_parts(&sess.web_sign_in_begin("talk", "Ada's phone", "android").await.unwrap());
+    // Another app's or a web page's link: refused, and this sign-in waits on.
+    for link in [answer("guess", &s.uri(), "code=c1"), "hearthtalk://signin?code=c1".into(), "nonsense".into()] {
+        assert_eq!(sess.web_sign_in_finish(&link).await.unwrap(), None, "{link}");
+    }
+    assert!(exchanges(&s).await.is_empty() && mem.get(keys::WEB_SIGN_IN).is_some());
+    // Cancel on the page: no error, and the sign-in is over.
+    assert_eq!(
+        sess.web_sign_in_finish(&answer(&state, &s.uri(), "error=access_denied")).await.unwrap(),
+        None
+    );
+    assert_eq!(sess.web_sign_in_finish(&answer(&state, &s.uri(), "code=c1")).await.unwrap(), None);
+    assert!(exchanges(&s).await.is_empty());
+}
+
+#[tokio::test]
+async fn the_code_and_verifier_go_to_no_server_but_the_one_that_answered() {
+    // A server that had another Hearth answer its page: nothing is sent.
+    let s = web_page_hearth().await;
+    let (sess, _) = session(&s.uri());
+    for iss in ["https://honest.example", "", "http://127.0.0.1"] {
+        let (_, state) = page_parts(&sess.web_sign_in_begin("talk", "Ada's phone", "android").await.unwrap());
+        let e = sess.web_sign_in_finish(&answer(&state, iss, "code=c1")).await.unwrap_err();
+        assert!(matches!(e, Error::Api { ref code, .. } if code == "app_signin_refused"), "{iss}: {e:?}");
+    }
+    let (_, state) = page_parts(&sess.web_sign_in_begin("talk", "Ada's phone", "android").await.unwrap());
+    let no_iss = format!("hearthtalk://signin?state={state}&code=c1");
+    assert!(sess.web_sign_in_finish(&no_iss).await.is_err(), "an answer that names no server");
+    assert!(exchanges(&s).await.is_empty());
+
+    // The Server field changed while the browser was open: the core of the
+    // other server takes nothing of this one's.
+    let other = web_page_hearth().await;
+    let mem = Arc::new(Mem::default());
+    let at = |uri: &str| {
+        Session::new(Client::new(uri, &AppId { platform: "android".into(), build: 1 }).unwrap(), mem.clone())
+    };
+    let (_, state) = page_parts(&at(&s.uri()).web_sign_in_begin("talk", "Ada's phone", "android").await.unwrap());
+    assert_eq!(at(&other.uri()).web_sign_in_finish(&answer(&state, &s.uri(), "code=c1")).await.unwrap(), None);
+    assert!(exchanges(&other).await.is_empty() && exchanges(&s).await.is_empty());
+}
+
+#[tokio::test]
+async fn a_page_on_another_address_is_not_opened() {
+    let s = MockServer::start().await;
+    Mock::given(path("/api/v1/auth/app-signin/start"))
+        .respond_with(ResponseTemplate::new(201).set_body_json(
+            serde_json::json!({"url": "https://hearth.example.org:8443/connect/app/x", "expiresIn": 600}),
+        ))
+        .mount(&s)
+        .await;
+    let (sess, mem) = session(&s.uri());
+    let e = sess.web_sign_in_begin("hearth", "x", "ios").await.unwrap_err();
+    assert_eq!(e.to_string(), "This server's address is hearth.example.org:8443");
+    assert!(mem.get(keys::WEB_SIGN_IN).is_none());
+}

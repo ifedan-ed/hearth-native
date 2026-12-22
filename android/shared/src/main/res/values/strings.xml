@@ -9,6 +9,7 @@
     <string name="continue_as">Continue as %1$s</string>
     <string name="email">Email</string>
     <string name="email_code">Email me a code</string>
+    <string name="error_no_browser">No browser on this device</string>
     <string name="error_offline">Hearth is not reachable</string>
     <string name="error_passkey">Passkey not available</string>
     <string name="factor_backup">Backup code</string>
@@ -29,6 +30,7 @@
     <string name="sign_in">Sign in</string>
     <string name="sign_in_here">Sign in here</string>
     <string name="sign_in_passkey">Sign in with a passkey</string>
+    <string name="sign_in_with">Sign in with %1$s</string>
     <string name="create_account">Create account</string>
     <string name="use_passkey">Use passkey</string>
     <string name="verify">Verify</string>

@@ -988,3 +988,28 @@ async fn messages_sent_later() {
     talk.sync_room(group).await.unwrap();
     assert!(talk.messages(group, None, 50).unwrap().iter().any(|m| text(m) == "Leaving at six" && m.seq > 0));
 }
+
+/// Both apps signed in on the stand-in's web page, as the UI tests do it:
+/// the page's own links for each platform, a code that works once and only
+/// for the app that asked.
+#[tokio::test(flavor = "multi_thread")]
+async fn signed_in_on_the_web_page() {
+    let s = standin();
+    let dir = tempfile::tempdir().unwrap();
+    let h = hearth(&s.1, dir.path(), Arc::new(Mem::default()));
+    let link = |page: String, id: &'static str| async move {
+        let html = reqwest::get(page).await.unwrap().text().await.unwrap();
+        let from = html.split(&format!("<a id={id} href=\"")).nth(1).unwrap();
+        from.split('"').next().unwrap().replace("&amp;", "&")
+    };
+    let page = h.web_sign_in_begin("talk".into()).await.unwrap();
+    assert!(page.starts_with(&s.1), "{page}");
+    let cancel = link(page, "cancel").await;
+    assert!(h.web_sign_in_finish(cancel).await.unwrap().is_none());
+
+    let allow = link(h.web_sign_in_begin("talk".into()).await.unwrap(), "allow").await;
+    assert!(allow.ends_with("#Intent;scheme=hearthtalk;package=com.danvics.hearth.talk;end"), "{allow}");
+    let Some(SignInStep::SignedIn { account }) = h.web_sign_in_finish(allow.clone()).await.unwrap() else { panic!() };
+    assert_eq!(account.username, "demo");
+    assert!(h.web_sign_in_finish(allow).await.unwrap().is_none(), "an answer is taken once");
+}

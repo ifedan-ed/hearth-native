@@ -98,6 +98,10 @@
 //!     event stream (`GET /api/v1/events`); Ben answers what demo sends
 //!     and calls when a test asks (`POST /standin/talk/ring`).
 //!
+//!   - signing in on the server's own web page (signin.rs): the page an app
+//!     opens in the browser, Allow and Cancel, the code and its exchange;
+//!     `POST /standin/web-signin` `{"on": false}` makes it an older server;
+//!
 //!   - Hearth restarting (keep.rs): with `--state DIR` the sessions and the
 //!     chunked uploads under way outlive the process, so a test stops it
 //!     mid-upload and starts it again; `POST /standin/slow`
@@ -137,6 +141,7 @@ mod png;
 mod reader;
 mod releases;
 mod shares;
+mod signin;
 mod signing;
 mod talk;
 mod tasks;
@@ -496,6 +501,8 @@ struct State {
     meet: meet::Meetings,
     /// Hearth Talk signed in by the Hearth app (the app handoff).
     handoffs: Handoffs,
+    /// Signing in on the web page (signin.rs).
+    web_signin: signin::WebSignin,
     /// The Copilot: chats, settings, the scripted answer.
     copilot: copilot::Copilot,
     /// Demo's tasks.
@@ -594,6 +601,21 @@ impl State {
         {
             return res;
         }
+        // Signing in on the server's web page (signin.rs).
+        let host = headers.iter().find(|(k, _)| k == "host").map(|(_, v)| v.as_str()).unwrap_or("127.0.0.1");
+        match self.web_signin.route(m, url, host, &serde_json::from_str(&text).unwrap_or(Value::Null)) {
+            Some(signin::Reply::Json(status, v)) => return json_answer(status, &v),
+            Some(signin::Reply::SignedIn) => {
+                let (status, v) = self.signed_in("demo");
+                return json_answer(status, &v);
+            }
+            Some(signin::Reply::Page(page)) => {
+                return Response::from_string(page)
+                    .with_header(Header::from_bytes("Content-Type", "text/html; charset=utf-8").unwrap())
+                    .boxed();
+            }
+            None => {}
+        }
         if let Some(res) = self.web(m, url.path(), &text) {
             return res.boxed();
         }
@@ -606,6 +628,7 @@ impl State {
             self.library = reader::Library::fixed();
             self.wiped = false;
             self.down = false;
+            self.web_signin = signin::WebSignin::default();
             self.talk = talk::Talk::seeded();
             self.meet = meet::Meetings::default();
             self.copilot = copilot::Copilot::seeded();
@@ -869,6 +892,21 @@ impl State {
                     problem(401, "bad_code", "Wrong code")
                 }
             }
+            // A passkey alone, asked for by the app: the prompt's options,
+            // and the one credential that is demo's (the JVM tests' own
+            // prompt gives it; no real passkey is made for a stand-in).
+            (Method::Post, "/api/v1/auth/passkey/begin") => (
+                200,
+                json!({"id": "pk-1", "options": {"publicKey": {"challenge": "c3RhbmRpbg", "rpId": "127.0.0.1",
+                    "userVerification": "required"}}}),
+            ),
+            (Method::Post, "/api/v1/auth/passkey/finish") => {
+                if body["id"] == "ZGVtbw" {
+                    self.signed_in("demo")
+                } else {
+                    problem(401, "passkey_failed", "The passkey was not accepted")
+                }
+            }
             (Method::Post, "/api/v1/auth/app-handoff") if signed_in => {
                 if self.handoffs.children.contains_key(token) {
                     // A handed-off session hands nothing on, as on Hearth.
@@ -957,7 +995,11 @@ impl State {
             // The person's time zone (Settings): Send later's times.
             (Method::Get, "/api/v1/me/timezone") if signed_in => (200, json!({"timeZone": "Africa/Lagos"})),
             (Method::Get, "/api/v1/apps/native") => {
-                (200, json!({"api": 1, "minBuild": {"ios": 0, "macos": 0, "android": 0}}))
+                let mut v = json!({"api": 1, "minBuild": {"ios": 0, "macos": 0, "android": 0}});
+                if let Some(info) = self.web_signin.info() {
+                    v["webSignin"] = info;
+                }
+                (200, v)
             }
             (Method::Get, "/api/v1/sync/hello") => (
                 200,

@@ -18,7 +18,8 @@ fun interface PasskeyPrompt {
     suspend fun get(requestJson: String): String?
 }
 
-/** No passkey could be used (none on the device, or no provider). */
+/** No passkey could be used: none on the device, no provider of them (no
+ *  Google Play services), or a server Google cannot check. */
 class PasskeyUnavailable(cause: Throwable) : Exception(cause.message, cause)
 
 /**

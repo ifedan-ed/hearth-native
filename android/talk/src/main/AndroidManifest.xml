@@ -50,6 +50,14 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- Back from signing in on the server's own page in the browser
+                 (the shared signin/WebSignIn.kt), as in Hearth. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="hearthtalk" android:host="signin" />
+            </intent-filter>
         </activity>
 
         <!-- A Talk meeting's link (https://<Hearth>/meet/<token>): joined

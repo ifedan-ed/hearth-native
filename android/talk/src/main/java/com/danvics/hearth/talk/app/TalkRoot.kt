@@ -14,7 +14,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleStartEffect
 import com.danvics.hearth.core.CoreException
@@ -32,6 +34,7 @@ import kotlinx.coroutines.withContext
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -43,12 +46,13 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.danvics.hearth.app.SessionModel
 import com.danvics.hearth.app.SessionState
 import com.danvics.hearth.platform.PasskeyPrompt
+import com.danvics.hearth.platform.PasskeyUnavailable
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import com.danvics.hearth.signin.AssetLinks
 import com.danvics.hearth.signin.Handoff
 import com.danvics.hearth.signin.SignInModel
 import com.danvics.hearth.signin.SignInScreen
-import com.danvics.hearth.talk.BuildConfig
 import com.danvics.hearth.talk.R
 import com.danvics.hearth.talk.ui.TalkTheme
 import com.danvics.hearth.talk.ui.talkColours
@@ -74,7 +78,7 @@ fun TalkRoot(core: TalkCore, passkeys: PasskeyPrompt, onServerKept: () -> Unit) 
         }
         when (val s = state) {
             SessionState.SignedOut -> {
-                val model: SignInModel = viewModel(key = "signin-${core.origin}") { SignInModel(core.hearth, session) }
+                val model: SignInModel = viewModel(key = "signin-${core.origin}") { SignInModel(core.hearth, session, "talk") }
                 // Hearth signed in on this device to this server: one tap,
                 // Hearth confirms, and its one-time code signs Talk in
                 // (Handoff). Without Hearth, on another server, or when it
@@ -92,7 +96,6 @@ fun TalkRoot(core: TalkCore, passkeys: PasskeyPrompt, onServerKept: () -> Unit) 
                     com.danvics.hearth.ui.AppIconLayers(R.drawable.ic_launcher_background, R.drawable.ic_launcher_foreground), model, passkeys,
                     server = core.origin,
                     onServerKept = onServerKept,
-                    passkeysOffered = core.origin == BuildConfig.HEARTH_ORIGIN || core.origin == BuildConfig.HEARTH_PUBLIC_ORIGIN,
                     continueAs = hearthName,
                     onContinue = { runCatching { ask.launch(Handoff.ask("talk", core.origin)) } },
                 )
@@ -144,7 +147,7 @@ private fun SignedIn(talk: CoreTalk, name: String, origin: String, passkeys: Pas
         onStopOrDispose { talk.stop() }
     }
     if (key == KeyState.NeedsPasskey) {
-        if (locked) LockedBlank() else Unlock(talk, passkeys) { key = it }
+        if (locked) LockedBlank() else Unlock(talk, passkeys, origin, onSignOut) { key = it }
         return
     }
     val parts = remember(talk) {
@@ -157,20 +160,45 @@ private fun SignedIn(talk: CoreTalk, name: String, origin: String, passkeys: Pas
     TalkShell(parts, origin.removePrefix("https://"), locked, onSignOut, session)
 }
 
-/** The passkey opens Talk's key (its PRF output, through Credential Manager). */
+/**
+ * The passkey opens Talk's key (its PRF output, through Credential
+ * Manager). That secret comes only to an app the server's assetlinks.json
+ * names on a device with a passkey provider, and the browser never hands it
+ * on; elsewhere the person is told so, with Talk on the web, where the same
+ * passkey opens it, and Sign out.
+ */
 @Composable
-private fun Unlock(talk: CoreTalk, passkeys: PasskeyPrompt, onState: (KeyState) -> Unit) {
+private fun Unlock(talk: CoreTalk, passkeys: PasskeyPrompt, origin: String, onSignOut: () -> Unit, onState: (KeyState) -> Unit) {
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val uri = LocalUriHandler.current
     var failed by remember { mutableStateOf(false) }
+    // null until the server's file is read.
+    var here by remember { mutableStateOf<Boolean?>(null) }
+    LaunchedEffect(origin) { here = withContext(Dispatchers.IO) { AssetLinks.letsIn(context.applicationContext, origin) } }
     Column(
         Modifier.fillMaxSize().background(talkColours.page).testTag("talk-unlock"),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
     ) {
         Icon(painterResource(R.drawable.ic_key), null, Modifier.size(48.dp), tint = talkColours.muted)
-        Button(onClick = {
+        if (here == false) {
+            Text(stringResource(R.string.unlock_in_browser), modifier = Modifier.padding(top = 24.dp, start = 24.dp, end = 24.dp), textAlign = TextAlign.Center)
+            Button(onClick = { runCatching { uri.openUri("$origin/talk") } }, modifier = Modifier.padding(top = 24.dp).testTag("unlock-browser")) {
+                Text(stringResource(R.string.open_in_browser))
+            }
+        }
+        if (here == true) Button(onClick = {
             scope.launch {
                 failed = false
-                val answer = runCatching { passkeys.get(talk.passkeyRequest().requestJson) }.getOrNull()
+                val answer = try {
+                    passkeys.get(talk.passkeyRequest().requestJson)
+                } catch (e: PasskeyUnavailable) {
+                    here = false
+                    return@launch
+                } catch (e: CoreException) {
+                    failed = true
+                    return@launch
+                }
                 val prf = answer?.let(Prf::of)
                 if (prf == null) {
                     failed = answer != null
@@ -180,6 +208,7 @@ private fun Unlock(talk: CoreTalk, passkeys: PasskeyPrompt, onState: (KeyState) 
             }
         }, modifier = Modifier.padding(top = 24.dp).testTag("unlock")) { Text(stringResource(R.string.unlock)) }
         if (failed) Text(stringResource(R.string.unlock_failed), color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 12.dp))
+        if (here != null) TextButton(onClick = onSignOut, modifier = Modifier.padding(top = 12.dp).testTag("unlock-sign-out")) { Text(stringResource(R.string.sign_out)) }
     }
 }
 

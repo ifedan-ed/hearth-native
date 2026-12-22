@@ -24,9 +24,10 @@ plugins {
 // Hearth Talk (../talk) reads it from here (extra["hearthOrigin"]).
 val hearthOrigin = "https://hearth.example"
 extra["hearthOrigin"] = hearthOrigin
-// A second Hearth whose passkeys and links the apps are associated with:
+// A second Hearth whose links the apps are associated with (its
+// passkeys need no name here: any server's work, signin/WebSignIn.kt):
 // the public one (docs/decisions.md, "The built-in address moves with
-// Hearth"). Only a name for those two associations: no default server,
+// Hearth"). Only a name for that association: no default server,
 // no data folder of its own kind.
 val hearthPublicHost = "hearthsuite.cloud"
 extra["hearthPublicHost"] = hearthPublicHost
@@ -105,7 +106,6 @@ android {
         versionCode = hearthBuild
         versionName = hearthVersion
         buildConfigField("String", "HEARTH_ORIGIN", "\"$hearthOrigin\"")
-        buildConfigField("String", "HEARTH_PUBLIC_ORIGIN", "\"https://$hearthPublicHost\"")
         buildConfigField("String", "HEARTH_RELEASE_KEY", "\"$hearthReleaseKey\"")
         buildConfigField("String", "HEARTH_DISTRIBUTION", "\"$distribution\"")
         pushFields(this, pushValues("com.danvics.hearth"))

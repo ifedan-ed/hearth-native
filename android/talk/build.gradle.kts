@@ -43,7 +43,6 @@ android {
         (project(":app").extra["pushFields"] as (com.android.build.api.dsl.VariantDimension, List<String>) -> Unit)(
             this, (project(":app").extra["pushValues"] as (String) -> List<String>)("com.danvics.hearth.talk"),
         )
-        buildConfigField("String", "HEARTH_PUBLIC_ORIGIN", "\"https://${project(":app").extra["hearthPublicHost"]}\"")
         // The hosts whose meeting links Talk opens (App Links, the manifest).
         manifestPlaceholders["hearthHost"] = URI(hearthOrigin).host
         manifestPlaceholders["hearthPublicHost"] = project(":app").extra["hearthPublicHost"] as String

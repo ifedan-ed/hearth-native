@@ -641,6 +641,21 @@ impl Hearth {
         self.step(step)
     }
 
+    /// Begins signing in on the server's own web page, for `client`
+    /// (`hearth`, `talk`): the page to open in the system's browser sheet.
+    pub async fn web_sign_in_begin(&self, client: String) -> Result<String, CoreError> {
+        Ok(self.session.web_sign_in_begin(&client, &self.config.device_name, &self.config.platform).await?)
+    }
+
+    /// Ends it with the address the browser came back to. None: the person
+    /// cancelled there, or the address answers no sign-in of this app's.
+    pub async fn web_sign_in_finish(&self, answer: String) -> Result<Option<SignInStep>, CoreError> {
+        match self.session.web_sign_in_finish(&answer).await? {
+            Some(step) => Ok(Some(self.step(step)?)),
+            None => Ok(None),
+        }
+    }
+
     /// Back to the start of sign-in.
     pub fn cancel_sign_in(&self) {
         self.session.cancel();

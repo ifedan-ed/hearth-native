@@ -79,6 +79,8 @@ class MainActivity : ComponentActivity() {
      *  [intent] opens, if it is one of this Hearth's; a link of Hearth's
      *  with no place in the app (/mail) goes on to the browser. */
     private fun take(intent: Intent) {
+        // Back from signing in on the server's own page (signin/WebSignIn.kt).
+        if (com.danvics.hearth.signin.SignInReturn.offer(intent, "hearth")) return
         AppShortcuts.routeOf(intent)?.let { links.offer(it); return }
         // A tapped notification: the push's link, a path on this Hearth
         // (Android starts the app with the push's data when it showed the
