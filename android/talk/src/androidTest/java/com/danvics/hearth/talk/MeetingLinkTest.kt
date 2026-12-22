@@ -41,6 +41,9 @@ class MeetingLinkTest {
             compose.waitUntilAtLeastOneExists(hasTestTag("meeting-title") and hasText("Weekly planning"), 10_000)
             Shots.shot("meeting-name")
             compose.onNodeWithTag("meeting-name").performTextInput("Ada Visitor")
+            // The page stands in the middle of what the keyboard leaves and
+            // moves up as it comes: a touch sent meanwhile missed.
+            compose.untilStill("meeting-continue", quietMs = 400)
             compose.onNodeWithTag("meeting-continue").performClick()
             compose.until("meeting-join-audio")
             Shots.shot("meeting-join")
