@@ -1020,3 +1020,43 @@ async fn signed_in_on_the_web_page() {
     assert_eq!(account.username, "demo");
     assert!(h.web_sign_in_finish(allow).await.unwrap().is_none(), "an answer is taken once");
 }
+
+/// Talk opened with a passkey where Hearth keeps no sealed copy: the core's
+/// own prompt asks for the PRF secret at Talk's input, which no sign-in
+/// prompt carries (hearth-core-session strips it), and that secret opens the
+/// keys on a new device; another passkey's does not.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_passkey_opens_talk_without_the_sealed_copy() {
+    let s = standin();
+    let (one, two) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let signed_in = |dir: std::path::PathBuf| {
+        let origin = s.1.clone();
+        async move {
+            let h = hearth(&origin, &dir, Arc::new(Mem::default()));
+            let SignInStep::SignedIn { .. } = h.sign_in("demo".into(), "demo".into()).await.unwrap() else { panic!() };
+            h.clone().talk(Arc::new(Told::default())).unwrap()
+        }
+    };
+    let first = signed_in(one.path().into()).await;
+    assert_eq!(first.open().await.unwrap(), TalkKeyState::Ready);
+    // What this passkey's PRF gives, and the wrap it lets the next device use.
+    let (credential, prf) = ("Y3JlZA".to_string(), vec![7u8; 32]);
+    first.add_passkey_unlock(credential.clone(), prf.clone()).await.unwrap();
+    let set = reqwest::Client::new()
+        .post(format!("{}/standin/talk/sealed-copy", s.1))
+        .json(&serde_json::json!({"kept": false}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(set.status(), 204);
+
+    let next = signed_in(two.path().into()).await;
+    assert_eq!(next.open().await.unwrap(), TalkKeyState::NeedsPasskey);
+    let asked: serde_json::Value = serde_json::from_str(&next.passkey_request().request_json).unwrap();
+    let input = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(hearth_crypt::talk::prf_input());
+    assert_eq!(asked["extensions"]["prf"]["eval"]["first"], input);
+    assert_eq!(asked["rpId"], "127.0.0.1");
+    assert!(next.unlock_with_passkey(credential.clone(), vec![8u8; 32]).await.is_err(), "another secret");
+    assert_eq!(next.unlock_with_passkey(credential, prf).await.unwrap(), TalkKeyState::Ready);
+    assert!(!next.rooms().unwrap().is_empty(), "the chats open");
+}
