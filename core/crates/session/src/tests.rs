@@ -172,7 +172,7 @@ async fn a_session_from_before_origins_is_bound_once() {
 async fn a_passkey_prompt_hands_on_the_options_whole() {
     let s = MockServer::start().await;
     Mock::given(path("/api/v1/auth/passkey/begin")).respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-        "id": "p1", "options": {"publicKey": {"challenge": "abc", "rpId": "hearth.example", "extensions": {"future": true}}}
+        "id": "p1", "options": {"publicKey": {"challenge": "abc", "rpId": "127.0.0.1", "extensions": {"future": true}}}
     }))).mount(&s).await;
     Mock::given(path("/api/v1/auth/passkey/finish"))
         .and(wiremock::matchers::query_param("id", "p1"))
@@ -185,6 +185,58 @@ async fn a_passkey_prompt_hands_on_the_options_whole() {
     let v: serde_json::Value = serde_json::from_str(&req.request_json).unwrap();
     assert_eq!(v["extensions"]["future"], true, "members unknown to the core are kept");
     assert!(matches!(sess.passkey_finish("p1", r#"{"id":"c","type":"public-key"}"#).await.unwrap(), Step::SignedIn(_)));
+}
+
+/// A server's prompt for a passkey is handed to the system only when it is
+/// for that server's own host: another Hearth's (a relayed challenge), a
+/// domain above it, or none named, never reaches the platform, at the first
+/// step or the second.
+#[tokio::test]
+async fn a_passkey_prompt_for_another_server_is_refused() {
+    let own = serde_json::json!({"challenge": "abc", "rpId": "127.0.0.1"});
+    let foreign = [
+        serde_json::json!({"challenge": "abc", "rpId": "hearth.example"}),
+        serde_json::json!({"challenge": "abc", "rpId": "0.0.1"}),
+        serde_json::json!({"challenge": "abc", "rpId": "x.127.0.0.1"}),
+        serde_json::json!({"challenge": "abc", "rpId": ""}),
+        serde_json::json!({"challenge": "abc", "rpId": null}),
+        serde_json::json!({"challenge": "abc", "rpId": ["127.0.0.1"]}),
+        serde_json::json!({"challenge": "abc"}),
+    ];
+    for (options, ok) in [(&own, true)].into_iter().chain(foreign.iter().map(|f| (f, false))) {
+        let s = MockServer::start().await;
+        Mock::given(path("/api/v1/auth/signin"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(boot("pend", &["passkey"])))
+            .mount(&s)
+            .await;
+        Mock::given(path("/api/v1/auth/passkey/begin"))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .set_body_json(serde_json::json!({"id": "p1", "rpId": "127.0.0.1", "options": {"publicKey": options}})),
+            )
+            .mount(&s)
+            .await;
+        Mock::given(path("/api/v1/auth/signin/passkey/begin"))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .set_body_json(serde_json::json!({"rpId": "127.0.0.1", "publicKey": options})),
+            )
+            .mount(&s)
+            .await;
+        let (sess, _) = session(&s.uri());
+        let alone = sess.passkey_begin().await;
+        sess.sign_in("ada", "pw").await.unwrap();
+        let second = sess.second_factor_passkey_begin().await;
+        for r in [alone, second] {
+            match r {
+                Ok(p) => assert!(ok && p.request_json.contains("127.0.0.1"), "{options} was handed on"),
+                Err(Error::Api { code, .. }) => {
+                    assert!(!ok && code == "passkey_of_another_server", "{options}: {code}")
+                }
+                Err(e) => panic!("{options}: {e:?}"),
+            }
+        }
+    }
 }
 
 #[tokio::test]

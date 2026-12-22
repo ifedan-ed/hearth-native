@@ -341,7 +341,7 @@ impl Session {
     /// Step two with a passkey: the prompt's options.
     pub async fn second_factor_passkey_begin(&self) -> Result<PasskeyRequest, Error> {
         let opts = self.pending_client()?.signin_passkey_begin().await?;
-        Ok(PasskeyRequest { id: String::new(), request_json: public_key_json(&opts)? })
+        Ok(PasskeyRequest { id: String::new(), request_json: self.own_prompt(&opts)? })
     }
 
     /// Step two with a passkey: the platform's answer (WebAuthn JSON).
@@ -357,7 +357,7 @@ impl Session {
         let out = self.api.passkey_begin().await?;
         let id = out.get("id").and_then(|v| v.as_str()).unwrap_or_default().to_string();
         let opts = out.get("options").cloned().unwrap_or_default();
-        Ok(PasskeyRequest { id, request_json: public_key_json(&opts)? })
+        Ok(PasskeyRequest { id, request_json: self.own_prompt(&opts)? })
     }
 
     /// A passkey alone: the platform's answer.
@@ -388,6 +388,33 @@ impl Session {
         self.cancel();
         let boot = self.api.app_handoff_exchange(&types::AppHandoffExchangeInputBody { code: code.into() }).await?;
         self.finish(boot)
+    }
+
+    /// The `publicKey` member of WebAuthn request options, as JSON: the
+    /// form both platforms' passkey APIs take (Android's Credential Manager
+    /// reads it as is; the Apple app reads the challenge, the relying party
+    /// and the allowed credentials from it).
+    ///
+    /// Only for this server's own passkeys: `rpId` must be there and be the
+    /// host this client talks to. The system lets the app use the passkeys
+    /// of several servers, and it cannot tell which of them asks, so a
+    /// hostile one could otherwise hand on another Hearth's challenge under
+    /// that Hearth's name and sign in there with the answer. Hearth always
+    /// sends exactly its host (PUBLIC_URL's), never a domain above it, so
+    /// nothing wider is allowed.
+    fn own_prompt(&self, options: &serde_json::Value) -> Result<String, Error> {
+        let pk = options.get("publicKey").unwrap_or(options);
+        let origin = self.api.origin();
+        let here = url::Url::parse(&origin).ok().and_then(|u| u.host_str().map(str::to_ascii_lowercase));
+        let asked = pk.get("rpId").and_then(|v| v.as_str()).unwrap_or_default();
+        if asked.is_empty() || here.as_deref() != Some(asked.to_ascii_lowercase().as_str()) {
+            return Err(Error::Api {
+                status: 403,
+                code: "passkey_of_another_server".into(),
+                message: "This server asked for another server's passkey".into(),
+            });
+        }
+        serde_json::to_string(pk).map_err(|e| Error::Decode(e.to_string()))
     }
 
     /// Back to the start of signing in.
@@ -469,15 +496,6 @@ impl Session {
         }
         *self.account.write().unwrap_or_else(|e| e.into_inner()) = None;
     }
-}
-
-/// The `publicKey` member of WebAuthn request options, as JSON: the form
-/// both platforms' passkey APIs take (Android's Credential Manager reads
-/// it as is; the Apple app reads the challenge, the relying party and the
-/// allowed credentials from it).
-fn public_key_json(options: &serde_json::Value) -> Result<String, Error> {
-    let pk = options.get("publicKey").unwrap_or(options);
-    serde_json::to_string(pk).map_err(|e| Error::Decode(e.to_string()))
 }
 
 fn parse_credential(json: &str) -> Result<serde_json::Value, Error> {

@@ -35,6 +35,18 @@ browser".
   has no sealed copy, on a server the app cannot ask for, is told that
   Talk opens in the browser there, with a button for it and Sign out.
 
+## A server may ask only for its own passkeys (2026-12-22)
+
+The core hands a passkey prompt to the system only when its `rpId` is the
+host the app talks to. The system lets the app use the passkeys of every
+server it is associated with and cannot know which one asks, so a hostile
+server could pass on another Hearth's challenge under that Hearth's name and
+sign in there with the answer. Equal, not "equal or a domain above": Hearth
+sends PUBLIC_URL's host name and has no setting for another. Someone who
+types another address of the same server (an alias) is refused a passkey
+there; the server's own address works. Talk's unlock makes its own prompt
+and always named its own host.
+
 ## The built-in address moves with Hearth (2026-12-06)
 
 Hearth moves from its first address to hearth.example with no

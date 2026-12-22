@@ -679,6 +679,9 @@ async fn talk_signed_in_by_hearth() {
     assert_eq!(account.username, "demo");
     assert!(!talk_secrets.0.lock().unwrap().is_empty(), "the session is kept in Talk's own secret store");
     let talk = talk_app.clone().talk(Arc::new(Told::default())).unwrap();
+    // The unlock's passkey prompt is the core's own and names this server.
+    let asked: serde_json::Value = serde_json::from_str(&talk.passkey_request().request_json).unwrap();
+    assert_eq!(asked["rpId"], "127.0.0.1");
     assert_eq!(talk.open().await.unwrap(), TalkKeyState::Ready);
     // A code works once.
     let ended = Arc::new(Ended::default());
