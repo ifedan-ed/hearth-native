@@ -34,7 +34,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.14.3"
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@v4
         with:
           path: |
             ~/.cargo/registry
@@ -70,6 +70,16 @@ jobs:
             android/talk/build/reports
             android/shared/build/reports
           retention-days: 14
+      # Written by main alone: a branch's own is 2 GB nobody else can read,
+      # and a few of them put main's out of GitHub's 10 GB.
+      - if: github.ref == 'refs/heads/main'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/bin/cargo-ndk
+            core/target
+          key: android-core-${{ hashFiles('core/Cargo.lock', 'core/rust-toolchain.toml') }}
 
   # The release builds' permissions (ci/lanes/android.sh release and play,
   # both unsigned): the direct APK must hold REQUEST_INSTALL_PACKAGES, the
@@ -92,7 +102,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.14.3"
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@v4
         with:
           path: |
             ~/.cargo/registry
@@ -123,6 +133,16 @@ jobs:
             .work/out/release
             .work/out/play
           retention-days: 14
+      # Written by main alone: a branch's own is 2 GB nobody else can read,
+      # and a few of them put main's out of GitHub's 10 GB.
+      - if: github.ref == 'refs/heads/main'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/bin/cargo-ndk
+            core/target
+          key: android-core-${{ hashFiles('core/Cargo.lock', 'core/rust-toolchain.toml') }}
 
   emulator:
     runs-on: ubuntu-24.04
@@ -150,7 +170,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.14.3"
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@v4
         with:
           path: |
             ~/.cargo/registry
@@ -214,6 +234,16 @@ jobs:
           name: android-shots-${{ matrix.device }}
           path: .work/out
           retention-days: 14
+      # Written by main alone: a branch's own is 2 GB nobody else can read,
+      # and a few of them put main's out of GitHub's 10 GB.
+      - if: github.ref == 'refs/heads/main'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/bin/cargo-ndk
+            core/target
+          key: android-core-${{ hashFiles('core/Cargo.lock', 'core/rust-toolchain.toml') }}
 
   # The Maestro flows (flows/maestro/*-android.yaml) on a phone emulator,
   # the debug build against the stand-in (ci/lanes/android.sh maestro).
@@ -235,7 +265,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.14.3"
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@v4
         with:
           path: |
             ~/.cargo/registry
@@ -303,3 +333,13 @@ jobs:
             .work/out/maestro
             .work/out/standin.log
           retention-days: 14
+      # Written by main alone: a branch's own is 2 GB nobody else can read,
+      # and a few of them put main's out of GitHub's 10 GB.
+      - if: github.ref == 'refs/heads/main'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/bin/cargo-ndk
+            core/target
+          key: android-core-${{ hashFiles('core/Cargo.lock', 'core/rust-toolchain.toml') }}
