@@ -273,6 +273,10 @@ struct PdfFormBar: View {
                 .textFieldStyle(.roundedBorder)
                 .focused($typing)
                 .onSubmit { move(1) }
+                // A form's line holds names and numbers: none of them is a
+                // misspelling, which a tap beside it selects whole for the
+                // next letter to replace.
+                .autocorrectionDisabled(!field.multiline)
                 .accessibilityIdentifier("pdf.field.text")
         case .checkBox:
             Toggle(label, isOn: Binding(get: { (field.value.first ?? "Off") != "Off" }, set: { model.fill(field.name, .check(on: $0)) }))
