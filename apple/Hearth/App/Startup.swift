@@ -55,6 +55,7 @@ enum Startup {
             }
             let runner = TransferRunner(core: core, group: settings.appGroup)
             TransferRunner.shared = runner
+            app.transferStopped = { runner.withdraw() }
             // The system's search and quick actions (Spotlight's index of
             // the recent and favourite files, the App Intents' way in).
             // Nothing is indexed here: the first pass comes after the

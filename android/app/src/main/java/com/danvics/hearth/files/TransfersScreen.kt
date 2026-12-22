@@ -76,7 +76,7 @@ fun TransfersScreen(model: TransfersModel, onClose: () -> Unit) {
 @Composable
 private fun Transfer(t: TransferInfo, done: Long, perSecond: Long, model: TransfersModel) {
     val state = when (t.state) {
-        TransferState.QUEUED -> if (done > 0) stringResource(if (t.kind == TransferKind.UPLOAD) R.string.uploading else R.string.downloading) else stringResource(R.string.waiting)
+        TransferState.QUEUED -> if (t.error.isNotEmpty()) t.error else if (done > 0) stringResource(if (t.kind == TransferKind.UPLOAD) R.string.uploading else R.string.downloading) else stringResource(R.string.waiting)
         TransferState.DONE -> stringResource(R.string.done)
         TransferState.FAILED -> t.error.ifEmpty { stringResource(R.string.failed) }
         TransferState.CONFLICT -> stringResource(if (t.error == "changed") R.string.conflict_changed else R.string.conflict_exists)
@@ -93,7 +93,7 @@ private fun Transfer(t: TransferInfo, done: Long, perSecond: Long, model: Transf
                         modifier = Modifier.weight(1f),
                     )
                     // The speed, small and quiet at the end of the line.
-                    val speed = if (t.state == TransferState.QUEUED) TransferText.speed(perSecond) else null
+                    val speed = if (t.state == TransferState.QUEUED && t.error.isEmpty()) TransferText.speed(perSecond) else null
                     if (speed != null) {
                         Text(speed, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline, modifier = Modifier.padding(start = 8.dp))
                     }

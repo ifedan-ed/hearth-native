@@ -29,6 +29,8 @@ enum DeviceWipe {
         forgetWebData()
         // The share sheet's last folders (the App Group's shared values).
         GroupSettings().removeAll(prefix: ShareToFiles.storePrefix)
+        // Which upload answers which request of the Files app.
+        GroupSettings().removeAll(prefix: ProviderRetry.storePrefix)
     }
 
     /// At start, before the core is made: the session ended while only the

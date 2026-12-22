@@ -950,3 +950,77 @@ async fn a_download_cancelled_under_way_stays_cancelled() {
     assert_gone(&api, &t, id, &dest).await;
     assert!(!part_file(&dest).exists(), "nor its part");
 }
+
+/// A cancelled upload's chunks go from Hearth too, as soon as Hearth can
+/// be reached; nothing else there is touched.
+#[tokio::test]
+async fn hearth_drops_a_cancelled_uploads_chunks() {
+    let (_s, fake, api, t, _dir) = setup().await;
+    let (f, id) = handed_over(&t, 2 * CHUNK as usize);
+    fake.0.lock().unwrap().files.insert("/s.bin".into(), (b"theirs".to_vec(), "e0".into()));
+    // The start, then the chunks.
+    t.run(&api, Duration::ZERO, None, &none).await.unwrap();
+    t.run(&api, Duration::ZERO, None, &none).await.unwrap();
+    assert_eq!(fake.0.lock().unwrap().uploads.len(), 1);
+    t.cancel(id).unwrap();
+    let nowhere = Client::new("http://127.0.0.1:9", &AppId { platform: "ios".into(), build: 1 }).unwrap();
+    t.drop_cancelled(&nowhere).await.unwrap();
+    assert_eq!(t.store.uploads_to_drop().unwrap().len(), 1, "asked for again when Hearth is back");
+    t.drop_cancelled(&api).await.unwrap();
+    assert!(t.store.uploads_to_drop().unwrap().is_empty());
+    let h = fake.0.lock().unwrap();
+    assert!(h.uploads.is_empty(), "no half-finished upload stays on Hearth");
+    assert_eq!(h.files["/s.bin"].0, b"theirs");
+    assert!(!f.exists() && !f.parent().unwrap().exists(), "nor the folder made for the file");
+    assert!(t.staging().unwrap().exists());
+}
+
+/// An upload whose file is gone says so in plain words, and the others
+/// still go, by the core and by the platform.
+#[tokio::test]
+async fn an_upload_without_its_file_says_so_and_holds_up_no_other() {
+    let (_s, fake, api, t, dir) = setup().await;
+    for (n, platform) in [true, false].into_iter().enumerate() {
+        let (f, lost) = handed_over(&t, 2 * CHUNK as usize);
+        std::fs::remove_file(&f).unwrap();
+        let ok = dir.path().join("ok");
+        std::fs::write(&ok, b"ok").unwrap();
+        let name = format!("/ok{n}");
+        t.upload(&ok, false, &name, "", false).unwrap();
+        if platform {
+            for s in t.next_steps(&api, 8).unwrap() {
+                let answer = send(&api, &s).await;
+                t.step_done(&s.step, &answer).unwrap();
+            }
+        } else {
+            t.run(&api, Duration::from_secs(5), None, &none).await.unwrap();
+        }
+        let row = t.store.transfer(lost).unwrap().unwrap();
+        assert_eq!((row.state, row.error.as_str()), (TransferState::Failed, MISSING));
+        assert!(fake.0.lock().unwrap().files.contains_key(&name));
+        t.cancel(lost).unwrap();
+        assert_gone(&api, &t, lost, &f).await;
+    }
+}
+
+/// An upload still wanted goes on by itself after a lost connection, and
+/// its row says what it waits for meanwhile.
+#[tokio::test]
+async fn a_wanted_upload_waits_in_words_and_goes_when_hearth_is_back() {
+    let (_s, fake, api, t, _dir) = setup().await;
+    let (f, id) = handed_over(&t, 1000);
+    let row = || t.store.transfer(id).unwrap().unwrap();
+    let nowhere = Client::new("http://127.0.0.1:9", &AppId { platform: "ios".into(), build: 1 }).unwrap();
+    t.run(&nowhere, Duration::from_secs(5), None, &none).await.unwrap();
+    assert_eq!((row().state, row().error.as_str()), (TransferState::Queued, NO_CONNECTION));
+    t.wake().unwrap();
+    fake.0.lock().unwrap().fail_put = true;
+    t.run(&api, Duration::from_secs(5), None, &none).await.unwrap();
+    assert_eq!((row().state, row().error.as_str()), (TransferState::Queued, HEARTH_BUSY));
+    assert!(f.exists(), "its file waits with it");
+    t.wake().unwrap();
+    fake.0.lock().unwrap().fail_put = false;
+    t.run(&api, Duration::from_secs(5), None, &none).await.unwrap();
+    assert_eq!((row().state, row().error.as_str()), (TransferState::Done, ""));
+    assert_eq!(fake.0.lock().unwrap().files["/s.bin"].0.len(), 1000);
+}
