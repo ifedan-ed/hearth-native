@@ -796,7 +796,7 @@ struct TalkAppModelTests {
         var rang: [IncomingCall] = []
         var ended: [Int64] = []
         model.onIncoming = { rang.append($0) }
-        model.onRingEnded = { ended.append($0) }
+        model.onRingEnded = { id, _ in ended.append(id) }
         model.pushed(PushedCall(roomId: 5, callId: 40, callerName: "Ada Okafor", video: true, state: .ring))
         #expect(model.incoming?.callId == 40 && rang.count == 1)
         model.pushed(PushedCall(roomId: 5, callId: 40, callerName: "Ada Okafor", video: true, state: .answered))
@@ -820,7 +820,7 @@ struct TalkAppModelTests {
         let talk = samples()
         let model = app(core, talk)
         var ended: [Int64] = []
-        model.onRingEnded = { ended.append($0) }
+        model.onRingEnded = { id, _ in ended.append(id) }
         // Answered on another device: the live stream says so (a lost
         // push then changes nothing).
         talk.events.yield(.callIncoming(IncomingCall(callId: 51, roomId: 5, callerId: 11, callerName: "Ada Okafor", video: false)))
@@ -874,6 +874,44 @@ struct TalkAppModelTests {
         await model.answer(media: FakeMedia())
         #expect(model.call?.callId == 31 && model.incoming == nil)
         await model.call?.hangUp()
+    }
+
+    /// Back, then the chat again: the words are there. Another chat has
+    /// its own, and signing out forgets them.
+    @Test func wordsNotSentWaitInTheirChat() throws {
+        let core = FakeCore()
+        core.kept = account()
+        let model = app(core, samples())
+        let first = try #require(model.open(chat: 3))
+        first.draft = "Half written"
+        model.closed(chat: first)
+        #expect(try #require(model.open(chat: 5)).draft.isEmpty)
+        let again = try #require(model.open(chat: 3))
+        #expect(again !== first && again.draft == "Half written")
+        again.draft = ""
+        model.closed(chat: again)
+        #expect(try #require(model.open(chat: 3)).draft.isEmpty)
+    }
+
+    @Test func hearthsLinksNameTheirChat() {
+        #expect(TalkAppModel.chat(in: URL(string: "hearthtalk:///talk/r/42")!) == 42)
+        #expect(TalkAppModel.chat(in: URL(string: "https://hearth.example/talk/r/7?x=1")!) == 7)
+        for other in ["hearthtalk://handoff", "hearthtalk:///talk", "hearthtalk:///talk/r/x", "https://hearth.example/meet/abc"] {
+            #expect(TalkAppModel.chat(in: URL(string: other)!) == nil)
+        }
+    }
+
+    /// The icon is told the count at sign-in though it is none: an old
+    /// number stood there otherwise.
+    @Test func theIconIsToldEvenWhenNothingIsUnread() {
+        let core = FakeCore()
+        let talk = FakeTalk(generated: 1)
+        let model = app(core, talk)
+        var told: [UInt32] = []
+        model.onUnread = { told.append($0) }
+        core.kept = account()
+        model.session.onSignedIn(account(), true)
+        #expect(told == [0])
     }
 
     @Test func aRefusedRingLetsTheNextCallThrough() {

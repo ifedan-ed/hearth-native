@@ -22,14 +22,16 @@ final class FakeCallKit: SystemCalls {
     var connectedCalls = 0
     var asked: [UUID] = []
 
-    func incoming(_ id: UUID, name: String, video: Bool, refused: @escaping @MainActor (String?) -> Void) {
+    func incoming(_ id: UUID, room: Int64, name: String, video: Bool, refused: @escaping @MainActor (String?) -> Void) {
         reports += 1
         guard !has.contains(id) else { refused("callUUIDAlreadyExists"); return }
         has.append(id)
         shown.append(name)
         refused(nil)
     }
-    func start(_ id: UUID, name: String, video: Bool, refused: @escaping @MainActor (String) -> Void) {
+    var resumed = 0
+    func resume(_ id: UUID) { resumed += 1 }
+    func start(_ id: UUID, room: Int64, name: String, video: Bool, refused: @escaping @MainActor (String) -> Void) {
         has.append(id)
         asked.append(id)
     }
@@ -304,6 +306,51 @@ struct CallDeskTests {
         #expect(phone.kit.connectedCalls == 1)
         await phone.app.call?.hangUp()
         #expect(phone.kit.has.isEmpty)
+    }
+
+    /// Recents says what became of a call: missed, or taken elsewhere.
+    @Test func aCallNobodyAnsweredIsAMissedOne() async throws {
+        let phone = Phone()
+        var missed: [String] = []
+        phone.desk.onMissed = { _, name in missed.append(name) }
+        phone.push(.ring, 40, from: "Ada")
+        phone.push(.answered, 40)
+        #expect(phone.kit.ended == [.elsewhere] && missed.isEmpty)
+        phone.push(.ring, 41, from: "Ben")
+        phone.push(.end, 41)
+        #expect(phone.kit.ended.last == .unanswered && missed == ["Ben"])
+        // The push knows better than the live stream a moment before it.
+        phone.push(.ring, 42, from: "Mum")
+        phone.app.ringStopped(42, .unanswered)
+        phone.push(.answered, 42)
+        #expect(phone.kit.ended.last == .elsewhere && missed == ["Ben"])
+        phone.app.ringFor = .milliseconds(30)
+        phone.push(.ring, 43, from: "Chidi")
+        try await until { missed.last == "Chidi" }
+        #expect(phone.kit.has.isEmpty)
+    }
+
+    /// An ordinary phone call holds this one: silent, and as it was after.
+    @Test func aCallHeldForAnotherComesBackAsItWas() async throws {
+        let phone = Phone()
+        phone.push(.ring, 40)
+        await phone.answer()
+        try await phone.joined(40)
+        let id = phone.kit.has[0]
+        #expect(await phone.desk.performHold(id, true))
+        await phone.deactivate()
+        await phone.sound.ready()
+        #expect(phone.app.call?.onHold == true && phone.media[0].log.last == "mic false")
+        #expect(await phone.engine.log.last == "stop")
+        phone.desk.resume()
+        #expect(phone.kit.resumed == 1)
+        #expect(await phone.desk.performHold(id, false))
+        await phone.activate()
+        await phone.sound.ready()
+        #expect(phone.app.call?.onHold == false && phone.media[0].log.last == "mic true")
+        #expect(await phone.engine.log.last == "run")
+        #expect(await !phone.desk.performHold(UUID(), true))
+        await phone.app.call?.hangUp()
     }
 
     /// The system's actions name their call; one for another is refused.

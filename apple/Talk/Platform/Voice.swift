@@ -38,6 +38,7 @@ final class VoicePlayer: NSObject, AVAudioPlayerDelegate {
         self.chat = chat
         self.app = app
         if key == message.key, let player {
+            try? VoiceSession.take(.playback, mode: .spokenAudio)
             player.play()
             playing = true
             chat.voiceStarted(message)
@@ -50,6 +51,7 @@ final class VoicePlayer: NSObject, AVAudioPlayerDelegate {
     /// Pauses: the run ends here.
     func pause() {
         player?.pause()
+        if playing { VoiceSession.release() }
         playing = false
         ticker?.cancel()
         chat?.voiceStopped()
@@ -58,8 +60,7 @@ final class VoicePlayer: NSObject, AVAudioPlayerDelegate {
     private func start(_ message: ChatMessage) async {
         guard let chat, let app, let url = try? await app.talk?.attachment(roomId: chat.roomId, key: message.key) else { return }
         do {
-            try AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio)
-            try AVAudioSession.sharedInstance().setActive(true)
+            try VoiceSession.take(.playback, mode: .spokenAudio)
             let p = try AVAudioPlayer(contentsOf: url)
             p.delegate = self
             player?.stop()
@@ -90,6 +91,7 @@ final class VoicePlayer: NSObject, AVAudioPlayerDelegate {
         guard let chat, let current, let next = chat.nextVoice(after: current) else {
             key = nil
             chat?.voiceStopped()
+            VoiceSession.release()
             return
         }
         await playTone()
@@ -121,6 +123,27 @@ final class VoicePlayer: NSObject, AVAudioPlayerDelegate {
 extension EnvironmentValues {
     /// The chat's one voice player (ChatView makes it).
     @Entry var voicePlayer: VoicePlayer?
+}
+
+/// The phone's audio session for a voice note, played or recorded: taken
+/// for its length and given back, so the music or podcast it stopped goes
+/// on after. In a call the session is the call's and is left alone.
+@MainActor
+enum VoiceSession {
+    static var inCall = false
+
+    static func take(_ category: AVAudioSession.Category, mode: AVAudioSession.Mode, options: AVAudioSession.CategoryOptions = []) throws {
+        guard !inCall else { return }
+        try AVAudioSession.sharedInstance().setCategory(category, mode: mode, options: options)
+        try AVAudioSession.sharedInstance().setActive(true)
+    }
+
+    /// Not given back while something still plays in it: iOS refuses, and
+    /// that note's own end does it.
+    static func release() {
+        guard !inCall else { return }
+        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+    }
 }
 
 /// Records a voice note while the microphone is held: AAC, mono, into a
@@ -156,8 +179,7 @@ final class VoiceRecorder {
             AVEncoderAudioQualityKey: AVAudioQuality.high.rawValue,
         ]
         do {
-            try AVAudioSession.sharedInstance().setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker])
-            try AVAudioSession.sharedInstance().setActive(true)
+            try VoiceSession.take(.playAndRecord, mode: .default, options: [.defaultToSpeaker])
             let r = try AVAudioRecorder(url: url, settings: settings)
             r.isMeteringEnabled = true
             guard r.record() else { return false }
@@ -190,6 +212,7 @@ final class VoiceRecorder {
         let duration = r.currentTime
         r.stop()
         recorder = nil
+        VoiceSession.release()
         recording = false
         paused = false
         recent = []

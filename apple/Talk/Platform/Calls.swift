@@ -25,6 +25,8 @@ final class CallCenter: NSObject {
     private let provider: CXProvider?
     private let sound: CallSound?
     private let controller = CXCallController()
+    /// Who each call being started is with, until the system has it.
+    private var names: [UUID: String] = [:]
     nonisolated private static let log = Logger(subsystem: "com.danvics.hearth.talk", category: "calls")
 
     init(app: TalkAppModel, useCallKit: Bool, makeMedia: @escaping @MainActor (CallSound?) -> any CallMedia & CallStage) {
@@ -42,14 +44,36 @@ final class CallCenter: NSObject {
             sound = nil
         }
         super.init()
-        sound?.onActive = { Ringback.shared.audio(active: $0) }
+        sound?.onActive = {
+            Ringback.shared.audio(active: $0)
+            VoiceSession.inCall = $0
+        }
         desk = CallDesk(app: app, system: useCallKit ? self : nil, sound: sound) { [weak self, sound] in
             let m = makeMedia(sound)
             self?.stage = m
             return m
         }
+        desk?.onMissed = { ChatPushes.missed(room: $0, name: $1) }
         provider?.setDelegate(self, queue: nil)
     }
+
+    /// Asked for once, before anyone can call: a first call answered on the
+    /// lock screen could not ask, and would be heard and not spoken in.
+    func askForMicrophone() async {
+        guard provider != nil else { return }
+        _ = await CallPermission.ask(.microphone)
+    }
+
+    /// A call back from the phone's Recents, which knows the chat by the
+    /// handle the call was shown with. Calls of versions before had only
+    /// the name.
+    func callBack(_ handle: String, video: Bool, app: TalkAppModel) {
+        let rooms = (try? app.talk?.rooms()) ?? []
+        guard let room = rooms.first(where: { Self.handle($0.id) == handle }) ?? rooms.first(where: { $0.name == handle }) else { return }
+        start(roomId: room.id, title: room.name, video: video)
+    }
+
+    private static func handle(_ room: Int64) -> String { "talk:\(room)" }
 
     /// A call started from a chat's video or call button, or with
     /// `joining` one that is going on there. The system's questions come
@@ -70,13 +94,14 @@ final class CallCenter: NSObject {
     func end() { desk?.end() }
     func retry(_ call: CallModel) { desk?.retry(call) }
     func retrySound() { desk?.retrySound() }
+    func resume() { desk?.resume() }
     func pushed(_ push: PushedCall?) { desk?.pushed(push) }
 }
 
 extension CallCenter: SystemCalls {
-    func incoming(_ id: UUID, name: String, video: Bool, refused: @escaping @MainActor (String?) -> Void) {
+    func incoming(_ id: UUID, room: Int64, name: String, video: Bool, refused: @escaping @MainActor (String?) -> Void) {
         let update = CXCallUpdate()
-        update.remoteHandle = CXHandle(type: .generic, value: name)
+        update.remoteHandle = CXHandle(type: .generic, value: room > 0 ? Self.handle(room) : name)
         update.localizedCallerName = name
         update.hasVideo = video
         provider?.reportNewIncomingCall(with: id, update: update) { error in
@@ -89,10 +114,15 @@ extension CallCenter: SystemCalls {
         }
     }
 
-    func start(_ id: UUID, name: String, video: Bool, refused: @escaping @MainActor (String) -> Void) {
-        let action = CXStartCallAction(call: id, handle: CXHandle(type: .generic, value: name))
+    func start(_ id: UUID, room: Int64, name: String, video: Bool, refused: @escaping @MainActor (String) -> Void) {
+        let action = CXStartCallAction(call: id, handle: CXHandle(type: .generic, value: Self.handle(room)))
         action.isVideo = video
         request(action, refused)
+        names[id] = name
+    }
+
+    func resume(_ id: UUID) {
+        request(CXSetHeldCallAction(call: id, onHold: false)) { _ in }
     }
 
     func end(_ id: UUID, refused: @escaping @MainActor (String) -> Void) {
@@ -108,7 +138,13 @@ extension CallCenter: SystemCalls {
         }
     }
 
-    func connecting(_ id: UUID) { provider?.reportOutgoingCall(with: id, startedConnectingAt: Date()) }
+    func connecting(_ id: UUID) {
+        // The name the system shows, beside the handle the chat is known by.
+        let update = CXCallUpdate()
+        update.localizedCallerName = names.removeValue(forKey: id)
+        provider?.reportCall(with: id, updated: update)
+        provider?.reportOutgoingCall(with: id, startedConnectingAt: Date())
+    }
     func connected(_ id: UUID) { provider?.reportOutgoingCall(with: id, connectedAt: Date()) }
 
     func ended(_ id: UUID, _ why: CallEnd) {
@@ -116,6 +152,7 @@ extension CallCenter: SystemCalls {
         let reason: CXCallEndedReason = switch why {
         case .remote: .remoteEnded
         case .elsewhere: .answeredElsewhere
+        case .unanswered: .unanswered
         case .failed: .failed
         }
         provider?.reportCall(with: id, endedAt: Date(), reason: reason)
@@ -171,6 +208,14 @@ extension CallCenter: CXProviderDelegate {
         nonisolated(unsafe) let action = action
         Task { @MainActor in
             if await desk?.performMute(action.callUUID, action.isMuted) == true { action.fulfill() } else { action.fail() }
+        }
+    }
+
+    nonisolated func provider(_ provider: CXProvider, perform action: CXSetHeldCallAction) {
+        Self.log.notice("CallKit hold \(action.isOnHold, privacy: .public)")
+        nonisolated(unsafe) let action = action
+        Task { @MainActor in
+            if await desk?.performHold(action.callUUID, action.isOnHold) == true { action.fulfill() } else { action.fail() }
         }
     }
 

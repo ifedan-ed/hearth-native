@@ -52,6 +52,9 @@ enum TalkStartup {
                 Badge.set(count)
                 ChatPushes.tidy()
             }
+            // The model was made with the count: the icon may hold an older
+            // one, and is told though nothing changes.
+            if !samples { Badge.set(app.unread) }
             if !samples { ChatPushes.app = app }
             // Voice notes' words on this device; the samples' fixed words
             // where simulators recognise nothing.

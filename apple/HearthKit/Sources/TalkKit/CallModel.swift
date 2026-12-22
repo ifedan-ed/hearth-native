@@ -124,6 +124,8 @@ public final class CallModel {
     /// The call never came about, for a reason another try may mend.
     public private(set) var failed = false
     public private(set) var trouble: CallTrouble?
+    /// An ordinary phone call has the phone: nothing is heard or said.
+    public private(set) var onHold = false
     static let couldNotConnect = "The call could not connect"
     /// Hearth's id of the call, once started or joined.
     public private(set) var callId: Int64?
@@ -268,7 +270,7 @@ public final class CallModel {
         muted.toggle()
         microphoneLost = false
         if !muted && trouble == .microphoneNotAllowed { trouble = nil }
-        if callId != nil { await media.setMicrophone(!muted) }
+        if callId != nil && !onHold { await media.setMicrophone(!muted) }
     }
 
     public func toggleCamera() async {
@@ -276,6 +278,14 @@ public final class CallModel {
         camera.toggle()
         if trouble == .cameraNotAllowed || trouble == .cameraUnavailable { trouble = nil }
         if callId != nil { await media.setCamera(camera) }
+    }
+
+    /// Held by the system for another call, or resumed: the microphone goes
+    /// with it, and comes back as the person had it.
+    func hold(_ on: Bool) async {
+        guard phase != .ended, onHold != on else { return }
+        onHold = on
+        if callId != nil { await media.setMicrophone(!on && !muted) }
     }
 
     /// The call's sound would not start (``CallSound``), or did after all.

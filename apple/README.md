@@ -473,6 +473,12 @@ and sign-in screens. The apps share no group: Talk's settings and data
   CallKit has not after 4 s. A call never ends for want of sound, a
   microphone or a camera: its screen says what is missing, with Try
   again or Allow. A call that could not connect stays with Try again.
+  The microphone is asked for once signed in, before a first call.
+  A call nobody answered is a missed call in the phone's Recents and a
+  notification; Recents calls the chat back. An ordinary phone call can
+  hold this one. The screen goes dark at the ear and stays lit
+  otherwise. A chat with a call going on offers Join at its top, also
+  when opened by the Hearth app's hearthtalk:///talk/r/<id> link.
 - Meetings: a meeting's link (https://<Hearth>/meet/<token>) opens in
   Talk (a universal link: Hearth's apple-app-site-association names Talk
   for /meet/; the Talk App ID needs the Associated Domains capability for

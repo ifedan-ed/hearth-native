@@ -19,13 +19,16 @@ import Foundation
 public protocol SystemCalls: AnyObject {
     /// An incoming call to show. `refused` gets why when it is not shown
     /// (Do Not Disturb, a call with that id already there), else nil.
-    func incoming(_ id: UUID, name: String, video: Bool, refused: @escaping @MainActor (String?) -> Void)
+    /// `room`: the chat, by which the phone's Recents calls back.
+    func incoming(_ id: UUID, room: Int64, name: String, video: Bool, refused: @escaping @MainActor (String?) -> Void)
     /// A call started here to put to the system, which then performs it
     /// (``CallDesk/performStart(_:)``). `refused` gets why it will not.
-    func start(_ id: UUID, name: String, video: Bool, refused: @escaping @MainActor (String) -> Void)
+    func start(_ id: UUID, room: Int64, name: String, video: Bool, refused: @escaping @MainActor (String) -> Void)
     /// The person's End button: the system then performs it
     /// (``CallDesk/performEnd(_:)``).
     func end(_ id: UUID, refused: @escaping @MainActor (String) -> Void)
+    /// Takes the call off hold (the system then performs it).
+    func resume(_ id: UUID)
     func connecting(_ id: UUID)
     func connected(_ id: UUID)
     func ended(_ id: UUID, _ why: CallEnd)
@@ -33,7 +36,11 @@ public protocol SystemCalls: AnyObject {
 
 /// Why a call the system knows is over.
 public enum CallEnd: Sendable, Equatable {
-    case remote, elsewhere, failed
+    case remote, failed
+    /// Answered or declined on another of the person's devices.
+    case elsewhere
+    /// Nobody answered: the phone's Recents has it as a missed call.
+    case unanswered
 }
 
 @MainActor
@@ -51,8 +58,8 @@ public final class CallDesk {
         var known: Bool
         var ringing: Bool
         /// The ring is over here, and the push that says so may still be
-        /// coming (``quiet``).
-        var stopped = false
+        /// coming (``quiet``): why it is over, as far as is known.
+        var stopped: CallEnd?
         var connected = false
         weak var call: CallModel?
     }
@@ -76,6 +83,8 @@ public final class CallDesk {
     /// once, that push found no call to be reported against and showed an
     /// incoming call of its own.
     public var quiet: Duration = .seconds(1)
+    /// A call rang here and nobody answered it, here or elsewhere.
+    public var onMissed: @MainActor (_ roomId: Int64, _ name: String) -> Void = { _, _ in }
 
     public init(app: TalkAppModel, system: (any SystemCalls)?, sound: CallSound?, media: @escaping @MainActor () -> any CallMedia) {
         self.app = app
@@ -83,7 +92,7 @@ public final class CallDesk {
         self.sound = sound
         self.media = media
         app.onIncoming = { [weak self] in self?.ring($0) }
-        app.onRingEnded = { [weak self] in self?.ringEnded($0) }
+        app.onRingEnded = { [weak self] in self?.ringEnded($0, $1) }
         app.onCallPhase = { [weak self] in self?.changed($0, $1) }
         sound?.onProblem = { [weak app] in app?.call?.sound(missing: $0) }
     }
@@ -91,7 +100,7 @@ public final class CallDesk {
     /// There is one call at a time. One already over (its screen says
     /// "Call ended" for a moment) or whose ring stopped is none.
     public var busy: Bool {
-        if let held, !held.stopped { return true }
+        if let held, held.stopped == nil { return true }
         return app.call.map { $0.phase != .ended } ?? false
     }
 
@@ -106,7 +115,7 @@ public final class CallDesk {
         case .ring:
             guard let push else { break }
             // Another call than the one whose ring just stopped.
-            if held?.stopped == true, held?.callId != push.callId { letGo(.elsewhere) }
+            if let why = held?.stopped, held?.callId != push.callId { letGo(why) }
             if !busy, held?.callId != push.callId, !over.contains(push.callId) { app.pushed(push) }
         case .answered, .end:
             guard let push else { break }
@@ -125,42 +134,42 @@ public final class CallDesk {
         guard let system else { return }
         covered = true
         if let held, held.known {
-            system.incoming(held.id, name: held.title, video: held.video) { _ in }
+            system.incoming(held.id, room: held.roomId, name: held.title, video: held.video) { _ in }
             return
         }
         let id = UUID()
-        system.incoming(id, name: "Hearth Talk", video: false) { [weak system] _ in system?.ended(id, .elsewhere) }
+        system.incoming(id, room: 0, name: "Hearth Talk", video: false) { [weak system] _ in system?.ended(id, .elsewhere) }
     }
 
     // MARK: Ringing
 
     private func ring(_ invite: IncomingCall) {
         guard let system else { return }
-        if held?.stopped == true { letGo(.elsewhere) }
+        if let why = held?.stopped { letGo(why) }
         guard !busy, !over.contains(invite.callId) else { app.ringStopped(invite.callId); return }
         let id = UUID()
         held = Held(id: id, callId: invite.callId, roomId: invite.roomId, title: invite.callerName, video: invite.video,
                     incoming: true, known: true, ringing: true)
         covered = true
-        system.incoming(id, name: invite.callerName, video: invite.video) { [weak self] refused in
+        system.incoming(id, room: invite.roomId, name: invite.callerName, video: invite.video) { [weak self] refused in
             guard refused != nil, let self, self.held?.id == id else { return }
             self.held = nil
             self.app.ringStopped(invite.callId)
         }
     }
 
-    private func ringEnded(_ callId: Int64) {
+    private func ringEnded(_ callId: Int64, _ why: CallEnd) {
         guard let held, held.ringing, held.callId == callId else { return }
         if handling {
-            letGo(.elsewhere)
+            letGo(why)
             return
         }
-        guard !held.stopped else { return }
-        self.held?.stopped = true
+        guard held.stopped == nil else { return }
+        self.held?.stopped = why
         quieting = Task { [weak self, quiet] in
             try? await Task.sleep(for: quiet)
             guard !Task.isCancelled, let self, self.held?.id == held.id else { return }
-            self.letGo(.elsewhere)
+            self.letGo(why)
         }
     }
 
@@ -169,7 +178,7 @@ public final class CallDesk {
     /// Starts a call in a chat, or with `joining` gets into that one,
     /// going on there already.
     public func start(roomId: Int64, title: String, video: Bool, joining: Int64? = nil) {
-        if held?.stopped == true { letGo(.elsewhere) }
+        if let why = held?.stopped { letGo(why) }
         guard !busy, app.incoming == nil else { return }
         let id = UUID()
         held = Held(id: id, callId: joining, roomId: roomId, title: title, video: video, incoming: false, known: false, ringing: false)
@@ -177,7 +186,7 @@ public final class CallDesk {
             _ = performStart(id)
             return
         }
-        system.start(id, name: title, video: video) { [weak self] _ in
+        system.start(id, room: roomId, name: title, video: video) { [weak self] _ in
             if self?.held?.id == id { self?.held = nil }
         }
     }
@@ -231,7 +240,7 @@ public final class CallDesk {
     /// invitation is taken before anything else runs, so word that the
     /// call was answered, this answer's own, can never stop it.
     public func performAnswer(_ id: UUID) -> Bool {
-        guard let held, held.id == id, held.ringing, !held.stopped, let callId = held.callId, app.incoming?.callId == callId,
+        guard let held, held.id == id, held.ringing, held.stopped == nil, let callId = held.callId, app.incoming?.callId == callId,
               let call = app.answering(media: media())
         else { return false }
         self.held?.ringing = false
@@ -255,6 +264,19 @@ public final class CallDesk {
         guard let held, held.id == id else { return false }
         if let call = held.call, call.muted != muted { await call.toggleMuted() }
         return true
+    }
+
+    /// An ordinary phone call took over (true), or gave the phone back.
+    /// The sound stops and starts by the system's word on the session.
+    public func performHold(_ id: UUID, _ on: Bool) async -> Bool {
+        guard let held, held.id == id, let call = held.call else { return false }
+        await call.hold(on)
+        return true
+    }
+
+    /// The call screen's Resume.
+    public func resume() {
+        if let held { system?.resume(held.id) }
     }
 
     /// The system dropped every call.
@@ -300,6 +322,7 @@ public final class CallDesk {
         if held.call != nil { sound?.end() }
         if let id = held.incoming ? held.callId : held.call?.callId { finished(id) }
         if let why { system?.ended(held.id, why) }
+        if why == .unanswered { onMissed(held.roomId, held.title) }
     }
 
     private func finished(_ callId: Int64) {

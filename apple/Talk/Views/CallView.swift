@@ -27,6 +27,11 @@ struct CallView: View {
     /// The round controls grow with the text up to 1.3 times: four still
     /// fit across a phone.
     private var button: CGFloat { min(scaled, 62 * 1.3) }
+    /// Held to the ear: the screen goes dark there, so a cheek mutes and
+    /// ends nothing. Not on the loudspeaker, nor with a picture to look at.
+    private var toEar: Bool {
+        call.phase != .ended && !call.speaker && !call.camera && !call.remoteVideo && call.people.count < 2
+    }
 
     var body: some View {
         // The name, the time and the controls inside the safe area; the
@@ -60,7 +65,14 @@ struct CallView: View {
         // The caller's ringback, while it rings (Ringback: in CallKit's
         // audio session once it is active).
         .onChange(of: call.ringing, initial: true) { _, on in Ringback.shared.set(ringing: on) }
-        .onDisappear { Ringback.shared.set(ringing: false) }
+        // A phone on the table stays lit through the call.
+        .onAppear { UIApplication.shared.isIdleTimerDisabled = true }
+        .onChange(of: toEar, initial: true) { _, on in UIDevice.current.isProximityMonitoringEnabled = on }
+        .onDisappear {
+            Ringback.shared.set(ringing: false)
+            UIApplication.shared.isIdleTimerDisabled = false
+            UIDevice.current.isProximityMonitoringEnabled = false
+        }
         #if HEARTH_TEST_SEAMS
         // The test observes the real tone, then signals the sample
         // peer to join. Only the sample media accepts this signal.
@@ -193,7 +205,7 @@ struct CallView: View {
                     .font(.title2.weight(.semibold))
                     .lineLimit(1)
                 TimelineView(.periodic(from: .now, by: 1)) { context in
-                    Text(call.reconnecting ? "Reconnecting…" : call.elapsed(at: context.date) ?? phaseLabel)
+                    Text(call.onHold ? "On hold" : call.reconnecting ? "Reconnecting…" : call.elapsed(at: context.date) ?? phaseLabel)
                         .font(.subheadline.monospacedDigit())
                         .opacity(0.85)
                 }
@@ -201,6 +213,8 @@ struct CallView: View {
                 if call.breakoutRoom > 0 { roomLine }
                 if call.failed {
                     noticeButton("Try again", id: "call.retry") { calls?.retry(call) }
+                } else if call.onHold {
+                    noticeButton("Resume", id: "call.resume") { calls?.resume() }
                 } else if call.phase != .ended, let trouble = call.trouble {
                     notice(trouble)
                 }

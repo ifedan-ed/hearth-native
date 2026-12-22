@@ -117,8 +117,16 @@ final class TalkUITests: XCTestCase {
         press("composer.attach")
         wait("attach.camera")
         tap("attach.recent.food")
+        wait("attach.send")
         Thread.sleep(forTimeInterval: 0.8)
         shot("attach", "01-attach")
+        // Send whole, on the screen and clear of the choices: it was laid
+        // over the sheet's top edge and half of it cut away.
+        let send = element("attach.send"), window = app.windows.firstMatch.frame
+        XCTAssertTrue(send.isHittable, "Send can be tapped")
+        XCTAssertGreaterThanOrEqual(send.frame.height, 44)
+        XCTAssertLessThanOrEqual(send.frame.maxY, window.maxY)
+        XCTAssertGreaterThanOrEqual(send.frame.minY, element("attach.recent.food").frame.maxY)
     }
 
     /// The chat's column as docs/design.md draws it (Hearth Talk,
@@ -917,14 +925,15 @@ final class TalkUITests: XCTestCase {
         type("signin.login", "demo")
         type("signin.password", "demo")
         tap("signin.submit")
+        // Asked for once signed in, before anyone can call.
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let question = springboard.alerts.containing(NSPredicate(format: "label CONTAINS[c] 'microphone'")).firstMatch
+        XCTAssertTrue(question.waitForExistence(timeout: 30), "the microphone is asked for before a first call")
+        question.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Don'")).firstMatch.tap()
         wait("chat.Ben Okafor", timeout: 30)
         tap("chat.Ben Okafor")
         wait("composer.field")
         tap("chat.call")
-        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
-        let refuse = springboard.alerts.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Don'")).firstMatch
-        XCTAssertTrue(refuse.waitForExistence(timeout: 15), "the microphone is asked for as the call starts")
-        refuse.tap()
         wait("call.time", timeout: 20)
         shot("call", "04-not-allowed")
         XCTAssertFalse(element("call.time").label.contains("Error"), "an error's own text: \(element("call.time").label)")
