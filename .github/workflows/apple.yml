@@ -2,7 +2,7 @@
 #   linux  HearthKit (the app's logic) built and tested on Linux against
 #          the core's .so (ci/lanes/swift.sh), in the Swift lane's image
 #   core   the core for Apple as one XCFramework (ci/apple/build-core.sh),
-#          cached by the core's hash: a Swift-only change never builds Rust
+#          kept by the core's hash: a Swift-only change never builds Rust
 #   quick  the app built for iOS and macOS, HearthKit's tests on macOS
 #   full   (main, and by hand) the UI tests on an iPhone and an iPad
 #          simulator and on the Mac,
@@ -91,6 +91,9 @@ jobs:
 
   core:
     runs-on: macos-26
+    permissions:
+      contents: read
+      actions: read
     outputs:
       hash: ${{ steps.hash.outputs.hash }}
     steps:
@@ -98,12 +101,11 @@ jobs:
       - uses: ./.github/actions/pdf-engine
       - id: hash
         run: echo "hash=$(ci/apple/build-core.sh --hash)" >> "$GITHUB_OUTPUT"
-      - id: cache
-        uses: actions/cache@v4
-        with:
-          path: .work/apple-core
-          key: apple-core-${{ steps.hash.outputs.hash }}
-      - if: steps.cache.outputs.cache-hit != 'true'
+      - id: kept
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ci/apple/find-core.sh "${{ steps.hash.outputs.hash }}" >> "$GITHUB_OUTPUT"
+      - if: steps.kept.outputs.found != 'true'
         uses: actions/cache/restore@v4
         with:
           path: |
@@ -112,7 +114,7 @@ jobs:
           key: apple-core-target-${{ hashFiles('core/Cargo.lock', 'core/rust-toolchain.toml') }}
           restore-keys: apple-core-target-
       - name: Build the core
-        if: steps.cache.outputs.cache-hit != 'true'
+        if: steps.kept.outputs.found != 'true'
         run: |
           sudo xcode-select -s "$XCODE"
           ci/apple/build-core.sh
@@ -121,9 +123,16 @@ jobs:
           name: apple-core
           path: .work/apple-core
           retention-days: 14
+      # And by its hash, for every branch's runs (find-core.sh).
+      - if: steps.kept.outputs.found != 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: apple-core-${{ steps.hash.outputs.hash }}
+          path: .work/apple-core
+          retention-days: 14
       # Written by main alone: a branch's own is 2 GB nobody else can read,
       # and a few of them put main's out of GitHub's 10 GB.
-      - if: github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true'
+      - if: github.ref == 'refs/heads/main' && steps.kept.outputs.found != 'true'
         uses: actions/cache/save@v4
         with:
           path: |
