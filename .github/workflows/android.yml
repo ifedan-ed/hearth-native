@@ -18,6 +18,18 @@ on:
         description: "HN_TALK_CLASS with only=talk: these Talk test classes alone, on the phone (permissions: with nothing allowed beforehand)"
         required: false
         default: ""
+      hearth_class:
+        description: "HN_CLASS: only these of Hearth's test classes (Class or Class#test, with commas), nothing else"
+        required: false
+        default: ""
+      modes:
+        description: "HN_CLASS_MODES with hearth_class, e.g. \"light large\" (default light)"
+        required: false
+        default: ""
+      repeat:
+        description: "HN_UI_REPEAT: each UI test run this many times"
+        required: false
+        default: ""
       talk_pair:
         description: "Only the live calls between Talk and a second account (LiveCallPair); the four HN_LIVE_/HN_TALKQ_ secrets are set for the run and deleted after"
         type: boolean
@@ -37,7 +49,7 @@ env:
 
 jobs:
   build:
-    if: ${{ !inputs.talk_class && !inputs.talk_pair && !inputs.talk_typing }}
+    if: ${{ !inputs.talk_class && !inputs.hearth_class && !inputs.talk_pair && !inputs.talk_typing }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -104,7 +116,7 @@ jobs:
   # photos"). The lane fails on a wrong one; the dumped lists are kept
   # whatever happens.
   permissions:
-    if: ${{ !inputs.talk_class && !inputs.talk_pair && !inputs.talk_typing }}
+    if: ${{ !inputs.only && !inputs.talk_class && !inputs.hearth_class && !inputs.talk_pair && !inputs.talk_typing }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -234,6 +246,9 @@ jobs:
           HN_DEVICE: ${{ matrix.device }}
           HN_ONLY: ${{ inputs.only }}
           HN_TALK_CLASS: ${{ inputs.talk_class }}
+          HN_CLASS: ${{ inputs.hearth_class }}
+          HN_CLASS_MODES: ${{ inputs.modes }}
+          HN_UI_REPEAT: ${{ inputs.repeat }}
         with:
           api-level: 35
           target: google_apis
@@ -369,7 +384,7 @@ jobs:
   # The Maestro flows (flows/maestro/*-android.yaml) on a phone emulator,
   # the debug build against the stand-in (ci/lanes/android.sh maestro).
   maestro:
-    if: ${{ !inputs.talk_class && !inputs.talk_pair && !inputs.talk_typing }}
+    if: ${{ !inputs.only && !inputs.talk_class && !inputs.hearth_class && !inputs.talk_pair && !inputs.talk_typing }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4

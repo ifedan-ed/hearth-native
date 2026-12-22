@@ -1446,11 +1446,13 @@ device_tests() {
   fi
   # First, while the stand-in has started no mailed code.
   [ "$name" = phone ] && [ -z "${HN_CLASS:-}" ] && mail_link_check
-  # HN_CLASS: only that test class, light only, nothing else (a quick
-  # look at one class while fixing it).
+  # HN_CLASS: only that test class, light only unless HN_CLASS_MODES names
+  # the modes, nothing else (a quick look at one class while fixing it).
   if [ -n "${HN_CLASS:-}" ]; then
-    mode light
-    instrument "$name-light" -e class "$HN_CLASS"
+    for m in ${HN_CLASS_MODES:-light}; do
+      mode "$m"
+      instrument "$name-$m" -e class "$HN_CLASS"
+    done
     pull_shots
     return 0
   fi
