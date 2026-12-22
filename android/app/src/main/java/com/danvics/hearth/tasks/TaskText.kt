@@ -2,14 +2,15 @@ package com.danvics.hearth.tasks
 
 import com.danvics.hearth.core.QuickReading
 import com.danvics.hearth.core.TaskDue
+import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
-import java.time.format.FormatStyle
 import java.time.format.TextStyle
+import java.time.temporal.TemporalAdjusters
 import java.util.Locale
 
 /**
@@ -40,15 +41,43 @@ object TaskText {
         return "$day ${time(d.atMs, zone, h24, locale)}"
     }
 
+    /** A due under the heading of the day [head] (null: no such heading):
+     *  its time alone, or nothing for a whole day, since the heading has
+     *  said the day. */
+    fun under(head: Int?, d: TaskDue, today: LocalDate, words: Words, zone: ZoneId = ZoneId.systemDefault(), h24: Boolean = true, locale: Locale = Locale.getDefault()): String = when {
+        d.dayOffset != head -> due(d, today, words, zone, h24, locale)
+        d.allDay -> ""
+        else -> time(d.atMs, zone, h24, locale)
+    }
+
+    /** The day a put-off task goes to, days from today: tomorrow, or the
+     *  day after its own when that is later. */
+    fun postponed(d: TaskDue?): Int = maxOf(d?.dayOffset ?: 0, 0) + 1
+
+    /** The days the sheet offers at a tap: today, tomorrow, and the coming
+     *  Saturday, or the Monday after when Saturday is one of those two. */
+    fun quickDays(today: LocalDate): List<QuickDay> {
+        val saturday = today.with(TemporalAdjusters.nextOrSame(DayOfWeek.SATURDAY))
+        val third = if (saturday > today.plusDays(1)) QuickDay.Name.Weekend to saturday
+        else QuickDay.Name.NextWeek to today.with(TemporalAdjusters.next(DayOfWeek.MONDAY))
+        return listOf(QuickDay(QuickDay.Name.Today, today), QuickDay(QuickDay.Name.Tomorrow, today.plusDays(1)), QuickDay(third.first, third.second))
+    }
+
+    /** A day offered by name. */
+    data class QuickDay(val name: Name, val day: LocalDate) {
+        enum class Name { Today, Tomorrow, Weekend, NextWeek }
+    }
+
     /** A moment's time of day on the person's clock. */
     fun time(ms: Long, zone: ZoneId = ZoneId.systemDefault(), h24: Boolean = true, locale: Locale = Locale.getDefault()): String {
         val t = Instant.ofEpochMilli(ms).atZone(zone).toLocalTime()
         return t.format(DateTimeFormatter.ofPattern(if (h24) "HH:mm" else "h:mm a", locale))
     }
 
-    /** A date in full, for the sheet's due row. */
-    fun date(day: LocalDate, locale: Locale = Locale.getDefault()): String =
-        day.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale))
+    /** A day in the [pattern] the phone writes such dates in (Android's
+     *  getBestDateTimePattern), for the header and a day's heading. */
+    fun date(day: LocalDate, pattern: String, locale: Locale = Locale.getDefault()): String =
+        day.format(DateTimeFormatter.ofPattern(pattern, locale))
 
     /** Hearth's due for a day, with a time on the person's clock or none. */
     fun dueOf(day: LocalDate, time: LocalTime?, zone: ZoneId = ZoneId.systemDefault()): String =

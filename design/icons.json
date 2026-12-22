@@ -171,6 +171,7 @@
     "ic_task_notes": "note_24_regular",
     "ic_task_off": "circle_24_regular",
     "ic_task_on": "checkmark_circle_24_filled",
+    "ic_task_postpone": "calendar_arrow_right_24_regular",
     "ic_task_repeat": "arrow_repeat_all_24_regular",
     "ic_task_subtasks": "text_bullet_list_tree_24_regular",
     "ic_task_today": "calendar_today_24_regular",

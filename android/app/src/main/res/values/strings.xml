@@ -392,7 +392,6 @@
     <string name="every_year">Every year</string>
     <string name="repeat_custom">Custom</string>
     <string name="priority">Priority</string>
-    <string name="priority_n">Priority %1$d</string>
     <string name="list">List</string>
     <string name="section">Section</string>
     <string name="no_section">No section</string>
@@ -403,6 +402,21 @@
     <string name="sort_title">Title</string>
     <string name="show_completed">Show completed</string>
     <string name="hide_completed">Hide completed</string>
+    <string name="tasks_left">%1$d left</string>
+    <string name="tasks_done_of">%1$d of %2$d done</string>
+    <string name="tasks_done_today">%1$d done today</string>
+    <string name="all_done">All done</string>
+    <string name="add_to_list">Add to %1$s</string>
+    <string name="move_to_today">Move to today</string>
+    <string name="task_completed">Completed</string>
+    <string name="task_moved_to">Moved to %1$s</string>
+    <string name="weekend">Weekend</string>
+    <string name="next_week">Next week</string>
+    <string name="pick_date">Pick date</string>
+    <string name="priority_high">High</string>
+    <string name="priority_medium">Medium</string>
+    <string name="priority_low">Low</string>
+    <string name="priority_none">None</string>
     <!-- The Library and the reader (library/, reader/, aloud/). -->
     <string name="nothing_read_yet">Nothing read yet</string>
     <string name="continue_reading">Continue reading</string>

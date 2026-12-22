@@ -62,11 +62,13 @@ data class HearthColours(
     val folder: Color,
     /** A favourite's star. */
     val favourite: Color,
+    /** Something done: a finished task's tick (the web's --ok). */
+    val ok: Color,
 )
 
 private val LightExtra = HearthColours(
     fill = c(Tokens.Light.surface2), fillStrong = c(Tokens.Light.surface3), edge = c(Tokens.Light.borderDark),
-    folder = Color(0xFF3DA0D6), favourite = c(Tokens.Light.favourite),
+    folder = Color(0xFF3DA0D6), favourite = c(Tokens.Light.favourite), ok = c(Tokens.Light.ok),
 )
 
 // Dark fill: Fluent's colorNeutralBackground2 (#1f1f1f), one step above
@@ -74,7 +76,7 @@ private val LightExtra = HearthColours(
 // reads too bright for a card resting on the page.
 private val DarkExtra = HearthColours(
     fill = Color(0xFF1F1F1F), fillStrong = c(Tokens.Dark.surface), edge = c(Tokens.Dark.border),
-    folder = Color(0xFF5CAFDC), favourite = c(Tokens.Dark.favourite),
+    folder = Color(0xFF5CAFDC), favourite = c(Tokens.Dark.favourite), ok = c(Tokens.Dark.ok),
 )
 
 /** The extra colours of the theme in use. */

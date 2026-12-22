@@ -169,21 +169,42 @@ inside the app would.
 
 ## Tasks (Android)
 
-Todoist and Hearth's web are the model. Phones: the view shown (Today
-at first) with its title, the lists button and More (order, completed,
-add section) in the bar; the views and lists over it from the lists
-button. Tablets: the views and lists in a 280 dp pane beside. Headings
-are Overdue (red), the days, or a list's sections (each with its menu:
-rename, remove). A row: the check circle in its priority's colour
-(high red, medium orange, low blue), the title, then one small line
-(due, red when late; repeat; subtasks done; labels; the list outside a
-list's own view). Quick add sits at the foot above the keyboard, a
-rounded field on the fill colour: what Hearth read is highlighted in the
-accent as one types, and set above the field. The caret stays after
-Enter for the next task, and the new row is brought into sight at the
-foot of the list. A task opens in a bottom sheet: the check and title,
-notes, then due, repeat, priority (four flags), list, section, Delete in
-the danger colour.
+One family with Hearth's web and Todoist, in Material's manner. The view
+shown heads its own list: its name large (a list's colour beside it),
+under it the day (Today) and how many are left; Today has a ring that
+closes as its tasks are done. All of it scrolls away and the bar takes
+the name. On a phone the views and lists are chips in one line under the
+name, each with its open count, and the bar's Lists opens them all in a
+sheet; on a tablet they are a 280 dp pane beside.
+
+Headings are Overdue (red, with Move to today), the days, or a list's
+sections (each with its menu: rename, remove), with their open count; a
+tap folds one. The rows of a heading are one card on the fill colour: 20
+dp corners at its ends, 4 dp and a 2 dp gap between rows, as Android
+groups its own lists. A row: the tick, a ring in its priority's colour
+(high red, medium orange, low blue) with a breath of it inside; the
+title; then a line at 14 sp that wraps: the list with its dot (outside a
+list's own view), the due (red when late; only the time under its own
+day's heading), repeat, subtasks done, notes, labels.
+
+A tick springs in green with a tap under the finger, the row stays half
+a second so it is seen, then leaves; Undo is offered at the list's foot.
+Swiped towards the end a row is ticked (green), towards the start it is
+put off by a day (the accent, the day named), also with Undo; both are
+the row's actions for a screen reader. The day finished says All done
+with how many.
+
+Quick add sits at the foot above the keyboard, a rounded field on the
+fill colour that names the list it adds to: what Hearth read is
+highlighted in the accent as one types, and set above the field. The
+caret stays after Enter for the next task, and the new row is brought
+into sight at the foot of the list.
+
+A task opens in a bottom sheet, or, on a tablet with 960 dp for Tasks, in
+a 360 dp pane at the end beside its list: the tick and title, the notes,
+then chips behind an icon each: the day (Today, Tomorrow, Weekend, Pick
+date), its time, repeat and No date once it has one, the priority, the
+list and section; the labels; Delete in the danger colour.
 
 ## Home
 

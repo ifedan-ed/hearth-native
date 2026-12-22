@@ -2,6 +2,7 @@ package com.danvics.hearth.tasks
 
 import com.danvics.hearth.MainRule
 import com.danvics.hearth.StandIn
+import com.danvics.hearth.core.TaskDue
 import com.danvics.hearth.core.TaskEditArg
 import com.danvics.hearth.core.TaskGroupKind
 import com.danvics.hearth.core.TaskViewArg
@@ -9,6 +10,7 @@ import com.danvics.hearth.platform.TasksEvents
 import com.danvics.hearth.testCore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
@@ -78,9 +80,48 @@ class TasksModelTest {
             onMain { m.refresh() }
             until { onMain { m.rows() }.any { it.summary == "Buy milk" && it.onHearth } }
 
-            // Complete it; it leaves the open rows.
-            onMain { m.complete(m.rows().first { it.summary == "Buy milk" }, true) }
-            assertTrue(onMain { m.rows() }.none { it.summary == "Buy milk" })
+            // Complete it: seen ticked for a moment, then it leaves the
+            // open rows. Taken back it is open again; done again, it stays.
+            val undos = java.util.concurrent.LinkedBlockingQueue<TasksModel.Undoable>()
+            val listening = launch(Dispatchers.Main) { m.undoable.collect { undos.add(it) } }
+            fun milkRow() = m.rows().firstOrNull { it.summary == "Buy milk" }
+            onMain { m.complete(milkRow()!!, true) }
+            assertTrue(onMain { milkRow()!!.id in m.ticked })
+            assertEquals(1, onMain { m.nav.doneToday }.toInt())
+            until { onMain { milkRow() } == null }
+            until { undos.isNotEmpty() }
+            onMain { m.undo(undos.take()) }
+            assertTrue(onMain { milkRow()!! }.let { !it.done && it.due?.dayOffset == 1 })
+            onMain { m.complete(milkRow()!!, true) }
+            until { onMain { milkRow() } == null }
+            until { undos.isNotEmpty() }
+            undos.clear()
+
+            // A task with subtasks takes them with it, and brings them back.
+            onMain { m.show(TaskViewArg.List(503)) }
+            onMain { m.complete(m.rows().first { it.summary == "Plan the offsite" }, true) }
+            until { onMain { m.rows() }.isEmpty() }
+            until { undos.isNotEmpty() }
+            onMain { m.undo(undos.take()) }
+            assertEquals(3, onMain { m.rows() }.count { !it.done })
+
+            // Put off by a day, at its own time; taken back.
+            onMain { m.show(TaskViewArg.Today) }
+            onMain { m.postpone(m.rows().first { it.summary == "Call the bank" }) }
+            assertTrue(onMain { m.rows() }.none { it.summary == "Call the bank" })
+            until { undos.isNotEmpty() }
+            assertEquals(TasksModel.Undoable.Kind.Moved(1), undos.peek()!!.kind)
+            onMain { m.undo(undos.take()) }
+            assertEquals(false, onMain { m.rows() }.first { it.summary == "Call the bank" }.due?.allDay)
+
+            // A folded heading's rows have no place in the list.
+            val rent = onMain { m.rows() }.first { it.summary == "Pay rent" }.id
+            assertEquals(1, onMain { m.itemIndex(rent) })
+            onMain { m.fold("overdue") }
+            assertNull(onMain { m.itemIndex(rent) })
+            onMain { m.fold("overdue") }
+            listening.cancel()
+            onMain { m.show(TaskViewArg.List(502)) }
             onMain { m.showFinished(true) }
             assertTrue(onMain { m.rows() }.first { it.summary == "Buy milk" }.done)
             onMain { m.showFinished(false) }
@@ -150,6 +191,19 @@ class TasksModelTest {
         assertEquals("Saturday", TaskText.day(2, today, words, Locale.UK))
         assertEquals("10 Dec", TaskText.day(7, today, words, Locale.UK))
         assertEquals("3 Jan 2027", TaskText.day(31, today, words, Locale.UK))
+        // Under a day's heading the day is not said again; put off, a task
+        // goes to tomorrow, or a day past its own later one.
+        fun due(offset: Int, allDay: Boolean) = TaskDue(offset, allDay, if (allDay) 0 else 1_796_286_600_000, false)
+        assertEquals("", TaskText.under(0, due(0, true), today, words, ZoneOffset.UTC, locale = Locale.UK))
+        assertEquals("08:30", TaskText.under(0, due(0, false), today, words, ZoneOffset.UTC, locale = Locale.UK))
+        assertEquals("Tomorrow", TaskText.under(0, due(1, true), today, words, ZoneOffset.UTC, locale = Locale.UK))
+        assertEquals(listOf(1, 1, 1, 5), listOf(null, due(-3, true), due(0, true), due(4, true)).map(TaskText::postponed))
+        // The days offered: Friday's and Saturday's weekend is a tap away already.
+        fun third(d: LocalDate) = TaskText.quickDays(d)[2].let { it.name to it.day.dayOfMonth }
+        assertEquals(TaskText.QuickDay.Name.Weekend to 5, third(today))
+        assertEquals(TaskText.QuickDay.Name.NextWeek to 7, third(LocalDate.of(2026, 12, 4)))
+        assertEquals(TaskText.QuickDay.Name.NextWeek to 7, third(LocalDate.of(2026, 12, 5)))
+        assertEquals(TaskText.QuickDay.Name.Weekend to 12, third(LocalDate.of(2026, 12, 6)))
         // Hearth's dues: a day, or a moment in UTC.
         assertEquals("2026-12-03", TaskText.dueOf(today, null, ZoneOffset.UTC))
         assertEquals("2026-12-03T08:00:00Z", TaskText.dueOf(today, LocalTime.of(9, 0), ZoneOffset.ofHours(1)))
