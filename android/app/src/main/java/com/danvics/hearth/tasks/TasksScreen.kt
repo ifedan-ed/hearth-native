@@ -29,6 +29,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -107,11 +108,14 @@ private const val HEADER_ITEMS = 1
  * the keyboard in quick add.
  */
 @Composable
-fun TasksPlace(model: TasksModel, wide: Boolean, quickAsked: Int, onBack: (() -> Unit)?, onProblem: (String) -> Unit) {
+fun TasksPlace(model: TasksModel, access: TasksAccess, wide: Boolean, quickAsked: Int, onBack: (() -> Unit)?, onProblem: (String) -> Unit) {
     LaunchedEffect(model) { model.problem.collect(onProblem) }
+    var otherApp by rememberSaveable { mutableStateOf(false) }
+    if (otherApp) OtherAppSheet(access) { otherApp = false }
+    val onOtherApp = { otherApp = true }
     if (!wide) {
         var views by rememberSaveable { mutableStateOf(false) }
-        TaskListScreen(model, quickAsked, onBack = onBack, onViews = { views = true })
+        TaskListScreen(model, quickAsked, onBack = onBack, onViews = { views = true }, onOtherApp)
         if (views) ViewsSheet(model, onDismiss = { views = false }) { v -> pick(model, v); views = false }
         if (model.open != null) TaskSheet(model)
         return
@@ -125,7 +129,7 @@ fun TasksPlace(model: TasksModel, wide: Boolean, quickAsked: Int, onBack: (() ->
             }
             VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.TopCenter) {
-                TaskListScreen(model, quickAsked, onBack = null, onViews = null)
+                TaskListScreen(model, quickAsked, onBack = null, onViews = null, onOtherApp)
             }
             if (threePanes && model.open != null) {
                 BackHandler { model.openTask(null) }
@@ -162,7 +166,7 @@ private fun viewTitle(model: TasksModel): String = when (val v = model.view) {
  */
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
-private fun TaskListScreen(model: TasksModel, quickAsked: Int, onBack: (() -> Unit)?, onViews: (() -> Unit)?) {
+private fun TaskListScreen(model: TasksModel, quickAsked: Int, onBack: (() -> Unit)?, onViews: (() -> Unit)?, onOtherApp: () -> Unit) {
     val words = TaskText.Words(stringResource(R.string.today), stringResource(R.string.tomorrow), stringResource(R.string.yesterday))
     val title = viewTitle(model)
     val h24 = DateFormat.is24HourFormat(LocalContext.current)
@@ -226,7 +230,7 @@ private fun TaskListScreen(model: TasksModel, quickAsked: Int, onBack: (() -> Un
                     Text(stringResource(R.string.lists), maxLines = 1)
                 }
             }
-            ViewMenu(model, canSections = list != null && writable, onNewSection = { newSection = true })
+            ViewMenu(model, canSections = list != null && writable, onNewSection = { newSection = true }, onOtherApp)
         }
         Box(Modifier.weight(1f)) {
             LazyColumn(
@@ -271,6 +275,10 @@ private fun UndoBar(model: TasksModel, bar: SnackbarHostState, today: LocalDate,
     }
 }
 
+/** How the phone writes a weekday and date in full: asked of the system
+ *  once, not at every opening. */
+private val headerPattern by lazy { DateFormat.getBestDateTimePattern(Locale.getDefault(), "EEEEdMMMM") }
+
 /**
  * The view's name large, with a line under it: Today's date, and how many
  * are left. Today also has a ring that closes as the day's tasks are
@@ -287,7 +295,7 @@ private fun Header(model: TasksModel, title: String, today: LocalDate) {
         TaskViewArg.All -> nav.all
         is TaskViewArg.List -> model.list(view.id)?.openCount ?: 0u
     }.toInt()
-    val date = if (view == TaskViewArg.Today) TaskText.date(today, remember { DateFormat.getBestDateTimePattern(Locale.getDefault(), "EEEEdMMMM") }) else null
+    val date = if (view == TaskViewArg.Today) TaskText.date(today, headerPattern) else null
     val line = listOfNotNull(date, if (left > 0) stringResource(R.string.tasks_left, left) else null).joinToString(" · ")
     Row(
         Modifier.fillMaxWidth().padding(start = Gutter, end = Gutter, bottom = 12.dp),
@@ -344,7 +352,7 @@ private fun NoTasks(model: TasksModel, modifier: Modifier) {
 
 /** The bar's More: the order, completed shown or not, a new section. */
 @Composable
-private fun ViewMenu(model: TasksModel, canSections: Boolean, onNewSection: () -> Unit) {
+private fun ViewMenu(model: TasksModel, canSections: Boolean, onNewSection: () -> Unit, onOtherApp: () -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
         IconButton(onClick = { open = true }, modifier = Modifier.testTag("tasks-more")) {
@@ -371,6 +379,8 @@ private fun ViewMenu(model: TasksModel, canSections: Boolean, onNewSection: () -
             if (canSections) {
                 DropdownMenuItem(text = { Text(stringResource(R.string.add_section)) }, onClick = { open = false; onNewSection() }, modifier = Modifier.testTag("add-section"))
             }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            DropdownMenuItem(text = { Text(stringResource(R.string.other_tasks_app)) }, onClick = { open = false; onOtherApp() }, modifier = Modifier.testTag("tasks-other-app"))
         }
     }
 }

@@ -41,6 +41,11 @@ on:
         type: boolean
         required: false
         default: false
+      task_apps:
+        description: "Only Hearth's tasks in Tasks.org, DAVx5 and jtx Board, against a throwaway Hearth (ci/task-apps)"
+        type: boolean
+        required: false
+        default: false
 
 env:
   CARGO_TERM_COLOR: never
@@ -49,7 +54,7 @@ env:
 
 jobs:
   build:
-    if: ${{ !inputs.talk_class && !inputs.hearth_class && !inputs.talk_pair && !inputs.talk_typing }}
+    if: ${{ !inputs.talk_class && !inputs.hearth_class && !inputs.talk_pair && !inputs.talk_typing && !inputs.task_apps }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -116,7 +121,7 @@ jobs:
   # photos"). The lane fails on a wrong one; the dumped lists are kept
   # whatever happens.
   permissions:
-    if: ${{ !inputs.only && !inputs.talk_class && !inputs.hearth_class && !inputs.talk_pair && !inputs.talk_typing }}
+    if: ${{ !inputs.only && !inputs.talk_class && !inputs.hearth_class && !inputs.talk_pair && !inputs.talk_typing && !inputs.task_apps }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -174,7 +179,7 @@ jobs:
           key: android-core-${{ hashFiles('core/Cargo.lock', 'core/rust-toolchain.toml') }}
 
   emulator:
-    if: ${{ !inputs.talk_pair && !inputs.talk_typing }}
+    if: ${{ !inputs.talk_pair && !inputs.talk_typing && !inputs.task_apps }}
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
@@ -381,10 +386,56 @@ jobs:
           path: .work/out
           retention-days: 14
 
+  # What the manual says of other tasks apps, checked with the apps
+  # themselves (ci/task-apps/check.py): Tasks.org's own CalDAV, and DAVx5
+  # with Tasks.org and with jtx Board, both ways, against the published
+  # Hearth image. By hand only: it builds nothing of ours. Android 13, the
+  # last whose certificate store can be added to as root for a run.
+  task-apps:
+    if: ${{ inputs.task_apps }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: The apps, from F-Droid
+        run: |
+          mkdir -p "$RUNNER_TEMP/apks" && cd "$RUNNER_TEMP/apks"
+          get() { curl -fsSL --retry 5 --retry-all-errors -o "$1" "https://f-droid.org/repo/$2"; }
+          get tasks.apk org.tasks_151414.apk
+          get davx5.apk at.bitfire.davdroid_405230001.apk
+          get jtx.apk at.techbee.jtx_217040013.apk
+          sha256sum *.apk
+      - name: Hearth
+        run: ci/task-apps/hearth.sh "$RUNNER_TEMP/hearth"
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 33
+          target: google_apis
+          arch: x86_64
+          profile: pixel_7
+          ram-size: 3072M
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -camera-back none
+          script: python3 ci/task-apps/check.py "$RUNNER_TEMP/hearth" "$RUNNER_TEMP/apks" .work/out/task-apps
+      - if: always()
+        run: cd "$RUNNER_TEMP/hearth" && docker compose logs hearth > "$GITHUB_WORKSPACE/.work/out/task-apps/hearth.log" 2>&1 || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: android-task-apps
+          path: .work/out
+          include-hidden-files: true
+          retention-days: 14
+
   # The Maestro flows (flows/maestro/*-android.yaml) on a phone emulator,
   # the debug build against the stand-in (ci/lanes/android.sh maestro).
   maestro:
-    if: ${{ !inputs.only && !inputs.talk_class && !inputs.hearth_class && !inputs.talk_pair && !inputs.talk_typing }}
+    if: ${{ !inputs.only && !inputs.talk_class && !inputs.hearth_class && !inputs.talk_pair && !inputs.talk_typing && !inputs.task_apps }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4

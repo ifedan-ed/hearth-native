@@ -402,6 +402,16 @@
     <string name="sort_title">Title</string>
     <string name="show_completed">Show completed</string>
     <string name="hide_completed">Hide completed</string>
+    <string name="other_tasks_app">Use another tasks app</string>
+    <string name="create_app_password">Create app password</string>
+    <string name="app_passwords">App passwords</string>
+    <string name="tasksorg_1">Add account, CalDAV</string>
+    <string name="tasksorg_2">URL, User and Password: the address, username and app password</string>
+    <string name="tasksorg_3">Sign in</string>
+    <string name="davx5_1">Add account, Login with URL and user name</string>
+    <string name="davx5_2">The address, username and app password</string>
+    <string name="davx5_3">Tasks app: Tasks.org or jtx Board</string>
+    <string name="davx5_4">CalDAV: choose the lists</string>
     <string name="tasks_left">%1$d left</string>
     <string name="tasks_done_of">%1$d of %2$d done</string>
     <string name="tasks_done_today">%1$d done today</string>

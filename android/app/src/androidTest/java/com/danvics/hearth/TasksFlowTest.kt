@@ -4,6 +4,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.ComposeTestRule
@@ -234,6 +235,26 @@ class TasksFlowTest {
             compose.task("From the web")
             Device.shot("tasks-inbox")
             Device.screencap("tasks")
+
+            // The address and steps for another tasks app.
+            compose.onNodeWithTag("tasks-more").performClick()
+            compose.until("tasks-other-app")
+            compose.onNodeWithTag("tasks-other-app").performClick()
+            compose.until("other-app-address")
+            compose.onNodeWithTag("other-app-address").assertTextEquals("${Device.origin}/remote.php/dav/")
+            Device.shot("tasks-other-app")
+            Device.readShell("input keyevent 4")
+            waitFor("other-app-closed") { gone("other-app") }
+
+            // The day's tasks all done.
+            view("view:today")
+            waitFor("day-done") {
+                val now = System.currentTimeMillis()
+                core.tasksView(TaskViewArg.Today, TaskSortArg.MANUAL, false, now, 0).groups.flatMap { g -> g.rows }
+                    .forEach { r -> core.tasksComplete(r.id, true, true, now) }
+                shown("tasks-none")
+            }
+            Device.shot("tasks-all-done")
         }
         // The launcher's New task, as a cold start: the Inbox, quick add focused.
         val ctx = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
@@ -242,7 +263,7 @@ class TasksFlowTest {
             .putExtra(com.danvics.hearth.app.LaunchOrigin.EXTRA, Device.origin)
         androidx.test.core.app.ActivityScenario.launch<com.danvics.hearth.app.MainActivity>(newTask).use {
             compose.until("quick-add")
-            compose.task("Call the bank")
+            compose.task("From the web")
             Device.shot("tasks-new-task")
         }
     }
