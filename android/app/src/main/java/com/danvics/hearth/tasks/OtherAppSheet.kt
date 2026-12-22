@@ -78,7 +78,7 @@ fun OtherAppSheet(access: TasksAccess, onDismiss: () -> Unit) {
 @Composable
 private fun Copyable(label: String, value: String, tag: String) {
     val context = LocalContext.current
-    Row(Modifier.fillMaxWidth().padding(start = Gutter, end = 4.dp).heightIn(min = 64.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(start = Gutter, end = 4.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text(value, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.testTag(tag))

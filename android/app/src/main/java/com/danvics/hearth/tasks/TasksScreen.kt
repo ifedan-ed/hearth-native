@@ -338,7 +338,7 @@ private fun DayRing(done: Int, of: Int) {
 private fun NoTasks(model: TasksModel) {
     val done = if (model.view == TaskViewArg.Today) model.nav.doneToday.toInt() else 0
     // Its own height, never the screen's: over a keyboard its words would be cut.
-    Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 56.dp).testTag("tasks-none"), horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 32.dp).testTag("tasks-none"), horizontalAlignment = Alignment.CenterHorizontally) {
         Box(Modifier.size(96.dp).background(if (done > 0) hearthColours.ok.copy(alpha = 0.12f) else hearthColours.fill, CircleShape), contentAlignment = Alignment.Center) {
             Icon(
                 painterResource(if (done > 0) R.drawable.ic_check else R.drawable.ic_app_tasks), null, Modifier.size(44.dp),
