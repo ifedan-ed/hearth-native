@@ -17,46 +17,6 @@ pub struct MeetingWaiter {
     pub name: String,
 }
 
-/// Whether an outside service's meeting can be joined.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
-pub enum MeetingServiceState {
-    /// Join opens it.
-    Ready,
-    /// The service is still making it.
-    Preparing,
-    /// The service refused to make it.
-    Failed,
-    /// The service never said whether it made it.
-    Uncertain,
-    /// The service or the organiser's account is not connected now.
-    Unavailable,
-}
-
-/// The outside service a meeting is held on (plugNmeet, Zoom, ...).
-#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
-pub struct MeetingService {
-    /// Hearth's id of it (for `open_service`).
-    pub id: String,
-    /// Its name; None: one this build does not know, joined on the
-    /// meeting's web page (`page`).
-    pub name: Option<String>,
-    /// Whether it can be joined.
-    pub state: MeetingServiceState,
-}
-
-impl From<core_talk::MeetingService> for MeetingService {
-    fn from(s: core_talk::MeetingService) -> Self {
-        let state = match s.state {
-            core_talk::ServiceState::Ready => MeetingServiceState::Ready,
-            core_talk::ServiceState::Preparing => MeetingServiceState::Preparing,
-            core_talk::ServiceState::Failed => MeetingServiceState::Failed,
-            core_talk::ServiceState::Uncertain => MeetingServiceState::Uncertain,
-            core_talk::ServiceState::Unavailable => MeetingServiceState::Unavailable,
-        };
-        MeetingService { id: s.id, name: s.name, state }
-    }
-}
-
 /// A meeting as its page shows it.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct MeetingInfo {
@@ -89,8 +49,9 @@ pub struct MeetingInfo {
     pub admits: bool,
     /// Who waits.
     pub waiting: Vec<MeetingWaiter>,
-    /// The outside service it is held on (None: Talk's own call).
-    pub service: Option<MeetingService>,
+    /// The meeting is held on another service: its page on the web, which
+    /// the app opens in a browser at once. None: Talk's own.
+    pub web_page: Option<String>,
 }
 
 impl From<core_talk::MeetingView> for MeetingInfo {
@@ -110,7 +71,7 @@ impl From<core_talk::MeetingView> for MeetingInfo {
             lobby: v.lobby,
             admits: v.admits,
             waiting: v.waiting.into_iter().map(|w| MeetingWaiter { who: w.who, name: w.name }).collect(),
-            service: v.service.map(Into::into),
+            web_page: v.web_page,
         }
     }
 }
@@ -142,30 +103,6 @@ impl From<core_talk::MeetingCall> for MeetingCallState {
             }
             core_talk::MeetingCall::Waiting => MeetingCallState::Waiting,
             core_talk::MeetingCall::TurnedAway => MeetingCallState::TurnedAway,
-        }
-    }
-}
-
-/// What asking for an outside service's meeting came to.
-#[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
-pub enum MeetingServiceJoin {
-    /// Let in: the service's address for this visitor, to open at once.
-    Open {
-        /// The address (short-lived, this visitor's alone).
-        url: String,
-    },
-    /// Waiting in the lobby: ask again in a few seconds.
-    Waiting,
-    /// Turned away.
-    TurnedAway,
-}
-
-impl From<core_talk::ServiceJoin> for MeetingServiceJoin {
-    fn from(j: core_talk::ServiceJoin) -> Self {
-        match j {
-            core_talk::ServiceJoin::Open(url) => MeetingServiceJoin::Open { url },
-            core_talk::ServiceJoin::Waiting => MeetingServiceJoin::Waiting,
-            core_talk::ServiceJoin::TurnedAway => MeetingServiceJoin::TurnedAway,
         }
     }
 }
@@ -211,17 +148,6 @@ impl TalkMeeting {
     /// Asks for the call (the lobby's knock while waiting).
     pub async fn call(&self, video: bool) -> Result<MeetingCallState, CoreError> {
         Ok(self.inner.call(video).await?.into())
-    }
-
-    /// Asks for the outside service's meeting (`service`: its id), the
-    /// lobby's knock while waiting.
-    pub async fn open_service(&self, service: String) -> Result<MeetingServiceJoin, CoreError> {
-        Ok(self.inner.open_service(&service).await?.into())
-    }
-
-    /// The meeting's page on the web.
-    pub fn page(&self) -> String {
-        self.inner.page()
     }
 
     /// Hangs up.

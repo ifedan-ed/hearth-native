@@ -5,7 +5,6 @@ import androidx.lifecycle.viewModelScope
 import com.danvics.hearth.core.CoreException
 import com.danvics.hearth.core.MeetingCallState
 import com.danvics.hearth.core.MeetingInfo
-import com.danvics.hearth.core.MeetingServiceJoin
 import com.danvics.hearth.core.TalkMeetingInterface
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
@@ -29,6 +28,8 @@ sealed interface MeetingStage {
     /** Knocked: waiting in the lobby to be let in. */
     data object Waiting : MeetingStage
     data object TurnedAway : MeetingStage
+    /** Held on another service: its [page] on the web is opened instead. */
+    data class Elsewhere(val page: String) : MeetingStage
     data class InCall(val callId: Long) : MeetingStage
     /** Hung up (the screen closes). */
     data object Left : MeetingStage
@@ -44,9 +45,6 @@ data class MeetingUi(
     val camera: Boolean = true,
     val chatOpen: Boolean = false,
     val error: String? = null,
-    /** An outside service's address to open now (the screen opens it and
-     *  says [MeetingModel.opened]): short-lived, never kept. */
-    val open: String? = null,
     /** Hearth refused this person's End for everyone (403): not offered again. */
     val endRefused: Boolean = false,
 )
@@ -59,10 +57,6 @@ data class MeetingUi(
  * few seconds until someone lets the visitor in (or turns them away). In
  * the call, those who may let others in see who waits; the chat goes over
  * the call's data channel ([MeetingMedia]).
- *
- * A meeting held on an outside service (plugNmeet, Zoom, ...) has no call
- * here: the same lobby gives the service's own address, which the screen
- * opens in a browser. This page stays behind it, with who waits.
  */
 class MeetingModel(
     private val meeting: TalkMeetingInterface,
@@ -73,12 +67,6 @@ class MeetingModel(
     private val state = MutableStateFlow(MeetingUi())
     val ui: StateFlow<MeetingUi> = state.asStateFlow()
     private var polling: Job? = null
-    /** An outside service is being asked: a second press asks nothing. */
-    private var asking = false
-    /** The meeting's screen is in front. An outside service's address is
-     *  good for a short time and opens only from there: one that comes
-     *  while it is not is let go, and asked for again. */
-    var visible = true
 
     init {
         viewModelScope.launch { load() }
@@ -94,7 +82,7 @@ class MeetingModel(
         state.update { it.copy(info = info, stage = stageOf(info)) }
     }
 
-    private fun stageOf(info: MeetingInfo): MeetingStage = when {
+    private fun stageOf(info: MeetingInfo): MeetingStage = info.webPage?.let { MeetingStage.Elsewhere(it) } ?: when {
         info.ended -> MeetingStage.Gone(ended = true)
         info.lobby == "refused" -> MeetingStage.TurnedAway
         info.me.isEmpty() -> MeetingStage.Name
@@ -116,13 +104,11 @@ class MeetingModel(
 
     /** Join with video or audio only: the call, or the lobby. */
     fun join(video: Boolean) {
-        if (state.value.info?.service != null && asking) return
         state.update { it.copy(video = video, camera = video, error = null) }
         viewModelScope.launch { knock() }
     }
 
     private suspend fun knock() {
-        state.value.info?.service?.let { return knockAt(it.id) }
         val answer = try {
             meeting.call(state.value.video)
         } catch (e: CoreException) {
@@ -136,47 +122,6 @@ class MeetingModel(
                 poll { knock() }
             }
             MeetingCallState.TurnedAway -> state.update { it.copy(stage = MeetingStage.TurnedAway) }
-        }
-    }
-
-    /** The outside service [id] asked for: its address, or the lobby. */
-    private suspend fun knockAt(id: String) {
-        asking = true
-        val answer = try {
-            meeting.openService(id)
-        } catch (e: CoreException) {
-            state.update { it.copy(error = e.message, stage = MeetingStage.Ready) }
-            return
-        } finally {
-            asking = false
-        }
-        when (answer) {
-            is MeetingServiceJoin.Open ->
-                if (visible) state.update { it.copy(stage = MeetingStage.Ready, open = answer.url) } else poll { knock() }
-            MeetingServiceJoin.Waiting -> {
-                state.update { it.copy(stage = MeetingStage.Waiting) }
-                poll { knock() }
-            }
-            MeetingServiceJoin.TurnedAway -> state.update { it.copy(stage = MeetingStage.TurnedAway) }
-        }
-    }
-
-    /** The screen opened the outside service's address. */
-    fun opened() = state.update { it.copy(open = null) }
-
-    /** The meeting's page on the web (a service this build does not know). */
-    fun page(): String = meeting.page()
-
-    /** Reads an outside service's meeting again every few seconds while its
-     *  page is in front: who waits, whether it can be joined yet, its end. */
-    suspend fun watch() {
-        while (true) {
-            delay(everyMs)
-            val stage = state.value.stage
-            if (state.value.info?.service == null || stage is MeetingStage.Gone || stage == MeetingStage.TurnedAway) continue
-            val now = runCatching { meeting.info() }.getOrNull() ?: continue
-            if (now.ended) polling?.cancel()
-            state.update { it.copy(info = now, stage = if (now.ended) MeetingStage.Gone(ended = true) else it.stage) }
         }
     }
 

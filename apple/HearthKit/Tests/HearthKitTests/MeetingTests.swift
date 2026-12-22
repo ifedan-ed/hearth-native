@@ -35,14 +35,6 @@ final class StandInMeeting: TalkMeetingProtocol, @unchecked Sendable {
         knocks += 1
         return answers.removeFirst()
     }
-    /// An outside service's answers, and the ids asked for.
-    var opens: [MeetingServiceJoin] = []
-    var asked: [String] = []
-    func openService(service: String) async throws -> MeetingServiceJoin {
-        asked.append(service)
-        return opens.removeFirst()
-    }
-    func page() -> String { "https://hearth.example/meet/x" }
     func leave(callId: Int64) async throws { left = callId }
     func decide(who: [Int64], admit: Bool) async throws -> MeetingInfo {
         decided = (who, admit)
@@ -75,10 +67,10 @@ final class StandInMedia: MeetingMedia {
 }
 
 func meetingInfo(me: String = "", lobby: String = "ask", admits: Bool = false, waiting: [MeetingWaiter] = [],
-                 organising: Bool = false, service: MeetingService? = nil) -> MeetingInfo {
+                 organising: Bool = false, webPage: String? = nil) -> MeetingInfo {
     MeetingInfo(title: "Weekly planning", organiser: "Demo Person", startsAtMs: 0, endsAtMs: nil, ended: false,
                 organising: organising, me: me, calls: true, callId: nil, inCall: 0, door: false, lobby: lobby,
-                admits: admits, waiting: waiting, service: service)
+                admits: admits, waiting: waiting, webPage: webPage)
 }
 
 @MainActor
@@ -101,25 +93,13 @@ struct MeetingModelTests {
         #expect(meeting.left == 900 && model.stage == .left)
     }
 
-    /// A meeting on plugNmeet: never Talk's call; the lobby, then the
-    /// service's address, only while the page is in front.
-    @Test func anOutsideServiceOpensAfterTheLobby() async throws {
-        let meeting = StandInMeeting(meetingInfo(me: "Ada", service: MeetingService(id: "plugnmeet", name: "plugNmeet", state: .ready)), answers: [])
-        meeting.opens = [.waiting, .open(url: "https://meet.example/?t=1"), .open(url: "https://meet.example/?t=2")]
-        let media = StandInMedia()
-        let model = MeetingModel(meeting: meeting, media: media, every: .milliseconds(50))
+    /// Held on another service: the browser's, with no name asked here.
+    @Test func anotherServicesMeetingIsTheBrowsers() async throws {
+        let page = "https://hearth.example/meet/x"
+        let meeting = StandInMeeting(meetingInfo(webPage: page), answers: [])
+        let model = MeetingModel(meeting: meeting, media: StandInMedia())
         await model.load()
-        await model.join(video: true)
-        #expect(model.stage == .waiting)
-        model.visible = false
-        for _ in 0..<200 where meeting.asked.count < 2 { try await Task.sleep(for: .milliseconds(5)) }
-        #expect(model.open == nil, "behind another app nothing opens")
-        model.visible = true
-        for _ in 0..<200 where model.open == nil { try await Task.sleep(for: .milliseconds(10)) }
-        #expect(model.open?.absoluteString == "https://meet.example/?t=2" && model.stage == .ready)
-        model.opened()
-        #expect(model.open == nil && meeting.knocks == 0 && media.connected == nil)
-        #expect(meeting.asked == ["plugnmeet", "plugnmeet", "plugnmeet"])
+        #expect(model.stage == .elsewhere(URL(string: page)!) && meeting.knocks == 0)
     }
 
     @Test func turnedAwayIsSaid() async {

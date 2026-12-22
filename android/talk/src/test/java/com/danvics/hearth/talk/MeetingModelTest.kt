@@ -4,9 +4,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import com.danvics.hearth.core.MeetingCallState
 import com.danvics.hearth.core.MeetingInfo
-import com.danvics.hearth.core.MeetingService
-import com.danvics.hearth.core.MeetingServiceJoin
-import com.danvics.hearth.core.MeetingServiceState
 import com.danvics.hearth.core.MeetingWaiter
 import com.danvics.hearth.core.TalkMeetingInterface
 import com.danvics.hearth.talk.meet.ChatLine
@@ -30,10 +27,10 @@ import org.junit.Test
 class MeetingModelTest {
     @get:Rule val main = MainRule()
 
-    private fun info(me: String = "", lobby: String = "ask", admits: Boolean = false, waiting: List<MeetingWaiter> = emptyList(), organising: Boolean = false, service: MeetingService? = null) =
+    private fun info(me: String = "", lobby: String = "ask", admits: Boolean = false, waiting: List<MeetingWaiter> = emptyList(), organising: Boolean = false, webPage: String? = null) =
         MeetingInfo(
             title = "Weekly planning", organiser = "Demo Person", startsAtMs = 0, endsAtMs = null, ended = false, organising = organising,
-            me = me, calls = true, callId = null, inCall = 0u, door = false, lobby = lobby, admits = admits, waiting = waiting, service = service,
+            me = me, calls = true, callId = null, inCall = 0u, door = false, lobby = lobby, admits = admits, waiting = waiting, webPage = webPage,
         )
 
     /** A meeting whose call answers what the test says, counting knocks. */
@@ -49,11 +46,6 @@ class MeetingModelTest {
         override suspend fun info() = info
         override suspend fun joinAsGuest(name: String) = info.copy(me = name).also { info = it }
         override suspend fun call(video: Boolean): MeetingCallState { knocks++; return answers.removeFirst() }
-        /** An outside service's answers, and the ids asked for. */
-        val opens = ArrayDeque<MeetingServiceJoin>()
-        val asked = ArrayList<String>()
-        override suspend fun openService(service: String): MeetingServiceJoin { asked += service; return opens.removeFirst() }
-        override fun page() = "https://hearth.example/meet/x"
         override suspend fun leave(callId: Long) { left = callId }
         override suspend fun decide(who: List<Long>, admit: Boolean): MeetingInfo { decided = who to admit; return info.copy(waiting = emptyList()) }
         override suspend fun setDoor(open: Boolean) = info.copy(door = open)
@@ -77,27 +69,11 @@ class MeetingModelTest {
         @Composable override fun Self(modifier: Modifier) = Unit
     }
 
-    /** A meeting on plugNmeet: never Talk's call; the lobby, then the
-     *  service's address, once and only while the page is in front. */
-    @Test fun an_outside_service_opens_after_the_lobby() {
-        val meeting = Meeting(info(me = "Ada", service = MeetingService("plugnmeet", "plugNmeet", MeetingServiceState.READY)), ArrayDeque())
-        meeting.opens += listOf(MeetingServiceJoin.Waiting, MeetingServiceJoin.Open("https://meet.example/?t=1"), MeetingServiceJoin.Open("https://meet.example/?t=2"))
-        val media = Media()
-        val m = MeetingModel(meeting, media, everyMs = 1000)
-        m.join(video = true)
-        assertEquals(MeetingStage.Waiting, m.ui.value.stage)
-        m.visible = false
-        main.dispatcher.scheduler.advanceTimeBy(1001)
-        assertEquals("behind another app nothing opens", null, m.ui.value.open)
-        m.visible = true
-        main.dispatcher.scheduler.advanceTimeBy(1001)
-        assertEquals("https://meet.example/?t=2", m.ui.value.open)
-        assertEquals(MeetingStage.Ready, m.ui.value.stage)
-        m.opened()
-        assertEquals(null, m.ui.value.open)
-        assertEquals(listOf("plugnmeet", "plugnmeet", "plugnmeet"), meeting.asked)
+    /** Held on another service: the browser's, with no name asked here. */
+    @Test fun another_services_meeting_is_the_browsers() {
+        val meeting = Meeting(info(webPage = "https://hearth.example/meet/x"), ArrayDeque())
+        assertEquals(MeetingStage.Elsewhere("https://hearth.example/meet/x"), MeetingModel(meeting, Media()).ui.value.stage)
         assertEquals(0, meeting.knocks)
-        assertEquals(null, media.connected)
     }
 
     @Test fun a_guest_names_themselves_waits_and_is_let_in() {

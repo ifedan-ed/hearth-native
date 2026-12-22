@@ -20,11 +20,9 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -54,13 +52,6 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LifecycleResumeEffect
-import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.lifecycle.repeatOnLifecycle
-import com.danvics.hearth.core.MeetingInfo
-import com.danvics.hearth.core.MeetingService
-import com.danvics.hearth.core.MeetingServiceState
 import com.danvics.hearth.talk.R
 import com.danvics.hearth.talk.ui.rememberAsk
 import com.danvics.hearth.talk.ui.talkColours
@@ -71,35 +62,21 @@ import kotlinx.coroutines.launch
  * title and organiser, a name for a visitor not signed in, Join with video
  * or audio only, the lobby's wait, then the call: the others' video, one's
  * own in the corner, who waits (Admit, Deny, for those who let people in),
- * the chat over the call, and the controls. A meeting held on an outside
- * service has one Join, which opens it in a browser; this page stays, with
- * who waits and the door. Label and control only.
+ * the chat over the call, and the controls. A meeting held on another
+ * service goes to the browser at once. Label and control only.
  */
 @Composable
 fun MeetingScreen(model: MeetingModel, media: MeetingMedia, onClose: () -> Unit) {
     val ui by model.ui.collectAsState()
     val c = talkColours
     LaunchedEffect(ui.stage) { if (ui.stage == MeetingStage.Left) onClose() }
-    // An outside service's meeting: opened from here only while in front.
-    val context = LocalContext.current
-    val lifecycle = LocalLifecycleOwner.current
-    LifecycleResumeEffect(model) {
-        model.visible = true
-        onPauseOrDispose { model.visible = false }
-    }
-    LaunchedEffect(model, lifecycle) { lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) { model.watch() } }
-    LaunchedEffect(ui.open) {
-        ui.open?.let {
-            model.opened()
-            MeetingBrowser.service(context, it)
-        }
-    }
     BackHandler(enabled = ui.chatOpen) { model.setChatOpen(false) }
     Box(Modifier.fillMaxSize().background(if (ui.stage is MeetingStage.InCall) Color.Black else c.page).testTag("meeting")) {
         when (val s = ui.stage) {
             MeetingStage.Loading, MeetingStage.Left -> Unit
             is MeetingStage.Gone -> Centre(stringResource(if (s.ended) R.string.meeting_ended else R.string.meeting_not_found), onClose)
             MeetingStage.TurnedAway -> Centre(stringResource(R.string.lobby_refused), onClose)
+            is MeetingStage.Elsewhere -> Elsewhere(s.page, onClose)
             is MeetingStage.InCall -> InCall(model, media, ui)
             else -> BeforeJoining(model, ui)
         }
@@ -116,13 +93,25 @@ private fun Centre(text: String, onClose: () -> Unit) {
     }
 }
 
+/** The meeting's page handed to the browser, and this screen closed; the
+ *  button stands while the phone has nothing that opens it. */
+@Composable
+private fun Elsewhere(page: String, onClose: () -> Unit) {
+    val context = LocalContext.current
+    val open = { if (MeetingBrowser.open(context, page)) onClose() }
+    LaunchedEffect(page) { open() }
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Button(onClick = open, modifier = Modifier.testTag("meeting-open-page")) { Text(stringResource(R.string.open_in_browser)) }
+    }
+}
+
 /** The meeting before the call: its name, the visitor's name, Join, the lobby. */
 @Composable
 private fun BeforeJoining(model: MeetingModel, ui: MeetingUi) {
     val c = talkColours
     val info = ui.info ?: return
     Column(
-        Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding().verticalScroll(rememberScrollState()).padding(24.dp),
+        Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding().padding(24.dp),
         verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Text(info.title, fontSize = 24.sp, fontWeight = FontWeight.Medium, color = c.text, textAlign = TextAlign.Center, modifier = Modifier.testTag("meeting-title"))
@@ -133,21 +122,8 @@ private fun BeforeJoining(model: MeetingModel, ui: MeetingUi) {
             Text(stringResource(R.string.in_call, info.inCall.toInt()), fontSize = 14.sp, color = c.accent)
         }
         Spacer(Modifier.height(28.dp))
-        val service = info.service
-        when {
-            service != null && service.name == null -> {
-                val context = LocalContext.current
-                Button(onClick = { MeetingBrowser.page(context, model.page()) }, modifier = Modifier.fillMaxWidth().testTag("meeting-open-page")) {
-                    Icon(painterResource(R.drawable.ic_open), null, Modifier.size(20.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text(stringResource(R.string.open_in_browser))
-                }
-            }
-            service != null && service.state != MeetingServiceState.READY ->
-                Text(serviceNotice(service), fontSize = 17.sp, color = c.text, textAlign = TextAlign.Center, modifier = Modifier.testTag("meeting-service-state"))
-            service == null && !info.calls ->
-                Text(stringResource(R.string.calls_not_set_up), fontSize = 17.sp, color = c.text, textAlign = TextAlign.Center)
-            ui.stage == MeetingStage.Name -> {
+        when (ui.stage) {
+            MeetingStage.Name -> {
                 OutlinedTextField(
                     ui.name, model::setName, label = { Text(stringResource(R.string.your_name)) }, singleLine = true,
                     keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
@@ -158,17 +134,11 @@ private fun BeforeJoining(model: MeetingModel, ui: MeetingUi) {
                     Text(stringResource(R.string.continue_))
                 }
             }
-            ui.stage == MeetingStage.Waiting -> {
+            MeetingStage.Waiting -> {
                 Text(stringResource(R.string.lobby_waiting), fontSize = 17.sp, color = c.text, modifier = Modifier.testTag("meeting-waiting"))
                 Spacer(Modifier.height(16.dp))
                 OutlinedButton(onClick = model::cancelWaiting) { Text(stringResource(R.string.cancel)) }
             }
-            service != null ->
-                Button(onClick = { model.join(video = true) }, modifier = Modifier.fillMaxWidth().testTag("meeting-join-service")) {
-                    Icon(painterResource(R.drawable.ic_video), null, Modifier.size(20.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text(stringResource(R.string.join_with, service.name.orEmpty()))
-                }
             else -> {
                 Button(onClick = { model.join(video = true) }, modifier = Modifier.fillMaxWidth().testTag("meeting-join-video")) {
                     Icon(painterResource(R.drawable.ic_video), null, Modifier.size(20.dp))
@@ -187,30 +157,6 @@ private fun BeforeJoining(model: MeetingModel, ui: MeetingUi) {
             Spacer(Modifier.height(12.dp))
             Text(it, color = MaterialTheme.colorScheme.error, fontSize = 14.sp, textAlign = TextAlign.Center)
         }
-        // The service has no lobby of its own: Hearth's is kept here.
-        if (service != null && info.admits && info.waiting.isNotEmpty()) Lobby(model, info)
-        if (service != null && info.organising) Door(model, info, c.text)
-    }
-}
-
-/** Why an outside service's meeting cannot be joined now. */
-@Composable
-private fun serviceNotice(service: MeetingService): String = stringResource(
-    when (service.state) {
-        MeetingServiceState.PREPARING -> R.string.service_preparing
-        MeetingServiceState.FAILED -> R.string.service_failed
-        MeetingServiceState.UNCERTAIN -> R.string.service_uncertain
-        else -> R.string.service_unavailable
-    },
-    service.name.orEmpty(),
-)
-
-/** "Let people in directly" (the organiser's). */
-@Composable
-private fun Door(model: MeetingModel, info: MeetingInfo, colour: Color) {
-    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
-        Text(stringResource(R.string.let_in_directly), color = colour, fontSize = 14.sp, modifier = Modifier.weight(1f))
-        Switch(info.door, model::setDoor, modifier = Modifier.testTag("meeting-door"))
     }
 }
 
@@ -231,7 +177,12 @@ private fun InCall(model: MeetingModel, media: MeetingMedia, ui: MeetingUi) {
             }
             val info = ui.info
             if (info != null && info.admits && info.waiting.isNotEmpty()) Lobby(model, info)
-            if (info != null && info.organising) Door(model, info, Color.White)
+            if (info != null && info.organising) {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
+                    Text(stringResource(R.string.let_in_directly), color = Color.White, fontSize = 14.sp, modifier = Modifier.weight(1f))
+                    Switch(info.door, model::setDoor, modifier = Modifier.testTag("meeting-door"))
+                }
+            }
         }
         val microphone = rememberAsk(android.Manifest.permission.RECORD_AUDIO, model::toggleMic)
         val camera = rememberAsk(android.Manifest.permission.CAMERA, model::toggleCamera)
@@ -277,7 +228,7 @@ private fun InCall(model: MeetingModel, media: MeetingMedia, ui: MeetingUi) {
 
 /** Who waits to be let in, with Admit and Deny each, and Admit all. */
 @Composable
-private fun Lobby(model: MeetingModel, info: MeetingInfo) {
+private fun Lobby(model: MeetingModel, info: com.danvics.hearth.core.MeetingInfo) {
     Column(
         Modifier.padding(top = 12.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Color.Black.copy(alpha = 0.6f)).padding(12.dp)
             .testTag("meeting-lobby"),

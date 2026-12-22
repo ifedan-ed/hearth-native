@@ -43,8 +43,7 @@ class MeetingActivity : ComponentActivity() {
             return
         }
         // The microphone and the camera are asked for before joining, once
-        // the meeting is known to be Talk's own (an outside service's page
-        // asks for them itself).
+        // the meeting is known to be Talk's own.
         val devices = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {}
         val hearth = coreFor(origin)
         val model = ViewModelProvider(this, object : ViewModelProvider.Factory {
@@ -53,9 +52,9 @@ class MeetingActivity : ComponentActivity() {
         })[MeetingModel::class.java]
         setContent {
             val ui by model.ui.collectAsState()
-            val here = ui.info?.let { it.service == null && it.calls } == true
-            LaunchedEffect(here) {
-                if (here) devices.launch(arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.CAMERA))
+            val ours = ui.info?.let { it.webPage == null } == true
+            LaunchedEffect(ours) {
+                if (ours) devices.launch(arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.CAMERA))
             }
             TalkTheme("") { MeetingScreen(model, model.media, onClose = ::finish) }
         }

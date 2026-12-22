@@ -12,9 +12,10 @@ import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.lifecycle.Lifecycle
 import com.danvics.hearth.talk.meet.MeetingActivity
 import com.danvics.hearth.talk.meet.MeetingBrowser
-import org.junit.Assert.assertTrue
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -62,34 +63,23 @@ class MeetingLinkTest {
         } }
     }
 
-    /** A booking's meeting held on plugNmeet (Maintainer, 2026-12-23: both
-     *  Joins answered "Calls are not on for this server"): one Join with
-     *  the service's name, the same lobby, then its address opened. */
+    /** A meeting held on plugNmeet (Maintainer, 2026-12-23: Talk showed its own
+     *  Joins, which could not work): the browser has it, Talk's screen
+     *  closes. */
     @Test
-    fun aMeetingOnAnOutsideServiceOpensThere() {
+    fun anotherServicesMeetingGoesToTheBrowser() {
         Shots.signedOut()
         Shots.post("/standin/talk/meeting", """{"reset":true,"provider":"plugnmeet"}""")
         val opened = java.util.concurrent.CopyOnWriteArrayList<String>()
         MeetingBrowser.seam = { opened += it }
         val ctx = InstrumentationRegistry.getInstrumentation().targetContext
-        val link = Intent(Intent.ACTION_VIEW, Uri.parse("${Shots.origin}/meet/StandinMeetingToken_01"))
-            .setClass(ctx, MeetingActivity::class.java)
+        val address = "${Shots.origin}/meet/StandinMeetingToken_01"
+        val link = Intent(Intent.ACTION_VIEW, Uri.parse(address)).setClass(ctx, MeetingActivity::class.java)
         try {
-            ActivityScenario.launch<MeetingActivity>(link).use { Shots.guard("aMeetingOnAnOutsideServiceOpensThere") {
-                compose.until("meeting-name")
-                compose.onNodeWithTag("meeting-name").performTextInput("Ada Visitor")
-                compose.untilStill("meeting-continue", quietMs = 400)
-                compose.onNodeWithTag("meeting-continue").performClick()
-                compose.until("meeting-join-service")
-                compose.onNodeWithTag("meeting-join-audio").assertDoesNotExist()
-                Shots.shot("meeting-service")
-                compose.onNodeWithTag("meeting-join-service").performClick()
-                compose.until("meeting-waiting")
-                Shots.post("/standin/talk/meeting", """{"admit":true}""")
-                compose.waitUntil(10_000) { opened.isNotEmpty() }
-                compose.until("meeting-join-service")
-                assertTrue("$opened", opened.single().startsWith("https://meet.standin.example/"))
-            } }
+            ActivityScenario.launch<MeetingActivity>(link).use { scenario ->
+                compose.waitUntil(10_000) { scenario.state == Lifecycle.State.DESTROYED }
+                assertEquals(listOf(address), opened.toList())
+            }
         } finally {
             MeetingBrowser.seam = null
             Shots.post("/standin/talk/meeting", """{"reset":true}""")

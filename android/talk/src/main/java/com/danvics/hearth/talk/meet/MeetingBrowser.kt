@@ -4,49 +4,38 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import android.widget.Toast
 import androidx.annotation.VisibleForTesting
 import androidx.browser.customtabs.CustomTabsClient
 import androidx.browser.customtabs.CustomTabsIntent
-import com.danvics.hearth.talk.R
-import com.danvics.hearth.talk.model.Link
-import com.danvics.hearth.talk.platform.Links
 
 /**
- * Opens a meeting held outside Talk, over Talk: Back comes to the
- * meeting's page again. The browser asks for the camera and the microphone
- * itself.
+ * Passes a meeting held on another service to its page on the web. That
+ * address is Talk's own (App Links), so the browser is named: the system
+ * would hand it back to Talk, round and round.
  */
 object MeetingBrowser {
     /** Tests take the address here; nothing is opened then. */
     @VisibleForTesting var seam: ((String) -> Unit)? = null
 
-    /** A service's own address: its app when it is installed (Zoom,
-     *  Teams), else a browser tab. */
-    fun service(context: Context, address: String) {
-        seam?.let { return it(address) }
-        Links.open(context, Link(address, copy = address, shown = address), "")
-    }
-
-    /** The meeting's page on Hearth. That address is Talk's own (App
-     *  Links), so the browser is named: the system would hand it back to
-     *  Talk, round and round. */
-    fun page(context: Context, address: String) {
-        seam?.let { return it(address) }
+    /** Opens [address]; false when the phone has no browser. */
+    fun open(context: Context, address: String): Boolean {
+        seam?.let { it(address); return true }
         val browser = CustomTabsClient.getPackageName(context, null)
-        try {
+        return try {
             if (browser != null) {
                 val tab = CustomTabsIntent.Builder().setShowTitle(true).build()
                 tab.intent.setPackage(browser)
                 tab.launchUrl(context, Uri.parse(address))
             } else {
-                // A browser without tabs: chosen as the one that opens web
-                // pages, never by who claims this address.
-                val open = Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_BROWSER)
-                context.startActivity(open.setData(Uri.parse(address)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                // A browser without tabs: the selector picks an app for any
+                // https address, never by who claims this one.
+                val view = Intent(Intent.ACTION_VIEW, Uri.parse(address)).addCategory(Intent.CATEGORY_BROWSABLE)
+                view.selector = Intent(Intent.ACTION_VIEW, Uri.parse("https://")).addCategory(Intent.CATEGORY_BROWSABLE)
+                context.startActivity(view)
             }
+            true
         } catch (_: ActivityNotFoundException) {
-            Toast.makeText(context, R.string.link_not_opened, Toast.LENGTH_SHORT).show()
+            false
         }
     }
 }

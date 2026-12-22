@@ -9,8 +9,7 @@
 //! puts a guest in the lobby (for the organiser's Admit), with
 //! `{"admit": true}` or `{"admit": false}` decides for everyone waiting
 //! (for a guest's wait), `{"provider": "plugnmeet"}` holds the meeting on
-//! an outside service (Hearth's id of it), whose address it gives instead
-//! of a call, `{"reset": true}` starts the meeting over.
+//! another service, `{"reset": true}` starts the meeting over.
 
 use crate::talk::real_text;
 use serde_json::{Value, json};
@@ -44,7 +43,7 @@ pub(crate) struct Meetings {
     ended: bool,
     /// Who is in the call, as the call knows them.
     joined: Vec<i64>,
-    /// The outside service it is held on (Hearth's id), if any.
+    /// The other service it is held on (Hearth's id of it), if any.
     provider: Option<String>,
 }
 
@@ -80,31 +79,30 @@ impl Meetings {
                 Some((200, json!({"token": token, "name": name})))
             }
             (Method::Post, ["call"]) => {
-                if self.provider.is_some() {
-                    return refuse(404, "talk_calls_off", "Calls are not on for this server");
-                }
-                let who = match self.admitted(demo, g) {
-                    Ok(who) => who,
-                    Err(refused) => return refused,
+                let who = match (demo, g) {
+                    (true, _) => crate::talk::DEMO,
+                    (false, Some(i)) => {
+                        let gst = &mut self.guests[i];
+                        match gst.lobby {
+                            Some(Lobby::Refused) => {
+                                return refuse(403, "talk_meeting_turned_away", "You were not let into this meeting");
+                            }
+                            Some(Lobby::Admitted) => {}
+                            _ if self.door => gst.lobby = Some(Lobby::Admitted),
+                            _ => {
+                                gst.lobby = Some(Lobby::Waiting);
+                                return refuse(409, "talk_meeting_lobby", "Waiting for someone to let you in");
+                            }
+                        }
+                        -gst.id
+                    }
+                    (false, None) => return refuse(401, "talk_no_visitor", "Type your name first"),
                 };
                 if !self.joined.contains(&who) {
                     self.joined.push(who);
                 }
                 let token = format!("lk-meet-{who}");
                 Some((200, json!({"call": self.call_json(), "url": "wss://livekit.standin", "token": token})))
-            }
-            (Method::Post, [way @ ("plugnmeet" | "conference")]) => {
-                let plugnmeet = match self.provider.as_deref() {
-                    None => return refuse(404, "talk_no_meeting", "This meeting is not there"),
-                    Some(p) => p == "plugnmeet",
-                };
-                if plugnmeet != (*way == "plugnmeet") {
-                    return refuse(503, "conference_unavailable", "The meeting service is unavailable");
-                }
-                match self.admitted(demo, g) {
-                    Ok(who) => Some((200, json!({"url": format!("https://meet.standin.example/?access_token=t{who}")}))),
-                    Err(refused) => refused,
-                }
             }
             (Method::Post, ["calls", _, "leave"]) => {
                 let who = if demo { crate::talk::DEMO } else { -g.map(|i| self.guests[i].id).unwrap_or(0) };
@@ -134,28 +132,6 @@ impl Meetings {
             }
             _ => None,
         }
-    }
-
-    /// Who asks to come in, as the call knows them, once the lobby lets
-    /// them (the knock); else Hearth's refusal.
-    fn admitted(&mut self, demo: bool, g: Option<usize>) -> Result<i64, Answer> {
-        if demo {
-            return Ok(crate::talk::DEMO);
-        }
-        let Some(i) = g else { return Err(refuse(401, "talk_no_visitor", "Type your name first")) };
-        let gst = &mut self.guests[i];
-        match gst.lobby {
-            Some(Lobby::Refused) => {
-                return Err(refuse(403, "talk_meeting_turned_away", "You were not let into this meeting"));
-            }
-            Some(Lobby::Admitted) => {}
-            _ if self.door => gst.lobby = Some(Lobby::Admitted),
-            _ => {
-                gst.lobby = Some(Lobby::Waiting);
-                return Err(refuse(409, "talk_meeting_lobby", "Waiting for someone to let you in"));
-            }
-        }
-        Ok(-gst.id)
     }
 
     /// Lets in (or turns away) those waiting: `who` as the call knows
