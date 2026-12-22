@@ -31,6 +31,11 @@ env:
   CARGO_INCREMENTAL: "0"
   XCODE: /Applications/Xcode_26.6.app
 
+# The core another run kept (ci/apple/find-core.sh).
+permissions:
+  contents: read
+  actions: read
+
 jobs:
   shots:
     if: inputs.live != 'true'
@@ -43,16 +48,15 @@ jobs:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/pdf-engine
       - uses: ./.github/actions/readium
-      # The core for Apple from apple.yml's cache (built only on a miss):
+      # The core for Apple from apple.yml's runs (built only when none kept it):
       # in each job, so a job needs one macOS runner, not two in turn.
       - id: hash
         run: echo "hash=$(ci/apple/build-core.sh --hash)" >> "$GITHUB_OUTPUT"
-      - id: cache
-        uses: actions/cache@v4
-        with:
-          path: .work/apple-core
-          key: apple-core-${{ steps.hash.outputs.hash }}
-      - if: steps.cache.outputs.cache-hit != 'true'
+      - id: kept
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ci/apple/find-core.sh "${{ steps.hash.outputs.hash }}" >> "$GITHUB_OUTPUT"
+      - if: steps.kept.outputs.found != 'true'
         name: Build the core
         run: |
           sudo xcode-select -s "$XCODE"
@@ -91,16 +95,15 @@ jobs:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/pdf-engine
       - uses: ./.github/actions/readium
-      # The core for Apple from apple.yml's cache (built only on a miss):
+      # The core for Apple from apple.yml's runs (built only when none kept it):
       # in each job, so a job needs one macOS runner, not two in turn.
       - id: hash
         run: echo "hash=$(ci/apple/build-core.sh --hash)" >> "$GITHUB_OUTPUT"
-      - id: cache
-        uses: actions/cache@v4
-        with:
-          path: .work/apple-core
-          key: apple-core-${{ steps.hash.outputs.hash }}
-      - if: steps.cache.outputs.cache-hit != 'true'
+      - id: kept
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ci/apple/find-core.sh "${{ steps.hash.outputs.hash }}" >> "$GITHUB_OUTPUT"
+      - if: steps.kept.outputs.found != 'true'
         name: Build the core
         run: |
           sudo xcode-select -s "$XCODE"

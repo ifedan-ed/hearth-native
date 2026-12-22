@@ -83,8 +83,8 @@ impl Talk {
     }
 
     /// Starts a call: a new key sealed into the room as the call's notice,
-    /// then Hearth's call from it.
-    pub async fn start_call(&self, room: i64, video: bool) -> Result<CallJoin> {
+    /// then Hearth's call from it. Joins the call going on there, if one is.
+    pub async fn start_call(self: &Arc<Self>, room: i64, video: bool) -> Result<CallJoin> {
         let raw = *hearth_crypt::random_key()?;
         let payload = Payload {
             v: Some(1),
@@ -98,21 +98,26 @@ impl Talk {
         // (told to this device's live stream too) never rings here.
         self.lock_live().starting.insert(room);
         let started = self.api.talk_call_start(room, &types::TalkCallStartInputBody { seq, video }).await;
-        let mut live = self.lock_live();
-        live.starting.remove(&room);
+        self.lock_live().starting.remove(&room);
         let j = started?;
-        live.joined.insert(j.call.id, (room, seq, 0));
-        drop(live);
-        Ok(joined(j, room, raw, 0))
+        // A call was going on there already (someone started one at the
+        // same moment, or Call was pressed in a chat with one): Hearth
+        // gives that one to join, whose key is its own notice's. With the
+        // key just made, neither side could open the other's sound.
+        let at = key_notice(&j.call);
+        let (raw, n) = if at == seq { (raw, 0) } else { self.call_key(room, at).await? };
+        self.lock_live().joined.insert(j.call.id, (room, j.call.start_seq, n));
+        self.listen();
+        Ok(joined(j, room, raw, n))
     }
 
     /// Joins a running call: Hearth's token, and the key from the call's
     /// current notice (held, or fetched and opened).
-    pub async fn join_call(&self, room: i64, call: i64) -> Result<CallJoin> {
+    pub async fn join_call(self: &Arc<Self>, room: i64, call: i64) -> Result<CallJoin> {
         let j = self.api.talk_call_join(room, call).await?;
-        let at = if j.call.key_seq > 0 { j.call.key_seq } else { j.call.start_seq };
-        let (raw, n) = self.call_key(room, at).await?;
+        let (raw, n) = self.call_key(room, key_notice(&j.call)).await?;
         self.lock_live().joined.insert(call, (room, j.call.start_seq, n));
+        self.listen();
         Ok(joined(j, room, raw, n))
     }
 
@@ -126,7 +131,31 @@ impl Talk {
     /// call ended, the connection was lost, it moved to their other
     /// device): only forgotten here. LiveKit tells Hearth who is gone.
     pub fn left_call(&self, call: i64) {
-        self.lock_live().joined.remove(&call);
+        self.out_of_call(call);
+    }
+
+    /// Forgets a call this device was in, and with the app behind lets the
+    /// live stream go that ran for it: the call's room, first notice and
+    /// key place.
+    pub(crate) fn out_of_call(&self, call: i64) -> Option<(i64, i64, u32)> {
+        let was = self.lock_live().joined.remove(&call);
+        self.hush();
+        was
+    }
+
+    /// The stream is back after a gap: the calls this device is in may
+    /// have had their next key meanwhile. The list just read names each
+    /// call's latest; one not opened yet is fetched, and handed to LiveKit
+    /// as it opens (remember_call_key).
+    pub(crate) async fn current_call_keys(&self) {
+        let joined: Vec<(i64, i64)> = self.lock_live().joined.iter().map(|(id, (room, _, _))| (*id, *room)).collect();
+        for (id, room) in joined {
+            let Ok(Some(row)) = self.store.talk_room(room) else { continue };
+            let call = row.call.and_then(|c| serde_json::from_str::<types::TalkCall>(&c).ok());
+            if let Some(c) = call.filter(|c| c.id == id && c.key_seq > 0) {
+                let _ = self.call_key(room, c.key_seq).await;
+            }
+        }
     }
 
     /// The person hung up: out of the call here, and Hearth is told at
@@ -140,7 +169,7 @@ impl Talk {
     /// the web said "Waiting for ... to reconnect", the live call check of
     /// 2026-12-13). A word that does not arrive leaves LiveKit's notice.
     pub async fn hang_up_call(self: &Arc<Self>, call: i64) {
-        let Some((room, _, _)) = self.lock_live().joined.remove(&call) else { return };
+        let Some((room, _, _)) = self.out_of_call(call) else { return };
         let me = self.clone();
         let (told, heard) = tokio::sync::oneshot::channel();
         self.rt.spawn(async move {
@@ -158,7 +187,7 @@ impl Talk {
     pub async fn end_call(&self, room: i64, call: i64) -> Result<bool> {
         match self.api.talk_call_end(room, call).await {
             Ok(_) => {
-                self.lock_live().joined.remove(&call);
+                self.out_of_call(call);
                 Ok(true)
             }
             Err(ApiError::Api { status: 403, .. }) => Ok(false),
@@ -239,6 +268,11 @@ impl Talk {
         self.api.talk_call_key(room, call, &types::TalkCallKeyInputBody { seq }).await?;
         Ok(())
     }
+}
+
+/// The notice that holds a call's key now: its latest, else its first.
+fn key_notice(call: &types::TalkCall) -> i64 {
+    if call.key_seq > 0 { call.key_seq } else { call.start_seq }
 }
 
 fn joined(j: types::TalkJoining, room: i64, raw: [u8; 32], n: u32) -> CallJoin {

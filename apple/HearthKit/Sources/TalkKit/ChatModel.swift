@@ -206,6 +206,8 @@ public final class ChatModel {
         do {
             try await talk.syncRoom(roomId: roomId)
             try await talk.syncPins(roomId: roomId)
+        } catch CoreError.Offline {
+            // What the device has is shown; nothing the person did failed.
         } catch {
             self.error = CoreErrors.message(error)
         }
@@ -240,6 +242,7 @@ public final class ChatModel {
         // The store had no more: ask Hearth.
         do {
             hasOlder = try await talk.loadOlder(roomId: roomId)
+        } catch CoreError.Offline {
         } catch {
             self.error = CoreErrors.message(error)
         }

@@ -49,7 +49,9 @@ xcrun simctl boot "$udid" 2>/dev/null
 xcrun simctl bootstatus "$udid" -b >/dev/null
 # The microphone for the voice note's tests (testVoiceLock): granted, as a
 # person would when asked; the system's prompt would stand over the chat.
-xcrun simctl privacy "$udid" grant microphone com.danvics.hearth.talk 2>/dev/null || true
+# The camera for the video call's (testOwnCallNeverRings). The test of a
+# call with neither allowed takes both back itself (testCallNotAllowed).
+for p in microphone camera; do xcrun simctl privacy "$udid" grant "$p" com.danvics.hearth.talk 2>/dev/null || true; done
 
 port=18992
 origin="http://127.0.0.1:$port"

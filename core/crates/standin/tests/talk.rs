@@ -346,8 +346,12 @@ async fn talk_end_to_end() {
     let pushed = call_push(payload).unwrap();
     assert_eq!((pushed.call_id, pushed.room_id, pushed.state), (invite.call_id, room, CallPushState::Ring));
     assert_eq!(pushed.caller_name, "Ben Okafor");
-    let joined = talk.join_call(room, invite.call_id).await.unwrap();
     let want = base64::engine::general_purpose::STANDARD.decode(rang["key"].as_str().unwrap()).unwrap();
+    // Calling back while Ben's call goes on joins his, with his key.
+    let back = talk.start_call(room, false).await.unwrap();
+    assert_eq!((back.call_id, &back.key), (invite.call_id, &want), "Ben's call and its key, not a new one's");
+    talk.left_call(back.call_id);
+    let joined = talk.join_call(room, invite.call_id).await.unwrap();
     assert_eq!(joined.key, want, "the key Ben sealed into the room");
     // End for everyone (either person may in a direct chat): the call is
     // over for both.

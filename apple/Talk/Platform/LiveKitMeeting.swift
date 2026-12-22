@@ -36,6 +36,8 @@ final class LiveKitMeeting: MeetingMedia, CallStage {
     func video(for id: String) -> AnyView? { nil }
 
     func connect(url: String, token: String, video: Bool) async throws {
+        // Not the system's call: LiveKit handles the sound's session here.
+        await CallAudio.shared.meeting(true)
         let room = Room(delegate: listener)
         self.room = room
         try await room.connect(url: url, token: token)
@@ -47,6 +49,7 @@ final class LiveKitMeeting: MeetingMedia, CallStage {
 
     func leave() async {
         await room?.disconnect()
+        await CallAudio.shared.meeting(false)
         room = nil
         remoteTrack = nil
         localTrack = nil

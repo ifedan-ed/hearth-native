@@ -9,10 +9,10 @@
 //! room, written unsealed with generation 0 (plain.rs; no keys, nothing
 //! to rotate), posted, and moved to the room's messages with Hearth's seq
 //! in one transaction. A
-//! network failure leaves it waiting for the next flush (the stream's
-//! hello, the next open); a refusal marks it failed; `talk_stale_keys`
-//! (the generation moved on meanwhile) takes the list again and tries
-//! once more.
+//! network failure leaves it waiting: it is tried again after a moment,
+//! then less and less often, and at the stream's hello and the next open;
+//! a refusal marks it failed; `talk_stale_keys` (the generation moved on
+//! meanwhile) takes the list again and tries once more.
 
 use crate::payload::{Body, FileRef, Forwarded, Gif, PackSticker, Payload, Reply, StickerMark, Voice, Xkcd};
 use crate::view::Message;
@@ -21,6 +21,8 @@ use hearth_core_api::{Error as ApiError, types};
 use hearth_core_store::{TalkMessageRow, TalkOutboxRow, now_ms};
 use hearth_crypt::talk::kind;
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
+use std::time::Duration;
 
 /// How long the typing signal lasts on Hearth's side before it is sent
 /// again (as the web's).
@@ -37,12 +39,19 @@ pub(crate) struct Sealed {
     joinable: bool,
 }
 
+/// The first wait before a send that did not reach Hearth is tried again;
+/// it doubles up to [`RESEND_MAX`].
+const RESEND: Duration = if cfg!(test) { Duration::from_millis(20) } else { Duration::from_secs(2) };
+const RESEND_MAX: Duration = Duration::from_secs(60);
+
 /// What posting one send came to.
 enum Posted {
     /// Numbered by Hearth.
     Done,
-    /// Hearth is not reachable: stop, try at the next flush.
+    /// Hearth is not reachable or has no time for it: stop, try again.
     Later,
+    /// The session is over: stop.
+    Over,
     /// Refused; marked failed.
     Refused,
 }
@@ -106,23 +115,37 @@ impl Talk {
         Ok(waiting)
     }
 
-    /// Starts a flush on the core's runtime.
+    /// Flushes the outbox on the core's runtime, again and again while
+    /// something waits: a send that met one lost request stayed on the
+    /// clock mark until the live stream dropped and came back, or the next
+    /// message was written.
     pub(crate) fn spawn_flush(self: &Arc<Self>) {
         let me = self.clone();
-        self.rt.spawn(async move { me.flush().await });
+        self.rt.spawn(async move {
+            let mut wait = RESEND;
+            // One waits at a time; the others leave it to that one.
+            while me.flush().await && !me.resending.swap(true, Ordering::Relaxed) {
+                tokio::time::sleep(wait).await;
+                me.resending.store(false, Ordering::Relaxed);
+                wait = (wait * 2).min(RESEND_MAX);
+            }
+        });
     }
 
     /// Posts what waits in the outbox, in the order written; stops at the
-    /// first send Hearth could not be reached for.
-    pub async fn flush(&self) {
+    /// first send Hearth could not be reached for. True when that one
+    /// waits to be tried again.
+    pub async fn flush(&self) -> bool {
         let _one = self.flushing.lock().await;
-        let Ok(waiting) = self.store.talk_outbox(None) else { return };
+        let Ok(waiting) = self.store.talk_outbox(None) else { return false };
         for row in waiting.into_iter().filter(|o| o.failed.is_none()) {
             match self.post(&row, true).await {
                 Posted::Done | Posted::Refused => {}
-                Posted::Later => break,
+                Posted::Later => return true,
+                Posted::Over => return false,
             }
         }
+        false
     }
 
     /// Posts one send.
@@ -137,6 +160,9 @@ impl Talk {
                 }
                 Box::pin(self.post(row, false)).await
             }
+            // Asked to wait (too many at once, a request that took too
+            // long) is no refusal.
+            Err(Error::Api(ApiError::Api { status: 408 | 425 | 429, .. })) => Posted::Later,
             Err(Error::Api(ApiError::Api { status, message, .. })) if (400..500).contains(&status) => {
                 let _ = self.store.set_talk_outbox_failed(&row.client, Some(&message));
                 self.observer.room_changed(row.room);
@@ -144,7 +170,7 @@ impl Talk {
             }
             Err(Error::Api(e @ (ApiError::SignedOut | ApiError::Wiped))) => {
                 self.observer.session_ended(e == ApiError::Wiped);
-                Posted::Later
+                Posted::Over
             }
             Err(Error::Crypto | Error::Missing(_)) => {
                 let _ = self.store.set_talk_outbox_failed(&row.client, Some("Not sent"));
