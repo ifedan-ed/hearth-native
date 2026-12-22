@@ -38,6 +38,8 @@ pub(crate) struct Live {
     /// Calls' media keys opened from their notices, by (room, seq): the
     /// key and its place in LiveKit's ring.
     pub(crate) call_keys: HashMap<(i64, i64), ([u8; 32], u32)>,
+    /// Rooms with a message that waits for its key: told when it comes.
+    pub(crate) keyless: HashSet<i64>,
     /// The calls this device is in: call id -> (room, the call notice's
     /// seq, the key's place now).
     pub(crate) joined: HashMap<i64, (i64, i64, u32)>,
@@ -231,7 +233,9 @@ impl Talk {
                     self.store.delete_talk_pin(row.room, row.reference)?;
                 }
                 self.stop_typing(row.room, row.sender);
-                if !known {
+                // A message in a key not held here: the list brings the key
+                // (nothing else says that a room has a new one).
+                if !known || (self.waits_for_key(&row) && self.open_row(&row).payload.is_none()) {
                     self.spawn_sync(None);
                 }
                 self.observer.room_changed(row.room);

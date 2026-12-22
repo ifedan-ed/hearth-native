@@ -17,6 +17,7 @@ struct AttachSheet: View {
     @Environment(\.colours) private var colours
     @Environment(\.dismiss) private var dismiss
     @Environment(\.photoSource) private var photos
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var attach = AttachModel()
     @State private var thumbnails: [String: Image] = [:]
     @State private var library: [PhotosPickerItem] = []
@@ -73,7 +74,10 @@ struct AttachSheet: View {
     private var choices: some View {
         VStack(spacing: 22) {
             strip
-            HStack(spacing: 0) {
+            // Side by side, their icons in line; at the accessibility sizes
+            // one under another, where the labels have a line to stand on.
+            let row = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 12)) : AnyLayout(HStackLayout(alignment: .top, spacing: 0))
+            row {
                 choice("Camera", icon: "ic_camera", id: "attach.camera", action: camera)
                 PhotosPicker(selection: $library, maxSelectionCount: AttachModel.limit, matching: .any(of: [.images, .videos])) {
                     RoundChoice(title: "Photo library", icon: "ic_image")
@@ -122,7 +126,8 @@ struct AttachSheet: View {
         ZStack {
             Circle().fill(number == nil ? AnyShapeStyle(Color.black.opacity(0.12)) : AnyShapeStyle(Color(colours.accent)))
             Circle().stroke(.white, lineWidth: 1.5)
-            if let number { Text("\(number)").font(.caption.weight(.semibold)).foregroundStyle(.white) }
+            // The circle's size is the photo's affair and not the text's.
+            if let number { Text("\(number)").font(.system(size: 12, weight: .semibold)).foregroundStyle(.white) }
         }
         .frame(width: 24, height: 24)
         .shadow(color: .black.opacity(0.3), radius: 1)
@@ -166,21 +171,23 @@ struct AttachSheet: View {
 }
 
 /// One of the three choices: a large soft round button in the accent's
-/// tint with its label under it.
+/// tint with its label under it, or beside it at the accessibility sizes.
 struct RoundChoice: View {
     let title: String
     let icon: String
     @Environment(\.colours) private var colours
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        VStack(spacing: 8) {
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(HStackLayout(spacing: 16)) : AnyLayout(VStackLayout(spacing: 8))
+        layout {
             HearthIcon(name: icon, size: 28)
                 .foregroundStyle(Color(colours.accent))
                 .frame(width: 64, height: 64)
                 .background(Color(colours.accent).opacity(0.12), in: Circle())
             Text(title).font(.footnote.weight(.medium)).foregroundStyle(.primary)
         }
-        .frame(maxWidth: .infinity)
+        .frame(maxWidth: .infinity, alignment: typeSize.isAccessibilitySize ? .leading : .center)
         .contentShape(Rectangle())
     }
 }

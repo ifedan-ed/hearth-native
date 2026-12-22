@@ -341,6 +341,7 @@ private fun textOf(b: Body): String = when (b) {
     is Body.Call -> stringResource(if (b.video) R.string.video_call else R.string.call)
     is Body.Notice -> b.text
     Body.Deleted -> stringResource(R.string.deleted)
+    Body.Waiting -> stringResource(R.string.waiting_message)
     Body.Unreadable -> stringResource(R.string.unreadable)
     else -> ""
 }
@@ -414,7 +415,7 @@ private fun TextBubble(
 ) {
     val m = item.message
     val c = talkColours
-    val italic = m.body is Body.Deleted || m.body is Body.Unreadable || m.refused
+    val italic = m.body is Body.Deleted || m.body is Body.Waiting || m.body is Body.Unreadable || m.refused
     Bubble(item, actions, click, "bubble:${m.key}", quoted = quoted) {
         // Links take their own taps (selecting, the whole line chooses).
         // The text then holds the bubble's other gestures too, as a

@@ -259,6 +259,7 @@ private fun TalkKind.app() = when (this) {
     TalkKind.NOTICE -> Kind.Notice
     TalkKind.POLL -> Kind.Poll
     TalkKind.DELETED -> Kind.Deleted
+    TalkKind.WAITING -> Kind.Waiting
     TalkKind.UNREADABLE -> Kind.Unreadable
 }
 
@@ -288,6 +289,7 @@ private fun TalkBody.app(): Body = when (this) {
     is TalkBody.Notice -> Body.Notice(line)
     is TalkBody.Poll -> Body.Poll(question, options.map { PollOption(it.text, it.emoji, it.votes.toInt(), it.mine) })
     TalkBody.Deleted -> Body.Deleted
+    TalkBody.Waiting -> Body.Waiting
     TalkBody.Unreadable -> Body.Unreadable
 }
 

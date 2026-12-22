@@ -688,7 +688,7 @@ class SampleTalk(
             is Body.Notice -> b.text
             is Body.Poll -> b.question
             Body.Deleted -> "Deleted"
-            Body.Unreadable -> ""
+            Body.Waiting, Body.Unreadable -> ""
         }
 
         fun kindOf(b: Body): Kind = when (b) {
@@ -705,6 +705,7 @@ class SampleTalk(
             is Body.Notice -> Kind.Notice
             is Body.Poll -> Kind.Poll
             Body.Deleted -> Kind.Deleted
+            Body.Waiting -> Kind.Waiting
             Body.Unreadable -> Kind.Unreadable
         }
     }

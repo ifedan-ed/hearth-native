@@ -138,6 +138,17 @@ enum Samples {
         #endif
     }
 
+    /// What a sample call goes on without (HEARTH_TEST_TROUBLE: microphone,
+    /// camera or sound), or "failed": it does not connect
+    /// (TalkUITests.testCallNotices). Nil: all is well.
+    static var trouble: String? {
+        #if HEARTH_TEST_SEAMS
+        ProcessInfo.processInfo.environment["HEARTH_TEST_TROUBLE"]
+        #else
+        nil
+        #endif
+    }
+
     /// In the ringback test the sample peer waits for the caller's
     /// screen to be observed. All other sample calls answer immediately.
     static var manualAnswer: Bool {

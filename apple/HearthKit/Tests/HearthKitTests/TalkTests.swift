@@ -893,6 +893,30 @@ struct TalkAppModelTests {
         #expect(try #require(model.open(chat: 3)).draft.isEmpty)
     }
 
+    /// Hung up here, a direct call is over: the chat does not offer to join
+    /// it while Hearth's word of that is on its way. A group's goes on.
+    @Test func aDirectCallHungUpHereIsNotOfferedAgain() async throws {
+        for (room, over) in [(Int64(5), true), (Int64(1), false)] {
+            let core = FakeCore()
+            core.kept = account()
+            let model = app(core, samples())
+            await model.startCall(roomId: room, title: "Ada", video: false, media: FakeMedia())
+            let call = try #require(model.call)
+            await call.hangUp()
+            #expect(model.hungUp.contains(try #require(call.callId)) == over)
+        }
+    }
+
+    /// A message told before its key says that it is on its way, in the chat
+    /// and in the list, and not that it cannot be read.
+    @Test func aMessageBeforeItsKeyIsWaitedFor() throws {
+        #expect(CoreTalk.body(.waiting) == .waiting && CoreTalk.kind(.waiting) == .waiting)
+        let chat = Chat(id: 1, kind: .direct, name: "Ada", picture: 0,
+                        last: Preview(kind: .waiting, text: ""), lastAtMs: 1, unread: 0)
+        guard case .message(_, _, let text, _) = ChatListModel.line(chat) else { Issue.record("no line"); return }
+        #expect(text == "Waiting for this message")
+    }
+
     @Test func hearthsLinksNameTheirChat() {
         #expect(TalkAppModel.chat(in: URL(string: "hearthtalk:///talk/r/42")!) == 42)
         #expect(TalkAppModel.chat(in: URL(string: "https://hearth.example/talk/r/7?x=1")!) == 7)

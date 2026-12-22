@@ -306,6 +306,13 @@ final class SampleMedia: CallMedia, CallStage {
 
     func connect(_ join: CallTicket, microphone: Bool, camera: Bool) async throws {
         self.camera = camera
+        switch Samples.trouble {
+        case "failed": throw URLError(.cannotConnectToHost)
+        case "microphone": changed?(.notAllowed(.microphone))
+        case "camera": changed?(.notAllowed(.camera))
+        case "sound": changed?(.microphoneFailed)
+        default: break
+        }
         if !Samples.manualAnswer { answer() }
         if group(join.roomId) {
             changed?(.people([
@@ -357,7 +364,7 @@ final class SampleMedia: CallMedia, CallStage {
     func leave() async {}
     func setMicrophone(_ on: Bool) async {}
     func setCamera(_ on: Bool) async { camera = on }
-    func access(_ device: CallDevice) -> CallAccess { .allowed }
+    func access(_ device: CallDevice) -> CallAccess { Samples.trouble == nil ? .allowed : .refused }
     func setSpeaker(_ on: Bool) {}
     func switchCamera() async {}
     func setKey(_ key: [UInt8], index: UInt32) {}

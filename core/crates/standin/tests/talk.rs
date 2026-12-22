@@ -638,6 +638,30 @@ async fn standard_room_end_to_end() {
     assert!(call.url.starts_with("wss://") && !call.token.is_empty());
     talk.left_call(call.call_id);
 
+    // A new Encrypted chat's first message and a call at the same moment:
+    // each would make the room's first key, and Hearth takes one. Both
+    // arrive, and Ben reads the message (his answer quotes it).
+    for (i, call_first) in [false, true, false, true].into_iter().enumerate() {
+        let new = talk.create_group(format!("New {i}"), vec![4], false).await.unwrap();
+        let words = format!("Hello {i}");
+        let write = async { talk.send_text(new, words.clone(), None).unwrap() };
+        let (sent, call) = if call_first {
+            let (call, sent) = tokio::join!(talk.start_call(new, false), write);
+            (sent, call)
+        } else {
+            tokio::join!(write, talk.start_call(new, false))
+        };
+        let call = call.expect("a call beside a new chat's first message");
+        until("Ben's answer to a new chat's first message", || {
+            let page = talk.messages(new, None, 50).unwrap();
+            assert!(!page.iter().any(|m| m.body == TalkBody::Unreadable), "{page:?}");
+            page.iter().any(|m| m.key == sent.key && m.seq > 0)
+                && page.iter().any(|m| !m.own && text(m).contains(&words))
+        })
+        .await;
+        talk.left_call(call.call_id);
+    }
+
     // A room of one (an imported chat): made, sent to and called in.
     let alone = talk.create_group("Archive notes".into(), vec![], true).await.unwrap();
     let only = talk.send_text(alone, "A note to myself".into(), None).unwrap();

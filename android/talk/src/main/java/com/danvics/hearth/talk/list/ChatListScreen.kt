@@ -373,6 +373,7 @@ private fun PreviewLine(r: Room, modifier: Modifier) {
 private fun previewText(p: com.danvics.hearth.talk.model.Preview): String = when (p.kind) {
     Kind.Voice -> com.danvics.hearth.talk.call.CallModel.duration(p.durationMs / 1000)
     Kind.Deleted -> stringResource(R.string.deleted)
+    Kind.Waiting -> stringResource(R.string.waiting_message)
     Kind.Unreadable -> stringResource(R.string.unreadable)
     Kind.Photo -> p.text.ifEmpty { stringResource(R.string.photo) }
     Kind.Sticker -> stringResource(R.string.sticker)

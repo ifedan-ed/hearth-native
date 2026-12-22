@@ -19,10 +19,11 @@ use crate::view::Message;
 use crate::{Error, Result, Talk, b64, hex, unb64};
 use hearth_core_api::{Error as ApiError, types};
 use hearth_core_store::{TalkMessageRow, TalkOutboxRow, now_ms};
-use hearth_crypt::talk::kind;
+use hearth_crypt::talk::{Keyring, kind};
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
+use zeroize::Zeroizing;
 
 /// How long the typing signal lasts on Hearth's side before it is sent
 /// again (as the web's).
@@ -35,9 +36,14 @@ pub(crate) struct Sealed {
     pub body: Vec<u8>,
     pub generation: Option<types::TalkNewGeneration>,
     pub g: i64,
-    next: bool,
+    /// The key of the generation made for it.
+    made: Option<Zeroizing<[u8; 32]>>,
     joinable: bool,
 }
+
+/// How often a message is sealed and posted when the room's keys move on
+/// each time.
+const SEALS: usize = 3;
 
 /// The first wait before a send that did not reach Hearth is tried again;
 /// it doubles up to [`RESEND_MAX`].
@@ -139,7 +145,7 @@ impl Talk {
         let _one = self.flushing.lock().await;
         let Ok(waiting) = self.store.talk_outbox(None) else { return false };
         for row in waiting.into_iter().filter(|o| o.failed.is_none()) {
-            match self.post(&row, true).await {
+            match self.post(&row).await {
                 Posted::Done | Posted::Refused => {}
                 Posted::Later => return true,
                 Posted::Over => return false,
@@ -149,17 +155,9 @@ impl Talk {
     }
 
     /// Posts one send.
-    async fn post(&self, row: &TalkOutboxRow, again: bool) -> Posted {
+    async fn post(&self, row: &TalkOutboxRow) -> Posted {
         match self.try_post(row).await {
             Ok(()) => Posted::Done,
-            Err(Error::Api(ApiError::Api { code, .. })) if code == "talk_stale_keys" && again => {
-                // The room's keys moved on: the list again (rotate set),
-                // then once more in the next generation.
-                if self.sync_rooms().await.is_err() {
-                    return Posted::Later;
-                }
-                Box::pin(self.post(row, false)).await
-            }
             // Asked to wait (too many at once, a request that took too
             // long) is no refusal.
             Err(Error::Api(ApiError::Api { status: 408 | 425 | 429, .. })) => Posted::Later,
@@ -230,20 +228,78 @@ impl Talk {
         payload: &Payload,
         media: &str,
     ) -> Result<(i64, i64, Vec<u8>, i64)> {
-        let mut s = self.seal_for(room, kind, reference, client, payload).await?;
-        let sent = self
-            .api
-            .talk_send(
-                room,
-                &types::TalkSendInputBody {
-                    body: b64(&s.body),
-                    generation: s.generation.take(),
-                    media: (!media.is_empty()).then(|| media.to_string()),
-                },
-            )
+        let (sent, s) = self
+            .post_sealed(room, kind, reference, client, payload, |body, generation| async move {
+                let media = (!media.is_empty()).then(|| media.to_string());
+                let sent = self.api.talk_send(room, &types::TalkSendInputBody { body, generation, media }).await?;
+                let taken = !sent.again;
+                Ok((sent, taken))
+            })
             .await?;
-        self.after_generation(room, &s).await?;
-        Ok((sent.seq, crate::ms(&sent.at), s.body, s.g))
+        if !sent.again {
+            return Ok((sent.seq, crate::ms(&sent.at), s.body, s.g));
+        }
+        // Hearth had it already (its first answer was lost): what it holds
+        // is what was sealed then, maybe in another key than now.
+        self.refresh_keys().await?;
+        let page = self.api.talk_messages(room, None, Some(sent.seq - 1), Some(1)).await?;
+        self.take_page(room, page)?;
+        let m = self.store.talk_message(room, sent.seq)?.ok_or(Error::Missing("the message"))?;
+        Ok((sent.seq, m.at, m.body, m.generation))
+    }
+
+    /// Seals a payload for a room and posts it, one at a time in the room:
+    /// a new chat's first message and a call started beside it each made
+    /// the first generation, and the one Hearth refused stayed here as the
+    /// room's key. When the room's keys moved on (`talk_stale_keys`:
+    /// someone came or left, another device made the generation) the list
+    /// is read again and it is sealed anew, never sent in the old key.
+    /// `post` says also whether Hearth took it as sealed now.
+    pub(crate) async fn post_sealed<T, F, P>(
+        &self,
+        room: i64,
+        kind: u8,
+        reference: i64,
+        client: [u8; 16],
+        payload: &Payload,
+        post: F,
+    ) -> Result<(T, Sealed)>
+    where
+        F: Fn(String, Option<types::TalkNewGeneration>) -> P,
+        P: Future<Output = std::result::Result<(T, bool), ApiError>>,
+    {
+        let turn = self.turn(room);
+        let mut left = SEALS;
+        loop {
+            left -= 1;
+            let one = turn.lock().await;
+            let mut s = self.seal_for(room, kind, reference, client, payload).await?;
+            let answer = post(b64(&s.body), s.generation.take()).await;
+            if let Ok((_, true)) = &answer {
+                self.after_generation(room, &s).await?;
+            }
+            self.lock_making().remove(&room);
+            drop(one);
+            match answer {
+                Ok((t, _)) => return Ok((t, s)),
+                Err(ApiError::Api { code, .. }) if code == "talk_stale_keys" && left > 0 => self.refresh_keys().await?,
+                Err(e) => return Err(e.into()),
+            }
+        }
+    }
+
+    /// The list again, for its keys. One that cannot be read is no refusal
+    /// of the message that needed it: that one waits, as when offline.
+    async fn refresh_keys(&self) -> Result<()> {
+        self.sync_rooms().await.map_err(|e| match e {
+            Error::Api(ApiError::SignedOut | ApiError::Wiped) => e,
+            _ => Error::Api(ApiError::Offline),
+        })
+    }
+
+    /// The room's turn to seal and post.
+    pub(crate) fn turn(&self, room: i64) -> Arc<tokio::sync::Mutex<()>> {
+        self.turns.lock().unwrap_or_else(|e| e.into_inner()).entry(room).or_default().clone()
     }
 
     /// Seals a payload for a room now: in its current generation, or the
@@ -262,33 +318,42 @@ impl Talk {
         let json = serde_json::to_vec(payload).map_err(|_| Error::Crypto)?;
         if r.standard {
             let body = crate::plain::build(kind, room, self.me, reference, client, &json)?;
-            return Ok(Sealed { body, generation: None, g: 0, next: false, joinable: false });
+            return Ok(Sealed { body, generation: None, g: 0, made: None, joinable: false });
         }
-        let next = r.generation < 1 || r.rotate;
-        let g = if next { r.generation + 1 } else { r.generation };
-        let generation = if next { Some(self.make_generation(room, g).await?) } else { None };
-        let body =
-            self.with_ring(|ring| Ok(ring.seal(kind, room as u64, g as u32, reference as u64, client, &json)?))?;
-        Ok(Sealed { body, generation, g, next, joinable: r.joinable })
+        let seal = |ring: &Keyring, g: i64| ring.seal(kind, room as u64, g as u32, reference as u64, client, &json);
+        if r.generation >= 1 && !r.rotate {
+            let g = r.generation;
+            let body = self.with_ring(|ring| Ok(seal(ring, g)?))?;
+            return Ok(Sealed { body, generation: None, g, made: None, joinable: r.joinable });
+        }
+        let g = r.generation + 1;
+        let (ring, generation) = self.make_generation(room, g).await?;
+        let body = seal(&ring, g)?;
+        let made = Some(ring.export_room_key(room as u64, g as u32)?);
+        // Hearth tells this device's own stream of the message too, maybe
+        // before it answers: it opens with this ring until then.
+        self.lock_making().insert(room, ring);
+        Ok(Sealed { body, generation: Some(generation), g, made, joinable: r.joinable })
     }
 
     /// Once Hearth took a message sealed in a generation this device just
-    /// made: the room is in it now, and an open conversation keeps a
+    /// made: its key is the room's from now, and an open conversation keeps a
     /// sealed copy of it for people who join by themselves (as the web's
     /// putCopies).
     pub(crate) async fn after_generation(&self, room: i64, s: &Sealed) -> Result<()> {
-        if !s.next {
-            return Ok(());
-        }
+        let Some(key) = &s.made else { return Ok(()) };
+        self.with_ring(|ring| {
+            ring.add_room_key(room as u64, s.g as u32, key.clone());
+            Ok(())
+        })?;
+        self.keep_room_key(room, s.g, key)?;
         self.store.set_talk_gen(room, s.g)?;
-        if s.joinable
-            && let Ok(key) = self.with_ring(|ring| Ok(ring.export_room_key(room as u64, s.g as u32)?))
-        {
+        if s.joinable {
             let _ = self
                 .api
                 .talk_copies(
                     room,
-                    &types::TalkCopiesInputBody { keys: vec![types::TalkGenKey { r#gen: s.g, key: b64(&*key) }] },
+                    &types::TalkCopiesInputBody { keys: vec![types::TalkGenKey { r#gen: s.g, key: b64(&**key) }] },
                 )
                 .await;
         }
@@ -296,27 +361,29 @@ impl Talk {
     }
 
     /// A room's next key generation, wrapped for every member with keys
-    /// (as the web's makeGeneration), and kept.
-    async fn make_generation(&self, room: i64, g: i64) -> Result<types::TalkNewGeneration> {
+    /// (as the web's makeGeneration), in a ring of its own: Hearth may
+    /// refuse it, and the ring in use must then hold what it held.
+    async fn make_generation(&self, room: i64, g: i64) -> Result<(Keyring, types::TalkNewGeneration)> {
         let details = self.api.talk_room(room).await?;
         let ids: Vec<String> = details.members.iter().filter(|m| !m.pending).map(|m| m.user.to_string()).collect();
         let keys = self.api.talk_people_keys(Some(&ids.join(","))).await?;
-        let made = self.with_ring(|r| Ok(r.new_generation(room as u64, g as u32)?))?;
-        self.keep_room_key(room, g, &made.key)?;
+        let mut ring = self.identity_ring()?;
+        let made = ring.new_generation(room as u64, g as u32)?;
         let wraps = keys
             .keys
             .iter()
             .map(|k| {
-                let w = self.with_ring(|r| Ok(r.wrap_for(&unb64(&k.public)?, room as u64, g as u32)?))?;
+                let w = ring.wrap_for(&unb64(&k.public)?, room as u64, g as u32)?;
                 Ok(types::TalkUserWrap { user: k.user, wrap: b64(&w) })
             })
             .collect::<Result<Vec<_>>>()?;
-        Ok(types::TalkNewGeneration {
+        let generation = types::TalkNewGeneration {
             commitment: b64(&made.commitment),
             r#gen: g,
             signature: b64(&made.signature),
             wraps,
-        })
+        };
+        Ok((ring, generation))
     }
 
     /// Changes one's own message's words (kind 2).

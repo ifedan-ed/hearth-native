@@ -124,7 +124,7 @@ public final class ChatListModel {
         }
         guard let last = chat.last else { return .empty }
         let sender = chat.kind == .group && !last.own ? last.senderName : nil
-        return .message(sender: sender, kind: last.kind, text: last.text, ownStatus: last.own ? last.status : nil)
+        return .message(sender: sender, kind: last.kind, text: last.kind.words ?? last.text, ownStatus: last.own ? last.status : nil)
     }
 
     private func run(_ work: @escaping () async throws -> Void) async {

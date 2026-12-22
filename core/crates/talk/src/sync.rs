@@ -108,6 +108,13 @@ impl Talk {
         self.store.put_talk_messages(&lasts)?;
         self.lock_live().list_requested_ms = since.requested_ms;
         self.observer.rooms_changed();
+        // What waited for these keys opens now.
+        for room in list.keys.iter().map(|k| k.room) {
+            let waited = self.lock_live().keyless.remove(&room);
+            if waited {
+                self.observer.room_changed(room);
+            }
+        }
         self.answer_requests(&list.requests).await;
         Ok(())
     }
@@ -197,7 +204,12 @@ impl Talk {
         let (members, page) =
             tokio::join!(self.sync_members(room), self.api.talk_messages(room, None, None, Some(PAGE as i64)));
         members?;
-        self.take_page(room, page?)?;
+        let page = page?;
+        let waits = page.messages.iter().any(|m| self.waits_for_key(&row_of(m)));
+        self.take_page(room, page)?;
+        if waits {
+            self.sync_rooms().await?;
+        }
         Ok(())
     }
 

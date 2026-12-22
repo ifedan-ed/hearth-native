@@ -180,6 +180,11 @@ pub struct Talk {
     pub(crate) live: Mutex<events::Live>,
     /// One flush of the outbox at a time, so sends go in the order written.
     pub(crate) flushing: tokio::sync::Mutex<()>,
+    /// One sealing and posting at a time in a room ([`Talk::post_sealed`]).
+    pub(crate) turns: Mutex<HashMap<i64, Arc<tokio::sync::Mutex<()>>>>,
+    /// The ring a room's next key generation is made in, while Hearth has
+    /// yet to take it: it becomes the room's key only once taken.
+    pub(crate) making: Mutex<HashMap<i64, hearth_crypt::talk::Keyring>>,
     /// A flush waits to try the outbox again.
     pub(crate) resending: std::sync::atomic::AtomicBool,
     /// One read of the room list at a time, asked and taken together. The
@@ -230,6 +235,8 @@ impl Talk {
             opened: Mutex::new(HashMap::new()),
             live: Mutex::new(events::Live::default()),
             flushing: tokio::sync::Mutex::new(()),
+            turns: Mutex::new(HashMap::new()),
+            making: Mutex::new(HashMap::new()),
             resending: std::sync::atomic::AtomicBool::new(false),
             listing: tokio::sync::Mutex::new(()),
             resealing: tokio::sync::Mutex::new(()),
@@ -248,6 +255,10 @@ impl Talk {
 
     pub(crate) fn lock_keys(&self) -> std::sync::MutexGuard<'_, keys::Keys> {
         self.keys.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    pub(crate) fn lock_making(&self) -> std::sync::MutexGuard<'_, HashMap<i64, hearth_crypt::talk::Keyring>> {
+        self.making.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     pub(crate) fn lock_opened(&self) -> std::sync::MutexGuard<'_, HashMap<(i64, i64), Arc<Opened>>> {

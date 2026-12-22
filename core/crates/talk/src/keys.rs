@@ -174,6 +174,13 @@ impl Talk {
         Ok(ring)
     }
 
+    /// A ring of its own with the person's identities and no room's key.
+    pub(crate) fn identity_ring(&self) -> Result<Keyring> {
+        let unlock = self.kept_unlock().ok_or(Error::Locked)?;
+        let ids = self.store.setting(IDENTITIES)?.ok_or(Error::Locked)?;
+        self.build_ring(&unlock, &serde_json::from_str::<Vec<KeptIdentity>>(&ids).map_err(|_| Error::Crypto)?)
+    }
+
     /// Makes `ring` the open one, with everyone's signing keys and every
     /// room key kept on the device.
     fn set_ring(&self, mut ring: Keyring) -> Result<()> {
@@ -394,7 +401,7 @@ impl Talk {
         Ok(failed)
     }
 
-    /// Keeps a room key this device made (a new generation).
+    /// Keeps a room key this device made (a new generation Hearth took).
     pub(crate) fn keep_room_key(&self, room: i64, g: i64, key: &[u8; 32]) -> Result<()> {
         self.store.put_talk_room_key(room, g, &self.seal_local(key))?;
         Ok(())

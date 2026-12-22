@@ -648,11 +648,7 @@ impl Talk {
                 let (room, id): (i64, i64) = (room.parse().ok()?, id.parse().ok()?);
                 let i = self.scheduled.iter().position(|s| s.id == id && s.user == user && s.room == room)?;
                 if self.scheduled[i].stale {
-                    return Some((
-                        409,
-                        json!({"status": 409, "code": "talk_stale_keys", "message": "The keys moved on"}),
-                        None,
-                    ));
+                    return stale_keys();
                 }
                 let s = self.scheduled.remove(i);
                 self.publish(&[user], json!({"t": "scheduled", "room": room}));
@@ -1028,16 +1024,14 @@ impl Talk {
         if head.sender != user as u64 || head.room != room as u64 {
             return bad("Not yours");
         }
-        if let Some(g) = body.get("generation").filter(|g| g.is_object()) {
-            self.take_generation(user, room, g)?;
+        if let Some(g) = body.get("generation").filter(|g| g.is_object())
+            && !self.take_generation(user, room, g)?
+        {
+            return stale_keys();
         }
         let r = self.room(room)?;
         if head.generation != r.generation || r.rotate {
-            return Some((
-                409,
-                json!({"status": 409, "code": "talk_stale_keys", "message": "The keys moved on"}),
-                None,
-            ));
+            return stale_keys();
         }
         if let Some(m) = r.messages.iter().find(|m| m.sender == user && m.client == head.client) {
             return ok_sent(m, true);
@@ -1132,9 +1126,13 @@ impl Talk {
     }
 
     /// A new generation sent with a message: kept, and Ben (and Cara) open
-    /// theirs so they can answer.
-    fn take_generation(&mut self, user: i64, room: i64, g: &Value) -> Option<()> {
+    /// theirs so they can answer. False when it is not the room's next one:
+    /// of two made at once Hearth refuses the second.
+    fn take_generation(&mut self, user: i64, room: i64, g: &Value) -> Option<bool> {
         let generation = g["gen"].as_u64()? as u32;
+        if generation != self.room(room)?.generation + 1 {
+            return Some(false);
+        }
         let commitment = B64.decode(g["commitment"].as_str()?).ok()?;
         let signature = B64.decode(g["signature"].as_str()?).ok()?;
         let mut wraps = HashMap::new();
@@ -1160,7 +1158,7 @@ impl Talk {
         r.generation = generation;
         r.rotate = false;
         r.gens.insert(generation, Gen { creator: user, commitment, signature, wraps });
-        Some(())
+        Some(true)
     }
 
     /// Ben reads the message and answers it.
@@ -1349,8 +1347,10 @@ impl Talk {
             }
             None => None,
         };
-        if let Some(g) = body.get("generation").filter(|g| g.is_object()) {
-            self.take_generation(user, room, g)?;
+        if let Some(g) = body.get("generation").filter(|g| g.is_object())
+            && !self.take_generation(user, room, g)?
+        {
+            return stale_keys();
         }
         let at = body["at"].as_str().map(str::to_string);
         let s = match id {
@@ -1391,6 +1391,11 @@ impl Talk {
                "message": {"room": s.room, "seq": 0, "sender": s.user, "kind": kind::MESSAGE, "ref": s.reference,
                            "gen": s.generation, "at": s.at, "body": B64.encode(&s.body)}})
     }
+}
+
+/// Hearth's refusal of a message sealed in a key that is not the room's now.
+fn stale_keys() -> Option<(u16, Value, Option<Vec<u8>>)> {
+    Some((409, json!({"status": 409, "code": "talk_stale_keys", "message": "The keys moved on"}), None))
 }
 
 fn ok_sent(m: &Msg, again: bool) -> Option<(u16, Value, Option<Vec<u8>>)> {

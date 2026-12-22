@@ -27,6 +27,9 @@ public final class TalkAppModel {
     public private(set) var incoming: IncomingCall?
     /// The call one is in.
     public private(set) var call: CallModel?
+    /// Direct calls this person hung up here: over for both, though the
+    /// list says so a moment later. A group's goes on without them.
+    public private(set) var hungUp: Set<Int64> = []
     /// Unread messages in chats not muted: the app's badge.
     public private(set) var unread: UInt32 = 0
     public private(set) var notice: String?
@@ -213,7 +216,9 @@ public final class TalkAppModel {
 
     private func show(_ model: CallModel) {
         model.onPhase = { [weak self, weak model] phase in
-            if let self, let model { self.onCallPhase(model, phase) }
+            guard let self, let model else { return }
+            if phase == .ended, model.direct, model.endedHere, let id = model.callId { self.hungUp.insert(id) }
+            self.onCallPhase(model, phase)
         }
         call = model
     }
