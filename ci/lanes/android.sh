@@ -563,11 +563,13 @@ pull_shots() {
 
 # talk_unasked: Hearth Talk's permissions as on a phone that was never asked.
 # Taking one away ends the app's process, so only between runs.
+# GitHub's emulator drops off adb now and then: waited for, as before each run.
 talk_unasked() {
   local perm
+  device_ready
   for perm in RECORD_AUDIO CAMERA POST_NOTIFICATIONS; do
     adb shell pm revoke $talk_pkg android.permission.$perm 2>/dev/null || true
-    adb shell pm clear-permission-flags $talk_pkg android.permission.$perm user-set user-fixed
+    adb shell pm clear-permission-flags $talk_pkg android.permission.$perm user-set user-fixed || device_ready
   done
 }
 
@@ -575,7 +577,7 @@ talk_unasked() {
 talk_refuse() {
   local perm
   talk_unasked
-  for perm in RECORD_AUDIO CAMERA POST_NOTIFICATIONS; do adb shell pm set-permission-flags $talk_pkg android.permission.$perm user-set user-fixed; done
+  for perm in RECORD_AUDIO CAMERA POST_NOTIFICATIONS; do adb shell pm set-permission-flags $talk_pkg android.permission.$perm user-set user-fixed || device_ready; done
 }
 
 # talk_permissions NAME: calls on a phone that allowed nothing beforehand
