@@ -62,6 +62,7 @@ final class TransferRunner {
         pump.setInFront(!backgroundOnly)
         sharePump.setInFront(!backgroundOnly)
         loop = Task { [core, pump, shareSession, backgroundOnly, log] in
+            await pump.withdraw(alongside: [shareSession])
             await pump.reconcile(alongside: [shareSession])
             // A catch-up (changes made offline sent, kept folders checked)
             // at the start, after Hearth was out of reach, and every few
@@ -114,6 +115,12 @@ final class TransferRunner {
         #else
         Task { [pump] in await pump.pump() }
         #endif
+    }
+
+    /// The person stopped a transfer: the sessions' tasks still sending
+    /// it end now.
+    func withdraw() {
+        Task { [pump, shareSession] in await pump.withdraw(alongside: [shareSession]) }
     }
 
     /// Signed out: nothing more is sent.

@@ -23,6 +23,10 @@ public final class TransfersModel {
     /// listed (the core lists a finished one for a minute after).
     @ObservationIgnored private var cleared: Set<Int64> = []
 
+    /// Told when the person stopped a transfer: the platform ends the
+    /// background tasks still sending it.
+    @ObservationIgnored var stopped: @MainActor () -> Void = {}
+
     init(core: any HearthProtocol) {
         self.core = core
         reload()
@@ -51,6 +55,8 @@ public final class TransfersModel {
                 done[t.id] = nil
                 speed[t.id] = nil
             }
+            // Waiting for a connection: nothing moves.
+            for t in items where t.state == .queued && !t.error.isEmpty { speed[t.id] = nil }
         } catch {
             self.error = CoreErrors.message(error)
         }
@@ -59,6 +65,8 @@ public final class TransfersModel {
     func progress(id: Int64, done: Int64, size: Int64, perSecond: Int64) {
         self.done[id] = done
         speed[id] = perSecond
+        // One that waited moves again: its row says so.
+        if items.contains(where: { $0.id == id && $0.state == .queued && !$0.error.isEmpty }) { reload() }
     }
 
     /// A transfer under way in figures: bytes done of all, and the speed
@@ -77,6 +85,7 @@ public final class TransfersModel {
 
     public func resolve(_ t: TransferInfo, _ how: Resolution) {
         act { try self.core.resolveConflict(id: t.id, how: how) }
+        if how == .discard { stopped() }
     }
 
     public func retry(_ t: TransferInfo) {
@@ -85,6 +94,7 @@ public final class TransfersModel {
 
     public func cancel(_ t: TransferInfo) {
         act { try self.core.cancelTransfer(id: t.id) }
+        stopped()
     }
 
     /// Whether a transfer is over (done, or failed and not to be tried
@@ -102,7 +112,7 @@ public final class TransfersModel {
         guard Self.isOver(t) else { return }
         cleared.insert(t.id)
         if t.state == .failed {
-            act { try self.core.cancelTransfer(id: t.id) }
+            cancel(t)
         } else {
             items.removeAll { $0.id == t.id }
         }
@@ -123,10 +133,10 @@ public final class TransfersModel {
         reload()
     }
 
-    /// The words of a transfer's state.
+    /// The words of a transfer's state (a waiting one's say for what).
     public static func words(_ t: TransferInfo) -> String {
         switch t.state {
-        case .queued: t.kind == .upload ? "Uploading" : "Downloading"
+        case .queued: !t.error.isEmpty ? t.error : t.kind == .upload ? "Uploading" : "Downloading"
         case .done: "Done"
         case .failed: t.error.isEmpty ? "Failed" : t.error
         case .conflict: t.error == "exists" ? "A file of this name exists" : "Changed on Hearth"

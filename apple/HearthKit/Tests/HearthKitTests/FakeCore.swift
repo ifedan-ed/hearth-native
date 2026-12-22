@@ -324,7 +324,10 @@ final class FakeCore: HearthProtocol, @unchecked Sendable {
     func transferStepsOut() throws -> [String] { stepsOut }
     func transfers() throws -> [TransferInfo] { transferList }
     func unshare(share: ShareEntry) async throws { calls.append("unshare \(share.id)") }
+    /// The name of the one shared file that cannot be queued.
+    @Locked var refuseUploadOf: String? = nil
     func uploadNew(local: String, owned: Bool, dir: String, name: String) throws -> Int64 {
+        if name == refuseUploadOf { throw CoreError.Internal(message: "full") }
         calls.append("upload new \(name) \(dir) \(owned)")
         return 1
     }

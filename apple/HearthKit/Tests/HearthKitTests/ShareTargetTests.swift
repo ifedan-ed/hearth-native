@@ -78,6 +78,23 @@ struct ShareTargetTests {
         #expect(core.calls.filter { $0.hasPrefix("upload") } == ["upload new FullSizeRender.jpeg / true", "upload new FullSizeRender (2).jpeg / true"])
     }
 
+    /// Save that stops half way: what was queued is off the sheet and the
+    /// core's, so Save again never sends it twice.
+    @Test func aSaveTriedAgainSendsOnlyTheRest() async throws {
+        let core = FakeCore()
+        let items = ["a", "b", "c"].map { StagedShare(file: URL(fileURLWithPath: "/staged/\($0)"), name: $0, kind: .file) }
+        let share = ShareToFiles(items: items, core: core, store: MemoryStore(), userId: 1)
+        core.refuseUploadOf = "b"
+        await #expect(throws: CoreError.self) { try await share.queue() }
+        #expect(share.items.map(\.name) == ["b", "c"])
+        #expect(share.queued == [items[0].file])
+        core.refuseUploadOf = nil
+        try await share.queue()
+        #expect(core.calls.filter { $0.hasPrefix("upload new") }
+            == ["upload new a / true", "upload new b / true", "upload new c / true"])
+        #expect(share.queued == Set(items.map(\.file)))
+    }
+
     @Test func newTextFileIsMadeAsTheWebNamesItAndSavedAsAnEdit() async throws {
         let core = FakeCore()
         let files = FilesModel(core: core, budgets: budgets())

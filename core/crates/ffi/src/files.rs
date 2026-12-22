@@ -981,7 +981,13 @@ impl Hearth {
         for dir in self.signed_out_check(gone)? {
             self.observer.folder_changed(dir);
         }
-        if !report.finished.is_empty() || !report.changed.is_empty() {
+        // Uploads the person stopped: Hearth drops the chunks it has. Not
+        // when one file is waited for (opened): that comes first.
+        if only.is_none() && !report.offline {
+            let dropped = f.transfers().drop_cancelled(self.session.api()).await.map_err(CoreError::from);
+            self.signed_out_check(dropped)?;
+        }
+        if !report.finished.is_empty() || !report.changed.is_empty() || report.offline {
             self.observer.transfers_changed();
         }
         Ok(TransfersRun {

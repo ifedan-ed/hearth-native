@@ -231,7 +231,9 @@ iOS 26 and macOS 26, Swift 6 with strict concurrency.
 - Transfers: progress with bytes and speed, conflicts (Keep both,
   Replace, Discard), retry and cancel; finished ones leave the list a
   minute after, Clear takes every finished and failed one off, a swipe
-  one; changes made offline that Hearth refused. A photo or video the
+  one; changes made offline that Hearth refused. A cancelled one stops at
+  once, in every process and session, and never comes back; a waiting one
+  says for what. A photo or video the
   system gives no name gets "Photo" or "Video" and its date. In front the core sends transfers itself
   (a step a background session had not started is taken back); in the background a
   background URLSession sends them (a large upload's chunks several at a

@@ -478,6 +478,11 @@ class FilesModel(
         Log.w(TAG, "files", e)
         problems.tryEmit(e.words())
         null
+    } catch (e: java.io.IOException) {
+        // A picked file that could not be read (Uploads.queueAll).
+        Log.w(TAG, "files", e)
+        problems.tryEmit(e.message.orEmpty())
+        null
     }
 
     /** A row was tapped: a folder opens (in one's folders, wherever it
