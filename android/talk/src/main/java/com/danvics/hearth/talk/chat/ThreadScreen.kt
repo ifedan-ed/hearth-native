@@ -86,7 +86,13 @@ class ThreadModel(
         }
     }
 
-    fun setDraft(text: String) = state.update { it.copy(draft = text) }
+    /** The person changed the field: the chat's others are told, as from
+     *  the chat's own field. */
+    fun setDraft(text: String) {
+        val was = state.value.draft
+        state.update { it.copy(draft = text) }
+        if (text != was && text.isNotEmpty()) talk.typing(roomId)
+    }
 
     fun send() {
         val text = state.value.draft.trim()

@@ -139,7 +139,7 @@ struct ComposerBar: View {
                 .frame(minHeight: side)
                 .accessibilityIdentifier("composer.recording")
             } else {
-                ComposerField(text: $chat.draft, format: { mark, sel in chat.format(mark, selection: sel) })
+                ComposerField(text: Binding { chat.draft } set: { chat.write($0) }, format: { mark, sel in chat.format(mark, selection: sel) })
                     .frame(minHeight: side - 2)
                 if !paired {
                     stickersButton

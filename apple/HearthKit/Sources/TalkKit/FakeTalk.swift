@@ -215,7 +215,10 @@ public final class FakeTalk: TalkService, @unchecked Sendable {
         if changed { events.yield(.roomsChanged) }
     }
 
-    public func typing(roomId: Int64) {}
+    /// The chats told that the person is typing, each time.
+    public var typed: [Int64] { lock.withLock { told } }
+    private var told: [Int64] = []
+    public func typing(roomId: Int64) { lock.withLock { told.append(roomId) } }
 
     public func setPinned(roomId: Int64, on: Bool) async throws {
         lock.withLock { chats[roomId] = chats[roomId]?.with(pinned: on) }

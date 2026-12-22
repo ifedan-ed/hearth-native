@@ -210,8 +210,11 @@ class ChatModel(
     fun setDraft(text: String) {
         val was = state.value.draft
         state.update { it.copy(draft = text) }
-        if (text.length > was.length) talk.typing(roomId)
-        if (text != was) followLink()
+        if (text == was) return
+        // Every change of the person's own: a correction, or a word swiped
+        // over a longer one, is writing too.
+        if (text.isNotEmpty()) talk.typing(roomId)
+        followLink()
     }
 
     // --- Format (the selection's menu, as Telegram's) ------------------------

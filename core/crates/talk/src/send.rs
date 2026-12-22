@@ -27,6 +27,8 @@ use std::time::Duration;
 /// How long the typing signal lasts on Hearth's side before it is sent
 /// again (as the web's).
 const TYPING_EVERY_MS: i64 = 3000;
+/// How soon it is tried again when it did not get through.
+const TYPING_AGAIN_MS: i64 = 1000;
 
 /// A message sealed for a room (seal_for): its bytes, the next key
 /// generation when it was made for it (Hearth keeps it with the message),
@@ -105,6 +107,9 @@ impl Talk {
             failed: None,
         };
         self.store.put_talk_outbox(&row)?;
+        if row.kind == kind::MESSAGE as i64 {
+            self.lock_live().typing_sent.remove(&room);
+        }
         // The message as it waits, read before the flush starts: read after,
         // a quick Hearth had numbered it already and the send came back as
         // Sent, never shown as Sending (the test machine's core lane, 2026-12-11).
@@ -405,17 +410,27 @@ impl Talk {
         self.read_visible(room, last).await
     }
 
-    /// Tells the room the person is typing, at most every 3 seconds.
+    /// Tells the room the person is typing, at most every 3 seconds in
+    /// each room, counted anew from each message sent ([Self::enqueue]):
+    /// the message took the line away on the others' devices, and one time
+    /// for every room and message left the next short message, or a second
+    /// chat, unsaid.
     pub async fn typing(&self, room: i64) -> Result<()> {
+        let now = now_ms();
         {
             let mut live = self.lock_live();
-            let now = now_ms();
-            if now - live.typing_sent < TYPING_EVERY_MS {
+            if live.typing_sent.get(&room).is_some_and(|at| now - at < TYPING_EVERY_MS) {
                 return Ok(());
             }
-            live.typing_sent = now;
+            live.typing_sent.insert(room, now);
         }
-        self.api.talk_typing(room).await?;
+        let told = self.api.talk_typing(room).await;
+        if told.is_err()
+            && let Some(at) = self.lock_live().typing_sent.get_mut(&room).filter(|at| **at == now)
+        {
+            *at = now - TYPING_EVERY_MS + TYPING_AGAIN_MS;
+        }
+        told?;
         Ok(())
     }
 

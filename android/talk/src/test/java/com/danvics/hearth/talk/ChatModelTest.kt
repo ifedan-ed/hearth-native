@@ -288,4 +288,28 @@ class ChatModelTest {
         m.forward(bubbles(m).first().message, listOf(1))
         assertEquals("no room", m.ui.value.problem)
     }
+
+    /** Every change the person makes tells the others they are typing, a
+     *  correction or a shorter word swiped over a longer one too; an
+     *  emptied field and a message put there to be changed do not. The
+     *  thread's field as the chat's. */
+    @Test fun only_the_persons_own_changes_are_typing() {
+        val told = ArrayList<Long>()
+        val talk = Samples.talk()
+        val counting = object : com.danvics.hearth.talk.model.TalkService by talk {
+            override fun typing(roomId: Long) { told += roomId }
+        }
+        val m = ChatModel(counting, Samples.times, ada)
+        m.setDraft("tomorrow")
+        m.setDraft("today")
+        m.setDraft("today")
+        assertEquals(listOf(ada, ada), told)
+        m.setDraft("")
+        m.edit(bubbles(m).first { it.message.own && it.message.body is Body.Text }.message)
+        m.cancelEdit()
+        assertEquals(listOf(ada, ada), told)
+        val thread = com.danvics.hearth.talk.chat.ThreadModel(counting, Samples.times, ada, bubbles(m).first().message.key)
+        thread.setDraft("Yes")
+        assertEquals(listOf(ada, ada, ada), told)
+    }
 }
