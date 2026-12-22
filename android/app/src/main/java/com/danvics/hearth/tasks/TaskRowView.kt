@@ -25,6 +25,7 @@ import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
@@ -57,8 +58,11 @@ import java.time.LocalDate
 /** How far each level of subtasks is indented. */
 private val LEVEL = 28.dp
 
-/** Where and when a row is drawn: what its second line leaves out. */
-class RowSetting(
+/** Where and when a row is drawn: what its second line leaves out. Equal
+ *  ones are the same to Compose, so a row that did not change is not drawn
+ *  again when another is added. */
+@Immutable
+data class RowSetting(
     val today: LocalDate,
     val words: TaskText.Words,
     val h24: Boolean,
@@ -66,6 +70,8 @@ class RowSetting(
     val head: Int?,
     /** Its list is named (outside a list's own view). */
     val showList: Boolean,
+    /** The person may change it. */
+    val writable: Boolean,
 )
 
 /** A level's colour on the tick's ring and the flag (none: the muted). */
@@ -127,7 +133,7 @@ fun Tick(done: Boolean, priority: Int, enabled: Boolean, tag: String, size: Dp =
 @Composable
 fun SwipeTask(row: TaskRow, model: TasksModel, setting: RowSetting, shape: Shape, fresh: Boolean, modifier: Modifier = Modifier) {
     val done = row.done || row.id in model.ticked
-    val open = !done && model.writable(row.list)
+    val open = !done && setting.writable
     val state = rememberSwipeToDismissBoxState()
     val now by rememberUpdatedState(row)
     val haptics = LocalHapticFeedback.current
@@ -196,7 +202,7 @@ private fun TaskRowView(row: TaskRow, done: Boolean, model: TasksModel, setting:
             .testTag("task:${row.summary}"),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Tick(done, row.priority.toInt(), model.writable(row.list), "check:${row.summary}") { model.complete(row, it) }
+        Tick(done, row.priority.toInt(), setting.writable, "check:${row.summary}") { model.complete(row, it) }
         Column(Modifier.weight(1f).padding(start = 4.dp, top = 10.dp, bottom = 10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
                 row.summary,

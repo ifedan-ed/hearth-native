@@ -56,6 +56,7 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -205,6 +206,14 @@ private fun TaskListScreen(model: TasksModel, quickAsked: Int, onBack: (() -> Un
     val scrolled by remember(rows) { derivedStateOf { rows.firstVisibleItemIndex >= HEADER_ITEMS } }
     val undos = remember { SnackbarHostState() }
     UndoBar(model, undos, today, words)
+    // A task opened: the keyboard goes (beside the list it would cover the
+    // task's fields), and what could be undone before is past.
+    val focus = LocalFocusManager.current
+    LaunchedEffect(model.opens) {
+        if (model.open == null) return@LaunchedEffect
+        focus.clearFocus()
+        undos.currentSnackbarData?.dismiss()
+    }
 
     // The tags as resource ids too, so the speed lane (uiautomator) finds
     // quick add by its id.
@@ -419,10 +428,7 @@ private fun LazyListScope.group(
         item(key = "head:$name", contentType = "head") {
             Heading(g, today, words, folded, onFold = { model.fold(name) }) {
                 when {
-                    kind == TaskGroupKind.Overdue && !folded -> TextButton(
-                        onClick = { model.reschedule(g.rows.filter { it.due?.overdue == true && model.writable(it.list) }, 0) },
-                        modifier = Modifier.testTag("overdue-today"),
-                    ) { Text(stringResource(R.string.move_to_today)) }
+                    kind == TaskGroupKind.Overdue && !folded -> MoveToToday { model.reschedule(g.rows.filter { it.due?.overdue == true && model.writable(it.list) }, 0) }
                     kind is TaskGroupKind.Section && writable -> SectionMenu(kind.name, onRename = { onRename(kind.name) }, onRemove = { model.removeSection(kind.name) })
                 }
             }
@@ -436,16 +442,27 @@ private fun LazyListScope.group(
         kind == TaskGroupKind.Plain && model.view == TaskViewArg.Today -> 0
         else -> null
     }
-    val setting = RowSetting(today, words, h24, head, showList = model.view !is TaskViewArg.List)
     g.rows.forEachIndexed { i, row ->
         item(key = "task:${row.id}", contentType = "task") {
             SwipeTask(
-                row, model, setting, cardShape(i == 0, i == g.rows.lastIndex), fresh = model.added == row.id,
+                row, model, RowSetting(today, words, h24, head, showList = model.view !is TaskViewArg.List, model.writable(row.list)), cardShape(i == 0, i == g.rows.lastIndex), fresh = model.added == row.id,
                 // A row leaving lets the others close up; one arriving is
                 // there at once (quick add's frame).
                 modifier = Modifier.animateItem(fadeInSpec = null).padding(start = 12.dp, end = 12.dp, top = if (i == 0 && name == null) 16.dp else 0.dp, bottom = 2.dp),
             )
         }
+    }
+}
+
+/** Overdue's action: every task under it due today instead. Its words, or
+ *  at the large text sizes its icon, so the heading keeps its line. */
+@Composable
+private fun MoveToToday(onClick: () -> Unit) {
+    val label = stringResource(R.string.move_to_today)
+    if (LocalDensity.current.fontScale > 1.3f) {
+        IconButton(onClick, Modifier.testTag("overdue-today")) { Icon(painterResource(R.drawable.ic_task_postpone), label, tint = MaterialTheme.colorScheme.primary) }
+    } else {
+        TextButton(onClick, Modifier.testTag("overdue-today")) { Text(label) }
     }
 }
 
@@ -464,16 +481,16 @@ private fun Heading(g: TaskGroup, today: LocalDate, words: TaskText.Words, folde
     Row(
         Modifier.fillMaxWidth().padding(top = 12.dp).heightIn(min = 48.dp).clickable(onClick = onFold).padding(start = Gutter, end = 4.dp).testTag("group:$text"),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Icon(painterResource(R.drawable.ic_chevron_down), null, Modifier.size(16.dp).rotate(if (folded) -90f else 0f), tint = muted)
-        Text(text, style = MaterialTheme.typography.titleMedium, color = if (kind == TaskGroupKind.Overdue) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f, fill = false).semantics { heading() })
-        if (g.openCount > 0u) Text("${g.openCount}", style = MaterialTheme.typography.bodyMedium, color = muted)
-        // A day within the week is named; its date follows.
-        if (kind is TaskGroupKind.Day && kind.dayOffset in 1..6) {
-            Text(TaskText.date(today.plusDays(kind.dayOffset.toLong()), "d MMM"), style = MaterialTheme.typography.bodyMedium, color = muted, maxLines = 1)
+        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Icon(painterResource(R.drawable.ic_chevron_down), null, Modifier.size(16.dp).rotate(if (folded) -90f else 0f), tint = muted)
+            Text(text, style = MaterialTheme.typography.titleMedium, color = if (kind == TaskGroupKind.Overdue) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f, fill = false).semantics { heading() })
+            if (g.openCount > 0u) Text("${g.openCount}", style = MaterialTheme.typography.bodyMedium, color = muted)
+            // A day within the week is named; its date follows.
+            if (kind is TaskGroupKind.Day && kind.dayOffset in 1..6) {
+                Text(TaskText.date(today.plusDays(kind.dayOffset.toLong()), "d MMM"), style = MaterialTheme.typography.bodyMedium, color = muted, maxLines = 1)
+            }
         }
-        Spacer(Modifier.weight(1f))
         action()
     }
 }

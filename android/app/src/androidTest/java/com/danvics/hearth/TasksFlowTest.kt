@@ -11,6 +11,7 @@ import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
@@ -178,7 +179,7 @@ class TasksFlowTest {
             compose.onNodeWithTag("task:Buy stamps").performClick()
             compose.until("task-sheet")
             Device.shot("tasks-sheet")
-            compose.onNodeWithTag("sheet-section").performClick()
+            compose.onNodeWithTag("sheet-section").performScrollTo().performClick()
             compose.until("section-to:Phone")
             compose.onNodeWithTag("section-to:Phone").performClick()
             waitFor("section-picked") { gone("section-sheet") }

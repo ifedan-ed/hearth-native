@@ -530,7 +530,7 @@ instrument_once() {
   local prefix=$1; shift
   local log=$out/instrument-$prefix.txt
   # Check before am instrument takes the device's UI automation connection.
-  case "$prefix" in *tablet-*) wait_past_anr ;; esac
+  wait_past_anr
   adb logcat -c 2>/dev/null || true
   # Each run starts with the stand-in reachable (a device lost in an
   # earlier run's last seconds came back without its tunnel).
@@ -1204,7 +1204,7 @@ open_() {
   adb shell "am start -W -a android.intent.action.VIEW -d '$1' -n $pkg/.app.MainActivity --es hearth.origin $origin" >/dev/null
 }
 
-# Pixel Launcher can stop responding during boot on the API 35 tablet,
+# Pixel Launcher can stop responding during boot on API 35 (a phone too),
 # even with hide_error_dialogs set. The dialog keeps keyboard focus and
 # intercepts Back through the whole run. Only answer the launcher's own
 # system prompt. An error in either app must remain visible to the test.

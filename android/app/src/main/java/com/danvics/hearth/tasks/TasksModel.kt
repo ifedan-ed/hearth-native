@@ -213,11 +213,19 @@ class TasksModel(
         // A list gone (deleted on the web, or no longer shared): back to Today.
         val v = view
         if (v is TaskViewArg.List && nav.inbox != null && listName(v.id) == null) view = TaskViewArg.Today
-        if (ticked.isEmpty()) data = ended(data) { core.tasksView(view, sort, showDone, nowMs, zone) }
+        if (ticked.isEmpty()) data = sameRows(data, ended(data) { core.tasksView(view, sort, showDone, nowMs, zone) })
         open?.let { id ->
             detail = ended(null) { core.tasksDetail(id, nowMs, zone) }
             if (detail == null) open = null
         }
+    }
+
+    /** [new] with every row that did not change kept as [old]'s own
+     *  object: Compose then leaves those rows as drawn, and a task added
+     *  costs its one row, not the whole screen's. */
+    private fun sameRows(old: TaskViewData, new: TaskViewData): TaskViewData {
+        val had = old.groups.flatMap { it.rows }.associateBy { it.id }
+        return new.copy(groups = new.groups.map { g -> g.copy(rows = g.rows.map { r -> had[r.id]?.takeIf { it == r } ?: r }) })
     }
 
     /** Sends what is waiting and reads Hearth's tasks (the start, a pull). */
