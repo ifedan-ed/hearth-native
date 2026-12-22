@@ -63,7 +63,10 @@ public final class CallSound {
         // The engine may still run for the call before: held off again,
         // unless the session is active for this one already.
         step { sound in
-            guard !sound.active || !sound.running else { return }
+            if sound.active, sound.running {
+                try? await sound.engine.route(speaker: speaker)
+                return
+            }
             sound.running = false
             // A session that cannot be set up yet is set up as it runs.
             try? await sound.engine.hold(speaker: speaker)
