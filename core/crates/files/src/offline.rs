@@ -513,7 +513,7 @@ impl Files {
     /// A file kept offline on its own left its folder on Hearth: when
     /// Hearth still has it under the same id (moved or renamed), it is
     /// kept at its new path. Deleted, or Hearth cannot say: nothing.
-    pub(crate) async fn follow(&self, api: &Client, id: i64) -> Result<(), Error> {
+    pub(crate) async fn follow_moved(&self, api: &Client, id: i64) -> Result<(), Error> {
         let Ok(item) = api.files_by_id(id).await else { return Ok(()) };
         let now = entry(&item);
         if now.is_dir || self.store.pinned_by(&now.path)?.is_some() {
