@@ -171,9 +171,12 @@ async fn a_session_from_before_origins_is_bound_once() {
 #[tokio::test]
 async fn a_passkey_prompt_hands_on_the_options() {
     let s = MockServer::start().await;
-    Mock::given(path("/api/v1/auth/passkey/begin")).respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-        "id": "p1", "options": {"publicKey": {"challenge": "abc", "rpId": "127.0.0.1", "future": {"kept": true}}}
-    }))).mount(&s).await;
+    Mock::given(path("/api/v1/auth/passkey/begin"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "id": "p1", "options": {"publicKey": {"challenge": "abc", "rpId": "127.0.0.1", "future": {"kept": true}}}
+        })))
+        .mount(&s)
+        .await;
     Mock::given(path("/api/v1/auth/passkey/finish"))
         .and(wiremock::matchers::query_param("id", "p1"))
         .respond_with(ResponseTemplate::new(200).set_body_json(boot("app2", &[])))
