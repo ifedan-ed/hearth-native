@@ -48,6 +48,10 @@ struct Hearth {
     change_after_first: Option<(Vec<u8>, String)>,
     /// Ranges answered with the whole file (200), as a server without them.
     no_ranges: bool,
+    /// Time a whole file's PUT waits for its answer.
+    put_delay: Duration,
+    /// The connection fails (502) at the next whole file's PUT.
+    fail_put: bool,
 }
 
 #[derive(Clone, Default)]
@@ -112,6 +116,9 @@ impl Respond for Fake {
             ("PUT", "/files/content") => {
                 let p = q["path"].clone();
                 let overwrite = q.get("overwrite").is_none_or(|v| v == "true");
+                if h.fail_put {
+                    return problem(502, "bad_gateway").set_delay(h.put_delay);
+                }
                 if let Some(want) = if_match {
                     if h.files.get(&p).map(|f| f.1.clone()) != Some(want) {
                         return problem(412, "changed");
@@ -122,7 +129,7 @@ impl Respond for Fake {
                 h.n += 1;
                 let etag = format!("e{}", h.n);
                 h.files.insert(p.clone(), (r.body.clone(), etag.clone()));
-                ResponseTemplate::new(200).set_body_json(item(&p, r.body.len(), &etag))
+                ResponseTemplate::new(200).set_body_json(item(&p, r.body.len(), &etag)).set_delay(h.put_delay)
             }
             ("POST", "/files/uploads") => {
                 let b: serde_json::Value = serde_json::from_slice(&r.body).unwrap();
@@ -161,6 +168,10 @@ impl Respond for Fake {
                     serde_json::json!({"id": parts[3], "path": path, "size": size, "chunks": list, "created": ""}),
                 )
             }
+            ("DELETE", _) if parts.len() == 4 && parts[2] == "uploads" => match h.uploads.remove(parts[3]) {
+                Some(_) => ResponseTemplate::new(204),
+                None => problem(404, "not_found"),
+            },
             ("POST", _) if parts.len() == 5 && parts[4] == "finish" => {
                 let b: serde_json::Value = serde_json::from_slice(&r.body).unwrap();
                 let Some((own, size, chunks)) = h.uploads.get(parts[3]) else { return problem(404, "not_found") };
@@ -817,4 +828,125 @@ async fn the_platform_gets_at_most_eight_ranges_of_one_download() {
     large_download(&fake, &t, &dir, 9);
     let steps = t.next_steps(&api, 20).unwrap();
     assert_eq!(steps.len(), PLATFORM_RANGES_AT_ONCE, "ten ranges, eight out");
+}
+
+/// An upload of `size` bytes handed over in a folder of its own in
+/// staging, as the share sheet hands them; answers its file and id.
+fn handed_over(t: &Transfers, size: usize) -> (PathBuf, i64) {
+    let folder = t.staging().unwrap().join("one-share");
+    std::fs::create_dir_all(&folder).unwrap();
+    let f = folder.join("s.bin");
+    std::fs::write(&f, bytes(size)).unwrap();
+    let id = t.upload_new(&f, true, "/s.bin").unwrap();
+    (f, id)
+}
+
+/// Cancels transfer `id` once `ready` says its request is under way.
+async fn cancel_when(t: &Transfers, id: i64, ready: impl Fn() -> bool) {
+    while !ready() {
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    t.cancel(id).unwrap();
+}
+
+/// What every way back leaves of a cancelled upload: a network change, a
+/// new process over the same store, the core's sender and the platform's.
+async fn assert_gone(api: &Client, t: &Transfers, id: i64, file: &Path) {
+    let state = |t: &Transfers| t.store.transfer(id).unwrap().unwrap().state;
+    assert_eq!(state(t), TransferState::Cancelled, "cancelled stays cancelled");
+    assert!(!file.exists(), "its staged copy goes");
+    let again = Transfers::new(t.store.clone(), t.dir.clone());
+    again.wake().unwrap();
+    again.retry(id).unwrap();
+    assert!(again.next_steps(api, 8).unwrap().is_empty(), "nothing for the platform");
+    again.run(api, Duration::from_secs(5), None, &none).await.unwrap();
+    assert_eq!(state(&again), TransferState::Cancelled, "nothing brings it back");
+}
+
+/// Cancelled while the connection was failing: the sender's word that it
+/// waits to try again once put the row back, without its file.
+#[tokio::test]
+async fn an_upload_cancelled_as_the_connection_drops_stays_cancelled() {
+    let (_s, fake, api, t, _dir) = setup().await;
+    {
+        let mut h = fake.0.lock().unwrap();
+        h.fail_put = true;
+        h.put_delay = Duration::from_millis(100);
+    }
+    let (f, id) = handed_over(&t, 1000);
+    let leased = || !t.store.claim_transfer(id, 0).unwrap();
+    let (r, ()) = tokio::join!(t.run(&api, Duration::from_secs(5), None, &none), cancel_when(&t, id, leased));
+    r.unwrap();
+    fake.0.lock().unwrap().fail_put = false;
+    assert_gone(&api, &t, id, &f).await;
+    assert!(fake.0.lock().unwrap().files.is_empty());
+}
+
+/// Cancelled between two chunks: no more are sent, and the file never
+/// appears on Hearth.
+#[tokio::test]
+async fn a_chunked_upload_cancelled_under_way_stays_cancelled() {
+    let (_s, fake, api, t, _dir) = setup().await;
+    fake.0.lock().unwrap().chunk_delay = Duration::from_millis(600);
+    let (f, id) = handed_over(&t, 6 * CHUNK as usize);
+    let begun = || !fake.0.lock().unwrap().chunk_puts.is_empty();
+    let (r, ()) = tokio::join!(t.run(&api, Duration::from_secs(20), None, &none), cancel_when(&t, id, begun));
+    r.unwrap();
+    assert_gone(&api, &t, id, &f).await;
+    assert!(fake.0.lock().unwrap().files.is_empty(), "a cancelled upload does not reach Hearth");
+}
+
+/// Cancelled in each state a row can be in with nothing under way.
+#[tokio::test]
+async fn an_upload_cancelled_while_it_waits_or_after_it_failed_is_gone() {
+    let (_s, _fake, api, t, _dir) = setup().await;
+    for state in [TransferState::Queued, TransferState::Failed, TransferState::Conflict] {
+        for not_before_ms in [0, now_ms() + 60_000] {
+            let (f, id) = handed_over(&t, 1000);
+            let row = t.store.transfer(id).unwrap().unwrap();
+            t.store.save_transfer(&Transfer { state, not_before_ms, tries: 3, ..row }).unwrap();
+            t.cancel(id).unwrap();
+            assert_gone(&api, &t, id, &f).await;
+        }
+    }
+}
+
+/// The platform's answer, or its loss, after the row was removed.
+#[tokio::test]
+async fn a_platform_task_that_ends_after_the_cancel_changes_nothing() {
+    let (_s, _fake, api, t, _dir) = setup().await;
+    for status in [0, 200, 409, 500] {
+        let (f, id) = handed_over(&t, 1000);
+        let steps = t.next_steps(&api, 8).unwrap();
+        assert_eq!(steps.len(), 1);
+        t.cancel(id).unwrap();
+        let answer = RawAnswer {
+            status,
+            body: serde_json::to_vec(&item("/s.bin", 1000, "e1")).unwrap(),
+            ..Default::default()
+        };
+        assert!(t.step_done(&steps[0].step, &answer).unwrap().is_none());
+        t.steps_lost(&[steps[0].step.clone()]).unwrap();
+        assert_gone(&api, &t, id, &f).await;
+    }
+}
+
+/// A download keeping a file offline, removed while its bytes come: no
+/// file, no part of one, and the row stays gone.
+#[tokio::test]
+async fn a_download_cancelled_under_way_stays_cancelled() {
+    let (_s, fake, api, t, dir) = setup().await;
+    let data = bytes(6 * CHUNK as usize);
+    {
+        let mut h = fake.0.lock().unwrap();
+        h.files.insert("/v.bin".into(), (data.clone(), "ev".into()));
+        h.range_delay = Duration::from_millis(600);
+    }
+    let dest = dir.path().join("copies").join("v.bin");
+    let id = t.download("/v.bin", &dest, data.len() as i64, "ev", "keep").unwrap();
+    let begun = || !fake.0.lock().unwrap().range_gets.is_empty();
+    let (r, ()) = tokio::join!(t.run(&api, Duration::from_secs(20), None, &none), cancel_when(&t, id, begun));
+    r.unwrap();
+    assert_gone(&api, &t, id, &dest).await;
+    assert!(!part_file(&dest).exists(), "nor its part");
 }

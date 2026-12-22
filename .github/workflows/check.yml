@@ -1,0 +1,108 @@
+# The cancelled-upload work checked on Linux alone, before the real
+# branch: the new tests on the core as it was (they fail there), and the
+# changed core, HearthKit and Android app.
+name: check
+on: [push]
+env:
+  CARGO_TERM_COLOR: never
+  CARGO_INCREMENTAL: "0"
+  GRADLE_OPTS: -Dorg.gradle.daemon=false
+jobs:
+  before:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: The core as it was
+        run: git checkout -q "$(git log --format=%H --grep='^Check: the tests on the core as it was' -1)"
+      - uses: ./.github/actions/pdf-engine
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            core/target
+          key: core-linux-${{ hashFiles('core/Cargo.lock', 'core/rust-toolchain.toml') }}
+          restore-keys: core-linux-
+      - working-directory: core
+        run: |
+          rustup toolchain install
+          find crates api -type f -exec touch {} +
+          cargo test -p hearth-core-transfers --locked --no-fail-fast cancel
+  core:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/pdf-engine
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/bin/cargo-ndk
+            core/target
+          key: core-linux-${{ hashFiles('core/Cargo.lock', 'core/rust-toolchain.toml') }}
+          restore-keys: core-linux-
+      - run: cd core && rustup toolchain install
+      - env:
+          HN_OUT: ${{ github.workspace }}/.work/out
+          HN_FMT: write
+          CARGO_TARGET_DIR: ${{ github.workspace }}/core/target
+        run: ci/lanes/core.sh quick
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: core-out
+          path: .work/out
+  swift:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/pdf-engine
+      - uses: actions/cache/restore@v4
+        with:
+          path: core/target-swift
+          key: swift-linux-${{ hashFiles('core/Cargo.lock', 'core/rust-toolchain.toml', 'ci/images/swift.Dockerfile') }}
+          restore-keys: swift-linux-
+      - run: |
+          docker build -q -t hn-swift -f ci/images/swift.Dockerfile ci/images
+          docker run --rm -v "$PWD:/src" -w /src -e CARGO_TARGET_DIR=/src/core/target-swift \
+            -e HN_OUT=/src/.work/out hn-swift ci/lanes/swift.sh
+  android:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/pdf-engine
+      - uses: ./.github/actions/readium
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.14.3"
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/bin/cargo-ndk
+            core/target
+          key: android-core-${{ hashFiles('core/Cargo.lock', 'core/rust-toolchain.toml') }}
+          restore-keys: android-core-
+      - working-directory: core
+        run: |
+          rustup toolchain install
+          command -v cargo-ndk || cargo install cargo-ndk --version 3.5.4 --locked
+      - env:
+          HN_OUT: ${{ github.workspace }}/.work/out
+        run: |
+          export ANDROID_NDK_HOME=$ANDROID_NDK_LATEST_HOME
+          mkdir -p ~/.gradle/init.d && cp ci/gradle/central-mirror.init.gradle ~/.gradle/init.d/
+          ci/retry-net.sh ci/lanes/android.sh build
+          ci/lanes/android.sh test
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: android-build
+          path: |
+            .work/out
+            android/app/build/reports
