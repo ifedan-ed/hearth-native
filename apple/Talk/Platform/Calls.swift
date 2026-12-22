@@ -12,26 +12,24 @@ import SwiftUI
 import TalkKit
 import os
 
-/// Starts, answers and ends calls for the views, through CallKit.
+/// Starts and ends calls for the views, and is CallKit's side of the desk:
+/// CallDesk (TalkKit) decides what each call, push and action means, this
+/// hands it on to CXProvider and back.
 @MainActor
 final class CallCenter: NSObject {
-    private let app: TalkAppModel
-    /// Makes the media for a new call.
-    private let makeMedia: @MainActor () -> any CallMedia & CallStage
     /// The current call's video, for the call screen.
     private(set) var stage: (any CallStage)?
-    /// CallKit's provider; nil in a test build's sample calls.
+    private var desk: CallDesk?
+    /// CallKit's provider and the call's sound; nil in a test build's
+    /// sample calls.
     private let provider: CXProvider?
+    private let sound: CallSound?
     private let controller = CXCallController()
-    /// The call CallKit knows, and Hearth's call it stands for.
-    private var current: (uuid: UUID, roomId: Int64, video: Bool, title: String)?
-    private var pending: IncomingCall?
-    /// The outgoing call was reported connected (once per call).
-    private var connected = false
+    /// Who each call being started is with, until the system has it.
+    private var names: [UUID: String] = [:]
+    nonisolated private static let log = Logger(subsystem: "com.danvics.hearth.talk", category: "calls")
 
-    init(app: TalkAppModel, useCallKit: Bool, makeMedia: @escaping @MainActor () -> any CallMedia & CallStage) {
-        self.app = app
-        self.makeMedia = makeMedia
+    init(app: TalkAppModel, useCallKit: Bool, makeMedia: @escaping @MainActor (CallSound?) -> any CallMedia & CallStage) {
         if useCallKit {
             let config = CXProviderConfiguration()
             config.supportsVideo = true
@@ -40,150 +38,131 @@ final class CallCenter: NSObject {
             config.supportedHandleTypes = [.generic]
             config.includesCallsInRecents = true
             provider = CXProvider(configuration: config)
+            sound = CallSound(engine: CallAudio.shared)
         } else {
             provider = nil
+            sound = nil
         }
         super.init()
+        sound?.onActive = {
+            Ringback.shared.audio(active: $0)
+            VoiceSession.inCall = $0
+        }
+        desk = CallDesk(app: app, system: useCallKit ? self : nil, sound: sound) { [weak self, sound] in
+            let m = makeMedia(sound)
+            self?.stage = m
+            return m
+        }
+        desk?.onMissed = { ChatPushes.missed(room: $0, name: $1) }
         provider?.setDelegate(self, queue: nil)
-        app.onIncoming = { [weak self] invite in self?.incoming(invite) }
-        app.onRingEnded = { [weak self] callId in self?.ringEnded(callId) }
     }
 
-    /// The call ringing here is Hearth's `callId`.
-    func ringing(callId: Int64) -> Bool {
-        pending?.callId == callId
+    /// Asked for once, before anyone can call: a first call answered on the
+    /// lock screen could not ask, and would be heard and not spoken in.
+    func askForMicrophone() async {
+        guard provider != nil else { return }
+        _ = await CallPermission.ask(.microphone)
     }
 
-    /// There is one system call slot, including while its transaction
-    /// is waiting for CallKit and no call screen has appeared yet.
-    var busy: Bool { current != nil || app.call != nil }
-
-    /// A pushed call was answered elsewhere or ended: the ringing stops.
-    private func ringEnded(_ callId: Int64) {
-        guard let current, pending?.callId == callId, let provider else { return }
-        provider.reportCall(with: current.uuid, endedAt: Date(), reason: .answeredElsewhere)
-        self.current = nil
-        pending = nil
+    /// A call back from the phone's Recents, which knows the chat by the
+    /// handle the call was shown with. Calls of versions before had only
+    /// the name.
+    func callBack(_ handle: String, video: Bool, app: TalkAppModel) {
+        let rooms = (try? app.talk?.rooms()) ?? []
+        guard let room = rooms.first(where: { Self.handle($0.id) == handle }) ?? rooms.first(where: { $0.name == handle }) else { return }
+        start(roomId: room.id, title: room.name, video: video)
     }
 
-    /// A VoIP push about the call this device is in (its own, started or
-    /// answered here: Hearth tells every member's devices when it is
-    /// answered or ends, the caller's too). iOS wants a call reported for
-    /// every VoIP push; reported against the call CallKit already holds,
-    /// it is refused as a call that exists and shows nothing, where a new
-    /// report would flash an incoming call on the caller's own phone.
-    /// False when this device holds no such call.
-    func reportHeld(callId: Int64) -> Bool {
-        guard let current, let provider, app.call?.callId == callId || pending?.callId == callId else { return false }
-        let update = CXCallUpdate()
-        update.remoteHandle = CXHandle(type: .generic, value: current.title)
-        provider.reportNewIncomingCall(with: current.uuid, update: update) { _ in }
-        return true
-    }
+    private static func handle(_ room: Int64) -> String { "talk:\(room)" }
 
-    /// A VoIP push for no call ringing here: iOS still wants a call
-    /// reported for it, so one is reported and ended at once.
-    func reportEnded() {
-        guard let provider else { return }
-        let uuid = UUID()
-        let update = CXCallUpdate()
-        update.remoteHandle = CXHandle(type: .generic, value: "Hearth Talk")
-        provider.reportNewIncomingCall(with: uuid, update: update) { _ in
-            provider.reportCall(with: uuid, endedAt: Date(), reason: .remoteEnded)
-        }
-    }
-
-    /// New media for a call, kept as the call screen's stage.
-    private func media() -> any CallMedia {
-        let m = makeMedia()
-        stage = m
-        return m
-    }
-
-    /// A call started from a chat's video or call button.
-    func start(roomId: Int64, title: String, video: Bool) {
-        guard !busy, app.incoming == nil else { return }
+    /// A call started from a chat's video or call button, or with
+    /// `joining` one that is going on there. The system's questions come
+    /// first, while nobody's phone rings; a no starts the call without.
+    func start(roomId: Int64, title: String, video: Bool, joining: Int64? = nil) {
+        guard let desk, !desk.busy else { return }
         guard provider != nil else {
-            Task { await app.startCall(roomId: roomId, title: title, video: video, media: media()) }
+            desk.start(roomId: roomId, title: title, video: video, joining: joining)
             return
         }
-        let uuid = UUID()
-        current = (uuid, roomId, video, title)
-        connected = false
-        let action = CXStartCallAction(call: uuid, handle: CXHandle(type: .generic, value: title))
-        action.isVideo = video
-        controller.request(CXTransaction(action: action)) { [weak self] error in
-            let outcome = error.map { "refused: \($0)" } ?? "asked"
-            Self.log.notice("CallKit start call: \(outcome, privacy: .public)")
-            guard error != nil else { return }
-            Task { @MainActor in
-                if self?.current?.uuid == uuid { self?.current = nil }
-            }
+        Task {
+            _ = await CallPermission.ask(.microphone)
+            if video { _ = await CallPermission.ask(.camera) }
+            desk.start(roomId: roomId, title: title, video: video, joining: joining)
         }
     }
 
-    /// The call screen's End button.
-    func end() {
-        guard let current, provider != nil else {
-            Task { await app.call?.hangUp() }
-            return
-        }
-        Self.log.notice("CallKit end requested by app")
-        controller.request(CXTransaction(action: CXEndCallAction(call: current.uuid))) { _ in }
-    }
+    func end() { desk?.end() }
+    func retry(_ call: CallModel) { desk?.retry(call) }
+    func retrySound() { desk?.retrySound() }
+    func resume() { desk?.resume() }
+    func pushed(_ push: PushedCall?) { desk?.pushed(push) }
+}
 
-    /// A call coming in while the app runs (Talk's call_incoming): the
-    /// system's incoming call screen.
-    private func incoming(_ invite: IncomingCall) {
-        // One call at a time: never while a call of this device's own is
-        // being started or is on (the core already leaves out calls this
-        // person or device started).
-        guard let provider else { return }
-        guard !busy else { app.ringStopped(invite.callId); return }
-        let uuid = UUID()
-        current = (uuid, invite.roomId, invite.video, invite.callerName)
-        pending = invite
+extension CallCenter: SystemCalls {
+    func incoming(_ id: UUID, room: Int64, name: String, video: Bool, refused: @escaping @MainActor (String?) -> Void) {
         let update = CXCallUpdate()
-        update.remoteHandle = CXHandle(type: .generic, value: invite.callerName)
-        update.localizedCallerName = invite.callerName
-        update.hasVideo = invite.video
-        provider.reportNewIncomingCall(with: uuid, update: update) { [weak self] error in
-            let outcome = error.map { "refused: \($0)" } ?? "ringing \(invite.callerName)"
-            Self.log.notice("CallKit incoming call \(invite.callId, privacy: .public): \(outcome, privacy: .public)")
+        update.remoteHandle = CXHandle(type: .generic, value: room > 0 ? Self.handle(room) : name)
+        update.localizedCallerName = name
+        update.hasVideo = video
+        provider?.reportNewIncomingCall(with: id, update: update) { error in
+            let why = error.map { String(describing: $0) }
+            Self.log.notice("CallKit incoming call \(id, privacy: .public): \(why ?? "ringing", privacy: .public)")
             Task { @MainActor in
-                guard self?.current?.uuid == uuid else { return }
-                CallKitOutcome.shared.last = outcome
-                guard error != nil else { return }
-                self?.current = nil
-                self?.pending = nil
-                self?.app.ringStopped(invite.callId)
+                CallKitOutcome.shared.last = why.map { "refused: \($0)" } ?? "ringing \(name)"
+                refused(why)
             }
         }
     }
 
-    nonisolated private static let log = Logger(subsystem: "com.danvics.hearth.talk", category: "calls")
-
-    /// The other side joined a call started here: CallKit shows it as
-    /// connected from now, and counts from now. Told at the start, as it
-    /// was, the phone showed a call nobody had answered as answered
-    /// ("it picks itself", Maintainer, 2026-12-06). A call answered here is
-    /// connected by its answer.
-    func answered() {
-        guard let current, let provider, app.call?.outgoing == true, !connected else { return }
-        Self.log.notice("CallKit call connected")
-        connected = true
-        provider.reportOutgoingCall(with: current.uuid, connectedAt: Date())
+    func start(_ id: UUID, room: Int64, name: String, video: Bool, refused: @escaping @MainActor (String) -> Void) {
+        let action = CXStartCallAction(call: id, handle: CXHandle(type: .generic, value: Self.handle(room)))
+        action.isVideo = video
+        request(action, refused)
+        names[id] = name
     }
 
-    /// The call ended (either side): CallKit is told.
-    func ended() {
-        guard let current, let provider else { return }
-        Self.log.notice("CallKit call ended (told)")
-        provider.reportCall(with: current.uuid, endedAt: Date(), reason: .remoteEnded)
-        self.current = nil
+    func resume(_ id: UUID) {
+        request(CXSetHeldCallAction(call: id, onHold: false)) { _ in }
+    }
+
+    func end(_ id: UUID, refused: @escaping @MainActor (String) -> Void) {
+        request(CXEndCallAction(call: id), refused)
+    }
+
+    private func request(_ action: CXAction, _ refused: @escaping @MainActor (String) -> Void) {
+        let what = String(describing: type(of: action))
+        controller.request(CXTransaction(action: action)) { error in
+            let why = error.map { String(describing: $0) }
+            Self.log.notice("CallKit asked for \(what, privacy: .public): \(why ?? "yes", privacy: .public)")
+            if let why { Task { @MainActor in refused(why) } }
+        }
+    }
+
+    func connecting(_ id: UUID) {
+        // The name the system shows, beside the handle the chat is known by.
+        let update = CXCallUpdate()
+        update.localizedCallerName = names.removeValue(forKey: id)
+        provider?.reportCall(with: id, updated: update)
+        provider?.reportOutgoingCall(with: id, startedConnectingAt: Date())
+    }
+    func connected(_ id: UUID) { provider?.reportOutgoingCall(with: id, connectedAt: Date()) }
+
+    func ended(_ id: UUID, _ why: CallEnd) {
+        Self.log.notice("CallKit told call \(id, privacy: .public) is over: \(String(describing: why), privacy: .public)")
+        let reason: CXCallEndedReason = switch why {
+        case .remote: .remoteEnded
+        case .elsewhere: .answeredElsewhere
+        case .unanswered: .unanswered
+        case .failed: .failed
+        }
+        provider?.reportCall(with: id, endedAt: Date(), reason: reason)
     }
 }
 
+// CallKit calls these on the main queue (setDelegate's queue is nil), in
+// the order things happen; each is taken there and then, so an action is
+// never handled after a push that came behind it. The actions are not
+// Sendable: each is handed on as is (nonisolated(unsafe)) to be fulfilled.
 extension CallCenter: CXProviderDelegate {
     nonisolated func provider(_ provider: CXProvider, timedOutPerforming action: CXAction) {
         Self.log.notice("CallKit timed out: \(String(describing: type(of: action)), privacy: .public)")
@@ -191,94 +170,71 @@ extension CallCenter: CXProviderDelegate {
 
     nonisolated func providerDidReset(_ provider: CXProvider) {
         Self.log.notice("CallKit reset: the call hung up")
-        Task { @MainActor in
-            current = nil
-            if let pending { app.ringStopped(pending.callId) }
-            pending = nil
-            await app.call?.hangUp()
-        }
+        MainActor.assumeIsolated { desk?.reset() }
     }
-
-    // CallKit calls these on the main queue (setDelegate's queue is nil)
-    // and its actions are not Sendable: each is handed on as is
-    // (nonisolated(unsafe)) to the main actor's task that fulfils it.
 
     nonisolated func provider(_ provider: CXProvider, perform action: CXStartCallAction) {
         nonisolated(unsafe) let action = action
-        Task { @MainActor in
-            guard let current, current.uuid == action.callUUID, pending == nil else { action.fail(); return }
-            self.provider?.reportOutgoingCall(with: action.callUUID, startedConnectingAt: Date())
-            Self.log.notice("CallKit start action: joining")
-            await app.startCall(roomId: current.roomId, title: current.title, video: current.video, media: media())
-            guard self.current?.uuid == action.callUUID else { action.fail(); return }
-            // Not "connected" yet: only this side is in the call. The
-            // system is told when the other side joins (answered()).
-            Self.log.notice("CallKit start action fulfilled")
-            action.fulfill()
-        }
+        MainActor.assumeIsolated { begin(action, desk?.performStart(action.callUUID) == true) }
     }
 
     nonisolated func provider(_ provider: CXProvider, perform action: CXAnswerCallAction) {
         nonisolated(unsafe) let action = action
-        Task { @MainActor in
-            guard current?.uuid == action.callUUID, let invite = pending,
-                  app.incoming?.callId == invite.callId else { action.fail(); return }
-            // End can arrive while answer awaits the network. From here
-            // it hangs up that call, never declines the spent invitation.
-            pending = nil
-            await app.answer(media: media())
-            guard current?.uuid == action.callUUID else { action.fail(); return }
+        MainActor.assumeIsolated { begin(action, desk?.performAnswer(action.callUUID) == true) }
+    }
+
+    /// Fulfilled as soon as the session is set up, never after the call has
+    /// joined: CallKit activates the session (didActivate) only then.
+    private func begin(_ action: CXCallAction, _ taken: Bool) {
+        nonisolated(unsafe) let action = action
+        guard taken else { action.fail(); return }
+        Task {
+            await sound?.ready()
             action.fulfill()
         }
     }
 
     nonisolated func provider(_ provider: CXProvider, perform action: CXEndCallAction) {
-        // Logged: a call ending by the system's word (an action that timed
-        // out, the call screen's End) is told from one ending by the app's.
-        Self.log.notice("CallKit end action")
+        // Logged: a call ending by the system's word is told from one
+        // ending by the app's.
+        Self.log.notice("CallKit end action \(action.callUUID, privacy: .public)")
         nonisolated(unsafe) let action = action
         Task { @MainActor in
-            // An action can belong to a prior call or to a push reported
-            // and ended at once. It must not end the call on screen.
-            guard current?.uuid == action.callUUID else {
-                Self.log.notice("CallKit end for a different call")
-                action.fail()
-                return
-            }
-            current = nil
-            if pending != nil {
-                pending = nil
-                await app.decline()
-            } else {
-                await app.call?.hangUp()
-            }
-            action.fulfill()
+            if await desk?.performEnd(action.callUUID) == true { action.fulfill() } else { action.fail() }
         }
-    }
-
-    // The call's audio session: the ringback plays in it once active.
-    nonisolated func provider(_ provider: CXProvider, didActivate audioSession: AVAudioSession) {
-        Task { @MainActor in Ringback.shared.audio(active: true) }
-    }
-
-    nonisolated func provider(_ provider: CXProvider, didDeactivate audioSession: AVAudioSession) {
-        Task { @MainActor in Ringback.shared.audio(active: false) }
     }
 
     nonisolated func provider(_ provider: CXProvider, perform action: CXSetMutedCallAction) {
         nonisolated(unsafe) let action = action
         Task { @MainActor in
-            guard current?.uuid == action.callUUID else { action.fail(); return }
-            if let call = app.call, call.muted != action.isMuted { await call.toggleMuted() }
-            action.fulfill()
+            if await desk?.performMute(action.callUUID, action.isMuted) == true { action.fulfill() } else { action.fail() }
         }
+    }
+
+    nonisolated func provider(_ provider: CXProvider, perform action: CXSetHeldCallAction) {
+        Self.log.notice("CallKit hold \(action.isOnHold, privacy: .public)")
+        nonisolated(unsafe) let action = action
+        Task { @MainActor in
+            if await desk?.performHold(action.callUUID, action.isOnHold) == true { action.fulfill() } else { action.fail() }
+        }
+    }
+
+    // The call's audio session: its sound runs only between these two.
+    nonisolated func provider(_ provider: CXProvider, didActivate audioSession: AVAudioSession) {
+        Self.log.notice("CallKit activated the audio session")
+        MainActor.assumeIsolated { sound?.activated() }
+    }
+
+    nonisolated func provider(_ provider: CXProvider, didDeactivate audioSession: AVAudioSession) {
+        Self.log.notice("CallKit deactivated the audio session")
+        MainActor.assumeIsolated { sound?.deactivated() }
     }
 }
 
 /// VoIP push (PushKit): calls ring when the app is closed. The token goes
 /// to Hearth (Talk.register_push) after each sign-in and whenever it
 /// changes; a push is read by the core (call_push) and reported to CallKit
-/// at once, as iOS requires of every VoIP push.
+/// at once, as iOS requires of every VoIP push (CallDesk.pushed).
 @MainActor
 final class VoipPush: NSObject, PKPushRegistryDelegate {
     private let registry = PKPushRegistry(queue: .main)
@@ -299,24 +255,9 @@ final class VoipPush: NSObject, PKPushRegistryDelegate {
         Bundle.main.object(forInfoDictionaryKey: "HearthApnsEnvironment") as? String ?? ""
     }
 
-    /// A call push's payload (JSON): rings, or stops the ringing. Every
-    /// push is reported to CallKit, even one that only ends a call this
-    /// device never rang.
+    /// A call push's payload (JSON).
     func handle(payload: String) {
-        guard let call = CoreTalk.pushedCall(payload: payload) else {
-            calls.reportEnded()
-            return
-        }
-        if call.state != .ring && !calls.ringing(callId: call.callId) && !calls.reportHeld(callId: call.callId) {
-            calls.reportEnded()
-        }
-        // Every push is reported, including repeats and a second ring
-        // while the first one owns the single system call slot.
-        if call.state == .ring && calls.busy {
-            if !calls.reportHeld(callId: call.callId) { calls.reportEnded() }
-            return
-        }
-        app.pushed(call)
+        calls.pushed(CoreTalk.pushedCall(payload: payload))
     }
 
     nonisolated func pushRegistry(_ registry: PKPushRegistry, didUpdate credentials: PKPushCredentials, for type: PKPushType) {
@@ -416,6 +357,7 @@ final class SampleMedia: CallMedia, CallStage {
     func leave() async {}
     func setMicrophone(_ on: Bool) async {}
     func setCamera(_ on: Bool) async { camera = on }
+    func access(_ device: CallDevice) -> CallAccess { .allowed }
     func setSpeaker(_ on: Bool) {}
     func switchCamera() async {}
     func setKey(_ key: [UInt8], index: UInt32) {}

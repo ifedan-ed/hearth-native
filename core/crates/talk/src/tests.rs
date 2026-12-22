@@ -822,6 +822,75 @@ fn a_send_shows_at_once_and_survives_a_restart_offline() {
     f.talk = again;
 }
 
+/// A send that meets a server with no time for it goes by itself a moment
+/// later: nothing else is written, and the live stream never drops.
+#[test]
+fn a_send_that_did_not_get_through_is_tried_again() {
+    use wiremock::matchers::{method, path};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    let mut f = Fixture::new();
+    let server = f.rt.block_on(MockServer::start());
+    let app = hearth_core_api::AppId { platform: "android".into(), build: 1 };
+    Arc::get_mut(&mut f.talk).unwrap().api = hearth_core_api::Client::new(&server.uri(), &app).unwrap();
+    f.room(1, "direct", "");
+    let post = || Mock::given(method("POST")).and(path("/api/v1/talk/rooms/1/messages"));
+    f.rt.block_on(async {
+        for status in [503, 429] {
+            let refused = json!({"status": status, "code": "busy", "message": "Try again"});
+            let answer = ResponseTemplate::new(status).set_body_json(refused);
+            post().respond_with(answer).up_to_n_times(1).expect(1).mount(&server).await;
+        }
+        let taken = json!({"seq": 4, "at": "2026-12-22T01:00:00Z", "again": false});
+        post().respond_with(ResponseTemplate::new(200).set_body_json(taken)).expect(1).mount(&server).await;
+        let sent = f.talk.send_text(1, "On my way", None).unwrap();
+        for _ in 0..500 {
+            if f.store.talk_outbox_one(&sent.key).unwrap().is_none() {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        let page = f.talk.messages(1, None, 50).unwrap();
+        assert_eq!(page.last().map(|m| (m.seq, m.status.clone())), Some((4, Status::Sent)));
+        server.verify().await;
+    });
+}
+
+/// In a call the live stream runs with the app behind (and for a call
+/// answered there, starts): the call's next key comes by it alone. It
+/// stops with the call. After a gap the key made meanwhile is fetched.
+#[test]
+fn a_call_keeps_the_live_stream_and_its_key_with_the_app_behind() {
+    let mut f = Fixture::new();
+    f.room(3, "group", "Trip");
+    let streaming = |f: &Fixture| f.talk.lock_live().stream.is_some();
+    f.talk.start();
+    f.talk.stop();
+    assert!(!streaming(&f), "behind, in no call");
+    f.talk.lock_live().joined.insert(9, (3, 1, 0));
+    f.talk.listen();
+    f.talk.stop();
+    assert!(streaming(&f), "behind, in a call");
+
+    // Someone was taken out while the stream was down: the list names a
+    // key this device has not opened.
+    let next = json!({"v": 1, "notice": "callkey", "n": 1, "key": b64(&[7; 32])});
+    f.store.put_talk_messages(&[f.message(3, 5, BEN, kind::NOTICE, 1, next)]).unwrap();
+    let call = json!({"id": 9, "room": 3, "startSeq": 1, "keySeq": 5, "video": false, "startedBy": BEN,
+        "startedAt": "2026-12-10T10:00:00Z", "people": [BEN, ME], "joined": [BEN, ME]});
+    f.store.set_talk_call(3, Some(&call.to_string())).unwrap();
+    f.rt.block_on(f.talk.current_call_keys());
+    assert_eq!(f.talk.lock_live().call_keys.get(&(3, 5)), Some(&([7; 32], 1)));
+    assert_eq!(f.talk.lock_live().joined.get(&9), Some(&(3, 1, 1)), "handed on as the call's key now");
+
+    f.talk.left_call(9);
+    assert!(!streaming(&f), "the call is over");
+    f.talk.start();
+    f.talk.lock_live().joined.insert(9, (3, 1, 0));
+    f.talk.left_call(9);
+    assert!(streaming(&f), "in front");
+}
+
 #[test]
 fn the_device_key_seals_and_another_does_not_open() {
     let f = Fixture::new();

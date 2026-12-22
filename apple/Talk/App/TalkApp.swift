@@ -8,6 +8,7 @@
 
 import HearthCore
 import HearthKit
+import Intents
 import SwiftUI
 import TalkKit
 
@@ -35,6 +36,12 @@ struct TalkApp: App {
         guard let link = MeetingLink.open(url, signedIn: mine) else { return false }
         meeting = link
         return true
+    }
+
+    private func callBack(_ activity: NSUserActivity) {
+        guard case .ready(let ready) = startup, let intent = activity.interaction?.intent as? INStartCallIntent,
+              let handle = intent.contacts?.first?.personHandle?.value else { return }
+        ready.calls.callBack(handle, video: intent.callCapability == .videoCall, app: ready.app)
     }
 
     var body: some Scene {
@@ -83,7 +90,18 @@ struct TalkApp: App {
             // from outside does (the system never hands an app its own
             // universal links).
             .environment(\.joinMeeting, { url in join(url) })
+            // The phone's Recents: Call back.
+            .onContinueUserActivity("INStartCallIntent") { callBack($0) }
+            .onContinueUserActivity("INStartAudioCallIntent") { callBack($0) }
+            .onContinueUserActivity("INStartVideoCallIntent") { callBack($0) }
             .onOpenURL { url in
+                // A chat's link: from the Hearth app (its "Call from"
+                // notification, a link in a page). A call going on there is
+                // offered at the chat's top; a link never joins by itself.
+                if url.scheme == AppHandoff.talkScheme, let room = TalkAppModel.chat(in: url) {
+                    if case .ready(let ready) = startup, ready.app.session.account != nil { ready.app.askedChat = room }
+                    return
+                }
                 if url.scheme == "https" || url.scheme == "http" {
                     _ = join(url)
                     return

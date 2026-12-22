@@ -100,7 +100,10 @@ provides a signed form at `/standin/signed-form.pdf` to test consent,
 cancel, retry and reopening the saved fields.
 
 On a link that can show Office, Back waits for confirmation from the
-editor. While it is open the last incoming link waits. Signing out
+editor. A link that arrives while a document is open asks it, once, to
+save and close the same way (Android's LeaveAsk, `leaveAsked` in the
+Apple AppModel) and opens when it has. If the document stays, for a
+failed save or a question, the last incoming link waits. Signing out
 clears that request. A public link can open a document without
 changing the address, so it shares the editor's refresh policy.
 

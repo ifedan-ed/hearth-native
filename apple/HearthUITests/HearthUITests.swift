@@ -2346,6 +2346,20 @@ final class HearthUITests: XCTestCase {
         tap("web.done")
         app.terminate()
 
+        // A public link opened while a PDF is on screen: its page shows by
+        // itself, without the PDF being closed by hand first.
+        app = XCUIApplication()
+        app.launchEnvironment["HEARTH_TEST_LINK_OVER_PDF"] = "hearth:///s/abc123"
+        launchPrepared(reset: false, link: "hearth:///file/Documents/Harbour%20form.pdf")
+        wait("pdf.close")
+        shot("links", "02a-pdf")
+        wait("web.done", timeout: 20)
+        XCTAssertFalse(element("pdf.close").exists)
+        shot("links", "02b-link-over-pdf")
+        tap("web.done")
+        files()
+        app.terminate()
+
         launch(reset: false, link: "hearth:///calendar")
         wait("web.done")
         Thread.sleep(forTimeInterval: 2)

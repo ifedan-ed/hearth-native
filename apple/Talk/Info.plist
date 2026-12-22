@@ -40,6 +40,13 @@
 		<string>voip</string>
 		<string>remote-notification</string>
 	</array>
+	<!-- Call back from the phone's Recents. -->
+	<key>NSUserActivityTypes</key>
+	<array>
+		<string>INStartCallIntent</string>
+		<string>INStartAudioCallIntent</string>
+		<string>INStartVideoCallIntent</string>
+	</array>
 	<key>NSCameraUsageDescription</key>
 	<string>Video calls and photos to send.</string>
 	<key>NSMicrophoneUsageDescription</key>

@@ -55,11 +55,12 @@ struct ChatView: View {
             }
             .safeAreaInset(edge: .top, spacing: 0) {
                 VStack(spacing: 0) {
+                    if let live { joinBar(live) }
                     if chat.finding != nil {
                         FindBar(chat: chat)
                     } else if !chat.pins.isEmpty {
                         PinnedBar(chat: chat)
-                    } else {
+                    } else if live == nil {
                         // The first message starts below the title's photo
                         // and capsule, not under them; scrolled, the
                         // column still passes beneath.
@@ -100,6 +101,24 @@ struct ChatView: View {
                         }
                 }
             }
+            // What did not work, in Hearth's words, for a moment.
+            .overlay(alignment: .bottom) {
+                if let error = chat.error {
+                    Text(error)
+                        .font(.subheadline)
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, 14).padding(.vertical, 10)
+                        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                        .padding(.horizontal, 24).padding(.bottom, 12)
+                        .onTapGesture { chat.errorSeen() }
+                        .accessibilityIdentifier("chat.error")
+                        .task(id: error) {
+                            UIAccessibility.post(notification: .announcement, argument: error)
+                            do { try await Task.sleep(for: .seconds(5)) } catch { return }
+                            chat.errorSeen()
+                        }
+                }
+            }
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 if chat.selected != nil {
                     SelectionBar(chat: chat, forward: { forwardingSelected = true }, delete: { deletingSelected = true })
@@ -130,10 +149,6 @@ struct ChatView: View {
             }
             .sheet(isPresented: $attaching) {
                 AttachSheet(chat: chat, camera: { attaching = false; camera = true })
-                    // Its own height; the largest text sizes need the whole
-                    // screen.
-                    .presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.height(330)])
-                    .presentationDragIndicator(.visible)
             }
             .fullScreenCover(isPresented: $camera) {
                 CameraPicker { file in chat.sendFile(path: file.path, mime: file.mime, name: file.name, width: file.width, height: file.height) }
@@ -173,6 +188,32 @@ struct ChatView: View {
                 }
                 Button("Delete for me", role: .destructive) { chat.delete(message, forEveryone: false) }
             }
+    }
+
+    /// The call going on in this chat, unless this device is in it.
+    private var live: CallInfo? {
+        guard let call = chat.chat?.call, call.active, app.call?.callId != call.id, app.incoming?.callId != call.id else { return nil }
+        return call
+    }
+
+    /// A call goes on here: into it. Below the title's photo and name.
+    private func joinBar(_ call: CallInfo) -> some View {
+        Button {
+            guard let name = chat.chat?.name else { return }
+            calls?.start(roomId: chat.roomId, title: name, video: call.video, joining: call.id)
+        } label: {
+            HStack(spacing: 10) {
+                HearthIcon(name: call.video ? "ic_video" : "ic_call", size: 20)
+                Text("Join the call").font(.subheadline.weight(.semibold))
+            }
+            .foregroundStyle(.white)
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .background(Color(colours.accent), in: Capsule())
+        }
+        .buttonStyle(.plain)
+        .padding(.horizontal, 16)
+        .padding(.top, Self.titleOverhang + (typeSize.isAccessibilitySize ? 34 : 0))
+        .accessibilityIdentifier("chat.join")
     }
 
     // MARK: The column

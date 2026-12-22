@@ -95,8 +95,9 @@ Files:
   controls ask Office to finish saving before leaving. If the editor
   cannot confirm, retry or cancel to keep editing. Low memory can
   release the idle page without discarding the open document.
-  Turning the phone keeps the editor open. Another link waits until
-  you leave the document. Pull to refresh is off in Office and on
+  Turning the phone keeps the editor open. Another link saves and
+  closes the document (a PDF too), then opens; if the save fails, it
+  waits until you leave. Pull to refresh is off in Office and on
   shared links, where a pull could reload a document you are editing.
   Typst documents
   open in Hearth's Typst editor (preview, editing with others, export to

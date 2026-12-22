@@ -52,6 +52,11 @@ struct RootView: View {
             if !app.open(HandedOver.readable(url)), url.scheme == "https" { openURL(url) }
         }
         .task { if let link = LaunchSettings.testLink { app.open(link) } }
+        .task(id: app.pdf?.id) {
+            guard app.pdf != nil, let link = LaunchSettings.testLinkOverPdf else { return }
+            try? await Task.sleep(for: .seconds(4))
+            if !Task.isCancelled { app.open(link) }
+        }
         .confirmationDialog("Sign in to Hearth Talk as \(app.account?.displayName ?? "")", isPresented: handoffAsked,
                             titleVisibility: .visible, presenting: handoffNonce) { nonce in
             Button("Allow") { Task { await handOff(nonce: nonce) } }

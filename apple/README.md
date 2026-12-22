@@ -136,8 +136,9 @@ iOS 26 and macOS 26, Swift 6 with strict concurrency.
   keeps ready on Wi-Fi, readied for the documents Files shows.
   Back and Done wait for Office to confirm the last edit. If a save
   fails, retry or cancel to keep the document open. A memory warning
-  can release the idle page on iPhone and iPad. Another link waits
-  for the editor to close. Pull to refresh is off in Office and on
+  can release the idle page on iPhone and iPad. Another link
+  opened meanwhile saves and closes the editor, a PDF or a web sheet,
+  then shows; if the save fails it waits. Pull to refresh is off in Office and on
   shared links to avoid reloading an editor during a change.
 - Close a PDF with its Close button. The app waits for the last edit,
   including consent to change a signed form. If a save or a write to
@@ -462,6 +463,23 @@ and sign-in screens. The apps share no group: Talk's settings and data
   dismissed or ends. A second ring cannot change whom Answer connects
   to. CallKit actions apply only to their own call. If Hang up comes
   before the call ticket, the late ticket is returned with no media.
+  CallDesk (TalkKit) holds the one call and decides what each push,
+  button and CallKit action means; Calls.swift only hands it on. Every
+  VoIP push is reported: against the call held, which shows nothing, or
+  with none held as a call over at once. Answer and start are fulfilled
+  at once and the call joins meanwhile, because CallKit activates the
+  audio session only after that. CallSound holds LiveKit's audio engine
+  off until then (CallAudio, as LiveKit's README asks with CallKit),
+  tries a failed start once more, and activates the session itself when
+  CallKit has not after 4 s. A call never ends for want of sound, a
+  microphone or a camera: its screen says what is missing, with Try
+  again or Allow. A call that could not connect stays with Try again.
+  The microphone is asked for once signed in, before a first call.
+  A call nobody answered is a missed call in the phone's Recents and a
+  notification; Recents calls the chat back. An ordinary phone call can
+  hold this one. The screen goes dark at the ear and stays lit
+  otherwise. A chat with a call going on offers Join at its top, also
+  when opened by the Hearth app's hearthtalk:///talk/r/<id> link.
 - Meetings: a meeting's link (https://<Hearth>/meet/<token>) opens in
   Talk (a universal link: Hearth's apple-app-site-association names Talk
   for /meet/; the Talk App ID needs the Associated Domains capability for

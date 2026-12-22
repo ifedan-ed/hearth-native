@@ -78,6 +78,8 @@ import com.danvics.hearth.core.PdfLinkGo
 import com.danvics.hearth.core.PdfPoint
 import com.danvics.hearth.core.PdfRect
 import com.danvics.hearth.core.SignWith
+import com.danvics.hearth.links.LeaveAsk
+import com.danvics.hearth.links.OnLeaveAsked
 import com.danvics.hearth.ui.tagsAsIds
 import com.danvics.hearth.ui.EmptyState
 import com.danvics.hearth.ui.HearthTopBar
@@ -100,7 +102,7 @@ private enum class Foot { None, Annotate, Search, Sign }
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun PdfScreen(model: PdfModel, core: HearthInterface, onClose: () -> Unit, onWeb: (next: String) -> Unit) {
+fun PdfScreen(model: PdfModel, core: HearthInterface, ask: LeaveAsk, onClose: () -> Unit, onWeb: (next: String) -> Unit) {
     val scope = rememberCoroutineScope()
     val reader = remember { PdfReaderState() }
     val context = LocalContext.current
@@ -214,6 +216,9 @@ fun PdfScreen(model: PdfModel, core: HearthInterface, onClose: () -> Unit, onWeb
         }
     }
     val close: () -> Unit = { finish() }
+    // A link waiting closes this as Back does. Words being typed for a
+    // text box, or a signature being drawn, are finished first.
+    OnLeaveAsked(ask, ready = !closing && !sign.busy && textAt == null && sheet != "signature", leave = close)
     BackHandler {
         when {
             closing || sign.busy -> Unit

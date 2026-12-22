@@ -27,16 +27,31 @@ import kotlinx.coroutines.withTimeoutOrNull
 private enum class Notice { Saving, Failed, Older }
 
 /** Both Back controls leave through here, for a kept editor and for a fresh
- *  one. A public link can show Office without changing its address. */
+ *  one. A public link can show Office without changing its address. A link
+ *  that [ask]s leaves the same way, but always closes the whole screen
+ *  ([close]), never a step back in the page's own history. */
 @Composable
-internal fun officeBack(place: WebPlace, back: (() -> Unit)?): (() -> Unit)? {
+internal fun officeBack(place: WebPlace, back: (() -> Unit)?, close: (() -> Unit)?, ask: LeaveAsk): (() -> Unit)? {
     val path = place.path
-    if (back == null || !mayHostOffice(path)) return back
-    val leave by rememberUpdatedState(back)
+    if (back == null || !mayHostOffice(path)) {
+        if (close != null) OnLeaveAsked(ask, leave = close)
+        return back
+    }
+    val goBack by rememberUpdatedState(back)
+    val goAway by rememberUpdatedState(close)
+    // Which of the two the attempt under way (and its Retry) is for.
+    var away by remember(place, path) { mutableStateOf(false) }
+    fun leave() { (if (away) goAway else goBack)?.invoke() }
     var pending by remember(place, path) { mutableStateOf<UUID?>(null) }
     var notice by remember(place, path) { mutableStateOf<Notice?>(null) }
     fun cancel() { pending = null; notice = null }
     fun request() { notice = null; pending = UUID.randomUUID() }
+    if (close != null) {
+        OnLeaveAsked(ask, ready = pending == null && notice == null) {
+            away = true
+            request()
+        }
+    }
 
     pending?.let { id ->
         // Most closes finish before the progress dialog appears.
@@ -82,7 +97,12 @@ internal fun officeBack(place: WebPlace, back: (() -> Unit)?): (() -> Unit)? {
             },
         )
     }
-    return { if (pending == null && notice == null) request() }
+    return {
+        if (pending == null && notice == null) {
+            away = false
+            request()
+        }
+    }
 }
 
 /** evaluateJavascript returns immediately for a Promise. Each call writes to
