@@ -85,6 +85,9 @@ struct LinkTests {
         #expect(route("https://hearth.test/talk/r/42?m=7") == .talk("/talk/r/42?m=7"))
         #expect(LinkRouter.talkAppURL("/talk/r/42")?.absoluteString == "hearthtalk:///talk/r/42")
         #expect(LinkRouter(origin: URL(string: "https://hearth.test")!).getTheApps.absoluteString == "https://hearth.test/admin/apps")
+        // A meeting is Hearth Talk's, or the browser's without it: the
+        // app hands the address to the system.
+        #expect(route("https://hearth.test/meet/abc") == nil)
         // Mail is the phone's own app: its links are the browser's.
         #expect(route("https://hearth.test/mail?open=1:abc") == nil)
         #expect(route("https://hearth.test/calendar/week/2026-11-28") == .webScreen("/calendar/week/2026-11-28"))

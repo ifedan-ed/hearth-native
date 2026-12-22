@@ -85,7 +85,8 @@ class MainActivity : ComponentActivity() {
         // notification itself; push/Notifications when the app did).
         intent.getStringExtra(com.danvics.hearth.push.Notifications.LINK)?.takeIf { it.startsWith("/") }?.let { path ->
             intent.removeExtra(com.danvics.hearth.push.Notifications.LINK)
-            router.routeOfPath(path)?.let { links.offer(it) }
+            val route = router.routeOfPath(path)
+            if (route != null) links.offer(route) else com.danvics.hearth.links.OutsideLinks.open(this, router.address(path))
             return
         }
         com.danvics.hearth.files.OfficeDocs.handedOver(this, intent)?.let { links.offer(LinkRoute.HandedOver(it.toString())); return }
@@ -95,15 +96,7 @@ class MainActivity : ComponentActivity() {
         if (route != null) {
             links.offer(route)
         } else if (data.scheme == "https") {
-            // The selector picks a browser (an app for any https address),
-            // so the link never comes back to this app.
-            val browser = Intent(Intent.ACTION_VIEW, data).addCategory(Intent.CATEGORY_BROWSABLE)
-            browser.selector = Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://")).addCategory(Intent.CATEGORY_BROWSABLE)
-            try {
-                startActivity(browser)
-            } catch (e: android.content.ActivityNotFoundException) {
-                // No browser on the device: the link stays unopened.
-            }
+            com.danvics.hearth.links.OutsideLinks.open(this, data.toString())
         }
     }
 

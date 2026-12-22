@@ -759,6 +759,8 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
         val route = router.route(url, fromApp = true)
         if (route != null) {
             links.offer(route)
+        } else if (link.startsWith("/")) {
+            com.danvics.hearth.links.OutsideLinks.open(context, url)
         } else {
             runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))) }
         }

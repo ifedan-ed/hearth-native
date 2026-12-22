@@ -96,7 +96,10 @@ sealed interface LinkRoute {
  */
 class LinkRouter(private val origin: String) {
     /** The route of [path], a path on this Hearth (a notification's link). */
-    fun routeOfPath(path: String): LinkRoute? = route(origin.trimEnd('/') + path, fromApp = true)
+    fun routeOfPath(path: String): LinkRoute? = route(address(path), fromApp = true)
+
+    /** The whole address of [path] on this Hearth. */
+    fun address(path: String): String = origin.trimEnd('/') + path
 
     private val base = WebOrigin(origin)
 

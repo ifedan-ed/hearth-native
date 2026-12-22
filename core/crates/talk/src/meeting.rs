@@ -116,7 +116,7 @@ impl Meeting {
     /// The meeting now.
     pub async fn view(&self) -> Result<MeetingView, ApiError> {
         let g = self.guest();
-        Ok(VIEWCHECK.talk_meeting(&self.token, g.as_deref()).await?))
+        Ok(self.view_of(self.api.talk_meeting(&self.token, g.as_deref()).await?))
     }
 
     /// Comes in as a guest under `name`; the meeting then as that guest.
@@ -148,12 +148,12 @@ impl Meeting {
     /// empty: everyone waiting.
     pub async fn decide(&self, who: Vec<i64>, admit: bool) -> Result<MeetingView, ApiError> {
         let body = types::MeetLobbyInputBody { admit, who: (!who.is_empty()).then_some(who) };
-        Ok(VIEWCHECK.talk_meeting_lobby(&self.token, &body).await?))
+        Ok(self.view_of(self.api.talk_meeting_lobby(&self.token, &body).await?))
     }
 
     /// The organiser's "Let people in directly".
     pub async fn set_door(&self, open: bool) -> Result<MeetingView, ApiError> {
-        Ok(VIEWCHECK.talk_meeting_door(&self.token, &types::MeetDoorInputBody { open }).await?))
+        Ok(self.view_of(self.api.talk_meeting_door(&self.token, &types::MeetDoorInputBody { open }).await?))
     }
 
     /// End for everyone in the meeting's call (those who may let people

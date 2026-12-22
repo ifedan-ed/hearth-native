@@ -75,6 +75,17 @@ class LinkRouterTest {
         assertEquals(LinkRoute.Talk("/talk/r/42?m=7"), r.route("https://hearth.example/talk//r/42?m=7"))
     }
 
+    /** A meeting has no place here: Hearth Talk's, or the browser's. */
+    @Test
+    fun aMeetingIsTalksOrTheBrowsers() {
+        assertNull(r.routeOfPath("/meet/abc"))
+        assertEquals("https://hearth.example/meet/abc", r.address("/meet/abc"))
+        assertEquals(true, OutsideLinks.isMeeting(r.address("/meet/abc")))
+        for (p in listOf("/mail", "/meet", "/meeting/abc", "/mail?next=/meet/abc")) {
+            assertEquals(p, false, OutsideLinks.isMeeting(r.address(p)))
+        }
+    }
+
     @Test
     fun selectedDocumentsKeepTheirOwnSignedInPage() {
         val here = "https://hearth.example"
