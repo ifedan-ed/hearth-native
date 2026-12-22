@@ -336,6 +336,8 @@ struct CallDeskTests {
         phone.push(.ring, 40)
         await phone.answer()
         try await phone.joined(40)
+        await phone.sound.ready()
+        #expect(await phone.engine.log.last == "run")
         let id = phone.kit.has[0]
         #expect(await phone.desk.performHold(id, true))
         await phone.deactivate()
