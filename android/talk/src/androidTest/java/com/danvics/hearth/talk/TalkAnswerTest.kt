@@ -34,8 +34,11 @@ class TalkAnswerTest {
     private val ctx get() = InstrumentationRegistry.getInstrumentation().targetContext
 
     /** The sample chats, started with [extras] as any app could. */
-    private fun samples(extras: Intent.() -> Unit) =
-        ActivityScenario.launch<TalkActivity>(Intent(ctx, TalkActivity::class.java).putExtra("hearth.talk.samples", true).apply(extras))
+    private fun samples(extras: Intent.() -> Unit): ActivityScenario<TalkActivity> {
+        // A call outlives its screen: none from an earlier test.
+        InstrumentationRegistry.getInstrumentation().runOnMainSync { Calls.hangUp(ctx) }
+        return ActivityScenario.launch<TalkActivity>(Intent(ctx, TalkActivity::class.java).putExtra("hearth.talk.samples", true).apply(extras))
+    }
 
     @Test
     fun anIntentWithACallsIdsJoinsNothing() {
@@ -70,7 +73,8 @@ class TalkAnswerTest {
             assertEquals(0, compose.onAllNodesWithTag("call").fetchSemanticsNodes().size)
             // The notification's Answer: the call's own token.
             ctx.startActivity(Intent(ctx, TalkActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra(Calls.EXTRA_ANSWER, ringing.answerToken))
-            compose.until("call")
+            // The intent pauses the screen for a moment, when it cannot be read.
+            compose.untilBack("call")
             compose.onNodeWithTag("call-end").performClick()
             compose.waitUntilDoesNotExist(hasTestTag("call"), 10_000)
         } }
