@@ -29,6 +29,7 @@ import com.danvics.hearth.Flows.row
 import com.danvics.hearth.Flows.until
 import com.danvics.hearth.Flows.officeContent
 import com.danvics.hearth.Flows.webContent
+import com.danvics.hearth.Flows.webPage
 import com.danvics.hearth.app.MainActivity
 import java.io.File
 import org.json.JSONObject
@@ -286,7 +287,23 @@ class OfficeFlowTest {
             val second = idOf("$deep/Minutes (2).docx")
             imported("office-import-again", again)
             compose.officeContent(scenario, "/office/$second", "Minutes (2).docx", "again")
-            compose.backIfShown()
+
+            // A link opened over the editor closes it at once, but never
+            // past a save that failed: the editor stays, and the link
+            // goes ahead when Retry has saved.
+            Flows.inPage(scenario, "/office/$second", """
+                window.closeCalls = 0;
+                window.hearthOfficeClose = () => Promise.resolve(++window.closeCalls > 1); true
+            """.trimIndent())
+            main.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(Device.origin + "/files/all/Documents"))
+                .setClass(main, MainActivity::class.java)
+                .putExtra(com.danvics.hearth.app.LaunchOrigin.EXTRA, Device.origin))
+            compose.until("office-close-retry")
+            compose.webPage("/office/$second")
+            Device.shot("office-link-waits")
+            compose.onNodeWithTag("office-close-retry").performClick()
+            compose.waitUntil(Flows.WAIT) { compose.onAllNodes(hasTestTag("web-page")).fetchSemanticsNodes().isEmpty() }
+            compose.row("Plan.docx")
 
             // New Typst document: a letter, opened in the Typst editor
             // at its own address, straight in the editor.

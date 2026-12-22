@@ -136,8 +136,9 @@ iOS 26 and macOS 26, Swift 6 with strict concurrency.
   keeps ready on Wi-Fi, readied for the documents Files shows.
   Back and Done wait for Office to confirm the last edit. If a save
   fails, retry or cancel to keep the document open. A memory warning
-  can release the idle page on iPhone and iPad. Another link waits
-  for the editor to close. Pull to refresh is off in Office and on
+  can release the idle page on iPhone and iPad. Another link
+  opened meanwhile saves and closes the editor, a PDF or a web sheet,
+  then shows; if the save fails it waits. Pull to refresh is off in Office and on
   shared links to avoid reloading an editor during a change.
 - Close a PDF with its Close button. The app waits for the last edit,
   including consent to change a signed form. If a save or a write to
