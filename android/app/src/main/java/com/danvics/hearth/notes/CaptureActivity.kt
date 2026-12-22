@@ -67,6 +67,7 @@ import java.time.Instant
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import com.danvics.hearth.shared.R as SharedR
@@ -138,7 +139,9 @@ class CaptureActivity : ComponentActivity() {
                     startActivity(AppShortcuts.openFile(app, made.path).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                 } else {
                     withContext(Dispatchers.IO) {
-                        Uploads.queueShared(app, core, shared.streams.map { it.uri }, dir, shared.streams.map { it.name })
+                        // Cancel while a file is still being read (slow, from
+                        // the network): it is not uploaded after all.
+                        Uploads.queueShared(app, core, shared.streams.map { it.uri }, dir, shared.streams.map { it.name }) { isActive }
                     }
                     Toast.makeText(app, R.string.uploading, Toast.LENGTH_SHORT).show()
                 }

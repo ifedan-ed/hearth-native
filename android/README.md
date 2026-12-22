@@ -113,8 +113,8 @@ Files:
   taken, and opens in Office; edits save to that file. No other kind of
   file is taken.
 - Transfers: progress with bytes and speed, conflicts (Keep both,
-  Replace, Discard), retry and cancel; changes made offline that Hearth
-  refused, to drop.
+  Replace, Discard), retry and cancel (at once, and for good); a waiting
+  one says for what; changes made offline that Hearth refused, to drop.
 - In the background (WorkManager): uploads and downloads go on with the
   app left or closed (a data-sync foreground service with the transfers'
   notification, asked for while the app is still in front), and a

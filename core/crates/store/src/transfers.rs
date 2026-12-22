@@ -278,12 +278,16 @@ impl Store {
     }
 
     /// Writes a transfer's progress and state (one step's commit).
+    /// Nothing is written over a transfer the person stopped: its sender
+    /// (another process, or a request under way when they did) holds the
+    /// row as it was, and its write once put a cancelled upload back in
+    /// the queue.
     pub fn save_transfer(&self, t: &Transfer) -> Result<(), Error> {
         self.conn().execute(
             "UPDATE transfers SET remote = ?2, local = ?3, owned = ?4, size = ?5, base_etag = ?6, overwrite = ?7,
                  state = ?8, upload_id = ?9, next_chunk = ?10, done_bytes = ?11, error = ?12, etag = ?13,
                  tries = ?14, not_before = ?15, updated = ?16
-             WHERE id = ?1",
+             WHERE id = ?1 AND state != 'cancelled'",
             params![
                 t.id,
                 t.remote,
@@ -303,6 +307,48 @@ impl Store {
                 now_ms()
             ],
         )?;
+        Ok(())
+    }
+
+    /// Stops a transfer for good, unless it is done. Only the state is
+    /// written: what its sender recorded meanwhile (the upload's id on
+    /// Hearth) stays, to be dropped there.
+    pub fn cancel_transfer(&self, id: i64) -> Result<(), Error> {
+        self.conn().execute(
+            "UPDATE transfers SET state = 'cancelled', error = '', updated = ?2 WHERE id = ?1 AND state != 'done'",
+            params![id, now_ms()],
+        )?;
+        Ok(())
+    }
+
+    /// Whether the person stopped a transfer.
+    pub fn transfer_cancelled(&self, id: i64) -> Result<bool, Error> {
+        let conn = self.conn();
+        let mut st = conn.prepare_cached("SELECT 1 FROM transfers WHERE id = ?1 AND state = 'cancelled'")?;
+        Ok(st.query_row([id], |_| Ok(())).optional()?.is_some())
+    }
+
+    /// Stopped chunked uploads Hearth may still hold the chunks of: each
+    /// transfer with its upload's id there.
+    pub fn uploads_to_drop(&self) -> Result<Vec<(i64, String)>, Error> {
+        let conn = self.conn();
+        let mut st = conn.prepare_cached(
+            "SELECT id, upload_id FROM transfers WHERE kind = 'upload' AND state = 'cancelled' AND upload_id != ''",
+        )?;
+        let rows = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    /// Hearth holds nothing of the stopped upload `id` any more.
+    pub fn upload_dropped(&self, id: i64) -> Result<(), Error> {
+        self.conn().execute("UPDATE transfers SET upload_id = '' WHERE id = ?1 AND state = 'cancelled'", [id])?;
+        Ok(())
+    }
+
+    /// A waiting transfer moves again: why it waited is over.
+    pub fn transfer_moves(&self, id: i64) -> Result<(), Error> {
+        self.conn()
+            .execute("UPDATE transfers SET error = '' WHERE id = ?1 AND state = 'queued' AND error != ''", [id])?;
         Ok(())
     }
 

@@ -111,6 +111,8 @@ final class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension, 
             return Progress()
         }
         let name = template.filename
+        // The same each time the system asks for this item (Apple's word).
+        let asked = template.itemIdentifier.rawValue
         let isFolder = template.contentType == .folder || template.contentType?.conforms(to: .folder) == true
         nonisolated(unsafe) let completionHandler = completionHandler
         Task {
@@ -122,16 +124,15 @@ final class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension, 
                 }
                 guard let url else { throw NSFileProviderError(.noSuchItem) }
                 let path = dir == "/" ? "/\(name)" : "\(dir)/\(name)"
-                // The system asks again when it did not get an answer: the
-                // upload queued the first time is gone on with, not doubled.
-                if let waiting = ProviderRetry.waitingUpload(to: path, in: try core.transfers()) {
-                    try await Self.send(waiting, core: core)
-                } else {
-                    let ids = try queueUploads(core: core, files: [Self.named(url, name)], into: dir)
-                    for id in ids { try await Self.send(id, core: core) }
+                // The system asks again until it is told the item is saved:
+                // the upload queued the first time is gone on with, not
+                // doubled, and not begun anew once the person cancelled it.
+                let sent = try await Self.send(asked, stamp: "", core: core) {
+                    try ProviderRetry.waitingUpload(to: path, in: core.transfers())
+                        ?? queueUploads(core: core, files: [Self.named(url, name)], into: dir)[0]
                 }
                 _ = try await core.refreshFolder(path: dir)
-                guard let e = try core.fileEntry(path: path) else { throw NSFileProviderError(.serverUnreachable) }
+                guard let e = try core.fileEntry(path: sent) else { throw NSFileProviderError(.serverUnreachable) }
                 completionHandler(Item(e, parent: catalog.parentIdentifier(e)), [], false, nil)
             } catch {
                 completionHandler(nil, [], false, Self.error(error, "create"))
@@ -158,6 +159,9 @@ final class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension, 
         nonisolated(unsafe) let completionHandler = completionHandler
         Task {
             var e = start
+            // The person cancelled the edit in Hearth: the Files app takes
+            // Hearth's version again.
+            var fetchAgain = false
             do {
                 if changedFields.contains(.parentItemIdentifier), let dir = catalog.path(of: parent), dir != e.parent {
                     try await core.moveInto(path: e.path, dir: dir)
@@ -178,13 +182,19 @@ final class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension, 
                     // has learnt of a newer one since, the edit must not go
                     // over it unseen: it waits as a conflict.
                     let current = Item(e, parent: catalog.parentIdentifier(e)).itemVersion.contentVersion
-                    let transfer = baseContent == current
-                        ? try core.saveEdit(path: e.path, local: newContents.path)
-                        : try core.saveOlderEdit(path: e.path, local: newContents.path)
-                    try await Self.send(transfer, core: core)
+                    let path = e.path
+                    do {
+                        _ = try await Self.send(id, stamp: ProviderRetry.stamp(base: baseContent, contents: newContents), core: core) {
+                            baseContent == current
+                                ? try core.saveEdit(path: path, local: newContents.path)
+                                : try core.saveOlderEdit(path: path, local: newContents.path)
+                        }
+                    } catch let error as NSFileProviderError where error.code == .excludedFromSync {
+                        fetchAgain = true
+                    }
                     e = catalog.item(id) ?? e
                 }
-                completionHandler(Item(e, parent: catalog.parentIdentifier(e)), [], false, nil)
+                completionHandler(Item(e, parent: catalog.parentIdentifier(e)), [], fetchAgain, nil)
             } catch {
                 completionHandler(nil, [], false, Self.error(error, "modify"))
             }
@@ -217,10 +227,27 @@ final class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension, 
     /// app is told an item is saved only when it is (ProviderFailure
     /// .afterUpload). The core keeps the bytes meanwhile (a conflict or a
     /// refusal is settled in the app; a waiting one is sent later).
-    private static func send(_ transfer: Int64, core: Hearth) async throws {
-        _ = try await core.runTransfers(budgetMs: 600_000, only: [transfer])
-        let state = try core.transfers().first(where: { $0.id == transfer })?.state
-        if let failure = ProviderFailure.afterUpload(state) { throw providerError(failure) }
+    /// `queue` queues it, the first time the system asks for this change
+    /// of `item` alone (ProviderRetry.asked). Answers its path on Hearth.
+    private static func send(_ item: String, stamp: String, core: Hearth,
+                             queue: @Sendable () throws -> Int64) async throws -> String {
+        let before = try await ProviderRetry.asked(item, stamp: stamp, core: core, store: GroupSettings())
+        let id: Int64
+        if let before {
+            id = before.id
+            // Refused then: Hearth may take it now (room was made).
+            if before.state == .failed { try core.retryTransfer(id: id) }
+        } else {
+            id = try queue()
+            await ProviderRetry.remember(id, item, stamp: stamp, core: core, store: GroupSettings())
+        }
+        if before == nil || before?.state == .queued || before?.state == .failed {
+            _ = try await core.runTransfers(budgetMs: 600_000, only: [id])
+        }
+        let now = try core.transfers().first { $0.id == id }
+        if let failure = ProviderFailure.afterUpload(now?.state) { throw providerError(failure) }
+        await ProviderRetry.remember(nil, item, stamp: stamp, core: core, store: GroupSettings())
+        return now?.remote ?? ""
     }
 
     /// The Files app's own error for a failure's case.
@@ -232,6 +259,7 @@ final class FileProviderExtension: NSObject, NSFileProviderReplicatedExtension, 
         case .filenameCollision: .filenameCollision
         case .insufficientQuota: .insufficientQuota
         case .cannotSynchronize: .cannotSynchronize
+        case .givenUp: .excludedFromSync
         }
         return NSFileProviderError(code)
     }

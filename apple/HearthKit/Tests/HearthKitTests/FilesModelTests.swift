@@ -110,6 +110,45 @@ struct FilesModelTests {
         #expect(t.items.count == 2, "one under way is not cleared")
     }
 
+    /// Stopping a transfer tells the platform, whose task may still be
+    /// sending it; a finished one taken off the list has none.
+    @Test func stoppingATransferTellsThePlatform() {
+        let core = FakeCore()
+        core.transferList = [TransferState.queued, .failed, .conflict, .done].enumerated().map { n, state in
+            TransferInfo(id: Int64(n), kind: .upload, remote: "/\(n)", name: "\(n)", size: 1, done: 0, state: state, error: "", purpose: "")
+        }
+        let t = FilesModel(core: core, budgets: budgets()).transfers
+        var told = 0
+        t.stopped = { told += 1 }
+        let rows = t.items
+        t.cancel(rows[0])
+        t.clear(rows[1])
+        t.resolve(rows[2], .discard)
+        #expect(told == 3)
+        t.clear(rows[3])
+        #expect(told == 3)
+        #expect(core.calls.filter { $0.hasPrefix("cancel") } == ["cancel 0", "cancel 1"])
+    }
+
+    /// A waiting upload says what it waits for, with no speed; once its
+    /// bytes move again the row is read anew.
+    @Test func aWaitingTransferSaysForWhat() {
+        func row(_ error: String) -> TransferInfo {
+            TransferInfo(id: 1, kind: .upload, remote: "/a", name: "a", size: 100, done: 0, state: .queued, error: error, purpose: "")
+        }
+        let core = FakeCore()
+        core.transferList = [row("")]
+        let t = FilesModel(core: core, budgets: budgets()).transfers
+        t.progress(id: 1, done: 10, size: 100, perSecond: 5000)
+        core.transferList = [row("Waiting for a connection")]
+        t.reload()
+        #expect(TransfersModel.words(t.items[0]) == "Waiting for a connection")
+        #expect(t.speed(t.items[0]) == nil)
+        core.transferList = [row("")]
+        t.progress(id: 1, done: 20, size: 100, perSecond: 5000)
+        #expect(TransfersModel.words(t.items[0]) == "Uploading")
+    }
+
     @Test func transfersSayWhatHappened() {
         let core = FakeCore()
         core.transferList = [
@@ -233,6 +272,19 @@ struct StepPumpTests {
         await pump.finished(step: "d1", status: 200, headers: [:], body: Data(), downloaded: tmp, saveTo: part)
         #expect(try Data(contentsOf: part) == Data("bytes".utf8))
         #expect(core.stepsDone.first?.1 == 200)
+    }
+
+    /// Tasks still sending what the person stopped end, in the app's
+    /// session and the share sheet's; those of steps still out go on.
+    @Test func aStoppedTransfersTasksEnd() async {
+        let core = FakeCore()
+        core.stepsOut = ["wanted", "sharedWanted"]
+        let app = RecordingSender(), share = RecordingSender()
+        app.live = ["wanted", "stopped"]
+        share.live = ["sharedWanted", "sharedStopped"]
+        await StepPump(core: core, sender: app).withdraw(alongside: [share])
+        #expect(app.cancelled == ["stopped"] && share.cancelled == ["sharedStopped"])
+        #expect(core.lost.isEmpty)
     }
 
     @Test func stepsTheSenderLostGoBack() async {

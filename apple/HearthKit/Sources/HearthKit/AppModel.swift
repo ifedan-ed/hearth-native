@@ -139,6 +139,9 @@ public final class AppModel {
     /// read again from Hearth): the system's search index follows
     /// (SearchIndexer), in its own time.
     @ObservationIgnored public var filesChanged: @MainActor () -> Void = {}
+    /// Told when the person stopped a transfer (the background transfers
+    /// end the tasks still sending it).
+    @ObservationIgnored public var transferStopped: @MainActor () -> Void = {}
 
     /// Opens signed in at once when a session is kept on the device, with
     /// the Files list read from the cache: the first frame needs no network.
@@ -388,7 +391,9 @@ public final class AppModel {
     /// The account's files; a list read again from Hearth is a change
     /// of the device's lists.
     private func makeFiles() -> FilesModel {
-        FilesModel(core: core, budgets: budgets) { [weak self] in self?.filesChanged() }
+        let files = FilesModel(core: core, budgets: budgets) { [weak self] in self?.filesChanged() }
+        files.transfers.stopped = { [weak self] in self?.transferStopped() }
+        return files
     }
 
     /// The Library for an account with Files.

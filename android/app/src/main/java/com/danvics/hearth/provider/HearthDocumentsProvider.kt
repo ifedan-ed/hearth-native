@@ -238,7 +238,12 @@ class HearthDocumentsProvider : DocumentsProvider() {
                     core.runTransfers(30_000u, listOf(id))
                     core.refreshFolder(parentDocumentId)
                     val path = (if (parentDocumentId == "/") "" else parentDocumentId) + "/" + displayName
-                    core.fileEntry(path)?.path ?: throw FileNotFoundException("not created")
+                    core.fileEntry(path)?.path ?: run {
+                        // The app is told it was not made: the empty file
+                        // does not turn up later.
+                        core.cancelTransfer(id)
+                        throw FileNotFoundException("not created")
+                    }
                 }
             } catch (e: CoreException) {
                 Diagnostics.record(context!!, "files app", "create", e)
