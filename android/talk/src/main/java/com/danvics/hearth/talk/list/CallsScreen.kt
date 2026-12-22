@@ -46,6 +46,8 @@ import com.danvics.hearth.talk.ui.talkColours
 fun CallsScreen(model: ChatListModel, pictures: Pictures, contentPadding: PaddingValues, mayDial: Boolean, onCall: (Room, Boolean) -> Unit, onJoin: (Room) -> Unit) {
     val ui by model.ui.collectAsState()
     val c = talkColours
+    // Dimmed while they take no press.
+    val tint = if (mayDial) c.accent else c.muted.copy(alpha = 0.5f)
     val rooms = (ui.pinned + ui.rows).map { it.room }
     val (live, rest) = rooms.partition { it.call?.active == true }
     LazyColumn(
@@ -66,12 +68,12 @@ fun CallsScreen(model: ChatListModel, pictures: Pictures, contentPadding: Paddin
                 if (r.call?.active == true) {
                     Text(
                         stringResource(R.string.join), color = c.onAccentFill, style = MaterialTheme.typography.labelLarge,
-                        modifier = Modifier.background(c.accentFill, RoundedCornerShape(18.dp)).clickable(enabled = mayDial) { onJoin(r) }
+                        modifier = Modifier.background(c.accentFill, RoundedCornerShape(18.dp)).clickable { onJoin(r) }
                             .padding(horizontal = 18.dp, vertical = 8.dp).testTag("join:${r.name}"),
                     )
                 } else {
-                    IconButton(onClick = { onCall(r, true) }, enabled = mayDial) { Icon(painterResource(R.drawable.ic_video), stringResource(R.string.video_call), tint = c.accent) }
-                    IconButton(onClick = { onCall(r, false) }, enabled = mayDial, modifier = Modifier.testTag("voice-call:${r.name}")) { Icon(painterResource(R.drawable.ic_call), stringResource(R.string.voice_call), tint = c.accent) }
+                    IconButton(onClick = { onCall(r, true) }) { Icon(painterResource(R.drawable.ic_video), stringResource(R.string.video_call), tint = tint) }
+                    IconButton(onClick = { onCall(r, false) }, modifier = Modifier.testTag("voice-call:${r.name}")) { Icon(painterResource(R.drawable.ic_call), stringResource(R.string.voice_call), tint = tint) }
                 }
             }
         }

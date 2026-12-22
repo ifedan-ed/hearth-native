@@ -32,7 +32,10 @@ object Shots {
     fun samples(breakout: Int = 0, answerAfterMs: Long = 0): ActivityScenario<TalkActivity> {
         val ctx = instrumentation.targetContext
         // A call outlives its screen: one an earlier flow failed in is over.
+        // Nor does the last one's rest hold up this flow's first call.
         instrumentation.runOnMainSync { com.danvics.hearth.talk.platform.Calls.hangUp(ctx) }
+        val until = android.os.SystemClock.uptimeMillis() + 10_000
+        while (!com.danvics.hearth.talk.app.OnCall.mayDial.value && android.os.SystemClock.uptimeMillis() < until) Thread.sleep(100)
         return ActivityScenario.launch(
             Intent(ctx, TalkActivity::class.java).putExtra("hearth.talk.samples", true).putExtra("hearth.talk.samples.breakout", breakout)
                 .putExtra("hearth.talk.samples.answerAfter", answerAfterMs),

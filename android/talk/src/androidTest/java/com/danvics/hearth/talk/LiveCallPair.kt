@@ -282,7 +282,7 @@ class LiveCallPair {
             compose.onNodeWithTag("call-end").performClick()
             waitFor("the other end hears it is over", 5_000) { first in other.over }
             waitFor("the call's screen closed", 5_000) { !onCall() }
-            repeat(4) {
+            repeat(10) {
                 device.click(button.x.toInt(), button.y.toInt())
                 pause(400)
             }

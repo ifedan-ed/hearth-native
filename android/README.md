@@ -548,7 +548,7 @@ docs/design.md (Hearth Talk) has the look.
   closing or turning the screen changes nothing about it, and answering
   on a headset, declining, hanging up and hold work with Talk not open.
   Only the call buttons place calls, through one function, and they rest
-  for 2.5 s after a call's screen has gone, so a second press of End or a
+  (dimmed) until left alone for 2.5 s after a call's screen has gone, so a second press of End or a
   cheek on the glass calls nobody back. Talk swiped away hangs up.
 - Permissions: the microphone is asked for as a call starts or is
   answered, the camera in a video call or at its button (over the lock

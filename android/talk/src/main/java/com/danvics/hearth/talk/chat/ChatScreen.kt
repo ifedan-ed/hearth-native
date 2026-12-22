@@ -124,7 +124,8 @@ fun ChatScreen(
     onCall: (video: Boolean) -> Unit,
     onAttach: () -> Unit,
     onCamera: () -> Unit,
-    /** The call buttons take a press (not for a moment after a call, OnCall). */
+    /** The call buttons take a press; dimmed for a moment after a call, when
+     *  they do not (OnCall). */
     mayDial: Boolean,
 ) {
     val ui by model.ui.collectAsState()
@@ -575,11 +576,11 @@ private fun Header(ui: ChatUi, pictures: Pictures, showBack: Boolean, onBack: ()
                     Icon(painterResource(R.drawable.ic_search), stringResource(R.string.find_in_chat), tint = c.text)
                 }
                 if (room.kind != RoomKind.Own) {
-                    IconButton(onClick = { onCall(true) }, enabled = mayDial, modifier = Modifier.testTag("video-call")) {
-                        Icon(painterResource(R.drawable.ic_video), stringResource(R.string.video_call), tint = c.text)
+                    IconButton(onClick = { onCall(true) }, modifier = Modifier.testTag("video-call")) {
+                        Icon(painterResource(R.drawable.ic_video), stringResource(R.string.video_call), tint = if (mayDial) c.text else c.muted.copy(alpha = 0.5f))
                     }
-                    IconButton(onClick = { onCall(false) }, enabled = mayDial, modifier = Modifier.testTag("voice-call")) {
-                        Icon(painterResource(R.drawable.ic_call), stringResource(R.string.voice_call), tint = c.text)
+                    IconButton(onClick = { onCall(false) }, modifier = Modifier.testTag("voice-call")) {
+                        Icon(painterResource(R.drawable.ic_call), stringResource(R.string.voice_call), tint = if (mayDial) c.text else c.muted.copy(alpha = 0.5f))
                     }
                 }
             }

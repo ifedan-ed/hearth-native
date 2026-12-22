@@ -108,6 +108,18 @@ class CallEndsTest {
                 assertTrue("the touch did not reach Talk", !Allowing.covered(device))
                 nothingDials()
             }
+            // Touched again and again, longer than any one rest lasts.
+            callAda()
+            compose.onNodeWithTag("call-end").performClick()
+            compose.waitUntilDoesNotExist(hasTestTag("call"), 5_000)
+            Allowing.clear(device)
+            val until = System.currentTimeMillis() + 8_000
+            while (System.currentTimeMillis() < until) {
+                device.click(button.x.toInt(), button.y.toInt())
+                waitMs(400)
+                assertTrue("a call started by a touch after End", !onCall())
+            }
+            nothingDials()
             // The same touch a while later is meant, and calls: what the
             // touches above landed on is the button.
             Allowing.clear(device)

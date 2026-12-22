@@ -48,11 +48,13 @@ object OnCall {
 
     private val rested = MutableStateFlow(true)
     /**
-     * Whether the call buttons take a press: not during a call, nor for
-     * [REST_MS] after one left the screen. The buttons of the chat and of
-     * Calls lie under the call's screen, which goes the moment End is
-     * pressed: a second press of End, or a cheek or a thumb still on the
-     * glass, landed on one of them and called the person straight back.
+     * Whether the call buttons take a press: not during a call, nor until
+     * they were left alone for [REST_MS] after one left the screen. The
+     * buttons of the chat and of Calls lie under the call's screen, which
+     * goes the moment End is pressed: a second press of End, or a cheek or
+     * a thumb still on the glass, landed on one of them and called the
+     * person straight back. A press meanwhile starts the rest again, so a
+     * run of them never outlasts it. The buttons are drawn dimmed.
      */
     val mayDial: StateFlow<Boolean> = rested.asStateFlow()
 
@@ -97,6 +99,7 @@ object OnCall {
     private fun begin(context: Context, roomId: Long, name: String, video: Boolean, callId: Long?): Boolean {
         val parts = parts
         if (!rested.value || current != null || parts == null) {
+            if (current == null && shown.value == null && !rested.value) rest()
             Log.i(TAG, "a press to call was not taken: ${if (current != null) "in a call" else if (parts == null) "signed out" else "a call just ended"}")
             return false
         }
@@ -179,6 +182,14 @@ object OnCall {
         resting = scope.launch {
             if (!atOnce) delay(ENDED_SHOWN_MS)
             if (shown.value?.args == args) shown.value = null
+            rest()
+        }
+    }
+
+    /** The call buttons take a press once left alone for [REST_MS]. */
+    private fun rest() {
+        resting?.cancel()
+        resting = scope.launch {
             delay(REST_MS)
             rested.value = true
         }
@@ -226,6 +237,7 @@ object OnCall {
     /** How long "Call ended", or why, stands before the screen closes. */
     private const val ENDED_SHOWN_MS = 1_500L
 
-    /** How long the call buttons rest once a call's screen has gone. */
+    /** How long the call buttons rest once a call's screen has gone, and
+     *  after each press in that time. */
     const val REST_MS = 2_500L
 }
