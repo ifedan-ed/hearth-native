@@ -51,6 +51,23 @@ final class ChatPushes: NSObject, UIApplicationDelegate, UNUserNotificationCente
         return .newData
     }
 
+    /// A call nobody answered: a notification of its own beside the phone's
+    /// Recents, which says nothing by itself. It is the chat's, so it goes
+    /// when the chat is read, and a tap opens the chat.
+    static func missed(room: Int64, name: String) {
+        guard app?.chat?.roomId != room || UIApplication.shared.applicationState != .active else { return }
+        let content = UNMutableNotificationContent()
+        content.title = name
+        content.body = "Missed call"
+        content.sound = .default
+        content.threadIdentifier = thread(room)
+        content.userInfo = [missedRoom: room]
+        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "missed-\(UUID().uuidString)", content: content, trigger: nil))
+    }
+
+    /// The chat of a missed call's notification.
+    nonisolated private static let missedRoom = "missedRoom"
+
     /// Takes a chat's delivered notifications away.
     static func clear(room: Int64) async {
         let centre = UNUserNotificationCenter.current()
@@ -85,7 +102,8 @@ final class ChatPushes: NSObject, UIApplicationDelegate, UNUserNotificationCente
 
     /// A tap: its chat opens.
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
-        guard let push = Self.read(response.notification.request.content.userInfo) else { return }
-        await MainActor.run { Self.app?.askedChat = push.roomId }
+        let info = response.notification.request.content.userInfo
+        guard let room = (info[Self.missedRoom] as? NSNumber)?.int64Value ?? Self.read(info)?.roomId else { return }
+        await MainActor.run { Self.app?.askedChat = room }
     }
 }

@@ -74,6 +74,7 @@ private struct CallBox: Identifiable {
 struct MainView: View {
     let list: ChatListModel
     @Environment(TalkAppModel.self) private var app
+    @Environment(\.calls) private var calls
     @Environment(\.horizontalSizeClass) private var width
     @State private var tab: Place = .chats
     /// The open chat (iPhone: pushed; iPad: the detail).
@@ -109,6 +110,7 @@ struct MainView: View {
             }
         }
         .tabBarMinimizeBehavior(.never)
+        .task { await calls?.askForMicrophone() }
         // A notification's tap: its chat.
         .onChange(of: app.askedChat, initial: true) {
             guard let id = app.askedChat else { return }

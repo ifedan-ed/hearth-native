@@ -7,6 +7,7 @@ import com.danvics.hearth.core.MeetingCallState
 import com.danvics.hearth.core.MeetingInfo
 import com.danvics.hearth.core.TalkMeetingInterface
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -57,7 +58,7 @@ data class MeetingUi(
  */
 class MeetingModel(
     private val meeting: TalkMeetingInterface,
-    private val media: MeetingMedia,
+    val media: MeetingMedia,
     /** How often the lobby knocks and the waiting list is read again. */
     private val everyMs: Long = 3000,
 ) : ViewModel() {
@@ -126,6 +127,7 @@ class MeetingModel(
         polling?.cancel()
         state.update { it.copy(stage = MeetingStage.InCall(j.callId)) }
         runCatching { media.connect(j.url, j.token, state.value.video) }
+            .onSuccess { on -> state.update { it.copy(mic = on.microphone, camera = on.camera) } }
             .onFailure { e -> state.update { it.copy(error = e.message) } }
         // Those who let others in see who waits, read again every few seconds.
         if (state.value.info?.admits == true) poll { refresh() }
@@ -160,15 +162,11 @@ class MeetingModel(
     }
 
     fun toggleMic() {
-        val on = !state.value.mic
-        media.setMicrophone(on)
-        state.update { it.copy(mic = on) }
+        viewModelScope.launch { media.setMicrophone(!state.value.mic).let { now -> state.update { it.copy(mic = now) } } }
     }
 
     fun toggleCamera() {
-        val on = !state.value.camera
-        media.setCamera(on)
-        state.update { it.copy(camera = on) }
+        viewModelScope.launch { media.setCamera(!state.value.camera).let { now -> state.update { it.copy(camera = now) } } }
     }
 
     fun setChatOpen(open: Boolean) {
@@ -202,5 +200,13 @@ class MeetingModel(
 
     override fun onCleared() {
         polling?.cancel()
+        // The screen went without Leave (swiped away, Back): out of the
+        // call, which must not keep the microphone. The model's own scope
+        // is over here.
+        val call = (state.value.stage as? MeetingStage.InCall)?.callId ?: return
+        MainScope().launch {
+            media.leave()
+            runCatching { meeting.leave(call) }
+        }
     }
 }

@@ -117,8 +117,16 @@ final class TalkUITests: XCTestCase {
         press("composer.attach")
         wait("attach.camera")
         tap("attach.recent.food")
+        wait("attach.send")
         Thread.sleep(forTimeInterval: 0.8)
         shot("attach", "01-attach")
+        // Send whole, on the screen and clear of the choices: it was laid
+        // over the sheet's top edge and half of it cut away.
+        let send = element("attach.send"), window = app.windows.firstMatch.frame
+        XCTAssertTrue(send.isHittable, "Send can be tapped")
+        XCTAssertGreaterThanOrEqual(send.frame.height, 44)
+        XCTAssertLessThanOrEqual(send.frame.maxY, window.maxY)
+        XCTAssertGreaterThanOrEqual(send.frame.minY, element("attach.recent.food").frame.maxY)
     }
 
     /// The chat's column as docs/design.md draws it (Hearth Talk,
@@ -930,6 +938,37 @@ final class TalkUITests: XCTestCase {
             app.swipeUp()
         }
         XCTFail("no passkey button", file: file, line: line)
+    }
+
+    /// A first call with the microphone refused, to a room nobody can
+    /// connect to (the stand-in has no LiveKit): the call is not lost for
+    /// the refusal, says in plain words that it could not connect, and
+    /// offers another try. An error's own text never shows.
+    func testCallNotAllowed() throws {
+        let own = XCUIApplication()
+        own.resetAuthorizationStatus(for: .microphone)
+        launch(reset: true, samples: false)
+        wait("signin.login")
+        type("signin.login", "demo")
+        type("signin.password", "demo")
+        tap("signin.submit")
+        // Asked for once signed in, before anyone can call.
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let question = springboard.alerts.containing(NSPredicate(format: "label CONTAINS[c] 'microphone'")).firstMatch
+        XCTAssertTrue(question.waitForExistence(timeout: 30), "the microphone is asked for before a first call")
+        question.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Don'")).firstMatch.tap()
+        wait("chat.Ben Okafor", timeout: 30)
+        tap("chat.Ben Okafor")
+        wait("composer.field")
+        tap("chat.call")
+        wait("call.time", timeout: 20)
+        shot("call", "04-not-allowed")
+        XCTAssertFalse(element("call.time").label.contains("Error"), "an error's own text: \(element("call.time").label)")
+        wait("call.retry", timeout: 60)
+        XCTAssertEqual(element("call.time").label, "The call could not connect")
+        shot("call", "05-could-not-connect")
+        tap("call.end")
+        XCTAssertTrue(element("call.end").waitForNonExistence(timeout: 5), "the call screen closes")
     }
 
     /// The core's Talk against the stand-in: the list from Hearth, a chat

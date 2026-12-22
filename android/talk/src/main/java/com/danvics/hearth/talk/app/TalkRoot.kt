@@ -19,15 +19,12 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleStartEffect
-import com.danvics.hearth.core.CoreException
-import com.danvics.hearth.talk.call.LiveKitEngine
 import com.danvics.hearth.talk.model.CoreTalk
 import com.danvics.hearth.talk.model.KeyState
 import com.danvics.hearth.talk.model.TalkEvent
 import com.danvics.hearth.talk.platform.CallPush
 import com.danvics.hearth.talk.platform.LockedBlank
 import com.danvics.hearth.talk.platform.rememberLocked
-import com.danvics.hearth.talk.platform.Media
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -86,7 +83,10 @@ fun TalkRoot(core: TalkCore, passkeys: PasskeyPrompt, onServerKept: () -> Unit) 
                 val context = LocalContext.current
                 // Signed out (by the person, or by Hearth): what Talk holds
                 // outside the core goes too (TalkWipe).
-                LaunchedEffect(Unit) { withContext(Dispatchers.IO) { TalkWipe.signedOut(context.applicationContext) } }
+                LaunchedEffect(Unit) {
+                    core.forgetTalk()
+                    withContext(Dispatchers.IO) { TalkWipe.signedOut(context.applicationContext) }
+                }
                 var hearthName by remember { mutableStateOf<String?>(null) }
                 LaunchedEffect(core.origin) { hearthName = withContext(Dispatchers.IO) { Handoff.signedInName(context, core.origin) } }
                 val ask = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
@@ -106,13 +106,7 @@ fun TalkRoot(core: TalkCore, passkeys: PasskeyPrompt, onServerKept: () -> Unit) 
                 val app = LocalContext.current.applicationContext
                 LaunchedEffect(s.epoch) { withContext(Dispatchers.IO) { com.danvics.hearth.platform.AppData.sessionBegan(app) } }
                 // One Talk per sign-in (the session's epoch).
-                val talk = remember(s.epoch) {
-                    try {
-                        CoreTalk.of(core.hearth)
-                    } catch (e: CoreException) {
-                        null
-                    }
-                }
+                val talk = remember(s.epoch) { core.talk() }
                 if (talk == null) Unavailable() else SignedIn(talk, s.account.displayName, core.origin, passkeys, locked, session::signOut, s.epoch)
             }
         }
@@ -150,13 +144,7 @@ private fun SignedIn(talk: CoreTalk, name: String, origin: String, passkeys: Pas
         if (locked) LockedBlank() else Unlock(talk, passkeys, origin, onSignOut) { key = it }
         return
     }
-    val parts = remember(talk) {
-        TalkParts(
-            talk, name, null,
-            newCall = { LiveKitEngine(context).let { it to it } },
-            recognizer = com.danvics.hearth.talk.platform.DeviceRecognizer(context.applicationContext),
-        )
-    }
+    val parts = remember(talk) { TalkParts.live(context.applicationContext, talk, name) }
     TalkShell(parts, origin.removePrefix("https://"), locked, onSignOut, session)
 }
 

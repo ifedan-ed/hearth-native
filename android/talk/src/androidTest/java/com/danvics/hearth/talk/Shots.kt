@@ -31,6 +31,11 @@ object Shots {
     /** Hearth Talk over the sample chats (no Hearth). */
     fun samples(breakout: Int = 0, answerAfterMs: Long = 0): ActivityScenario<TalkActivity> {
         val ctx = instrumentation.targetContext
+        // A call outlives its screen: one an earlier flow failed in is over.
+        // Nor does the last one's rest hold up this flow's first call.
+        instrumentation.runOnMainSync { com.danvics.hearth.talk.platform.Calls.hangUp(ctx) }
+        val until = android.os.SystemClock.uptimeMillis() + 10_000
+        while (!com.danvics.hearth.talk.app.OnCall.mayDial.value && android.os.SystemClock.uptimeMillis() < until) Thread.sleep(100)
         return ActivityScenario.launch(
             Intent(ctx, TalkActivity::class.java).putExtra("hearth.talk.samples", true).putExtra("hearth.talk.samples.breakout", breakout)
                 .putExtra("hearth.talk.samples.answerAfter", answerAfterMs),
@@ -172,6 +177,14 @@ object Shots {
 /** Waits for the node tagged [tag] (up to 20 s). */
 @OptIn(ExperimentalTestApi::class)
 fun ComposeTestRule.until(tag: String) = waitUntilAtLeastOneExists(hasTestTag(tag), 20_000)
+
+/** As [until], just after another app's screen was over Talk's: until Talk
+ *  is in front again there is no composition to ask, which throws. */
+fun ComposeTestRule.untilBack(tag: String) {
+    val end = android.os.SystemClock.uptimeMillis() + 10_000
+    while (runCatching { onAllNodes(hasTestTag(tag)).fetchSemanticsNodes() }.isFailure && android.os.SystemClock.uptimeMillis() < end) Thread.sleep(100)
+    until(tag)
+}
 
 /**
  * Waits (up to 5 s) until the node tagged [tag] is on screen and still:

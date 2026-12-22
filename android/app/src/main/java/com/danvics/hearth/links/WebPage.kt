@@ -51,6 +51,8 @@ fun WebPage(
     views: WebViews,
     place: WebPlace,
     onBack: (() -> Unit)?,
+    /** A link waiting closes the screen, once the page has saved. */
+    ask: LeaveAsk,
     tag: String,
     /** Back goes through the page's own history first (false: back is
      *  the screen's at once, as for the kept Office page, whose history
@@ -94,7 +96,7 @@ fun WebPage(
     // Back in the bar whenever the page has somewhere to go back to (a
     // book opened from Library, a mail from its list), as the system's
     // back gesture does; else the screen's own back, if any.
-    val back = officeBack(place, if (pageHistory && place.canGoBack) ({ place.view.goBack() }) else onBack)
+    val back = officeBack(place, if (pageHistory && place.canGoBack) ({ place.view.goBack() }) else onBack, onBack, ask)
     BackHandler(enabled = back != null) { back?.invoke() }
     // The covered foot: how far the view reaches into the system's bars
     // at the screen's foot (none with the phones' foot below it; the

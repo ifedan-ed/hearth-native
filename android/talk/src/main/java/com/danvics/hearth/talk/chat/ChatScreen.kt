@@ -124,6 +124,9 @@ fun ChatScreen(
     onCall: (video: Boolean) -> Unit,
     onAttach: () -> Unit,
     onCamera: () -> Unit,
+    /** The call buttons take a press; dimmed for a moment after a call, when
+     *  they do not (OnCall). */
+    mayDial: Boolean,
 ) {
     val ui by model.ui.collectAsState()
     val c = talkColours
@@ -256,7 +259,7 @@ fun ChatScreen(
                 )
             } else if (ui.finding != null) {
                 FindBar(ui.finding.orEmpty(), model::find)
-            } else Header(ui, pictures, showBack, onBack, onCall, onDetails = { model.showDetails(true) }, onFind = { model.find("") })
+            } else Header(ui, pictures, showBack, onBack, mayDial, onCall, onDetails = { model.showDetails(true) }, onFind = { model.find("") })
             if (ui.pins.isNotEmpty() && ui.finding == null) {
                 PinnedBar(ui.pins, ui.pinShown) {
                     ui.pins.getOrNull(ui.pinShown)?.let { p -> jumpTo(p.message) }
@@ -333,6 +336,14 @@ fun ChatScreen(
         val said = laterSaid ?: return@LaunchedEffect
         android.widget.Toast.makeText(laterContext, said, android.widget.Toast.LENGTH_SHORT).show()
         model.laterNoted()
+    }
+
+    // What could not be done with a file, a photo or a message forwarded.
+    val notSent = stringResource(R.string.not_sent)
+    LaunchedEffect(ui.problem) {
+        val said = ui.problem ?: return@LaunchedEffect
+        android.widget.Toast.makeText(laterContext, said.ifEmpty { notSent }, android.widget.Toast.LENGTH_LONG).show()
+        model.said()
     }
 
     acting?.let { held ->
@@ -520,7 +531,7 @@ private fun navBarHeight() = with(androidx.compose.ui.platform.LocalDensity.curr
 
 /** The chat's header over the column: back, photo, name and presence, video, call. */
 @Composable
-private fun Header(ui: ChatUi, pictures: Pictures, showBack: Boolean, onBack: () -> Unit, onCall: (Boolean) -> Unit, onDetails: () -> Unit, onFind: () -> Unit) {
+private fun Header(ui: ChatUi, pictures: Pictures, showBack: Boolean, onBack: () -> Unit, mayDial: Boolean, onCall: (Boolean) -> Unit, onDetails: () -> Unit, onFind: () -> Unit) {
     val c = talkColours
     val room = ui.room ?: return
     // Solid; TopFade follows the last of the top bars.
@@ -566,10 +577,10 @@ private fun Header(ui: ChatUi, pictures: Pictures, showBack: Boolean, onBack: ()
                 }
                 if (room.kind != RoomKind.Own) {
                     IconButton(onClick = { onCall(true) }, modifier = Modifier.testTag("video-call")) {
-                        Icon(painterResource(R.drawable.ic_video), stringResource(R.string.video_call), tint = c.text)
+                        Icon(painterResource(R.drawable.ic_video), stringResource(R.string.video_call), tint = if (mayDial) c.text else c.muted.copy(alpha = 0.5f))
                     }
                     IconButton(onClick = { onCall(false) }, modifier = Modifier.testTag("voice-call")) {
-                        Icon(painterResource(R.drawable.ic_call), stringResource(R.string.voice_call), tint = c.text)
+                        Icon(painterResource(R.drawable.ic_call), stringResource(R.string.voice_call), tint = if (mayDial) c.text else c.muted.copy(alpha = 0.5f))
                     }
                 }
             }

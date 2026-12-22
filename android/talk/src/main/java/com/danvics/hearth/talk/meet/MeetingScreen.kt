@@ -52,6 +52,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.danvics.hearth.talk.R
+import com.danvics.hearth.talk.ui.rememberAsk
 import com.danvics.hearth.talk.ui.talkColours
 import kotlinx.coroutines.launch
 
@@ -168,12 +169,14 @@ private fun InCall(model: MeetingModel, media: MeetingMedia, ui: MeetingUi) {
                 }
             }
         }
+        val microphone = rememberAsk(android.Manifest.permission.RECORD_AUDIO, model::toggleMic)
+        val camera = rememberAsk(android.Manifest.permission.CAMERA, model::toggleCamera)
         Row(
             Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 24.dp),
             horizontalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            Round(if (ui.mic) R.drawable.ic_mic_on else R.drawable.ic_mic_off, if (ui.mic) R.string.mute else R.string.unmute, "meeting-mic", !ui.mic, onClick = model::toggleMic)
-            Round(if (ui.camera) R.drawable.ic_video_on else R.drawable.ic_video_off, R.string.camera, "meeting-camera", !ui.camera, onClick = model::toggleCamera)
+            Round(if (ui.mic) R.drawable.ic_mic_on else R.drawable.ic_mic_off, if (ui.mic) R.string.mute else R.string.unmute, "meeting-mic", !ui.mic, onClick = if (ui.mic) model::toggleMic else microphone)
+            Round(if (ui.camera) R.drawable.ic_video_on else R.drawable.ic_video_off, R.string.camera, "meeting-camera", !ui.camera, onClick = if (ui.camera) model::toggleCamera else camera)
             Box {
                 Round(R.drawable.ic_chat, R.string.chat, "meeting-chat", false) { model.setChatOpen(true) }
                 if (unread > 0) {

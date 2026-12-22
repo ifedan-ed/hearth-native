@@ -38,6 +38,10 @@ struct AppModelTests {
         app.follow(.folder("/Documents"))
         await app.openWeb("/calendar")
         #expect(app.route == nil)
+        // The document is asked to close for the links, once.
+        #expect(app.leaveAsked)
+        app.leaveTaken()
+        #expect(!app.leaveAsked)
         #expect(core.requestedWebPath == "/office/12")
         app.webScreenClosed()
         app.webDocument(first, active: false)
@@ -50,7 +54,28 @@ struct AppModelTests {
         #expect(app.route == nil)
         await app.signOut()
         app.webDocument(second, active: false)
+        #expect(app.route == nil && !app.leaveAsked)
+    }
+
+    /// A shared link opened over a PDF: the PDF is asked to close, and the
+    /// link's page shows once the PDF's screen has gone, never under it.
+    @Test func aLinkClosesThePdfAndThenOpens() async throws {
+        let core = FakeCore()
+        core.kept = account(apps: ["files"])
+        let app = AppModel(core: core, events: CoreEvents().stream, budgets: budgets(), links: links, store: MemoryStore())
+        app.openPdf(entry("/a.pdf"))
+        let screen = UUID()
+        app.screenOver(screen, active: true)
+        let share = try #require(URL(string: "https://hearth.test/s/abc123"))
+        #expect(app.open(share))
+        #expect(app.route == nil && app.leaveAsked)
+        app.leaveTaken()
+        app.closePdf()
+        try await until { app.pdf == nil }
         #expect(app.route == nil)
+        app.screenOver(screen, active: false)
+        #expect(app.route == .publicLink(share))
+        #expect(!app.leaveAsked)
     }
 
     @Test func aLibraryUsesItsOwnGrantEvenWhenFilesAlreadyKnowsTheId() async throws {

@@ -54,18 +54,52 @@ public final class AppModel {
     /// Closing a page or changing accounts also retires a pending open.
     @ObservationIgnored private var webRequest: UUID?
     @ObservationIgnored private var webDocuments = Set<UUID>()
+    @ObservationIgnored private var screensOver = Set<UUID>()
     @ObservationIgnored private var waitingLink: LinkRoute?
+    /// A link waits for the document on screen, which is to save and
+    /// close as Done or Close does (leaveTaken). Asked once per link: a
+    /// document that has to stay (a failed save, a question to answer)
+    /// keeps the link waiting.
+    public private(set) var leaveAsked = false
 
-    /// The newest incoming link waits for Done or Back to finish the
-    /// active Office document. A previous sheet cannot release a new one.
+    /// The document on screen has the request.
+    public func leaveTaken() { leaveAsked = false }
+
+    /// The newest incoming link waits for the active Office document to
+    /// save and close. A previous sheet cannot release a new one.
     public func webDocument(_ id: UUID, active: Bool) {
         if active {
             webDocuments.insert(id)
             webRequest = nil
-        } else if webDocuments.remove(id) != nil, webDocuments.isEmpty, let next = waitingLink {
-            waitingLink = nil
-            follow(next)
+        } else if webDocuments.remove(id) != nil {
+            followWaiting()
         }
+    }
+
+    /// A PDF or a web sheet covers the app, until it has gone: the system
+    /// shows one such screen at a time, so a link's page asked for sooner
+    /// would come up only after it was closed by hand.
+    public func screenOver(_ id: UUID, active: Bool) {
+        if active {
+            screensOver.insert(id)
+        } else if screensOver.remove(id) != nil {
+            followWaiting()
+        }
+    }
+
+    private var covered: Bool { pdf != nil || !screensOver.isEmpty || !webDocuments.isEmpty }
+
+    private func wait(_ r: LinkRoute) {
+        waitingLink = r
+        leaveAsked = true
+    }
+
+    private func followWaiting() {
+        guard !covered else { return }
+        leaveAsked = false
+        guard let next = waitingLink else { return }
+        waitingLink = nil
+        follow(next)
     }
 
     /// The PDF open on the PDF screen.
@@ -162,7 +196,11 @@ public final class AppModel {
     /// Goes where `r` leads: a link's route, or what the system's search
     /// and quick actions ask for (a file, Files' search, the scan).
     public func follow(_ r: LinkRoute) {
-        guard webDocuments.isEmpty else { waitingLink = r; return }
+        if case .webScreen(let path) = r, let open = pdf, pdfEntry(path)?.path == open.entry.path {
+            // The PDF open already.
+            return
+        }
+        guard !covered else { wait(r); return }
         switch (r, phase) {
         case (.signInLink(let link), .signedOut):
             Task { await signIn.openLink(link) }
@@ -203,7 +241,7 @@ public final class AppModel {
     /// Opens a screen of Hearth's that is not native yet, signed in.
     public func openWeb(_ path: String, title: String? = nil) async {
         guard account != nil else { return }
-        guard webDocuments.isEmpty else { waitingLink = .webScreen(path); return }
+        guard webDocuments.isEmpty else { wait(.webScreen(path)); return }
         let request = UUID()
         webRequest = request
         do {
@@ -260,7 +298,9 @@ public final class AppModel {
             case .saved:
                 pdf = nil
                 m.close()
-                afterSave?()
+                // A link that waited for this close goes before what the
+                // close was for.
+                if waitingLink == nil { afterSave?() } else { followWaiting() }
             case .failed(let words):
                 pdfCloseFailure = PdfCloseFailure(words: words, document: m.id, afterSave: afterSave)
             case .stay:
@@ -282,6 +322,7 @@ public final class AppModel {
         case .discard:
             pdf = nil
             m.close()
+            followWaiting()
         }
     }
 
@@ -412,7 +453,9 @@ public final class AppModel {
     /// with the session (sessionChanged).
     private func signedOut(wiped: Bool) {
         waitingLink = nil
+        leaveAsked = false
         webDocuments.removeAll()
+        screensOver.removeAll()
         webScreenClosed()
         if wiped {
             wipe()

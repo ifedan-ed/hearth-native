@@ -7,6 +7,7 @@ import com.danvics.hearth.core.MeetingInfo
 import com.danvics.hearth.core.MeetingWaiter
 import com.danvics.hearth.core.TalkMeetingInterface
 import com.danvics.hearth.talk.meet.ChatLine
+import com.danvics.hearth.talk.meet.MeetingDevices
 import com.danvics.hearth.talk.meet.MeetingMedia
 import com.danvics.hearth.talk.meet.MeetingModel
 import com.danvics.hearth.talk.meet.MeetingStage
@@ -55,9 +56,9 @@ class MeetingModelTest {
     private class Media : MeetingMedia {
         var connected: String? = null
         var leaves = 0
-        override suspend fun connect(url: String, token: String, video: Boolean) { connected = token }
-        override fun setMicrophone(on: Boolean) = Unit
-        override fun setCamera(on: Boolean) = Unit
+        override suspend fun connect(url: String, token: String, video: Boolean): MeetingDevices { connected = token; return MeetingDevices(true, video) }
+        override suspend fun setMicrophone(on: Boolean) = on
+        override suspend fun setCamera(on: Boolean) = on
         override suspend fun leave() { leaves++ }
         override val chat: StateFlow<List<ChatLine>> = MutableStateFlow(emptyList())
         override val unread: StateFlow<Int> = MutableStateFlow(0)

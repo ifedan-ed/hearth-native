@@ -43,12 +43,11 @@ class MeetingActivity : ComponentActivity() {
         registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {}
             .launch(arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.CAMERA))
         val hearth = coreFor(origin)
-        val media = LiveKitMeeting(this)
         val model = ViewModelProvider(this, object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
-            override fun <T : ViewModel> create(modelClass: Class<T>): T = MeetingModel(hearth.meeting(token, null), media) as T
+            override fun <T : ViewModel> create(modelClass: Class<T>): T = MeetingModel(hearth.meeting(token, null), LiveKitMeeting(applicationContext)) as T
         })[MeetingModel::class.java]
-        setContent { TalkTheme("") { MeetingScreen(model, media, onClose = ::finish) } }
+        setContent { TalkTheme("") { MeetingScreen(model, model.media, onClose = ::finish) } }
     }
 
     override fun onNewIntent(intent: Intent) {

@@ -46,6 +46,7 @@ fun WebScreen(
     next: String,
     title: String,
     onBack: (() -> Unit)?,
+    ask: LeaveAsk,
     pageHistory: Boolean = true,
     followsPage: Boolean = false,
     actions: @Composable RowScope.() -> Unit = {},
@@ -71,6 +72,9 @@ fun WebScreen(
             problem = e.words()
         }
     }
+    // With no page up yet there is nothing to save (WebPage asks the page).
+    val pageShown = problem == null && !place.unreachable && place.started
+    if (!pageShown && onBack != null) OnLeaveAsked(ask, leave = onBack)
     when {
         problem != null || place.unreachable -> Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
             HearthTopBar(title, onBack = onBack, lead = com.danvics.hearth.ui.LocalLeadButton.current, actions = actions)
@@ -84,7 +88,7 @@ fun WebScreen(
                 }, modifier = Modifier.testTag("web-retry")) { Text(stringResource(R.string.retry)) }
             }
         }
-        place.started -> WebPage(shown, views, place, onBack, tag = "web-page", actions = actions, pageHistory = pageHistory)
+        place.started -> WebPage(shown, views, place, onBack, ask = ask, tag = "web-page", actions = actions, pageHistory = pageHistory)
         // The ticket is one quick request: the bar and the ground show
         // meanwhile, never a spinner on a blank screen.
         else -> Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {

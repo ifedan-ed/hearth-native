@@ -28,6 +28,8 @@ public protocol CallMedia: AnyObject {
     /// server's reports on what this device sends), nil while nothing is
     /// expected: ``StallWatch``.
     func receivedBytes() async -> UInt64?
+    /// Whether this device may be used, or may still be asked for.
+    func access(_ device: CallDevice) -> CallAccess
     /// Told when the other side's presence changes, or the room is lost.
     var changed: (@MainActor (CallMediaChange) -> Void)? { get set }
     /// Moves to another of the call's LiveKit rooms (a breakout room, or
@@ -50,6 +52,29 @@ public enum CallTopic {
     public static let board = "hearth.board"
 }
 
+/// What a call needs the person's permission for.
+public enum CallDevice: Sendable { case microphone, camera }
+
+public enum CallAccess: Sendable {
+    case allowed
+    /// Not asked yet: the system's question can be put (while the app is
+    /// in front).
+    case unasked
+    /// Refused: only the system's Settings change it.
+    case refused
+}
+
+/// What a call goes on without, said on its screen with the way to mend
+/// it. None of them ends the call.
+public enum CallTrouble: Sendable, Equatable {
+    /// The phone's sound would not start.
+    case noSound
+    case microphoneNotAllowed
+    case cameraNotAllowed
+    /// Taken by another app, or none here.
+    case cameraUnavailable
+}
+
 /// What LiveKit's room reports.
 public enum CallMediaChange: Sendable, Equatable {
     /// Someone else is in the call (their video shown when `video`).
@@ -60,9 +85,13 @@ public enum CallMediaChange: Sendable, Equatable {
     case reconnecting(Bool)
     /// Everyone else, in LiveKit's order (a group call's grid).
     case people([CallPerson])
-    /// The camera could not start (taken by another app, not allowed, or
-    /// none at all): the call goes on without it, shown off.
+    /// The camera could not start (taken by another app, or none at all):
+    /// the call goes on without it, shown off.
     case cameraFailed
+    /// The microphone could not start: the call goes on, shown muted.
+    case microphoneFailed
+    /// The person has not allowed it: the same.
+    case notAllowed(CallDevice)
 }
 
 @MainActor
@@ -81,15 +110,27 @@ public final class CallModel {
     public let roomId: Int64
     /// Who the call is with (the chat's name).
     public let title: String
-    public private(set) var phase: Phase = .connecting
+    public private(set) var phase: Phase = .connecting {
+        didSet { if phase != oldValue { onPhase(phase) } }
+    }
+    /// Told of each new phase (TalkAppModel).
+    @ObservationIgnored var onPhase: @MainActor (Phase) -> Void = { _ in }
     public private(set) var muted = false
     public private(set) var speaker: Bool
     public private(set) var camera: Bool
     /// The other side's video is on.
     public private(set) var remoteVideo = false
     public private(set) var error: String?
+    /// The call never came about, for a reason another try may mend.
+    public private(set) var failed = false
+    public private(set) var trouble: CallTrouble?
+    /// An ordinary phone call has the phone: nothing is heard or said.
+    public private(set) var onHold = false
+    static let couldNotConnect = "The call could not connect"
     /// Hearth's id of the call, once started or joined.
     public private(set) var callId: Int64?
+    /// The call this one was to get into, for another try.
+    @ObservationIgnored private(set) var asked: Int64?
     /// An answer can hear the call is over before its ticket arrives.
     @ObservationIgnored private var answering: Int64?
     /// Said in place of the time: LiveKit mending the connection, or
@@ -171,6 +212,7 @@ public final class CallModel {
     public func answer(callId: Int64) async {
         guard phase == .connecting, !outgoing, answering == nil else { return }
         answering = callId
+        asked = callId
         defer { answering = nil }
         await join { [talk, roomId] in try await talk.joinCall(roomId: roomId, callId: callId) }
     }
@@ -226,13 +268,58 @@ public final class CallModel {
     public func toggleMuted() async {
         guard phase != .ended else { return }
         muted.toggle()
-        if callId != nil { await media.setMicrophone(!muted) }
+        microphoneLost = false
+        if !muted && trouble == .microphoneNotAllowed { trouble = nil }
+        if callId != nil && !onHold { await media.setMicrophone(!muted) }
     }
 
     public func toggleCamera() async {
         guard phase != .ended else { return }
         camera.toggle()
+        if trouble == .cameraNotAllowed || trouble == .cameraUnavailable { trouble = nil }
         if callId != nil { await media.setCamera(camera) }
+    }
+
+    /// Held by the system for another call, or resumed: the microphone goes
+    /// with it, and comes back as the person had it.
+    func hold(_ on: Bool) async {
+        guard phase != .ended, onHold != on else { return }
+        onHold = on
+        if callId != nil { await media.setMicrophone(!on && !muted) }
+    }
+
+    /// The call's sound would not start (``CallSound``), or did after all.
+    func sound(missing: Bool) {
+        guard phase != .ended else { return }
+        if missing { trouble = .noSound } else if trouble == .noSound { trouble = nil }
+    }
+
+    /// The microphone again after it failed to start.
+    func resumeMicrophone() async {
+        guard trouble == .noSound else { return }
+        trouble = nil
+        if microphoneLost { await toggleMuted() }
+    }
+    /// Muted by a failure and not by the person.
+    @ObservationIgnored private var microphoneLost = false
+
+    /// The app came in front, or the person pressed the notice's button:
+    /// what was not allowed is asked for now or, allowed meanwhile in
+    /// Settings, turned on. False when only Settings can help.
+    @discardableResult
+    public func askAgain() async -> Bool {
+        guard phase != .ended, let device = missing else { return true }
+        guard media.access(device) != .refused else { return false }
+        if device == .microphone { await toggleMuted() } else { await toggleCamera() }
+        return true
+    }
+
+    private var missing: CallDevice? {
+        switch trouble {
+        case .microphoneNotAllowed: .microphone
+        case .cameraNotAllowed: .camera
+        default: nil
+        }
     }
 
     public func toggleSpeaker() {
@@ -294,7 +381,16 @@ public final class CallModel {
             await refollow().value
         } catch {
             guard phase != .ended else { return }
-            self.error = CoreErrors.message(error)
+            // Hearth's own words when it refused (the call is over); never
+            // the text of an error from below, which says nothing to anyone.
+            switch error as? CoreError {
+            case .Refused, .Offline, .SignedOut, .Wiped, .UpdateRequired: self.error = CoreErrors.message(error)
+            case .Internal, nil: self.error = Self.couldNotConnect
+            }
+            switch error as? CoreError {
+            case .Internal, .Offline, nil: failed = true
+            default: break
+            }
             await ended()
         }
     }
@@ -393,6 +489,18 @@ public final class CallModel {
             people = CallGrid.arrange(previous: people.map(\.id), people: list)
         case .cameraFailed:
             camera = false
+            trouble = .cameraUnavailable
+        case .microphoneFailed:
+            muted = true
+            microphoneLost = true
+            trouble = .noSound
+        case .notAllowed(.camera):
+            camera = false
+            // No microphone matters more, and is said first.
+            if trouble != .microphoneNotAllowed { trouble = .cameraNotAllowed }
+        case .notAllowed(.microphone):
+            muted = true
+            trouble = .microphoneNotAllowed
         }
     }
 

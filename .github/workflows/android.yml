@@ -14,6 +14,15 @@ on:
         description: "HN_ONLY for the emulator step (talk: Hearth Talk's flows alone)"
         required: false
         default: ""
+      talk_class:
+        description: "HN_TALK_CLASS with only=talk: these Talk test classes alone, on the phone (permissions: with nothing allowed beforehand)"
+        required: false
+        default: ""
+      talk_pair:
+        description: "Only the live calls between Talk and a second account (LiveCallPair); the four HN_LIVE_/HN_TALKQ_ secrets are set for the run and deleted after"
+        type: boolean
+        required: false
+        default: false
 
 env:
   CARGO_TERM_COLOR: never
@@ -22,6 +31,7 @@ env:
 
 jobs:
   build:
+    if: ${{ !inputs.talk_class && !inputs.talk_pair }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -34,7 +44,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.14.3"
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@v4
         with:
           path: |
             ~/.cargo/registry
@@ -70,6 +80,16 @@ jobs:
             android/talk/build/reports
             android/shared/build/reports
           retention-days: 14
+      # Written by main alone: a branch's own is 2 GB nobody else can read,
+      # and a few of them put main's out of GitHub's 10 GB.
+      - if: github.ref == 'refs/heads/main'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/bin/cargo-ndk
+            core/target
+          key: android-core-${{ hashFiles('core/Cargo.lock', 'core/rust-toolchain.toml') }}
 
   # The release builds' permissions (ci/lanes/android.sh release and play,
   # both unsigned): the direct APK must hold REQUEST_INSTALL_PACKAGES, the
@@ -78,6 +98,7 @@ jobs:
   # photos"). The lane fails on a wrong one; the dumped lists are kept
   # whatever happens.
   permissions:
+    if: ${{ !inputs.talk_class && !inputs.talk_pair }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -92,7 +113,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.14.3"
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@v4
         with:
           path: |
             ~/.cargo/registry
@@ -123,17 +144,24 @@ jobs:
             .work/out/release
             .work/out/play
           retention-days: 14
+      # Written by main alone: a branch's own is 2 GB nobody else can read,
+      # and a few of them put main's out of GitHub's 10 GB.
+      - if: github.ref == 'refs/heads/main'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/bin/cargo-ndk
+            core/target
+          key: android-core-${{ hashFiles('core/Cargo.lock', 'core/rust-toolchain.toml') }}
 
   emulator:
+    if: ${{ !inputs.talk_pair }}
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - device: phone
-            profile: pixel_7
-          - device: tablet
-            profile: pixel_tablet
+        include: ${{ fromJSON(inputs.talk_class && '[{"device":"phone","profile":"pixel_7"}]' || '[{"device":"phone","profile":"pixel_7"},{"device":"tablet","profile":"pixel_tablet"}]') }}
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/pdf-engine
@@ -150,7 +178,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.14.3"
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@v4
         with:
           path: |
             ~/.cargo/registry
@@ -177,7 +205,7 @@ jobs:
       # left nothing installed and the whole lane red. Installed here with
       # retries and a check of the image's files; the action then finds
       # it installed and downloads nothing.
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@v4
         with:
           path: /usr/local/lib/android/sdk/system-images/android-35/google_apis/x86_64
           key: android-system-image-35-google_apis-x86_64-v1
@@ -199,6 +227,7 @@ jobs:
           HN_OUT: ${{ github.workspace }}/.work/out
           HN_DEVICE: ${{ matrix.device }}
           HN_ONLY: ${{ inputs.only }}
+          HN_TALK_CLASS: ${{ inputs.talk_class }}
         with:
           api-level: 35
           target: google_apis
@@ -214,10 +243,26 @@ jobs:
           name: android-shots-${{ matrix.device }}
           path: .work/out
           retention-days: 14
+      # Written by main alone: a branch's own is 2 GB nobody else can read,
+      # and a few of them put main's out of GitHub's 10 GB.
+      - if: github.ref == 'refs/heads/main'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/bin/cargo-ndk
+            core/target
+          key: android-core-${{ hashFiles('core/Cargo.lock', 'core/rust-toolchain.toml') }}
+      - if: github.ref == 'refs/heads/main'
+        uses: actions/cache/save@v4
+        with:
+          path: /usr/local/lib/android/sdk/system-images/android-35/google_apis/x86_64
+          key: android-system-image-35-google_apis-x86_64-v1
 
-  # The Maestro flows (flows/maestro/*-android.yaml) on a phone emulator,
-  # the debug build against the stand-in (ci/lanes/android.sh maestro).
-  maestro:
+  # Hearth Talk's calls with the person at the other end, on a real Hearth
+  # (docs/development.md, "Talk's live check"): by hand only.
+  talk-pair:
+    if: ${{ inputs.talk_pair }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -235,7 +280,99 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.14.3"
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/bin/cargo-ndk
+            core/target
+          key: android-core-${{ hashFiles('core/Cargo.lock', 'core/rust-toolchain.toml') }}
+          restore-keys: android-core-
+      - name: Toolchain
+        working-directory: core
+        run: |
+          rustup toolchain install
+          command -v cargo-ndk || cargo install cargo-ndk --version 3.5.4 --locked
+      - name: Build
+        env:
+          HN_OUT: ${{ github.workspace }}/.work/out
+        run: |
+          export ANDROID_NDK_HOME=$ANDROID_NDK_LATEST_HOME
+          mkdir -p ~/.gradle/init.d && cp ci/gradle/central-mirror.init.gradle ~/.gradle/init.d/
+          ci/retry-net.sh ci/lanes/android.sh build
+      # The emulator's system image, kept between runs and checked whole:
+      # sdkmanager's own download inside the emulator action came back
+      # torn once ("Error on ZipFile unknown archive", run 46997554250),
+      # left nothing installed and the whole lane red. Installed here with
+      # retries and a check of the image's files; the action then finds
+      # it installed and downloads nothing.
+      - uses: actions/cache/restore@v4
+        with:
+          path: /usr/local/lib/android/sdk/system-images/android-35/google_apis/x86_64
+          key: android-system-image-35-google_apis-x86_64-v1
+      - name: System image
+        run: |
+          image=$ANDROID_HOME/system-images/android-35/google_apis/x86_64
+          sdk=$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager
+          for attempt in 1 2 3; do
+            [ -f "$image/system.img" ] && [ -f "$image/source.properties" ] && exit 0
+            rm -rf "$image"
+            yes | "$sdk" --install 'system-images;android-35;google_apis;x86_64' --channel=0 >/dev/null || true
+            echo "system image: attempt $attempt"
+            sleep 10
+          done
+          [ -f "$image/system.img" ] || { echo "the system image could not be installed" >&2; exit 1; }
+      - name: Calls between the two on the emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          HN_OUT: ${{ github.workspace }}/.work/out
+          HN_ONLY: talk-pair
+          HN_ATTACHED: "1"
+          HN_LIVE_ORIGIN: ${{ secrets.HN_LIVE_ORIGIN }}
+          HN_LIVE_USER: ${{ secrets.HN_TALKQ_USER }}
+          HN_LIVE_PASSWORD: ${{ secrets.HN_TALKQ_PASSWORD }}
+          HN_LIVE_USER_B: ${{ secrets.HN_TALKQ_USER_B }}
+          HN_LIVE_PASSWORD_B: ${{ secrets.HN_TALKQ_PASSWORD_B }}
+          # The call's sound is captured and sent (silence): no host device.
+          QEMU_AUDIO_DRV: none
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_7
+          ram-size: 3072M
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-boot-anim -no-snapshot -camera-back emulated -camera-front emulated
+          script: ci/lanes/android.sh live
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: android-talk-pair
+          path: .work/out
+          retention-days: 14
+
+  # The Maestro flows (flows/maestro/*-android.yaml) on a phone emulator,
+  # the debug build against the stand-in (ci/lanes/android.sh maestro).
+  maestro:
+    if: ${{ !inputs.talk_class && !inputs.talk_pair }}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/pdf-engine
+      - uses: ./.github/actions/readium
+      - name: KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.14.3"
+      - uses: actions/cache/restore@v4
         with:
           path: |
             ~/.cargo/registry
@@ -262,7 +399,7 @@ jobs:
       # left nothing installed and the whole lane red. Installed here with
       # retries and a check of the image's files; the action then finds
       # it installed and downloads nothing.
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@v4
         with:
           path: /usr/local/lib/android/sdk/system-images/android-35/google_apis/x86_64
           key: android-system-image-35-google_apis-x86_64-v1
@@ -303,3 +440,13 @@ jobs:
             .work/out/maestro
             .work/out/standin.log
           retention-days: 14
+      # Written by main alone: a branch's own is 2 GB nobody else can read,
+      # and a few of them put main's out of GitHub's 10 GB.
+      - if: github.ref == 'refs/heads/main'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/bin/cargo-ndk
+            core/target
+          key: android-core-${{ hashFiles('core/Cargo.lock', 'core/rust-toolchain.toml') }}

@@ -396,6 +396,11 @@ struct WebScreenView: View {
         else { done?() }
     }
 
+    /// A link asks for the sheet, and no other attempt is under way.
+    private var leaving: Bool {
+        app.leaveAsked && done != nil && pending == nil && warning == nil
+    }
+
     /// The page waits for the editor, without navigating. WebKit's
     /// asynchronous call waits for the Promise, including a rejection.
     private func leave(throughHistory: Bool) {
@@ -452,10 +457,19 @@ struct WebScreenView: View {
         .onChange(of: place.mayHaveOffice, initial: true) {
             app.webDocument(documentID, active: place.mayHaveOffice)
         }
+        .onAppear { if done != nil { app.screenOver(documentID, active: true) } }
+        // A link waiting closes the sheet as Done does, once an attempt
+        // under way has ended.
+        .onChange(of: leaving, initial: true) {
+            guard leaving else { return }
+            app.leaveTaken()
+            leave(throughHistory: false)
+        }
         .onDisappear {
             pending = nil
             warning = nil
             app.webDocument(documentID, active: false)
+            app.screenOver(documentID, active: false)
         }
         .task(id: pending?.id) {
             guard let request = pending else { return }

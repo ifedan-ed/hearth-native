@@ -931,7 +931,12 @@ impl Talk {
                 if !r.messages.iter().any(|m| m.seq == seq && m.sender == user && m.kind == kind::NOTICE) {
                     return Some((422, json!({"status": 422, "code": "talk_bad_call", "message": "Not a call"}), None));
                 }
-                let c = self.new_call(room, user, seq, video);
+                // One call at a time in a room: one going on is handed back
+                // to join, as Hearth does.
+                let c = match r.call.clone() {
+                    Some(live) => live,
+                    None => self.new_call(room, user, seq, video),
+                };
                 ok(json!({"call": c, "url": "wss://livekit.standin", "token": format!("lk-{user}-{}", c["id"])}))
             }
             (Method::Post, ["rooms", room, "calls", call, "join"]) => {
@@ -940,6 +945,7 @@ impl Talk {
                 let r = self.room(room)?;
                 let c = r.call.as_mut().filter(|c| c["id"] == call)?;
                 c["joined"].as_array_mut()?.push(json!(user));
+                c["people"].as_array_mut()?.push(json!(user));
                 c["answeredAt"] = json!(real_text(0));
                 let c = c.clone();
                 let members = r.members.clone();
@@ -1000,8 +1006,10 @@ impl Talk {
         let id = self.next_call;
         self.next_call += 1;
         let r = self.room(room).expect("room");
+        // `people` are in it now, `joined` everyone who was (Hearth's
+        // calls.go): a member named here has answered, and stops ringing.
         let c = json!({"id": id, "room": room, "startSeq": seq, "keySeq": 0, "startedBy": by, "video": video,
-                       "joined": [by], "people": r.members, "startedAt": real_text(0)});
+                       "joined": [by], "people": [by], "startedAt": real_text(0)});
         r.call = Some(c.clone());
         let members = r.members.clone();
         self.publish(&members, json!({"t": "call", "room": room, "call": c, "ring": true}));

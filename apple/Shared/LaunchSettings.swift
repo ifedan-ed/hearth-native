@@ -283,6 +283,16 @@ struct LaunchSettings {
         #endif
     }
 
+    /// A link opened a moment after a PDF is on screen
+    /// (HEARTH_TEST_LINK_OVER_PDF), test builds only.
+    static var testLinkOverPdf: URL? {
+        #if HEARTH_TEST_SEAMS
+        ProcessInfo.processInfo.environment["HEARTH_TEST_LINK_OVER_PDF"].flatMap(URL.init(string:))
+        #else
+        nil
+        #endif
+    }
+
     /// An office document "another app" hands over once signed in
     /// (HEARTH_TEST_HANDOVER, its name), test builds only: a small file
     /// made in the app's own Inbox, as the system's "Open in" leaves one

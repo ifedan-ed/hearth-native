@@ -1,5 +1,7 @@
 package com.danvics.hearth
 
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -25,6 +27,8 @@ import com.danvics.hearth.Flows.openRow
 import com.danvics.hearth.Flows.password
 import com.danvics.hearth.Flows.row
 import com.danvics.hearth.Flows.until
+import com.danvics.hearth.app.LaunchOrigin
+import com.danvics.hearth.app.MainActivity
 import com.danvics.hearth.app.Timings
 import com.danvics.hearth.pdf.FIRST_PAGE
 import org.junit.Assert.assertEquals
@@ -77,6 +81,38 @@ class PdfFlowTest {
         field.performTextInputSelection(TextRange(2))
         assertEquals(TextRange(2), field.fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange])
         press(android.view.KeyEvent.KEYCODE_FORWARD_DEL, "Ada")
+    }
+
+    /** A shared link opened while a PDF is being filled in: the link's page
+     *  shows at once, and the words typed so far have reached Hearth. */
+    @Test
+    fun aSharedLinkSavesThePdfAndOpens() {
+        Device.withNewIntents { scenario ->
+            compose.password("demo", "demo")
+            compose.files()
+            compose.openRow("Documents")
+            compose.openRow("Harbour form.pdf")
+            compose.until("pdf-page-0")
+            compose.onNodeWithTag("pdf-more").performClick()
+            compose.until("pdf-menu-fill")
+            compose.onNodeWithTag("pdf-menu-fill").performClick()
+            compose.until("pdf-field-text")
+            compose.onNodeWithTag("pdf-field-text").performTextClearance()
+            compose.onNodeWithTag("pdf-field-text").performTextInput("Grace")
+            scenario.onActivity { a ->
+                a.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(Device.origin + "/s/AbC123"))
+                    .setClass(a, MainActivity::class.java)
+                    .putExtra(LaunchOrigin.EXTRA, Device.origin))
+            }
+            compose.until("share-page")
+            compose.waitUntilDoesNotExist(hasTestTag("pdf-screen"), WAIT)
+            Device.shot("pdf-link-over")
+            var web = ""
+            compose.waitUntil(WAIT * 2) {
+                web = Device.web("GET", "/standin/pdf?path=/Documents/Harbour%20form.pdf").second
+                web.contains("\"name\":[\"Grace\"]")
+            }
+        }
     }
 
     @Test

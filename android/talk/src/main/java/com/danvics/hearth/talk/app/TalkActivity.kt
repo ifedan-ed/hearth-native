@@ -39,6 +39,11 @@ class TalkActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        Samples.of(this, intent)?.let { parts ->
+            // Before the intent's answer: the call needs them.
+            OnCall.signedIn(parts)
+            samples = parts
+        }
         answered(intent)
         ChatNotifications.fromIntent(intent)
         // Back from signing in on the server's own page.
@@ -51,7 +56,7 @@ class TalkActivity : ComponentActivity() {
                 setTurnScreenOn(call != null)
             }
         }
-        Samples.of(this, intent)?.let { parts ->
+        samples?.let { parts ->
             setContent { TalkTheme("") { TalkShell(parts, SAMPLE_SERVER, rememberLocked(), onSignOut = {}) } }
             return
         }
@@ -64,6 +69,9 @@ class TalkActivity : ComponentActivity() {
         setContent { com.danvics.hearth.ui.ToolIds { TalkRoot(core, passkeys, onServerKept = ::recreate) } }
     }
 
+    /** The test builds' sample chats, when this launch asked for them. */
+    private var samples: TalkParts? = null
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
@@ -75,11 +83,17 @@ class TalkActivity : ComponentActivity() {
 
     /**
      * Answer on the incoming call's notification: [intent] carries the
-     * ringing call's token, and the shell opens the call the system then
-     * asks for (Calls.requests). The token is read once: the activity
-     * made again (a rotation) answers nothing a second time.
+     * ringing call's token, and the shell shows the call it answers
+     * ([OnCall]). The token is read once: the activity made again (a
+     * rotation) answers nothing a second time. A tap on the notification
+     * itself shows the ringing call, its Answer and Decline.
      */
     private fun answered(intent: Intent) {
+        val ring = intent.getLongExtra(Calls.EXTRA_RING, 0L)
+        if (ring != 0L) {
+            intent.removeExtra(Calls.EXTRA_RING)
+            Calls.ringShown.value = ring
+        }
         val token = intent.getStringExtra(Calls.EXTRA_ANSWER) ?: return
         intent.removeExtra(Calls.EXTRA_ANSWER)
         Calls.answer(this, token)

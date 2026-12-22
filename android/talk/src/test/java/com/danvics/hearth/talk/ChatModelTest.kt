@@ -2,6 +2,7 @@ package com.danvics.hearth.talk
 
 import com.danvics.hearth.talk.chat.ChatItem
 import com.danvics.hearth.talk.chat.ChatModel
+import com.danvics.hearth.talk.chat.PickedFile
 import com.danvics.hearth.talk.chat.Presence
 import com.danvics.hearth.talk.model.Body
 import com.danvics.hearth.talk.model.Day
@@ -264,5 +265,27 @@ class ChatModelTest {
         assertEquals(root.key, m.ui.value.thread?.key)
         m.openThread(null)
         assertNull(m.ui.value.thread)
+    }
+
+    /** A file the chat does not take is said; the others go, and nothing
+     *  is thrown at the screen. The same for a message not forwarded. */
+    @Test fun what_cannot_be_sent_is_said() {
+        val talk = Samples.talk()
+        val refusing = object : com.danvics.hearth.talk.model.TalkService by talk {
+            override fun sendFile(roomId: Long, path: String, mime: String, name: String, width: Int, height: Int, caption: String, replyTo: String?): Message {
+                if (name == "film.mp4") throw com.danvics.hearth.core.CoreException.Internal("larger than a chat takes (25 MB)")
+                return talk.sendFile(roomId, path, mime, name, width, height, caption, replyTo)
+            }
+            override suspend fun forward(roomId: Long, key: String, to: List<Long>): Unit = throw com.danvics.hearth.core.CoreException.Internal("no room")
+        }
+        val m = ChatModel(refusing, Samples.times, ada, copying = main.dispatcher)
+        val before = bubbles(m).size
+        m.sendFiles { listOf(PickedFile("/none", "video/mp4", "film.mp4", 0, 0), PickedFile("/none", "text/plain", "list.txt", 0, 0)) }
+        assertEquals("larger than a chat takes (25 MB)", m.ui.value.problem)
+        assertEquals(before + 1, bubbles(m).size)
+        m.said()
+        assertEquals(null, m.ui.value.problem)
+        m.forward(bubbles(m).first().message, listOf(1))
+        assertEquals("no room", m.ui.value.problem)
     }
 }

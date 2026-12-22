@@ -1,7 +1,9 @@
 package com.danvics.hearth.links
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class LinkRouterTest {
@@ -13,9 +15,14 @@ class LinkRouterTest {
         val share = LinkRoute.Share("https://hearth.example/s/example")
         links.offer(share)
         val visitor = links.holdDocument()
+        assertFalse(links.leaving.value)
         links.offer(LinkRoute.Files("/Documents"))
         val latest = LinkRoute.Web("/calendar")
         links.offer(latest)
+        // The document is asked to close, once for the links waiting.
+        assertTrue(links.leaving.value)
+        links.leaveTaken()
+        assertFalse(links.leaving.value)
         assertEquals(share, links.route.value)
         links.done(share)
         assertNull(links.route.value)
@@ -27,8 +34,10 @@ class LinkRouterTest {
         links.offer(share)
         links.releaseDocument(visitor, sameSession = true)
         assertNull(links.route.value)
+        assertTrue(links.leaving.value)
         links.releaseDocument(signedIn, sameSession = false)
         assertNull(links.route.value)
+        assertFalse(links.leaving.value)
         links.offer(latest)
         assertEquals(latest, links.route.value)
     }

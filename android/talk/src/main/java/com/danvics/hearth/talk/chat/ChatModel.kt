@@ -14,9 +14,12 @@ import com.danvics.hearth.talk.model.TalkEvent
 import com.danvics.hearth.talk.model.TalkService
 import com.danvics.hearth.talk.model.MdBlock
 import com.danvics.hearth.talk.model.markdownBlocks
+import com.danvics.hearth.talk.model.said
 import com.danvics.hearth.talk.model.words
 import com.danvics.hearth.talk.model.Times
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -24,6 +27,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** One line of the chat's column. */
 sealed interface ChatItem {
@@ -102,6 +106,8 @@ data class ChatUi(
     val details: Boolean = false,
     /** What Send later came to, said once: when it goes, or why not. */
     val laterNote: LaterNote? = null,
+    /** Why something was not sent or forwarded, said once ("": no reason known). */
+    val problem: String? = null,
     /** Send later's time zone: the person's (Hearth's Settings, as the
      *  web's), the device's until it is known or when none is set. */
     val zone: java.time.ZoneId = java.time.ZoneId.systemDefault(),
@@ -135,6 +141,8 @@ class ChatModel(
     private val talk: TalkService,
     private val times: Times,
     val roomId: Long,
+    /** Where files are copied and sealed: never the main thread. */
+    private val copying: CoroutineDispatcher = Dispatchers.IO,
 ) : ViewModel() {
     private val state = MutableStateFlow(ChatUi())
     val ui: StateFlow<ChatUi> = state.asStateFlow()
@@ -416,7 +424,7 @@ class ChatModel(
     fun forwardSelected(to: List<Long>) {
         val chosen = selectedMessages()
         state.update { it.copy(selected = null) }
-        viewModelScope.launch { for (m in chosen) runCatching { talk.forward(roomId, m.key, to) } }
+        viewModelScope.launch { for (m in chosen) attempt { talk.forward(roomId, m.key, to) } }
     }
 
     /** Find in chat: [query] looked for among the messages held; null
@@ -438,17 +446,44 @@ class ChatModel(
     /** Opens [m]'s thread over the chat; null closes it. */
     fun openThread(m: Message?) = state.update { it.copy(thread = m) }
 
-    /** Sends a file already on the device (a photo, a camera shot, a picked file). */
-    fun sendFile(file: PickedFile) {
-        talk.sendFile(roomId, file.path, file.mime, file.name, file.width, file.height, "", state.value.replyTo?.key)
+    /**
+     * Sends files already on the device (photos, a camera shot, picked
+     * files). [files] copies and measures them, off the main thread (a film
+     * takes seconds). One the chat does not take (larger than 25 MB) is
+     * said and the others go.
+     */
+    fun sendFiles(files: () -> List<PickedFile>) {
+        val replyTo = state.value.replyTo?.key
         state.update { it.copy(replyTo = null) }
-        reload()
+        viewModelScope.launch {
+            for (f in withContext(copying) { files() }) {
+                attempt { withContext(copying) { talk.sendFile(roomId, f.path, f.mime, f.name, f.width, f.height, "", replyTo) } }
+                reload()
+            }
+        }
     }
+
+    /** Runs [work]; a refusal is said on the screen, never thrown at it. */
+    private suspend fun attempt(work: suspend () -> Unit) {
+        try {
+            work()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            say(e.said())
+        }
+    }
+
+    fun say(problem: String) = state.update { it.copy(problem = problem) }
+
+    fun said() = state.update { it.copy(problem = null) }
 
     /** Sends a recorded voice note (AAC in audio/mp4). */
     fun sendVoice(path: String, durationMs: Long, waveform: List<Int>) {
-        talk.sendVoice(roomId, path, "audio/mp4", durationMs, waveform)
-        reload()
+        viewModelScope.launch {
+            attempt { talk.sendVoice(roomId, path, "audio/mp4", durationMs, waveform) }
+            reload()
+        }
     }
 
     fun replyTo(m: Message?) = state.update { if (it.editing != null && m != null) it.copy(replyTo = m, editing = null, draft = "") else it.copy(replyTo = m) }
@@ -464,7 +499,7 @@ class ChatModel(
     }
 
     fun forward(m: Message, to: List<Long>) {
-        viewModelScope.launch { talk.forward(roomId, m.key, to) }
+        viewModelScope.launch { attempt { talk.forward(roomId, m.key, to) } }
     }
 
     fun retry(m: Message) = talk.retry(roomId, m.key)

@@ -48,9 +48,9 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.danvics.hearth.platform.rememberCameraShot
 import com.danvics.hearth.talk.R
 import com.danvics.hearth.talk.attach.AttachSheet
-import com.danvics.hearth.talk.call.CallModel
+import com.danvics.hearth.talk.call.CallAtTheEar
 import com.danvics.hearth.talk.call.CallScreen
-import com.danvics.hearth.talk.call.LiveKitEngine
+import com.danvics.hearth.talk.call.rememberCallDevices
 import com.danvics.hearth.talk.chat.ChatModel
 import com.danvics.hearth.talk.chat.ChatScreen
 import com.danvics.hearth.talk.list.CallsScreen
@@ -67,10 +67,9 @@ import com.danvics.hearth.talk.platform.LockScreen
 import com.danvics.hearth.talk.platform.LockedBlank
 import com.danvics.hearth.talk.platform.Media
 import com.danvics.hearth.talk.settings.SettingsScreen
+import com.danvics.hearth.talk.ui.rememberAsk
 import com.danvics.hearth.talk.ui.talkColours
 import java.time.ZoneId
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.launch
 
 /** Width from which the list and the open chat stand side by side: the
  *  list's 380 dp and 400 dp for a chat's header and composer. Narrower
@@ -81,25 +80,6 @@ private val WIDE = 780.dp
 
 /** The three places of the navigation bar. */
 enum class Place { Chats, Calls, Settings }
-
-/** A call on the screen: started here ([callId] null) or answered.
- *  [serial]: each call put on the screen its own, so its model is its own
- *  (keyed by room and call alone, a second call started in the same chat
- *  took the first one's ended model and closed at once). */
-data class CallArgs(val roomId: Long, val name: String, val video: Boolean, val callId: Long?, val serial: Long = serials.incrementAndGet())
-
-private val serials = java.util.concurrent.atomic.AtomicLong()
-
-/**
- * The call on the screen, held by the process and not by the activity: a
- * rotation keeps the call's screen (its model is the activity's view
- * model, which outlives it too), and a new process starts with none, so
- * no call is ever joined again from saved state or an intent read twice.
- * The shell clears it when it goes for good.
- */
-internal object OnCall {
-    val args = MutableStateFlow<CallArgs?>(null)
-}
 
 /**
  * The signed-in app: the navigation bar (Chats, Calls, Settings), the
@@ -143,11 +123,12 @@ private fun Shell(parts: TalkParts, server: String, locked: Boolean, onSignOut: 
     var place by rememberSaveable { mutableStateOf(Place.Chats) }
     var open by rememberSaveable { mutableStateOf<Long?>(null) }
     var newChat by rememberSaveable { mutableStateOf(false) }
-    val call by OnCall.args.collectAsState()
-    // The shell gone for good (signed out, the activity closed; not a
-    // rotation): its call's screen goes with it.
-    DisposableEffect(talk) {
-        onDispose { if ((context as? android.app.Activity)?.isChangingConfigurations != true) OnCall.args.value = null }
+    val call by OnCall.call.collectAsState()
+    val mayDial by OnCall.mayDial.collectAsState()
+    // Calls run on what the screens do, and go on without them.
+    DisposableEffect(parts) {
+        OnCall.signedIn(parts)
+        onDispose {}
     }
 
     // The core's incoming calls ring in the system; its answers come back.
@@ -174,31 +155,23 @@ private fun Shell(parts: TalkParts, server: String, locked: Boolean, onSignOut: 
             }
         }
     }
-    val request by Calls.requests.collectAsState()
-    LaunchedEffect(request) {
-        when (val r = request) {
-            is Calls.Request.Answer -> OnCall.args.value = CallArgs(r.roomId, r.name, r.video, r.callId)
-            is Calls.Request.Decline -> runCatching { talk.declineCall(r.roomId, r.callId) }
-            else -> Unit
-        }
-        if (request !is Calls.Request.HangUp) Calls.requests.value = null
-    }
-    val startCall = { roomId: Long, name: String, video: Boolean ->
-        Calls.outgoing(context, roomId, name, video)
-        OnCall.args.value = CallArgs(roomId, name, video, null)
-    }
+    val startCall = { roomId: Long, name: String, video: Boolean -> OnCall.dial(context, roomId, name, video) }
 
-    call?.let { args ->
-        CallHost(parts, args, pictures) { OnCall.args.value = null }
+    call?.let {
+        CallHost(parts, it, pictures)
         return
     }
     // The lock screen up and no call on the screen: the ringing call, or
     // nothing of the account.
     val system by Calls.connection.collectAsState()
     val ringing = system?.takeIf { it.state == android.telecom.Connection.STATE_RINGING }
-    when (LockScreen.view(locked, onCall = false, ringing = ringing != null)) {
+    // Not locked: the ring's own tap shows it here, and so does a phone
+    // whose notifications cannot.
+    val ringShown by Calls.ringShown.collectAsState()
+    val here = ringing != null && (ringShown == ringing.callId || !Calls.ringsVisibly(context))
+    when (LockScreen.view(locked, onCall = false, ringing = ringing != null, shown = here)) {
         LockScreen.View.Ringing -> {
-            ringing?.let { c -> RingingScreen(c.name, c.video, onAnswer = { Calls.answer(context, c.answerToken) }, onDecline = c::onReject) }
+            ringing?.let { c -> RingingScreen(c.name, c.video, onAnswer = { Calls.answer(context, c) }, onDecline = c::onReject) }
             return
         }
         LockScreen.View.Nothing -> {
@@ -228,12 +201,13 @@ private fun Shell(parts: TalkParts, server: String, locked: Boolean, onSignOut: 
             androidx.lifecycle.compose.LifecycleResumeEffect(id) {
                 com.danvics.hearth.talk.platform.ChatNotifications.onScreen = id
                 com.danvics.hearth.talk.platform.ChatNotifications.clear(context, id)
+                com.danvics.hearth.talk.platform.MissedCalls.clear(context, id)
                 onPauseOrDispose {
                     if (com.danvics.hearth.talk.platform.ChatNotifications.onScreen == id) com.danvics.hearth.talk.platform.ChatNotifications.onScreen = null
                 }
             }
             BackHandler(enabled = showBack) { open = null }
-            ChatHost(model, times, pictures, list, showBack, onBack = { open = null }) { video ->
+            ChatHost(model, times, pictures, list, showBack, mayDial, onBack = { open = null }) { video ->
                 model.ui.value.room?.let { startCall(it.id, it.name, video) }
             }
         }
@@ -255,8 +229,8 @@ private fun Shell(parts: TalkParts, server: String, locked: Boolean, onSignOut: 
             ) {
                 when (place) {
                     Place.Chats -> ChatListScreen(list, parts.accountName, parts.accountPicture, pictures, open, { open = it.id }, { place = Place.Settings }, bar)
-                    Place.Calls -> CallsScreen(list, pictures, bar, { r, video -> startCall(r.id, r.name, video) }) { r ->
-                        r.call?.let { c -> OnCall.args.value = CallArgs(r.id, r.name, c.video, c.id) }
+                    Place.Calls -> CallsScreen(list, pictures, bar, mayDial, { r, video -> startCall(r.id, r.name, video) }) { r ->
+                        r.call?.let { c -> OnCall.join(context, r.id, r.name, c.video, c.id) }
                     }
                     Place.Settings -> SettingsScreen(parts.accountName, parts.accountPicture, server, bar, onSignOut, settings,
                         canTranscribe = parts.recognizer?.available == true)
@@ -323,65 +297,49 @@ private fun NavBar(place: Place, list: ChatListModel, modifier: Modifier, onPlac
 @Composable
 private fun ChatHost(
     model: ChatModel, times: Times, pictures: Pictures, list: ChatListModel,
-    showBack: Boolean, onBack: () -> Unit, onCall: (Boolean) -> Unit,
+    showBack: Boolean, mayDial: Boolean, onBack: () -> Unit, onCall: (Boolean) -> Unit,
 ) {
     val context = LocalContext.current
     var attaching by remember { mutableStateOf(false) }
     var shot by rememberCameraShot()
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
-        shot?.let { f -> if (ok) model.sendFile(Media.picked(f, "image/jpeg")) else f.delete() }
+        shot?.let { f -> if (ok) model.sendFiles { listOf(Media.picked(f, "image/jpeg")) } else f.delete() }
         shot = null
     }
-    fun send(uris: List<Uri>) = uris.forEach { u -> Media.copy(context, u)?.let(model::sendFile) }
+    val app = context.applicationContext
+    fun send(uris: List<Uri>) = model.sendFiles { uris.mapNotNull { Media.copy(app, it) } }
     val library = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia()) { send(it) }
     val files = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { send(it) }
-    val takePhoto = {
-        attaching = false
+    // The camera app itself needs no permission, but Android refuses it to
+    // an app that names the camera for calls and was not allowed it.
+    val noCamera = stringResource(R.string.no_camera)
+    val takePhoto = rememberAsk(Manifest.permission.CAMERA) {
         val (f, uri) = Media.cameraTarget(context)
         shot = f
-        camera.launch(uri)
+        runCatching { camera.launch(uri) }.onFailure {
+            shot = null
+            model.say(noCamera)
+        }
     }
     ChatScreen(
         model, times, pictures, rooms = { (list.ui.value.pinned + list.ui.value.rows).map { it.room } },
-        showBack = showBack, onBack = onBack, onCall = onCall,
+        showBack = showBack, onBack = onBack, mayDial = mayDial, onCall = onCall,
         onAttach = { attaching = true }, onCamera = takePhoto,
     )
     if (attaching) {
         AttachSheet(
-            onDismiss = { attaching = false }, onCamera = takePhoto,
+            onDismiss = { attaching = false }, onCamera = { attaching = false; takePhoto() },
             onLibrary = { attaching = false; library.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) },
             onFiles = { attaching = false; files.launch(arrayOf("*/*")) },
         )
     }
 }
 
-/** The call: its model over a new engine, and the system told as it goes. */
+/** The call on the screen ([OnCall] holds it). */
 @Composable
-private fun CallHost(parts: TalkParts, args: CallArgs, pictures: Pictures, onDone: () -> Unit) {
-    val context = LocalContext.current
-    val (engine, video) = remember(args) { parts.newCall() }
-    if (engine is LiveKitEngine) engine.route = Calls::speaker
-    val model: CallModel = viewModel(key = "call-${com.danvics.hearth.talk.platform.LocalTalkSession.current}-${args.serial}") {
-        CallModel(
-            parts.talk, engine, args.roomId, args.name, args.video, args.callId,
-            endsUnanswered = parts.talk.room(args.roomId)?.kind == com.danvics.hearth.talk.model.RoomKind.Direct,
-            direct = parts.talk.room(args.roomId)?.kind == com.danvics.hearth.talk.model.RoomKind.Direct,
-        )
-    }
-    val ui by model.ui.collectAsState()
-    LaunchedEffect(ui.phase) {
-        if (ui.phase is com.danvics.hearth.talk.call.CallPhase.Live) Calls.active(context)
-    }
-    val request by Calls.requests.collectAsState()
-    LaunchedEffect(request) {
-        if (request == Calls.Request.HangUp) {
-            Calls.requests.value = null
-            model.hangUp()
-        }
-    }
-    val room = parts.talk.room(args.roomId)
-    CallScreen(model, video, room?.let(::pictureKey), { room?.let { pictures.of(it) } }) {
-        Calls.ended(context)
-        onDone()
-    }
+private fun CallHost(parts: TalkParts, call: LiveCall, pictures: Pictures) {
+    val room = parts.talk.room(call.args.roomId)
+    val devices = rememberCallDevices(call)
+    CallAtTheEar(call.model)
+    CallScreen(call.model, call.video, devices, room?.let(::pictureKey), { room?.let { pictures.of(it) } }, onResume = Calls::resume)
 }

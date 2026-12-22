@@ -212,8 +212,6 @@ def main():
                 print(f"  Closed-app notification observed at {o.get('notifiedAt', 0)}")
                 continue
             ev = o.get("events", [])
-            if first(ev, "answeredByIntent"):
-                print(f"  {actor} used the answer intent fallback. No Answer button tap was observed.")
             fails = [f"{e['step']}: {e['why'][:120]}" for e in ev if e.get("what") == "failed"]
             rec = o.get("reconnecting") or {}
             if "times" not in rec:

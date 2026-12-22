@@ -561,6 +561,41 @@ pull_shots() {
   adb shell rm -rf /data/local/tmp/hearth-shots
 }
 
+# talk_unasked: Hearth Talk's permissions as on a phone that was never asked.
+# Taking one away ends the app's process, so only between runs.
+# GitHub's emulator drops off adb now and then: waited for, as before each run.
+talk_unasked() {
+  local perm
+  device_ready
+  for perm in RECORD_AUDIO CAMERA POST_NOTIFICATIONS; do
+    adb shell pm revoke $talk_pkg android.permission.$perm 2>/dev/null || true
+    adb shell pm clear-permission-flags $talk_pkg android.permission.$perm user-set user-fixed || device_ready
+  done
+}
+
+# talk_refuse: refused for good; Android does not ask again.
+talk_refuse() {
+  local perm
+  talk_unasked
+  for perm in RECORD_AUDIO CAMERA POST_NOTIFICATIONS; do adb shell pm set-permission-flags $talk_pkg android.permission.$perm user-set user-fixed || device_ready; done
+}
+
+# talk_permissions NAME: calls on a phone that allowed nothing beforehand
+# (CallPermissionsTest), each test on a phone never asked, the last on one
+# that refused for good. The permissions come back after.
+talk_permissions() {
+  local name=$1 t perm
+  local use_runner=$talk_runner c=com.danvics.hearth.talk.CallPermissionsTest
+  for t in aCallAsksAndTurnsThemOn aRingShowsAndAnsweringAsks aPhotoAndAVoiceNoteAsk; do
+    talk_unasked
+    instrument "talk-$name-$t" -e class $c#$t
+  done
+  talk_refuse
+  instrument "talk-$name-refused" -e class $c#refusedForGoodACallGoesOn
+  talk_unasked
+  for perm in RECORD_AUDIO CAMERA POST_NOTIFICATIONS; do adb shell pm grant $talk_pkg android.permission.$perm 2>/dev/null || true; done
+}
+
 # talk_tests NAME: Hearth Talk's UI tests on the device adb sees, in light,
 # dark and at the largest text, screenshots talk-NAME-<mode>-*.png.
 talk_tests() {
@@ -570,11 +605,16 @@ talk_tests() {
   # The permissions its flows use, granted as a person would.
   for perm in RECORD_AUDIO CAMERA POST_NOTIFICATIONS; do adb shell pm grant $talk_pkg android.permission.$perm 2>/dev/null || true; done
   # Hearth too, for the handoff flow (signed in before each round).
-  # HN_TALK_CLASS: only that Talk test class, light (a quick look at one
-  # class while fixing it, as HN_CLASS for Hearth's).
+  # HN_TALK_CLASS: only these Talk tests (Class or Class#test, a run each), light (a
+  # quick look at one while fixing it, as HN_CLASS for Hearth's);
+  # `permissions` is the runs with nothing allowed beforehand.
   if [ -n "${HN_TALK_CLASS:-}" ]; then
     mode light
-    use_runner=$talk_runner instrument "talk-$name-light" -e class "$HN_TALK_CLASS"
+    local c
+    for c in $HN_TALK_CLASS; do
+      if [ "$c" = permissions ]; then talk_permissions "$name"
+      else use_runner=$talk_runner instrument "talk-$name-${c##*[.#]}" -e class "$c"; fi
+    done
     return 0
   fi
   adb install -r -t "$apks/debug/app-debug.apk" >/dev/null
@@ -583,9 +623,10 @@ talk_tests() {
     mode $m
     instrument "handoff-$name-$m" -e class com.danvics.hearth.HandoffSide#signIn
     # LiveTalkPresence and LiveTalkMatrix run against live Hearth only (live, HN_ONLY=talk-presence, talk-call).
-    use_runner=$talk_runner instrument "talk-$name-$m" -e notClass com.danvics.hearth.talk.LiveTalkPresence,com.danvics.hearth.talk.LiveTalkMatrix
+    use_runner=$talk_runner instrument "talk-$name-$m" -e notClass com.danvics.hearth.talk.LiveTalkPresence,com.danvics.hearth.talk.LiveTalkMatrix,com.danvics.hearth.talk.LiveCallPair,com.danvics.hearth.talk.CallPermissionsTest
   done
   mode light
+  talk_permissions "$name"
   talk_scroll "$name"
 }
 
@@ -1772,6 +1813,7 @@ live() {
   [ "${HN_ONLY:-}" = handoff ] && { live_handoff; return; }
   [ "${HN_ONLY:-}" = talk-presence ] && { live_talk_presence; return; }
   [ "${HN_ONLY:-}" = talk-call ] && { live_talk_call; return; }
+  [ "${HN_ONLY:-}" = talk-pair ] && { live_talk_pair; return; }
   [ "${HN_ONLY:-}" = typst ] && { live_typst; return; }
   [ "${HN_ONLY:-}" = speed ] && { live_speed; return; }
   build
@@ -1914,6 +1956,40 @@ live_talk_presence() {
 # (Firebase's google-services.json in the checkout) gives the build push,
 # for the notification of a message while the app is in the background.
 # Each scenario's figures land in shots/callq-*.txt (ci/talk-live/report.py).
+# live, HN_ONLY=talk-pair: Hearth Talk and the person at the other end
+# (LiveCallPair: a second core and engine in the test, so what the other
+# side sees is asserted) on the real Hearth and its LiveKit, two temporary
+# accounts (HN_LIVE_USER, _PASSWORD, _USER_B, _PASSWORD_B). First with
+# nothing allowed beforehand, each question answered as it comes; then with
+# no screen of Talk open (Decline from the notification, a headset's
+# answer); then with the microphone and the camera refused for good.
+# Notifications are never allowed: a ring must show without.
+# HN_ATTACHED=1 (GitHub's runners): the APKs are built and the emulator adb
+# sees is running already.
+live_talk_pair() {
+  : "${HN_LIVE_USER_B:?two temporary accounts}" "${HN_LIVE_PASSWORD_B:?}"
+  [ -n "${HN_ATTACHED:-}" ] || build
+  rm -rf "$shots"
+  adb start-server >/dev/null
+  local secret=$root/.work/hearth-live
+  if [ -n "${HN_ATTACHED:-}" ]; then prepare; else HN_EMU_AUDIO=1 HN_EMU_CAMERA=1 boot phone pixel_7; fi
+  adb install -r -t "$talk_apks/debug/talk-debug.apk" >/dev/null
+  adb install -r -t "$talk_apks/androidTest/debug/talk-debug-androidTest.apk" >/dev/null
+  ( umask 077; printf '%s\n%s\n%s\n%s\n' "$HN_LIVE_USER" "$HN_LIVE_PASSWORD" "$HN_LIVE_USER_B" "$HN_LIVE_PASSWORD_B" > "$secret" )
+  adb push "$secret" /data/local/tmp/hearth-live >/dev/null
+  rm -f "$secret"
+  mode light
+  local origin=$HN_LIVE_ORIGIN use_runner=$talk_runner pair=com.danvics.hearth.talk.LiveCallPair
+  instrument live-pair-asked -e permissions asked -e class $pair#calls
+  instrument live-pair-closed -e permissions asked -e class $pair#withTalkClosed
+  talk_refuse
+  instrument live-pair-refused -e permissions refused -e class $pair#calls
+  adb shell rm -f /data/local/tmp/hearth-live
+  pull_shots
+  [ -n "${HN_ATTACHED:-}" ] || halt
+  if [ ${#failed[@]} -gt 0 ]; then echo "failed: ${failed[*]}" >&2; return 1; fi
+}
+
 live_talk_call() {
   : "${HN_TALK_PLAN:?the plan, from ci/talk-live/plan.py}"
   build

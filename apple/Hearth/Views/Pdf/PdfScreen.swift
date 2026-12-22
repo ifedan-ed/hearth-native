@@ -23,6 +23,7 @@ struct PdfScreen: View {
     let model: PdfModel
     @Environment(AppModel.self) private var app
     @Environment(\.scenePhase) private var phase
+    @State private var screenID = UUID()
     @State private var reader = PdfReader()
     @State private var foot = PdfFoot.none
     @State private var sheet: PdfSheet?
@@ -95,6 +96,13 @@ struct PdfScreen: View {
         }
     }
 
+    /// A link asks for the screen, and nothing half made would be lost:
+    /// words being typed for a text box, or a signature being drawn or
+    /// signed with, are finished first.
+    private var leaving: Bool {
+        app.leaveAsked && !model.closing && !sign.busy && textAt == nil && sheet != .signature
+    }
+
     private var closePrompt: some View {
         // Only a button carrying this specific failure may clear it.
         documentPrompts.alert("Could not save this PDF", isPresented: Binding(
@@ -113,6 +121,12 @@ struct PdfScreen: View {
 
     var body: some View {
         closePrompt
+        // A link waiting closes this as Close does.
+        .onChange(of: leaving, initial: true) {
+            guard leaving else { return }
+            app.leaveTaken()
+            app.closePdf()
+        }
         .onChange(of: phase) {
             if phase == .background {
                 Task { _ = await model.save() }
@@ -136,6 +150,7 @@ struct PdfScreen: View {
             await placeFirst()
         }
         .onAppear {
+            app.screenOver(screenID, active: true)
             reader.onFirstPage = { [model, reader, app] in
                 model.firstPageShown()
                 Task { await PdfBudget.turnIfAsked(reader, budgets: app.budgets) }
@@ -148,6 +163,7 @@ struct PdfScreen: View {
             if model.reading { PdfReadingPlace.save(model: model, page: reader.visiblePage, core: app.core) }
         }
         .onDisappear {
+            app.screenOver(screenID, active: false)
             if model.reading { Task { [core = app.core] in try? await core.readerSendPlaces() } }
         }
     }

@@ -47,13 +47,16 @@ struct CallsView: View {
     @Environment(\.calls) private var calls
 
     var body: some View {
-        let live = ((try? app.talk?.rooms()) ?? []).filter { $0.call?.active == true }
+        // The list is read again at every change of a call, and with it
+        // this: read from Talk alone, a call begun or over with the tab
+        // open did not show.
+        let live = app.list.map { ($0.pinned + $0.rows).map(\.chat).filter { $0.call?.active == true } } ?? []
         List(live) { chat in
             HStack(spacing: 14) {
                 ChatAvatar(chat: chat, size: 50)
                 Text(chat.name).font(.body.weight(.semibold)).lineLimit(1)
                 Spacer()
-                Button { calls?.start(roomId: chat.id, title: chat.name, video: chat.call?.video ?? false) } label: {
+                Button { calls?.start(roomId: chat.id, title: chat.name, video: chat.call?.video ?? false, joining: chat.call?.id) } label: {
                     HearthIcon(name: chat.call?.video == true ? "ic_video" : "ic_call", size: 22)
                 }
                 .accessibilityLabel("Join")
