@@ -217,8 +217,9 @@ class NotesPasteTest {
             // The overflow is a list, whose click comes a moment after the
             // finger is up. Looking for the words scrolls the page, which
             // closes the menu, and a menu closed before the click pastes
-            // nothing: the item closes it itself once it has pasted.
-            check(screen.wait(Until.gone(item), 5_000)) { "the menu stayed after Paste as plain text" }
+            // nothing: the item closes it itself once it has pasted. Waited
+            // for through Compose, whose test clock the closing needs.
+            waitFor("menu-gone") { !screen.hasObject(item) }
             waitFor("plain") { onPage("# not a heading") && onPage("- not an item") }
             Device.shot("paste-plain")
 
