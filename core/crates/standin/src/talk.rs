@@ -160,6 +160,11 @@ pub(crate) struct Talk {
     /// Messages to send later, as Hearth's talk_scheduled keeps them.
     scheduled: Vec<Sched>,
     next_scheduled: i64,
+    /// Demo turned Hearth's sealed copy of the unlock key off (`POST
+    /// /standin/talk/sealed-copy` `{"kept": false}`): a passkey opens Talk.
+    no_sealed_copy: bool,
+    /// The passkeys' wraps of demo's unlock key, as the app made them.
+    prf_wraps: Vec<Value>,
 }
 
 /// A message to send later: the sealed bytes as the device sealed them,
@@ -264,6 +269,8 @@ impl Talk {
             pushes: Vec::new(),
             scheduled: Vec::new(),
             next_scheduled: 1,
+            no_sealed_copy: false,
+            prf_wraps: Vec::new(),
         };
         let direct = t.add_room("direct", "", vec![DEMO, BEN], BEN);
         t.say(direct, BEN, kind::MESSAGE, 0, json!({"v": 1, "text": "Hi! Are you coming on Saturday?"}));
@@ -491,6 +498,13 @@ impl Talk {
         let parts: Vec<&str> = path.trim_start_matches("/api/v1/talk/").split('/').collect();
         let ok = |v: Value| Some((200, v, None));
         match (m, parts.as_slice()) {
+            (Method::Post, ["unlock"]) if self.no_sealed_copy => {
+                Some((404, json!({"status": 404, "code": "not_found", "message": "No sealed copy"}), None))
+            }
+            (Method::Post, ["unlock-wraps"]) => {
+                self.prf_wraps.push(body);
+                Some((204, Value::Null, None))
+            }
             (Method::Post, ["unlock"]) => {
                 let p = self.person(user);
                 ok(json!({"unlock": B64.encode(p.unlock), "tag": TAG,
@@ -498,7 +512,7 @@ impl Talk {
             }
             (Method::Get, ["identities"]) => {
                 let p = self.person(user);
-                ok(json!({"tag": TAG, "wraps": [],
+                ok(json!({"tag": TAG, "wraps": self.prf_wraps,
                           "identities": [{"pgen": 1, "public": B64.encode(&p.public), "sealed": B64.encode(&p.sealed)}]}))
             }
             (Method::Get, ["people", "keys"]) => {
@@ -534,7 +548,7 @@ impl Talk {
                 let signers: Vec<Value> = self.people.iter().map(|p| self.signer(p.id)).collect();
                 ok(
                     json!({"rooms": rooms, "keys": keys, "keysTo": keys_to, "requests": [], "signers": signers, "calls": true,
-                    "me": {"ready": true, "tag": TAG, "sealedCopy": true, "newKeysSealedCopy": true, "pgen": 1,
+                    "me": {"ready": true, "tag": TAG, "sealedCopy": !self.no_sealed_copy, "newKeysSealedCopy": true, "pgen": 1,
                            "switches": {"lastSeen": true, "online": true, "typing": true, "requireTwoFactor": false}}}),
                 )
             }
@@ -1229,6 +1243,10 @@ impl Talk {
             }
             "/standin/talk/push" => Some((200, self.push_log())),
             "/standin/talk/typed" => Some((200, json!({"typed": self.typed}))),
+            "/standin/talk/sealed-copy" => {
+                self.no_sealed_copy = body["kept"] == false;
+                Some((204, Value::Null))
+            }
             "/standin/talk/bots" => {
                 // By id, or by name for a UI test that made the room.
                 let room = body["room"].as_i64().unwrap_or_else(|| {

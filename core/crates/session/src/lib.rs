@@ -395,6 +395,12 @@ impl Session {
     /// that Hearth's name and sign in there with the answer. Hearth always
     /// sends exactly its host (PUBLIC_URL's), never a domain above it, so
     /// nothing wider is allowed.
+    ///
+    /// No WebAuthn extension goes with it: Hearth asks for none at sign-in,
+    /// so none is allowed. One of them, PRF, has the passkey give a secret,
+    /// and Talk's keys open with the secret for one published input
+    /// (hearth-core-talk's keys.rs, which makes its own prompt): a server
+    /// that asked for it here would have the person's Talk key.
     fn own_prompt(&self, options: &serde_json::Value) -> Result<String, Error> {
         let pk = options.get("publicKey").unwrap_or(options);
         let origin = self.api.origin();
@@ -407,7 +413,11 @@ impl Session {
                 message: "This server asked for another server's passkey".into(),
             });
         }
-        serde_json::to_string(pk).map_err(|e| Error::Decode(e.to_string()))
+        let mut pk = pk.clone();
+        if let Some(o) = pk.as_object_mut() {
+            o.remove("extensions");
+        }
+        serde_json::to_string(&pk).map_err(|e| Error::Decode(e.to_string()))
     }
 
     /// Back to the start of signing in.
@@ -491,9 +501,19 @@ impl Session {
     }
 }
 
+/// The platform's answer as it is sent to Hearth. What extensions gave
+/// stays on the device: sign-in asks for none (own_prompt), and PRF's is a
+/// secret of the person's, never a server's.
 fn parse_credential(json: &str) -> Result<serde_json::Value, Error> {
-    let v: serde_json::Value = serde_json::from_str(json).map_err(|e| Error::Decode(format!("passkey answer: {e}")))?;
-    if v.is_object() { Ok(v) } else { Err(Error::Decode("passkey answer: not an object".into())) }
+    let mut v: serde_json::Value =
+        serde_json::from_str(json).map_err(|e| Error::Decode(format!("passkey answer: {e}")))?;
+    let Some(o) = v.as_object_mut() else {
+        return Err(Error::Decode("passkey answer: not an object".into()));
+    };
+    if o.contains_key("clientExtensionResults") {
+        o.insert("clientExtensionResults".into(), serde_json::json!({}));
+    }
+    Ok(v)
 }
 
 #[cfg(test)]

@@ -14,6 +14,13 @@ types another address of the same server (an alias) is refused a passkey
 there; the server's own address works. Talk's unlock makes its own prompt
 and always named its own host.
 
+Nor may a sign-in carry WebAuthn extensions, either way. PRF has a passkey
+give a secret, and Talk's keys open with the secret for one published input:
+a dishonest server could ask for it in an ordinary sign-in and open the
+person's Talk key with the wrap it keeps. Hearth asks for no extension at
+sign-in, so the core takes all of them out of the prompt and sends none of
+their results; a new one that Hearth needs is let through by name.
+
 ## The built-in address moves with Hearth (2026-12-06)
 
 Hearth moves from its first address to hearth.example with no

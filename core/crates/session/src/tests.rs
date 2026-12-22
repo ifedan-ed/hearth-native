@@ -169,11 +169,14 @@ async fn a_session_from_before_origins_is_bound_once() {
 }
 
 #[tokio::test]
-async fn a_passkey_prompt_hands_on_the_options_whole() {
+async fn a_passkey_prompt_hands_on_the_options() {
     let s = MockServer::start().await;
-    Mock::given(path("/api/v1/auth/passkey/begin")).respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-        "id": "p1", "options": {"publicKey": {"challenge": "abc", "rpId": "127.0.0.1", "extensions": {"future": true}}}
-    }))).mount(&s).await;
+    Mock::given(path("/api/v1/auth/passkey/begin"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "id": "p1", "options": {"publicKey": {"challenge": "abc", "rpId": "127.0.0.1", "future": {"kept": true}}}
+        })))
+        .mount(&s)
+        .await;
     Mock::given(path("/api/v1/auth/passkey/finish"))
         .and(wiremock::matchers::query_param("id", "p1"))
         .respond_with(ResponseTemplate::new(200).set_body_json(boot("app2", &[])))
@@ -183,7 +186,7 @@ async fn a_passkey_prompt_hands_on_the_options_whole() {
     let req = sess.passkey_begin().await.unwrap();
     assert_eq!(req.id, "p1");
     let v: serde_json::Value = serde_json::from_str(&req.request_json).unwrap();
-    assert_eq!(v["extensions"]["future"], true, "members unknown to the core are kept");
+    assert_eq!(v["future"]["kept"], true, "members unknown to the core are kept");
     assert!(matches!(sess.passkey_finish("p1", r#"{"id":"c","type":"public-key"}"#).await.unwrap(), Step::SignedIn(_)));
 }
 
@@ -237,6 +240,66 @@ async fn a_passkey_prompt_for_another_server_is_refused() {
                 Err(e) => panic!("{options}: {e:?}"),
             }
         }
+    }
+}
+
+/// A server that slips the PRF extension into a sign-in, with the input
+/// Talk's keys open with, gets nothing of it, at the first step or the
+/// second: the system is never asked, and an answer that has the secret all
+/// the same is sent without it.
+#[tokio::test]
+async fn a_sign_in_never_asks_for_or_sends_a_passkeys_secret() {
+    let s = MockServer::start().await;
+    let options = serde_json::json!({"publicKey": {
+        "challenge": "abc", "rpId": "127.0.0.1", "userVerification": "required",
+        "extensions": {"prf": {"eval": {"first": "c2FsdA"}}, "hmacGetSecret": {"salt1": "c2FsdA"}, "largeBlob": {"read": true}}
+    }});
+    Mock::given(path("/api/v1/auth/signin"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(boot("pend", &["passkey"])))
+        .mount(&s)
+        .await;
+    Mock::given(path("/api/v1/auth/passkey/begin"))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(serde_json::json!({"id": "p1", "options": options.clone()})),
+        )
+        .mount(&s)
+        .await;
+    Mock::given(path("/api/v1/auth/signin/passkey/begin"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(options))
+        .mount(&s)
+        .await;
+    for finish in ["/api/v1/auth/passkey/finish", "/api/v1/auth/signin/passkey/finish"] {
+        Mock::given(path(finish))
+            .respond_with(ResponseTemplate::new(200).set_body_json(boot("app2", &[])))
+            .mount(&s)
+            .await;
+    }
+    let (sess, _) = session(&s.uri());
+    let secret = r#"{"id":"c","rawId":"c","type":"public-key","response":{"signature":"sig"},
+        "clientExtensionResults":{"prf":{"results":{"first":"dGhlIHNlY3JldA"}}}}"#;
+
+    let alone = sess.passkey_begin().await.unwrap();
+    sess.passkey_finish("p1", secret).await.unwrap();
+    sess.sign_in("ada", "pw").await.unwrap();
+    let second = sess.second_factor_passkey_begin().await.unwrap();
+    sess.second_factor_passkey_finish(secret).await.unwrap();
+
+    for asked in [alone, second] {
+        let v: serde_json::Value = serde_json::from_str(&asked.request_json).unwrap();
+        assert_eq!(v, serde_json::json!({"challenge": "abc", "rpId": "127.0.0.1", "userVerification": "required"}));
+    }
+    let sent: Vec<String> = s
+        .received_requests()
+        .await
+        .unwrap()
+        .iter()
+        .filter(|r| r.url.path().ends_with("passkey/finish"))
+        .map(|r| String::from_utf8(r.body.clone()).unwrap())
+        .collect();
+    assert_eq!(sent.len(), 2);
+    for body in sent {
+        assert!(body.contains(r#""signature":"sig""#) && !body.contains("dGhlIHNlY3JldA"), "{body}");
+        assert!(body.contains(r#""clientExtensionResults":{}"#), "{body}");
     }
 }
 
