@@ -2298,7 +2298,9 @@ final class HearthUITests: XCTestCase {
         throw XCTSkip("the Mac's page opens in the default browser, another app than the test's")
         #else
         launch(reset: true)
-        wait("signin.passkey")
+        wait("signin.login")
+        // Below the fold at the largest text: scrolled to, as a person does.
+        reachPasskey()
         shot("websignin", "01-signin")
         tap("signin.passkey")
         let page = app.webViews.firstMatch
@@ -2308,6 +2310,7 @@ final class HearthUITests: XCTestCase {
         cancel.tap()
         XCTAssertTrue(page.waitForNonExistence(timeout: 20), "the sheet closes")
         XCTAssertFalse(element("signin.error").exists)
+        reachPasskey()
         tap("signin.passkey")
         let allow = page.links["Allow"]
         XCTAssertTrue(allow.waitForExistence(timeout: 40), "the server's page again")
@@ -2315,6 +2318,17 @@ final class HearthUITests: XCTestCase {
         files(timeout: 30)
         shot("websignin", "03-files")
         #endif
+    }
+
+    /// Scrolls the sign-in form until its passkey button can be tapped (it
+    /// comes once the server has said what it offers).
+    private func reachPasskey(file: StaticString = #filePath, line: UInt = #line) {
+        let button = element("signin.passkey")
+        for _ in 0..<6 {
+            if button.waitForExistence(timeout: 3), button.isHittable { return }
+            app.swipeUp()
+        }
+        XCTFail("no passkey button", file: file, line: line)
     }
 
     /// The mailed code and its link (through the app's scheme, as the

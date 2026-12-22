@@ -909,7 +909,9 @@ final class TalkUITests: XCTestCase {
     /// domains (the stand-in), on that server's own page.
     func testWebSignIn() throws {
         launch(reset: true, samples: false)
-        wait("signin.passkey")
+        wait("signin.login")
+        // Below the fold at the largest text: scrolled to, as a person does.
+        reachPasskey()
         shot("websignin", "01-signin")
         tap("signin.passkey")
         let allow = app.webViews.firstMatch.links["Allow"]
@@ -917,6 +919,17 @@ final class TalkUITests: XCTestCase {
         shot("websignin", "02-page")
         allow.tap()
         wait("chat.Ben Okafor", timeout: 30)
+    }
+
+    /// Scrolls the sign-in form until its passkey button can be tapped (it
+    /// comes once the server has said what it offers).
+    private func reachPasskey(file: StaticString = #filePath, line: UInt = #line) {
+        let button = element("signin.passkey")
+        for _ in 0..<6 {
+            if button.waitForExistence(timeout: 3), button.isHittable { return }
+            app.swipeUp()
+        }
+        XCTFail("no passkey button", file: file, line: line)
     }
 
     /// The core's Talk against the stand-in: the list from Hearth, a chat
