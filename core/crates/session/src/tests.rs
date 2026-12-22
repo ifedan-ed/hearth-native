@@ -211,8 +211,9 @@ async fn a_passkey_prompt_for_another_server_is_refused() {
             .await;
         Mock::given(path("/api/v1/auth/passkey/begin"))
             .respond_with(
-                ResponseTemplate::new(200)
-                    .set_body_json(serde_json::json!({"id": "p1", "rpId": "127.0.0.1", "options": {"publicKey": options}})),
+                ResponseTemplate::new(200).set_body_json(
+                    serde_json::json!({"id": "p1", "rpId": "127.0.0.1", "options": {"publicKey": options}}),
+                ),
             )
             .mount(&s)
             .await;
