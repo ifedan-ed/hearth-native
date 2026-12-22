@@ -124,23 +124,47 @@ public final class SignInModel {
     }
 
     /// A passkey: alone at the first stage, as the second factor after a
-    /// password. `authorizer` shows the platform's prompt.
-    public func passkey(using authorizer: any PasskeyAuthorizer) async {
+    /// password. `authorizer` shows the platform's prompt where this
+    /// server's domain is one of the app's; anywhere else, and when the
+    /// platform cannot ask after all, `page` shows the server's own page,
+    /// where the whole sign-in is done. A person who closes the prompt has
+    /// answered: no page follows.
+    public func passkey(using authorizer: any PasskeyAuthorizer, ways: PasskeyWays, app: WebSignInApp,
+                        page: any PagePresenter) async {
         let core = core
-        switch stage {
-        case .credentials:
-            await step {
-                let prompt = try await core.passkeyBegin()
-                let answer = try await authorizer.assertion(for: PasskeyChallenge(json: prompt.requestJson))
-                return try await core.passkeyFinish(id: prompt.id, credentialJson: answer.json())
+        let alone = stage == .credentials
+        let onPage = ways.web?.passkeys == true
+        await step {
+            // An older server has no page: asked by the app or not at all.
+            if ways.native || !onPage {
+                let prompt = try await (alone ? core.passkeyBegin() : core.secondFactorPasskeyBegin())
+                do {
+                    let answer = try await authorizer.assertion(for: PasskeyChallenge(json: prompt.requestJson)).json()
+                    return try await (alone ? core.passkeyFinish(id: prompt.id, credentialJson: answer)
+                        : core.secondFactorPasskeyFinish(credentialJson: answer))
+                } catch let error where !onPage || error is CancellationError || error is CoreError {
+                    throw error
+                } catch {
+                    // The platform could not ask: the page can.
+                }
             }
-        case .secondFactor, .emailCode, .otherDevice:
-            await step {
-                let prompt = try await core.secondFactorPasskeyBegin()
-                let answer = try await authorizer.assertion(for: PasskeyChallenge(json: prompt.requestJson))
-                return try await core.secondFactorPasskeyFinish(credentialJson: answer.json())
-            }
+            return try await Self.signIn(on: page, core: core, app: app)
         }
+    }
+
+    /// Signs in on the server's own page, in any way it has (the
+    /// organisation's sign-in among them).
+    public func webSignIn(app: WebSignInApp, page: any PagePresenter) async {
+        let core = core
+        await step { try await Self.signIn(on: page, core: core, app: app) }
+    }
+
+    private static func signIn(on page: any PagePresenter, core: any HearthProtocol, app: WebSignInApp) async throws -> SignInStep {
+        guard let address = URL(string: try await core.webSignInBegin(client: app.client)) else { throw CancellationError() }
+        let answer = try await page.answer(from: address, scheme: app.scheme)
+        // None: Cancel was pressed on the page.
+        guard let step = try await core.webSignInFinish(answer: answer.absoluteString) else { throw CancellationError() }
+        return step
     }
 
     /// Hearth Talk: the code Hearth's app handed over (the app handoff),

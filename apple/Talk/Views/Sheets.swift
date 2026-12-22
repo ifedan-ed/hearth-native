@@ -179,17 +179,37 @@ enum HearthStore {
 }
 
 /// Talk's messages cannot be read on this device yet: the passkey that
-/// holds the key unlocks them.
+/// holds the key unlocks them. Its secret comes only to an app the
+/// passkey's domain is one of, and the browser never hands it on; on any
+/// other server the person is told so, with Talk on the web, where the same
+/// passkey opens it, and Sign out.
 struct UnlockView: View {
+    let origin: URL
     @Environment(TalkAppModel.self) private var app
+    @Environment(\.openURL) private var openURL
+
+    private var here: Bool {
+        ServerAddress.origin(origin.absoluteString).map(LaunchSettings.passkeyServers.contains) ?? false
+    }
 
     var body: some View {
         VStack(spacing: 16) {
             HearthIcon(name: "ic_key", size: 48).foregroundStyle(.secondary)
-            Button("Unlock with passkey") { Task { await TalkPasskeys.unlock(app) } }
-                .buttonStyle(.borderedProminent)
-                .accessibilityIdentifier("unlock.passkey")
+            if here {
+                Button("Unlock with passkey") { Task { await TalkPasskeys.unlock(app) } }
+                    .buttonStyle(.borderedProminent)
+                    .accessibilityIdentifier("unlock.passkey")
+            } else {
+                Text("On this server your passkey opens Talk only in the browser")
+                    .multilineTextAlignment(.center)
+                Button("Open in the browser") { openURL(origin.appending(path: "talk")) }
+                    .buttonStyle(.borderedProminent)
+                    .accessibilityIdentifier("unlock.browser")
+            }
+            Button("Sign out") { Task { await app.session.signOut() } }
+                .accessibilityIdentifier("unlock.signout")
         }
+        .padding()
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }

@@ -11,27 +11,37 @@ struct SignInView: View {
     let origin: URL
     /// The app's name, the screen's title ("Hearth", "Hearth Talk").
     let title: String
-    /// Whether "Sign in with a passkey" is offered: Hearth's app has the
-    /// associated domain passkeys need; Hearth Talk has none yet.
-    let offersPasskeys: Bool
+    /// This app on the server's own sign-in page.
+    let app: WebSignInApp
     /// Hearth Talk with Hearth's app on this device: "Continue with Hearth"
     /// asks Hearth's app for the sign-in (AppHandoff). Nil in Hearth.
     let handoff: HandoffOffer?
     @State private var passkeys = PlatformPasskeys()
+    @State private var page = SystemPage()
     @Environment(\.colours) private var colours
     @FocusState private var focus: Field?
     @Environment(\.restart) private var restart
     /// The Server field, offering the server in use (the last one typed).
     @State private var field = ServerField()
-    /// The server in use lets people create accounts: "Create account"
-    /// opens its web page for it (ServerCheck.signupOn).
-    @State private var signupOn = false
+    /// What the server in use offers: accounts ("Create account" opens its
+    /// web page for it) and signing in on its own page.
+    @State private var offers = ServerCheck.Offers.none
     @Environment(\.openURL) private var openURL
 
     private enum Field { case server, login, password, code }
 
     /// The server the core was made with (the field's starting value).
     private var current: String? { ServerAddress.origin(origin.absoluteString) }
+
+    /// The passkeys of the servers built into the app are asked for here;
+    /// every other server's on its own page.
+    private var ways: PasskeyWays {
+        PasskeyWays(native: current.map(LaunchSettings.passkeyServers.contains) ?? false, web: offers.web)
+    }
+
+    private func passkey() {
+        Task { await model.passkey(using: passkeys, ways: ways, app: app, page: page) }
+    }
 
     var body: some View {
         NavigationStack {
@@ -118,27 +128,30 @@ struct SignInView: View {
                 .disabled(!model.canSubmitCredentials)
         }
         Section {
-            // Passkeys work for the Hearths whose domains the app's
-            // associated domains name (where they were registered) alone.
-            if offersPasskeys, let current, LaunchSettings.passkeyServers.contains(current) {
-                Button("Sign in with a passkey", systemImage: "person.badge.key") {
-                    Task { await model.passkey(using: passkeys) }
+            if ways.offered {
+                Button("Sign in with a passkey", systemImage: "person.badge.key", action: passkey)
+                    .accessibilityIdentifier("signin.passkey")
+            }
+            // The organisation's sign-in, on the server's own page.
+            if let name = offers.web?.sso {
+                Button("Sign in with \(name)", systemImage: "building.2") {
+                    Task { await model.webSignIn(app: app, page: page) }
                 }
-                .accessibilityIdentifier("signin.passkey")
+                .accessibilityIdentifier("signin.sso")
             }
             Button("Email me a code", systemImage: "envelope") {
                 Task { await model.mailCode() }
             }
             .disabled(!model.canMailCode)
             .accessibilityIdentifier("signin.mail")
-            if signupOn, let current, let url = ServerCheck.createAccount(current) {
+            if offers.signup, let current, let url = ServerCheck.createAccount(current) {
                 Button("Create account", systemImage: "person.badge.plus") { openURL(url) }
                     .accessibilityIdentifier("signin.signup")
             }
         }
         .task(id: current) {
-            guard let current else { signupOn = false; return }
-            signupOn = await ServerCheck.signupOn(current)
+            guard let current else { offers = .none; return }
+            offers = await ServerCheck.offers(current)
         }
     }
 
@@ -200,10 +213,8 @@ struct SignInView: View {
         }
         Section {
             if model.method == .passkey {
-                Button("Use passkey", systemImage: "person.badge.key") {
-                    Task { await model.passkey(using: passkeys) }
-                }
-                .accessibilityIdentifier("signin.passkey")
+                Button("Use passkey", systemImage: "person.badge.key", action: passkey)
+                    .accessibilityIdentifier("signin.passkey")
             } else {
                 TextField(model.method.label, text: $model.code)
                     .textContentType(.oneTimeCode)

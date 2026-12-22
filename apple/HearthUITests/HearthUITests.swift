@@ -2289,6 +2289,34 @@ final class HearthUITests: XCTestCase {
         shot("twofa", "03-files")
     }
 
+    /// A passkey on a server that is not one of the app's domains (the
+    /// stand-in): the button is there and opens the server's own page in the
+    /// system's sheet; Cancel there leaves the form, Allow signs in.
+    func testWebSignIn() throws {
+        try requireStandin()
+        #if os(macOS)
+        throw XCTSkip("the Mac's page opens in the default browser, another app than the test's")
+        #else
+        launch(reset: true)
+        wait("signin.passkey")
+        shot("websignin", "01-signin")
+        tap("signin.passkey")
+        let page = app.webViews.firstMatch
+        let cancel = page.links["Cancel"]
+        XCTAssertTrue(cancel.waitForExistence(timeout: 40), "the server's page")
+        shot("websignin", "02-page")
+        cancel.tap()
+        XCTAssertTrue(page.waitForNonExistence(timeout: 20), "the sheet closes")
+        XCTAssertFalse(element("signin.error").exists)
+        tap("signin.passkey")
+        let allow = page.links["Allow"]
+        XCTAssertTrue(allow.waitForExistence(timeout: 40), "the server's page again")
+        allow.tap()
+        files(timeout: 30)
+        shot("websignin", "03-files")
+        #endif
+    }
+
     /// The mailed code and its link (through the app's scheme, as the
     /// simulator cannot verify universal links): the link of this device's
     /// own start signs in at once; another device's asks first. The state

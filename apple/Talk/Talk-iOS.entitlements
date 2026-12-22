@@ -14,12 +14,14 @@
 	<!-- A meeting's link (https://<Hearth>/meet/<token>) opens in Talk:
 	     Hearth's apple-app-site-association names Talk for /meet/ alone.
 	     The App ID needs the Associated Domains capability (and a profile
-	     made after it) for a signed build. Passkeys for Hearth's domain
-	     (webcredentials) still wait; the password, mailed code and the
-	     handoff sign in meanwhile. -->
+	     made after it) for a signed build. webcredentials: Talk asks for
+	     these two servers' passkeys itself, as Hearth does, once they
+	     name it there; every other server's page asks (WebSignIn). -->
 	<key>com.apple.developer.associated-domains</key>
 	<array>
+		<string>webcredentials:$(HEARTH_HOST)</string>
 		<string>applinks:$(HEARTH_HOST)</string>
+		<string>webcredentials:$(HEARTH_PUBLIC_HOST)</string>
 		<string>applinks:$(HEARTH_PUBLIC_HOST)</string>
 	</array>
 	<!-- Push straight from Hearth (APNs), VoIP push included. -->

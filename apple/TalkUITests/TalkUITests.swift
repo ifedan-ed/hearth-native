@@ -905,6 +905,20 @@ final class TalkUITests: XCTestCase {
         if element("call.end").exists { tap("call.end") }
     }
 
+    /// Talk signed in with a passkey on a server that is not one of its
+    /// domains (the stand-in), on that server's own page.
+    func testWebSignIn() throws {
+        launch(reset: true, samples: false)
+        wait("signin.passkey")
+        shot("websignin", "01-signin")
+        tap("signin.passkey")
+        let allow = app.webViews.firstMatch.links["Allow"]
+        XCTAssertTrue(allow.waitForExistence(timeout: 40), "the server's page")
+        shot("websignin", "02-page")
+        allow.tap()
+        wait("chat.Ben Okafor", timeout: 30)
+    }
+
     /// The core's Talk against the stand-in: the list from Hearth, a chat
     /// opened, a message sent and Ben's answer arriving.
     func testStandinChat() throws {

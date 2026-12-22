@@ -2,6 +2,39 @@
 
 Choices with lasting effect, and why. Newest first.
 
+## Passkeys on any server (2026-12-22)
+
+Maintainer: passkeys must work for everyone who hosts Hearth, on Android as on
+iPhone, in Hearth and in Hearth Talk. The server's side and the flow's
+reasons are in Hearth's docs/decisions.md, "The apps signed in through the
+browser".
+
+- iPhone, iPad and Mac: the app asks for the passkey itself for the two
+  servers in its entitlement, as before (Hearth Talk now too). Every other
+  server's own sign-in page asks, in ASWebAuthenticationSession.
+- Android: the app asks itself on any server whose assetlinks.json names it
+  and the key it is signed with; the app reads that file first (port 443, no
+  redirect, as Google does). Anywhere else the page asks, in a Custom Tab.
+  Also when the device then cannot after all: no Google Play services or
+  other passkey provider, no passkey in it, or a server Google cannot
+  reach. A person who closes the prompt gets no page after it.
+- The page brings every way that server signs in, so the organisation's
+  sign-in has a button of its own (`webSignin.sso`), and a passkey asked as
+  the second step goes to the page too where the app cannot ask.
+- A server that does not say `webSignin` is from before this: no button.
+- The sheet on Apple is ephemeral: nobody stays signed in in Safari for
+  signing in to the app. On Android the tab is the browser's own; Hearth
+  ends the browser session made only for this.
+- The core holds the verifier and the state in the secret store (Android
+  may end the app behind the browser), takes an answer once, only with its
+  state and only when `iss` is the server it began with. The page must be
+  on the address in the Server field, or the app says which one is.
+- Talk's key: the passkey's PRF output comes only to an app that may ask for
+  the passkey itself, and the page does not pass it on. Most people never
+  need it (Hearth's sealed copy opens Talk after any sign-in). Someone who
+  has no sealed copy, on a server the app cannot ask for, is told that
+  Talk opens in the browser there, with a button for it and Sign out.
+
 ## The built-in address moves with Hearth (2026-12-06)
 
 Hearth moves from its first address to hearth.example with no
@@ -28,7 +61,7 @@ commit, and builds made from it are released only after the move.
   iPhone app can use passkeys only for the domains in its entitlement,
   so there it needs the sign-in to happen in the system's browser sheet
   (ASWebAuthenticationSession), where the passkey belongs to the web
-  page. Not built: sized in docs/progress.md.
+  page. Built 2026-12-22 ("Passkeys on any server").
 - An installed build keeps working by typing the new address: the person
   signs out (the app does it with Hearth out of reach), types the
   server, signs in. Until a build names the new host, that sign-in is by

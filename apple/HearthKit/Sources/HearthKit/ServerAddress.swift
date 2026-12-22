@@ -71,19 +71,30 @@ public enum ServerCheck {
         }
     }
 
-    /// Whether the Hearth at `origin` lets people create accounts from its
-    /// sign-in page (the same answer's `signup`): the sign-in then links
-    /// to `createAccount(origin)`. False when it cannot be asked.
-    public static func signupOn(_ origin: String, session: URLSession = .shared) async -> Bool {
-        guard let url = URL(string: origin + "/api/v1/apps/native") else { return false }
+    /// What the sign-in screen offers on a server beyond a password.
+    public struct Offers: Equatable, Sendable {
+        /// Accounts can be created from its sign-in page: the sign-in then
+        /// links to `createAccount(origin)`.
+        public let signup: Bool
+        /// Signing in on that page; nil on a server from before it.
+        public let web: WebSignIn?
+
+        /// Nothing: a server not asked yet, or that cannot be.
+        public static let none = Offers(signup: false, web: nil)
+    }
+
+    /// What the Hearth at `origin` offers (the same answer's `signup` and
+    /// `webSignin`).
+    public static func offers(_ origin: String, session: URLSession = .shared) async -> Offers {
+        guard let url = URL(string: origin + "/api/v1/apps/native") else { return .none }
         var request = URLRequest(url: url)
         request.timeoutInterval = 15
         guard let (data, response) = try? await session.data(for: request),
               (response as? HTTPURLResponse)?.statusCode == 200,
               let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-            return false
+            return .none
         }
-        return object["signup"] as? Bool ?? false
+        return Offers(signup: object["signup"] as? Bool ?? false, web: WebSignIn(object["webSignin"]))
     }
 
     /// The web page that creates an account on the Hearth at `origin`

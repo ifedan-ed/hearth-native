@@ -48,8 +48,24 @@ final class FakeCore: HearthProtocol, @unchecked Sendable {
         let start = min(Int(offset), all.count)
         return Array(all[start..<min(start + Int(limit), all.count)])
     }
-    func passkeyBegin() async throws -> PasskeyRequest { throw CoreError.Offline }
-    func passkeyFinish(id: String, credentialJson: String) async throws -> SignInStep { throw CoreError.Offline }
+    func passkeyBegin() async throws -> PasskeyRequest {
+        calls.append("passkey")
+        return PasskeyRequest(id: "p1", requestJson: #"{"challenge":"AAAA","rpId":"hearth.test"}"#)
+    }
+    func passkeyFinish(id: String, credentialJson: String) async throws -> SignInStep {
+        calls.append("passkey answer \(id)")
+        return try signInAnswer.get()
+    }
+    func webSignInBegin(client: String) async throws -> String {
+        calls.append("page \(client)")
+        return "https://hearth.test/connect/app/x"
+    }
+    /// What the page's answer leads to; nil: Cancel was pressed there.
+    @Locked var webSignInAnswer: SignInStep?
+    func webSignInFinish(answer: String) async throws -> SignInStep? {
+        calls.append("page answer \(answer)")
+        return webSignInAnswer
+    }
     func refreshAccount() async throws -> Account { try kept.orThrow() }
     /// What Hearth lists in a folder the device has not read yet: its
     /// rows are on the device after that folder's refresh.

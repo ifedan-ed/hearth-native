@@ -178,8 +178,9 @@ struct LaunchSettings {
     /// is the one the apps used before the Server field. Never a default.
     static var builtInServer: String? { try? value("HearthOrigin") }
 
-    /// The Hearths whose passkeys this app can use: those its associated
-    /// domains name (the built-in one and the public one).
+    /// The Hearths whose passkeys this app can ask for itself: those its
+    /// associated domains name (the built-in one and the public one). Every
+    /// other Hearth's are asked for on its own page (WebSignIn).
     static var passkeyServers: [String] {
         var servers = [String]()
         if let builtIn = builtInServer { servers.append(builtIn) }
