@@ -589,3 +589,176 @@ async fn an_edit_of_an_older_version_never_replaces_the_newer() {
     assert_eq!(transfer(&f, id).state, TransferState::Done);
     assert_eq!(hearth.bytes(), b"my edit");
 }
+
+/// A Hearth holding one PDF, file 77, in /To Read until it is moved to
+/// /Science (or deleted); every request it answers is counted.
+#[derive(Clone)]
+struct Mover(Arc<Mutex<(Option<String>, Vec<String>)>>);
+
+impl Mover {
+    fn new() -> Self {
+        Mover(Arc::new(Mutex::new((Some("/To Read/c.pdf".into()), Vec::new()))))
+    }
+    fn place(&self, at: Option<&str>) {
+        self.0.lock().unwrap().0 = at.map(Into::into);
+    }
+    /// The content requests answered so far.
+    fn fetches(&self) -> usize {
+        self.0.lock().unwrap().1.iter().filter(|r| r.contains("/files/content")).count()
+    }
+    fn json(p: &str, dir: bool) -> serde_json::Value {
+        let mut v = item(p, dir, if dir { "" } else { "e1" });
+        if !dir {
+            v["id"] = 77.into();
+        }
+        v
+    }
+}
+
+impl Respond for Mover {
+    fn respond(&self, r: &Request) -> ResponseTemplate {
+        let mut g = self.0.lock().unwrap();
+        let q: std::collections::HashMap<_, _> = r.url.query_pairs().into_owned().collect();
+        let asked = q.get("path").cloned().unwrap_or_default();
+        g.1.push(format!("{} {} {asked}", r.method, r.url.path()));
+        let at = g.0.clone();
+        let gone = || {
+            ResponseTemplate::new(404)
+                .set_body_json(serde_json::json!({"status": 404, "code": "not_found", "message": "Not found"}))
+        };
+        match r.url.path() {
+            "/api/v1/files/list" => {
+                let kids = if asked == "/" {
+                    vec![Self::json("/To Read", true), Self::json("/Science", true)]
+                } else {
+                    let here = at.clone().filter(|p| hearth_core_store::parent_of(p) == asked);
+                    here.iter().map(|p| Self::json(p, false)).collect()
+                };
+                ResponseTemplate::new(200).set_body_json(listing(&asked, &kids))
+            }
+            "/api/v1/files/content" if at.as_deref() == Some(asked.as_str()) => {
+                ResponseTemplate::new(200).insert_header("ETag", "\"e1\"").set_body_bytes(b"%PDF".to_vec())
+            }
+            "/api/v1/files/by-id/77" => match at {
+                Some(p) => ResponseTemplate::new(200).set_body_json(Self::json(&p, false)),
+                None => gone(),
+            },
+            _ => gone(),
+        }
+    }
+}
+
+async fn moving() -> (MockServer, Mover) {
+    let s = MockServer::start().await;
+    let hearth = Mover::new();
+    Mock::given(wiremock::matchers::any()).respond_with(hearth.clone()).mount(&s).await;
+    (s, hearth)
+}
+
+/// Maintainer's Transfers sheet (2026-12-21): a PDF moved on Hearth from
+/// /To Read to /Science kept coming back as a failed download from its
+/// old place ("HTTP 404"), however often it was removed. The device
+/// still listed it in /To Read (that folder was never listed again; the
+/// server's log shows no listing of it after the move), so each open of
+/// it queued a new download from the old path, failed it and showed it.
+/// Now the 404 lists the folder again: the stale row goes, the download
+/// is let go, and nothing asks for the old path again.
+#[tokio::test]
+async fn a_file_moved_on_hearth_is_not_fetched_from_where_it_was() {
+    let (s, hearth) = moving().await;
+    let dir = tempfile::tempdir().unwrap();
+    let f = files(dir.path());
+    let a = api(&s);
+    f.refresh(&a, "/To Read").await.unwrap();
+    hearth.place(Some("/Science/c.pdf"));
+
+    let err = f.open(&a, "/To Read/c.pdf", &none).await.unwrap_err();
+    assert!(err.to_string().contains(hearth_core_transfers::GONE), "plain words, not HTTP 404: {err}");
+    assert_eq!(hearth.fetches(), 1);
+    assert!(f.store().entry("/To Read/c.pdf").unwrap().is_none(), "the folder was listed again");
+    assert!(
+        f.transfers().list().unwrap().iter().all(|t| t.state == TransferState::Cancelled),
+        "settled, not a failure left to remove"
+    );
+
+    // Asked again (the Files app, the reader): nothing is fetched.
+    assert!(f.open(&a, "/To Read/c.pdf", &none).await.is_err());
+    f.catch_up(&a).await.unwrap();
+    f.transfers().run(&a, Duration::from_secs(5), None, &none).await.unwrap();
+    assert_eq!(hearth.fetches(), 1, "no download from the old path again");
+}
+
+/// A file kept offline on its own that moved on Hearth is kept where it
+/// went (the same file id); one deleted lets its pin go. Its copy goes
+/// only when Hearth's listing says the file left, never on a network
+/// error.
+#[tokio::test]
+async fn a_kept_file_follows_its_move_and_a_deleted_one_lets_go() {
+    let (s, hearth) = moving().await;
+    let dir = tempfile::tempdir().unwrap();
+    let f = files(dir.path());
+    let a = api(&s);
+    f.refresh(&a, "/To Read").await.unwrap();
+    f.keep("/To Read/c.pdf", true).unwrap();
+    send(&f, &a, None).await;
+    let kept = f.copy("/To Read/c.pdf").unwrap().expect("kept");
+
+    // A failed keep download from the old path (as an older version left
+    // them, "HTTP 404").
+    hearth.place(Some("/Science/c.pdf"));
+    let old = f.transfers().download("/To Read/c.pdf", &dir.path().join("x.pdf"), 4, "e2", "keep").unwrap();
+    let mut t = transfer(&f, old);
+    t.state = TransferState::Failed;
+    t.error = "HTTP 404".into();
+    f.store().save_transfer(&t).unwrap();
+
+    // Offline: it cannot be settled, and nothing on the device goes.
+    let offline = Client::new("http://127.0.0.1:9", &AppId { platform: "ios".into(), build: 1 }).unwrap();
+    assert!(f.settle_gone(&offline, true).await.unwrap().is_empty());
+    assert!(f.copy_file(&kept).exists());
+    assert_eq!(transfer(&f, old).state, TransferState::Failed);
+    assert_eq!(f.kept_by("/To Read/c.pdf").unwrap().as_deref(), Some("/To Read/c.pdf"));
+
+    // Catching up heals it.
+    f.catch_up(&a).await.unwrap();
+    send(&f, &a, None).await;
+    assert_eq!(transfer(&f, old).state, TransferState::Cancelled, "the stuck row healed");
+    assert_eq!(f.kept_by("/Science/c.pdf").unwrap().as_deref(), Some("/Science/c.pdf"), "kept where it went");
+    assert!(f.kept_by("/To Read/c.pdf").unwrap().is_none());
+    let c = f.copy("/Science/c.pdf").unwrap().expect("fetched at its new place");
+    assert_eq!(std::fs::read(f.copy_file(&c)).unwrap(), b"%PDF");
+
+    // Deleted on Hearth: the pin goes with the listing; nothing comes back.
+    hearth.place(None);
+    f.catch_up(&a).await.unwrap();
+    send(&f, &a, None).await;
+    assert!(f.kept_by("/Science/c.pdf").unwrap().is_none());
+    assert!(f.transfers().list().unwrap().iter().all(|t| t.state != TransferState::Failed));
+}
+
+/// A kept file's download the person removed is not queued again by the
+/// next catch-up, unless the file changes on Hearth or they keep it
+/// again.
+#[tokio::test]
+async fn a_removed_keep_download_stays_removed() {
+    let hearth = OneFile::new("e1", b"hello");
+    let s = MockServer::start().await;
+    Mock::given(wiremock::matchers::any()).respond_with(hearth.clone()).mount(&s).await;
+    let dir = tempfile::tempdir().unwrap();
+    let f = files(dir.path());
+    let a = api(&s);
+    f.refresh(&a, "/").await.unwrap();
+    f.keep("/a.txt", true).unwrap();
+    let queued = || f.transfers().list().unwrap().into_iter().filter(|t| t.state == TransferState::Queued).count();
+    let id = f.transfers().list().unwrap()[0].id;
+    f.cancel(id).unwrap();
+    f.catch_up(&a).await.unwrap();
+    assert_eq!(queued(), 0, "removed stays removed");
+    hearth.change("e2", b"newer");
+    f.catch_up(&a).await.unwrap();
+    assert_eq!(queued(), 1, "a new version is fetched");
+    let id = f.transfers().list().unwrap().into_iter().find(|t| t.state == TransferState::Queued).unwrap().id;
+    f.cancel(id).unwrap();
+    f.keep("/a.txt", true).unwrap();
+    assert_eq!(queued(), 1, "asked for again");
+}

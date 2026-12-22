@@ -41,13 +41,8 @@ struct NotificationsView: View {
                         }
                     }
                     .swipeActions(edge: .trailing) {
-                        Button(role: .destructive) { bell.delete(item.id) } label: {
-                            Label("Delete", systemImage: "trash")
-                        }
-                        // The app's accent tint reaches swipe buttons too and
-                        // turned Delete blue beside Read; red is set here.
-                        .tint(.red)
-                        .accessibilityIdentifier("bell.delete.\(item.id)")
+                        Swipe.delete { bell.delete(item.id) }
+                            .accessibilityIdentifier("bell.delete.\(item.id)")
                     }
                     // The same two where there is a pointer (the Mac, an
                     // iPad with a mouse) or a long press.

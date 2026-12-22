@@ -88,7 +88,7 @@ struct TrashList: View {
                 .tint(Color(colours.accent))
         }
         .swipeActions(edge: .trailing) {
-            Button("Delete forever", systemImage: "trash", role: .destructive) { deleting = item }
+            Swipe.delete("Delete forever") { deleting = item }
         }
     }
 

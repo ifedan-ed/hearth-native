@@ -130,7 +130,7 @@ struct SharingView: View {
                     .accessibilityIdentifier("sharing.reshare.\(s.withName)")
             }
             .swipeActions {
-                Button("Remove", role: .destructive) { Task { await model.stop(s) } }
+                Swipe.delete("Remove") { Task { await model.stop(s) } }
             }
             .contextMenu {
                 Button("Stop sharing", role: .destructive) { Task { await model.stop(s) } }

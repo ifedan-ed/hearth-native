@@ -137,10 +137,8 @@ struct NotesList: View {
             // (the note goes to Hearth's trash). A question asked first
             // came up as a bubble at the top of the screen, away from the
             // row: left unanswered, nothing was deleted.
-            Button(role: .destructive) { Task { await notes.delete(row.id) } } label: {
-                Label { Text("Delete") } icon: { Image("ic_delete") }
-            }
-            .accessibilityIdentifier("notes.delete")
+            Swipe.delete { Task { await notes.delete(row.id) } }
+                .accessibilityIdentifier("notes.delete")
             Button { moving = row.id } label: {
                 Label { Text("Move") } icon: { Image("ic_note_move") }
             }

@@ -240,6 +240,20 @@ impl Store {
         )?)
     }
 
+    /// Whether a download keeping `remote` offline at `etag` was stopped
+    /// for good (the person removed or cancelled it, or it was settled as
+    /// gone): catching up does not queue it again until the file changes
+    /// or the person asks for it.
+    pub fn keep_given_up(&self, remote: &str, etag: &str) -> Result<bool, Error> {
+        let conn = self.conn();
+        let mut st = conn.prepare_cached(
+            "SELECT 1 FROM transfers
+             WHERE kind = 'download' AND purpose = 'keep' AND remote = ?1 AND etag = ?2 AND state = 'cancelled'
+             LIMIT 1",
+        )?;
+        Ok(st.query_row([remote, etag], |_| Ok(())).optional()?.is_some())
+    }
+
     /// The uploads to `remote` that Hearth does not have yet (waiting, under
     /// way, failed or in conflict), oldest first: the edits of one file
     /// are settled against each other by these.

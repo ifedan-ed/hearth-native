@@ -64,10 +64,19 @@ impl Files {
         // memory budget, plan 5.4).
         let children: Vec<Entry> = list.children.into_iter().map(|f| entry(&f)).collect();
         let listing = self.store.replace_folder(&path, &folder, &children)?;
+        let mut moved = Vec::new();
         for gone in &listing.removed {
+            // A file kept offline on its own may have moved: followed below.
+            let own = self.store.pinned_by(&gone.path)?.as_deref() == Some(gone.path.as_str());
+            if own && !gone.is_dir && gone.id != 0 {
+                moved.push(gone.id);
+            }
             self.forget_bytes(&gone.path)?;
         }
         self.keep_current(&path, &children)?;
+        for id in moved {
+            self.follow(api, id).await?;
+        }
         Ok(listing.changed)
     }
 

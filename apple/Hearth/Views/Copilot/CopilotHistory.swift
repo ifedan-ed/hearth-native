@@ -218,7 +218,7 @@ struct ChatList: View {
         }
         .buttonStyle(.plain)
         .swipeActions {
-            Button(role: .destructive) { delete(c) } label: { Label { Text("Delete") } icon: { Image("ic_delete") } }
+            Swipe.delete { delete(c) }
             Button { Task { await setArchived(c) } } label: {
                 Label { Text(archive ? "Unarchive" : "Archive") } icon: { Image(archive ? "ic_unarchive" : "ic_archive") }
             }
@@ -316,9 +316,7 @@ private struct ProjectEditor: View {
                     ForEach(files, id: \.id) { f in
                         Label { Text(f.name).lineLimit(1) } icon: { Image("ic_file") }
                             .swipeActions {
-                                Button(role: .destructive) { files.removeAll { $0.id == f.id } } label: {
-                                    Label { Text("Remove") } icon: { Image("ic_delete") }
-                                }
+                                Swipe.delete("Remove") { files.removeAll { $0.id == f.id } }
                             }
                     }
                     Button { picking = true } label: { Label { Text("Add files") } icon: { Image("ic_add") } }

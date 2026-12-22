@@ -975,6 +975,12 @@ impl Hearth {
         for fin in &report.finished {
             self.apply_finished(&f, fin)?;
         }
+        // A download Hearth answered 404: its folder listed again, and the
+        // download let go when the file left it.
+        let gone = f.settle_gone(self.session.api(), false).await.map_err(CoreError::from);
+        for dir in self.signed_out_check(gone)? {
+            self.observer.folder_changed(dir);
+        }
         if !report.finished.is_empty() || !report.changed.is_empty() {
             self.observer.transfers_changed();
         }

@@ -218,7 +218,7 @@ struct ListSwipes: ViewModifier {
                 }
                 .tint(Color(colours.favourite))
                 if entry.mayDelete {
-                    Button("Delete", systemImage: "trash", role: .destructive) { presenter.deleting = entry }
+                    Swipe.delete { presenter.deleting = entry }
                 }
             }
             .swipeActions(edge: .leading) {

@@ -8,6 +8,19 @@ import HearthCore
 import HearthKit
 import SwiftUI
 
+/// The swipe action that deletes or removes a row: red, with a bin, as
+/// Mail and Files show theirs, in every list. The app's accent tint
+/// (RootView) reaches swipe buttons too, and a destructive one took it:
+/// Delete and Remove showed blue. The red is set here, once.
+enum Swipe {
+    static func delete(_ title: String = "Delete", action: @escaping () -> Void) -> some View {
+        Button(role: .destructive, action: action) {
+            Label(title, systemImage: "trash")
+        }
+        .tint(.red)
+    }
+}
+
 /// The person's initials in a round accent badge.
 struct Avatar: View {
     let name: String

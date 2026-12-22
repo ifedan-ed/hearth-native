@@ -21,7 +21,8 @@
 use super::{Error, Files, entry, normal};
 use hearth_core_api::{Client, Error as ApiError};
 use hearth_core_store::{Copy, Entry, Transfer, TransferKind, TransferState, now_ms};
-use hearth_core_transfers::{Finished, Progress, Resolution};
+use hearth_core_transfers::{Finished, GONE, Progress, Resolution};
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -104,6 +105,14 @@ impl Files {
             return Err(ApiError::Offline.into());
         }
         let t = self.store.transfer(id)?;
+        if let Some(t) = &t
+            && t.state == TransferState::Failed
+            && t.error == GONE
+        {
+            let mut listed = HashSet::new();
+            self.settle(api, t, &mut listed).await?;
+            return Err(ApiError::Api { status: 404, code: "gone".into(), message: GONE.into() }.into());
+        }
         Err(ApiError::Api {
             status: 0,
             code: "download".into(),
@@ -121,7 +130,7 @@ impl Files {
             self.store.pin(&path, e.is_dir)?;
             self.store.set_kept_below(&path, true)?;
             if !e.is_dir {
-                self.fetch_if_stale(&e)?;
+                self.fetch_if_stale(&e, true)?;
             }
         } else {
             self.store.unpin(&path)?;
@@ -166,7 +175,7 @@ impl Files {
                     changed.push(parent);
                 }
                 match self.store.entry(&pin)? {
-                    Some(e) => self.fetch_if_stale(&e)?,
+                    Some(e) => self.fetch_if_stale(&e, false)?,
                     // It left Hearth: the pin goes with it.
                     None => self.store.unpin(&pin)?,
                 }
@@ -193,9 +202,12 @@ impl Files {
                 }
             }
             for e in self.store.files_below(&pin)? {
-                self.fetch_if_stale(&e)?;
+                self.fetch_if_stale(&e, false)?;
             }
         }
+        // Downloads that failed, settled against Hearth's listing: one
+        // stuck from before this was done heals here.
+        changed.extend(self.settle_gone(api, true).await?);
         changed.sort();
         changed.dedup();
         Ok(changed)
@@ -439,9 +451,82 @@ impl Files {
         Ok(())
     }
 
+    /// Downloads made to open or keep a file that Hearth answered 404
+    /// ([`GONE`]), or with `all` every such download that failed (one
+    /// stuck from before), settled: the file's folder is listed again
+    /// (the one above when the folder went too). When Hearth's listing no
+    /// longer has the file, its row, pin and copy go with the listing; a
+    /// file kept on its own that Hearth still has under the same id
+    /// elsewhere (moved) is kept there instead; and the download is let
+    /// go, so it is not shown or tried again. A file still listed stays
+    /// as it was (the download can be tried again), and so does
+    /// everything when Hearth cannot be reached: nothing on the device
+    /// goes on a mere network error. Answers the folders that changed.
+    pub async fn settle_gone(&self, api: &Client, all: bool) -> Result<Vec<String>, Error> {
+        let mut listed = HashSet::new();
+        let mut changed = Vec::new();
+        for t in self.store.transfers(0)? {
+            let failed = t.kind == TransferKind::Download && t.state == TransferState::Failed && t.purpose != "save";
+            if !failed || !(all || t.error == GONE) {
+                continue;
+            }
+            match self.settle(api, &t, &mut listed).await {
+                Ok(dirs) => changed.extend(dirs),
+                Err(Error::Api(ApiError::Offline)) => break,
+                // Signed out: the caller hears it.
+                Err(e @ Error::Api(ApiError::Api { status: 401, .. })) => return Err(e),
+                // Hearth could not say this time: tried again next time.
+                Err(_) => continue,
+            }
+        }
+        Ok(changed)
+    }
+
+    /// [`Files::settle_gone`] for one download; `listed`: folders listed
+    /// already this time.
+    async fn settle(&self, api: &Client, t: &Transfer, listed: &mut HashSet<String>) -> Result<Vec<String>, Error> {
+        let mut changed = Vec::new();
+        let mut dir = hearth_core_store::parent_of(&t.remote);
+        while listed.insert(dir.clone()) {
+            match self.refresh(api, &dir).await {
+                Ok(true) => changed.push(dir.clone()),
+                Ok(false) => {}
+                // The folder went too: the one above says so.
+                Err(Error::Api(ApiError::Api { status: 404, .. })) if dir != "/" => {
+                    dir = hearth_core_store::parent_of(&dir);
+                    continue;
+                }
+                Err(e) => return Err(e),
+            }
+            break;
+        }
+        if self.store.entry(&t.remote)?.is_some() {
+            return Ok(changed);
+        }
+        // Gone from there: nothing kept under the old path (the listing
+        // followed a kept file that moved), and the download let go.
+        self.forget_bytes(&t.remote)?;
+        self.transfers.cancel(t.id)?;
+        Ok(changed)
+    }
+
+    /// A file kept offline on its own left its folder on Hearth: when
+    /// Hearth still has it under the same id (moved or renamed), it is
+    /// kept at its new path. Deleted, or Hearth cannot say: nothing.
+    pub(crate) async fn follow(&self, api: &Client, id: i64) -> Result<(), Error> {
+        let Ok(item) = api.files_by_id(id).await else { return Ok(()) };
+        let now = entry(&item);
+        if now.is_dir || self.store.pinned_by(&now.path)?.is_some() {
+            return Ok(());
+        }
+        self.store.put_entry(&now)?;
+        self.keep(&now.path, true)
+    }
+
     /// Queues a download keeping `e` offline when its copy is missing or
-    /// out of date.
-    fn fetch_if_stale(&self, e: &Entry) -> Result<(), Error> {
+    /// out of date. Unless the person `asked` for it now, one they
+    /// removed for this version is not queued again.
+    fn fetch_if_stale(&self, e: &Entry, asked: bool) -> Result<(), Error> {
         if let Some(c) = self.store.copy(&e.path)?
             && c.etag == e.etag
             && self.copy_file(&c).exists()
@@ -449,6 +534,9 @@ impl Files {
             if !c.kept {
                 self.store.put_copy(&Copy { kept: true, ..c })?;
             }
+            return Ok(());
+        }
+        if !asked && self.store.keep_given_up(&e.path, &e.etag)? {
             return Ok(());
         }
         self.transfers.download(&e.path, &self.copy_path(e), e.size, &e.etag, "keep")?;
@@ -462,7 +550,7 @@ impl Files {
         for e in children.iter().filter(|e| !e.is_dir) {
             let copy = self.store.copy(&e.path)?;
             let wanted = pinned_dir || copy.as_ref().is_some_and(|c| c.kept);
-            if wanted && copy.is_none_or(|c| c.etag != e.etag) {
+            if wanted && copy.is_none_or(|c| c.etag != e.etag) && !self.store.keep_given_up(&e.path, &e.etag)? {
                 self.transfers.download(&e.path, &self.copy_path(e), e.size, &e.etag, "keep")?;
             }
         }

@@ -56,9 +56,7 @@ extension View {
         return contextMenu { FolderMenu(notes: notes, folder: folder) }
             .swipeActions(edge: .trailing) {
                 if can.delete {
-                    Button(role: .destructive) { notes.editing = .delete(folder, leave: can.leave) } label: {
-                        Label { Text(can.leave ? "Leave" : "Delete") } icon: { Image("ic_delete") }
-                    }
+                    Swipe.delete(can.leave ? "Leave" : "Delete") { notes.editing = .delete(folder, leave: can.leave) }
                 }
                 if can.move {
                     Button { notes.editing = .move(folder) } label: {

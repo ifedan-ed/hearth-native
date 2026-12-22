@@ -395,6 +395,7 @@ final class HearthUITests: XCTestCase {
         // Moved by the swipe, to the top of Personal.
         revealBelowBar("notes.folder.Trips")
         element("notes.folder.Trips").swipeLeft()
+        shot("notes", "02b-folder-swipe")
         alertAction(app, "folder.swipe.move").tap()
         wait("folder.places")
         shot("notes", "02c-move")
@@ -894,6 +895,7 @@ final class HearthUITests: XCTestCase {
         }, "Hearth has no Train times in Travel")
         // Deleted by the swipe, at once.
         onScreen("note.row.Train times").swipeLeft()
+        shot("notes-folder", "01b-swipe-delete")
         tap("notes.delete")
         XCTAssertTrue(poll { !self.element("note.row.Train times").exists }, "the note is still in the list")
         XCTAssertTrue(poll(seconds: 30) { self.notePage("Train times").isEmpty }, "Hearth still has the deleted note")
@@ -2955,6 +2957,13 @@ final class HearthUITests: XCTestCase {
         tap("transfers.open")
         wait("transfers.clear", timeout: 20)
         shot("upload", "07-finished")
+        // The finished row's Remove, red as every list's (then closed).
+        let finished = app.cells.containing(.any, identifier: "transfer.figures").firstMatch
+        if finished.exists {
+            finished.swipeLeft()
+            shot("upload", "07b-swipe-remove")
+            finished.swipeRight()
+        }
         tap("transfers.clear")
         XCTAssertTrue(element("transfers.clear").waitForNonExistence(timeout: 10), "Clear left finished transfers")
         XCTAssertFalse(element("transfer.figures").exists, "a cleared transfer still listed")

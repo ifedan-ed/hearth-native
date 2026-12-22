@@ -200,6 +200,12 @@ pub struct RunReport {
 /// is made free, never a conflict.
 const FREE_NAME: &str = "free-name";
 
+/// What a download Hearth answered 404 (or 410) shows: the file is no
+/// longer where the device asked for it (moved, renamed or deleted on
+/// Hearth), in plain words, not "HTTP 404". The files crate settles such
+/// a download by listing its folder again.
+pub const GONE: &str = "No longer in this folder";
+
 enum Next {
     /// The step committed; the transfer goes on.
     Continue,
@@ -1214,6 +1220,12 @@ impl Transfers {
             Part::Put | Part::Finish if a.status == 412 => self.conflict(t, "changed"),
             Part::Put | Part::Finish if a.status == 409 && t.purpose == FREE_NAME => self.next_free_name(t),
             Part::Put | Part::Finish if a.status == 409 => self.conflict(t, "exists"),
+            _ if t.kind == TransferKind::Download && matches!(a.status, 404 | 410) => {
+                t.state = TransferState::Failed;
+                t.error = GONE.into();
+                self.store.save_transfer(t)?;
+                Ok(Next::Stopped)
+            }
             _ => {
                 t.state = TransferState::Failed;
                 t.error = match a.refusal() {
