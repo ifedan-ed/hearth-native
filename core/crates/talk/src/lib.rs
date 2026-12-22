@@ -180,6 +180,8 @@ pub struct Talk {
     pub(crate) live: Mutex<events::Live>,
     /// One flush of the outbox at a time, so sends go in the order written.
     pub(crate) flushing: tokio::sync::Mutex<()>,
+    /// A flush waits to try the outbox again.
+    pub(crate) resending: std::sync::atomic::AtomicBool,
     /// One read of the room list at a time, asked and taken together. The
     /// list replaces the store's rooms, so an older answer taken after a
     /// newer one removed a room made in between (a group made while an
@@ -228,6 +230,7 @@ impl Talk {
             opened: Mutex::new(HashMap::new()),
             live: Mutex::new(events::Live::default()),
             flushing: tokio::sync::Mutex::new(()),
+            resending: std::sync::atomic::AtomicBool::new(false),
             listing: tokio::sync::Mutex::new(()),
             resealing: tokio::sync::Mutex::new(()),
             held: Mutex::new(HashMap::new()),

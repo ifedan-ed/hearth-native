@@ -30,6 +30,9 @@ pub(crate) struct Live {
     pub(crate) typing_sent: i64,
     /// Per room: who types, until when.
     pub(crate) typing: HashMap<i64, Vec<(i64, i64)>>,
+    /// The app is in front: the stream runs. Behind, it runs for as long
+    /// as this device is in a call ([Talk::listen]).
+    pub(crate) front: bool,
     /// The running stream.
     pub(crate) stream: Option<tokio::task::AbortHandle>,
     /// Calls' media keys opened from their notices, by (room, seq): the
@@ -116,6 +119,15 @@ impl Talk {
     /// Starts the live stream (the app in the foreground); nothing when
     /// it runs already.
     pub fn start(self: &Arc<Self>) {
+        self.lock_live().front = true;
+        self.listen();
+    }
+
+    /// Runs the stream unless it runs. Also as a call is joined: one
+    /// answered from the lock screen never brings the app in front, and
+    /// the call's next key (someone was taken out of the room) comes by
+    /// the stream alone. Without it everyone's sound went dead here.
+    pub(crate) fn listen(self: &Arc<Self>) {
         let mut live = self.lock_live();
         if live.stream.as_ref().is_some_and(|h| !h.is_finished()) {
             return;
@@ -124,9 +136,20 @@ impl Talk {
         live.stream = Some(self.rt.spawn(async move { me.run_stream().await }).abort_handle());
     }
 
-    /// Stops the live stream (the app in the background).
+    /// The app went behind: the live stream stops, or goes on until the
+    /// call this device is in is over.
     pub fn stop(&self) {
-        if let Some(h) = self.lock_live().stream.take() {
+        self.lock_live().front = false;
+        self.hush();
+    }
+
+    /// Stops the stream once nothing needs it.
+    pub(crate) fn hush(&self) {
+        let mut live = self.lock_live();
+        if live.front || !live.joined.is_empty() {
+            return;
+        }
+        if let Some(h) = live.stream.take() {
             h.abort();
         }
     }
@@ -142,7 +165,8 @@ impl Talk {
                             "hello" => {
                                 let _ = self.sync_rooms().await;
                                 self.observer.stream_resumed();
-                                self.flush().await;
+                                self.current_call_keys().await;
+                                self.spawn_flush();
                             }
                             "talk" => {
                                 if let Ok(t) = serde_json::from_str::<TalkEvent>(&ev.data) {
@@ -284,7 +308,7 @@ impl Talk {
                     });
                 }
                 if !active {
-                    self.lock_live().joined.remove(&c.id);
+                    self.out_of_call(c.id);
                 } else if ev.rekey && self.lock_live().joined.contains_key(&c.id) {
                     self.spawn_rekey(c.room, c.id);
                 }
