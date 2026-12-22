@@ -21,6 +21,8 @@ struct CallView: View {
     @State private var boardHidden = false
     @Environment(TalkAppModel.self) private var app
     @Environment(\.calls) private var calls
+    @Environment(\.scenePhase) private var scene
+    @Environment(\.openURL) private var openURL
     @ScaledMetric(relativeTo: .body) private var scaled: CGFloat = 62
     /// The round controls grow with the text up to 1.3 times: four still
     /// fit across a phone.
@@ -74,23 +76,27 @@ struct CallView: View {
             }
         }
         #endif
+        // What could not be asked for behind the lock screen, or was
+        // allowed in Settings meanwhile.
+        .onChange(of: scene) { _, now in
+            if now == .active { Task { await call.askAgain() } }
+        }
         // Setup can already have failed by the time the cover appears.
         .onChange(of: call.phase, initial: true) { _, phase in
             guard app.call === call else { return }
-            if case .active = phase { calls?.answered() }
-            if phase == .ended {
-                calls?.ended()
+            // One that failed stays, with Try again.
+            if phase == .ended && !call.failed {
                 // Ended by someone else (the other side hung up, a host
                 // ended it, it rang out or failed): "Call ended" or why
                 // stands a moment first. The person's own press closes it
                 // at once.
                 if call.endedHere && call.error == nil {
-                    app.callClosed()
+                    app.callClosed(call)
                 } else {
                     Task { [call] in
                         try? await Task.sleep(for: .seconds(1.5))
                         // Not a call started in the meantime.
-                        if app.call === call { app.callClosed() }
+                        app.callClosed(call)
                     }
                 }
             }
@@ -193,6 +199,11 @@ struct CallView: View {
                 }
                 .accessibilityIdentifier("call.time")
                 if call.breakoutRoom > 0 { roomLine }
+                if call.failed {
+                    noticeButton("Try again", id: "call.retry") { calls?.retry(call) }
+                } else if call.phase != .ended, let trouble = call.trouble {
+                    notice(trouble)
+                }
                 if call.mayEndForEveryone && call.phase != .ended { endForEveryone }
             }
             .shadow(color: .black.opacity(0.3), radius: 6, y: 1)
@@ -243,6 +254,45 @@ struct CallView: View {
         .glass(Capsule())
         .padding(.top, 10)
         .accessibilityIdentifier("call.endAll")
+    }
+
+    /// What the call goes on without, and the button that mends it.
+    @ViewBuilder private func notice(_ trouble: CallTrouble) -> some View {
+        let words = switch trouble {
+        case .noSound: "This call has no sound"
+        case .microphoneNotAllowed: "Your microphone is not allowed"
+        case .cameraNotAllowed: "Your camera is not allowed"
+        case .cameraUnavailable: "Your camera is not available"
+        }
+        Text(words)
+            .font(.subheadline.weight(.semibold))
+            .padding(.top, 8)
+            .accessibilityIdentifier("call.trouble")
+        switch trouble {
+        case .noSound:
+            noticeButton("Try again", id: "call.soundRetry") { calls?.retrySound() }
+        case .microphoneNotAllowed, .cameraNotAllowed:
+            noticeButton("Allow", id: "call.allow") {
+                Task {
+                    if await !call.askAgain(), let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
+                }
+            }
+        case .cameraUnavailable:
+            EmptyView()
+        }
+    }
+
+    private func noticeButton(_ words: String, id: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(words)
+                .font(.subheadline.weight(.semibold))
+                .padding(.horizontal, 16)
+                .frame(minHeight: 44)
+        }
+        .buttonStyle(.plain)
+        .glass(Capsule())
+        .padding(.top, 6)
+        .accessibilityIdentifier(id)
     }
 
     /// The breakout room this device is in, and the time left on the
@@ -298,7 +348,7 @@ struct CallView: View {
             Spacer()
             control(call.camera ? "ic_video_on" : "ic_video_off", "Video", on: call.camera, id: "call.video") { Task { await call.toggleCamera() } }
             Spacer()
-            Button { calls?.end() } label: {
+            Button { if call.phase == .ended { app.callClosed(call) } else { calls?.end() } } label: {
                 HearthIcon(name: "ic_call_end", size: 30)
                     .frame(width: button, height: button)
                     .background(Color(red: 1, green: 0.23, blue: 0.19), in: Circle())

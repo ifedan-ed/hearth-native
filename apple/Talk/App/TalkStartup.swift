@@ -60,13 +60,13 @@ enum TalkStartup {
             // The session ended: what Talk holds outside the core goes
             // (TalkWipe; a wiped device loses everything).
             app.onSignedOut = { wiped in TalkWipe.sessionEnded(wiped: wiped) }
-            let calls = CallCenter(app: app, useCallKit: !samples) { () -> any CallMedia & CallStage in
+            let calls = CallCenter(app: app, useCallKit: !samples) { sound -> any CallMedia & CallStage in
                 if samples {
                     return SampleMedia(sample: Samples.url, breakout: Samples.breakoutRoom > 0) { id in
                         (try? app.talk?.room(id: id))?.kind == .group
                     }
                 }
-                return LiveKitMedia()
+                return LiveKitMedia(sound: sound)
             }
             if !samples { Badge.ask() }
             guard let origin = URL(string: settings.origin) else { throw LaunchSettings.Failure.badOrigin(settings.origin) }

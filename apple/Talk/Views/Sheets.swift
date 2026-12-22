@@ -53,7 +53,7 @@ struct CallsView: View {
                 ChatAvatar(chat: chat, size: 50)
                 Text(chat.name).font(.body.weight(.semibold)).lineLimit(1)
                 Spacer()
-                Button { calls?.start(roomId: chat.id, title: chat.name, video: chat.call?.video ?? false) } label: {
+                Button { calls?.start(roomId: chat.id, title: chat.name, video: chat.call?.video ?? false, joining: chat.call?.id) } label: {
                     HearthIcon(name: chat.call?.video == true ? "ic_video" : "ic_call", size: 22)
                 }
                 .accessibilityLabel("Join")

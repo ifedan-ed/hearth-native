@@ -437,6 +437,8 @@ public final class FakeTalk: TalkService, @unchecked Sendable {
 
     /// Lets a model test deliver a hang-up or a remote end during setup.
     var beforeTicket: (@MainActor @Sendable () async -> Void)?
+    /// Hearth's refusal of a join (the tests).
+    var refusal: (any Error)?
 
     public func startCall(roomId: Int64, video: Bool) async throws -> CallTicket {
         await beforeTicket?()
@@ -446,6 +448,7 @@ public final class FakeTalk: TalkService, @unchecked Sendable {
 
     public func joinCall(roomId: Int64, callId: Int64) async throws -> CallTicket {
         await beforeTicket?()
+        if let refusal { throw refusal }
         return CallTicket(callId: callId, roomId: roomId, url: "sample://call", token: "", key: Array(repeating: 7, count: 32),
                           keyIndex: 0, video: false)
     }

@@ -905,6 +905,36 @@ final class TalkUITests: XCTestCase {
         if element("call.end").exists { tap("call.end") }
     }
 
+    /// A first call with the microphone refused, to a room nobody can
+    /// connect to (the stand-in has no LiveKit): the call is not lost for
+    /// the refusal, says in plain words that it could not connect, and
+    /// offers another try. An error's own text never shows.
+    func testCallNotAllowed() throws {
+        let own = XCUIApplication()
+        own.resetAuthorizationStatus(for: .microphone)
+        launch(reset: true, samples: false)
+        wait("signin.login")
+        type("signin.login", "demo")
+        type("signin.password", "demo")
+        tap("signin.submit")
+        wait("chat.Ben Okafor", timeout: 30)
+        tap("chat.Ben Okafor")
+        wait("composer.field")
+        tap("chat.call")
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let refuse = springboard.alerts.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Don'")).firstMatch
+        XCTAssertTrue(refuse.waitForExistence(timeout: 15), "the microphone is asked for as the call starts")
+        refuse.tap()
+        wait("call.time", timeout: 20)
+        shot("call", "04-not-allowed")
+        XCTAssertFalse(element("call.time").label.contains("Error"), "an error's own text: \(element("call.time").label)")
+        wait("call.retry", timeout: 60)
+        XCTAssertEqual(element("call.time").label, "The call could not connect")
+        shot("call", "05-could-not-connect")
+        tap("call.end")
+        XCTAssertTrue(element("call.end").waitForNonExistence(timeout: 5), "the call screen closes")
+    }
+
     /// The core's Talk against the stand-in: the list from Hearth, a chat
     /// opened, a message sent and Ben's answer arriving.
     func testStandinChat() throws {

@@ -462,6 +462,17 @@ and sign-in screens. The apps share no group: Talk's settings and data
   dismissed or ends. A second ring cannot change whom Answer connects
   to. CallKit actions apply only to their own call. If Hang up comes
   before the call ticket, the late ticket is returned with no media.
+  CallDesk (TalkKit) holds the one call and decides what each push,
+  button and CallKit action means; Calls.swift only hands it on. Every
+  VoIP push is reported: against the call held, which shows nothing, or
+  with none held as a call over at once. Answer and start are fulfilled
+  at once and the call joins meanwhile, because CallKit activates the
+  audio session only after that. CallSound holds LiveKit's audio engine
+  off until then (CallAudio, as LiveKit's README asks with CallKit),
+  tries a failed start once more, and activates the session itself when
+  CallKit has not after 4 s. A call never ends for want of sound, a
+  microphone or a camera: its screen says what is missing, with Try
+  again or Allow. A call that could not connect stays with Try again.
 - Meetings: a meeting's link (https://<Hearth>/meet/<token>) opens in
   Talk (a universal link: Hearth's apple-app-site-association names Talk
   for /meet/; the Talk App ID needs the Associated Domains capability for

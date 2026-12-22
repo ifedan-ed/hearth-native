@@ -29,6 +29,13 @@ protocol CallStage: AnyObject {
 final class LiveKitMedia: CallMedia, CallStage {
     @ObservationIgnored var changed: (@MainActor (CallMediaChange) -> Void)?
     @ObservationIgnored var received: (@MainActor (String, [UInt8], Bool) -> Void)?
+    /// When the call's sound may run (nil with no CallKit).
+    @ObservationIgnored private let sound: CallSound?
+
+    init(sound: CallSound?) {
+        self.sound = sound
+    }
+
     /// The microphone and camera as last set, for a move to another room.
     @ObservationIgnored private var microphoneOn = true
     @ObservationIgnored private var cameraOn = false
@@ -72,6 +79,10 @@ final class LiveKitMedia: CallMedia, CallStage {
         self.room = room
         microphoneOn = microphone
         cameraOn = camera
+        // LiveKit's sound held off first: joined with it free, LiveKit
+        // starts it before CallKit activated the session, and fails.
+        await sound?.ready()
+        guard !ending, self.room === room else { return }
         try await room.connect(url: url, token: token)
         // A hang-up can finish while connect is suspended. If leave
         // already detached this room, release the late connection too.
@@ -81,7 +92,8 @@ final class LiveKitMedia: CallMedia, CallStage {
         }
         guard !ending else { return }
         ready = true
-        try await room.localParticipant.setMicrophone(enabled: microphoneOn)
+        // No microphone never fails the call either: the others are heard.
+        await publishMicrophone()
         guard !ending, self.room === room else { return }
         // A camera that cannot start never fails the call: before, a video
         // call ended at once where the camera was taken or missing (another
@@ -208,12 +220,55 @@ final class LiveKitMedia: CallMedia, CallStage {
     func setMicrophone(_ on: Bool) async {
         microphoneOn = on
         guard ready else { return }
-        _ = try? await room?.localParticipant.setMicrophone(enabled: on)
+        await publishMicrophone()
     }
+
+    /// The microphone as chosen, asked for first where it was not yet.
+    private func publishMicrophone() async {
+        guard let room else { return }
+        if microphoneOn {
+            let before = access(.microphone)
+            let allowed = await CallPermission.ask(.microphone)
+            guard ready, self.room === room else { return }
+            guard allowed else {
+                microphoneOn = false
+                changed?(.notAllowed(.microphone))
+                return
+            }
+            // Allowed only now: the sound began without it.
+            if before != .allowed {
+                sound?.retry()
+                await sound?.ready()
+            }
+        }
+        guard ready, self.room === room else { return }
+        let on = microphoneOn
+        do {
+            try await room.localParticipant.setMicrophone(enabled: on)
+        } catch {
+            guard ready, self.room === room, microphoneOn == on, on else { return }
+            Self.calls.error("the microphone did not start: \(String(describing: error), privacy: .public)")
+            microphoneOn = false
+            changed?(.microphoneFailed)
+        }
+    }
+
+    func access(_ device: CallDevice) -> CallAccess { CallPermission.access(device) }
+
+    private static let calls = Logger(subsystem: "com.danvics.hearth.talk", category: "calls")
 
     func setCamera(_ on: Bool) async {
         cameraOn = on
         guard ready, let room else { return }
+        if on {
+            let allowed = await CallPermission.ask(.camera)
+            guard ready, self.room === room, cameraOn else { return }
+            guard allowed else {
+                cameraOn = false
+                changed?(.notAllowed(.camera))
+                return
+            }
+        }
         do {
             let publication = try await self.room?.localParticipant.setCamera(enabled: on)
             guard ready, self.room === room, cameraOn == on else { return }
@@ -227,7 +282,7 @@ final class LiveKitMedia: CallMedia, CallStage {
     }
 
     func setSpeaker(_ on: Bool) {
-        AudioManager.shared.isSpeakerOutputPreferred = on
+        sound?.setSpeaker(on)
     }
 
     func switchCamera() async {
