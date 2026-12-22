@@ -241,7 +241,7 @@ impl Talk {
         }
         // Hearth had it already (its first answer was lost): what it holds
         // is what was sealed then, maybe in another key than now.
-        self.sync_rooms().await?;
+        self.refresh_keys().await?;
         let page = self.api.talk_messages(room, None, Some(sent.seq - 1), Some(1)).await?;
         self.take_page(room, page)?;
         let m = self.store.talk_message(room, sent.seq)?.ok_or(Error::Missing("the message"))?;
@@ -282,10 +282,19 @@ impl Talk {
             drop(one);
             match answer {
                 Ok((t, _)) => return Ok((t, s)),
-                Err(ApiError::Api { code, .. }) if code == "talk_stale_keys" && left > 0 => self.sync_rooms().await?,
+                Err(ApiError::Api { code, .. }) if code == "talk_stale_keys" && left > 0 => self.refresh_keys().await?,
                 Err(e) => return Err(e.into()),
             }
         }
+    }
+
+    /// The list again, for its keys. One that cannot be read is no refusal
+    /// of the message that needed it: that one waits, as when offline.
+    async fn refresh_keys(&self) -> Result<()> {
+        self.sync_rooms().await.map_err(|e| match e {
+            Error::Api(ApiError::SignedOut | ApiError::Wiped) => e,
+            _ => Error::Api(ApiError::Offline),
+        })
     }
 
     /// The room's turn to seal and post.

@@ -235,7 +235,7 @@ impl Talk {
                 self.stop_typing(row.room, row.sender);
                 // A message in a key not held here: the list brings the key
                 // (nothing else says that a room has a new one).
-                if !known || self.waits_for_key(&row) {
+                if !known || (self.waits_for_key(&row) && self.open_row(&row).payload.is_none()) {
                     self.spawn_sync(None);
                 }
                 self.observer.room_changed(row.room);

@@ -179,7 +179,9 @@ impl Talk {
                     body: Some(b64(&s.body)),
                     generation: s.generation.take(),
                 };
-                match self.api.talk_schedule_edit(room, held.later.id, &body).await {
+                let answer = self.api.talk_schedule_edit(room, held.later.id, &body).await;
+                self.lock_making().remove(&room);
+                match answer {
                     Ok(_) => {}
                     // The keys moved again meanwhile: the next list's
                     // stale mark brings it back here.

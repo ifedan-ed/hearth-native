@@ -235,12 +235,13 @@ impl Talk {
         opened
     }
 
-    /// The room's key this message is sealed with has not come yet.
+    /// The room's key this message is sealed with has not come yet. A
+    /// generation this device is still offering Hearth is not the room's:
+    /// another's message may be sealed in the one Hearth took instead.
     pub(crate) fn waits_for_key(&self, m: &TalkMessageRow) -> bool {
         let (room, g) = (m.room as u64, m.generation as u32);
         !crate::plain::is_plain(&m.body)
             && self.with_ring(|r| Ok(r.room_key(room, g).is_none())).unwrap_or(false)
-            && self.lock_making().get(&m.room).is_none_or(|r| r.room_key(room, g).is_none())
     }
 
     /// The chat list: pinned first, then the newest.

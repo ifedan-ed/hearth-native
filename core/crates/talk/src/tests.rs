@@ -757,6 +757,11 @@ fn a_message_before_its_key_waits_and_then_opens() {
     f.room(1, "direct", "");
     let made = f.ben.new_generation(1, 2).unwrap();
     let body = f.ben.seal(kind::MESSAGE, 1, 2, 0, [3; 16], br#"{"v":1,"text":"First"}"#).unwrap();
+    // This device is offering Hearth a generation 2 of its own meanwhile:
+    // that is not the key Ben's message waits for.
+    let mut offered = f.talk.identity_ring().unwrap();
+    offered.new_generation(1, 2).unwrap();
+    f.talk.lock_making().insert(1, offered);
     let ev = json!({"t": "message", "room": 1, "message": {"room": 1, "seq": 1, "sender": BEN,
         "kind": kind::MESSAGE, "gen": 2, "at": "2026-12-22T12:00:00Z", "body": b64(&body)}});
     f.talk.take_event(serde_json::from_value(ev).unwrap()).unwrap();
