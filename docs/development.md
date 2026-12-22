@@ -351,6 +351,18 @@ the other gives up, declines, and calls at the same moment. Three runs:
 nothing allowed beforehand, no screen of Talk open (Decline, and a
 headset's answer), and the microphone and the camera refused for good.
 
+`HN_ONLY=talk-typing` checks "typing…" between three people: the app, Hearth's
+own web page in Chromium beside the emulator (`ci/talk-live/typing-web.mjs`,
+driven by the test) and a second phone's core, in a direct chat and a
+group, Encrypted and Standard (`LiveTyping`). Each check is written with
+its time to `typing-live-typing.txt` beside the screenshots: shown within
+a second of the first key, gone as the message comes and about five
+seconds after the last key, never one's own on one's other phone, nothing
+from someone whose Typing setting is off. Three temporary accounts (HN_LIVE_USER, _USER_B,
+_USER_C and their passwords), new for each run: the groups are written in
+before the app has met anyone. On GitHub, the android workflow by hand
+with `talk_typing`.
+
 Every client prints one `callq {...}` JSON line per scenario: its steps
 with their times, the call's line as it changed, Reconnecting (times and
 seconds), the time to join, when it saw Call ended, and the media both
