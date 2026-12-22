@@ -386,9 +386,9 @@ object Calls {
 
     /** The full-screen call notification of a ringing call: Answer and Decline. */
     internal fun ring(context: Context, c: TalkConnection) {
-        // Opening shows the app; Answer also carries the call's token,
-        // which only this process knows (Calls.answer).
-        // Opening shows the ringing call, with its chat behind it.
+        // Opening shows the ringing call, with its chat behind it; Answer
+        // carries the call's token instead, which only this process knows
+        // (Calls.answer).
         val open = { answer: Boolean, code: Int ->
             val intent = Intent(context, TalkActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
                 .putExtra(ChatNotifications.EXTRA_ROOM, c.roomId)

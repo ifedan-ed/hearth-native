@@ -312,12 +312,13 @@ private fun ChatHost(
     val files = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { send(it) }
     // The camera app itself needs no permission, but Android refuses it to
     // an app that names the camera for calls and was not allowed it.
+    val noCamera = stringResource(R.string.no_camera)
     val takePhoto = rememberAsk(Manifest.permission.CAMERA) {
         val (f, uri) = Media.cameraTarget(context)
         shot = f
         runCatching { camera.launch(uri) }.onFailure {
             shot = null
-            model.say(context.getString(R.string.no_camera))
+            model.say(noCamera)
         }
     }
     ChatScreen(

@@ -338,9 +338,10 @@ fun ChatScreen(
     }
 
     // What could not be done with a file, a photo or a message forwarded.
+    val notSent = stringResource(R.string.not_sent)
     LaunchedEffect(ui.problem) {
         val said = ui.problem ?: return@LaunchedEffect
-        android.widget.Toast.makeText(laterContext, said.ifEmpty { laterContext.getString(R.string.not_sent) }, android.widget.Toast.LENGTH_LONG).show()
+        android.widget.Toast.makeText(laterContext, said.ifEmpty { notSent }, android.widget.Toast.LENGTH_LONG).show()
         model.said()
     }
 
