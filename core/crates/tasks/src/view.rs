@@ -339,10 +339,9 @@ pub fn counts(tasks: &[TaskRecord], lists: &[TaskListRow], clock: &Clock) -> Cou
     let mut c = Counts::default();
     let finished_today =
         |t: &TaskRecord| dates::due_of(&t.completed, clock.offset_min).is_some_and(|d| d.day == clock.today());
-    c.done_today = tasks
-        .iter()
-        .filter(|t| t.status == "COMPLETED" && visible.contains(&t.list) && finished_today(t))
-        .count() as u32;
+    c.done_today =
+        tasks.iter().filter(|t| t.status == "COMPLETED" && visible.contains(&t.list) && finished_today(t)).count()
+            as u32;
     for t in tasks.iter().filter(|t| !is_done(t)) {
         *c.lists.entry(t.list).or_default() += 1;
         let n = |v: View| u32::from(in_view(t, v, &visible, clock));
