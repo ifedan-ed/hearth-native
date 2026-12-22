@@ -244,8 +244,9 @@ private fun TaskListScreen(model: TasksModel, quickAsked: Int, onBack: (() -> Un
                 if (groups.isEmpty()) item(key = "none", contentType = "none") { NoTasks(model, Modifier.fillParentMaxHeight(0.6f)) }
                 for (g in groups) group(g, model, today, words, h24, writable, onRename = { renaming = it })
             }
-            SnackbarHost(undos, Modifier.align(Alignment.BottomCenter))
         }
+        // Between the list and quick add, not over the list: it hides no task.
+        SnackbarHost(undos)
         if (writable) QuickAdd(model, if (list != null) title else null, quickAsked, today, words) { id -> model.itemIndex(id)?.let { bringIntoSight(rows, it + HEADER_ITEMS) } }
     }
     if (newSection) NameDialog(R.string.add_section, R.string.add, "", onDone = { model.addSection(it); newSection = false }, onDismiss = { newSection = false })
