@@ -135,10 +135,18 @@ impl Store {
     /// Applies a change the person made and queues it for Hearth, as one
     /// step. A change that changes nothing (reading what is read,
     /// deleting what is gone) is not queued; answers whether it was.
+    /// Reading one the list does not hold is queued all the same, once:
+    /// the phone showed it before the app listed it, and it was dismissed
+    /// or tapped there.
     pub fn push_bell_out(&self, op: BellOp) -> Result<bool, Error> {
         let mut conn = self.conn();
         let tx = conn.transaction()?;
-        let changed = apply(&tx, op)?;
+        let known = "SELECT 1 FROM bell WHERE id = ?1 UNION ALL SELECT 1 FROM bell_outbox WHERE id = ?1";
+        let unlisted = match op {
+            BellOp::Read(id) => !tx.prepare_cached(known)?.exists([id])?,
+            _ => false,
+        };
+        let changed = apply(&tx, op)? || unlisted;
         if changed {
             let (kind, id) = op.columns();
             tx.execute("INSERT INTO bell_outbox (kind, id) VALUES (?1, ?2)", params![kind, id])?;

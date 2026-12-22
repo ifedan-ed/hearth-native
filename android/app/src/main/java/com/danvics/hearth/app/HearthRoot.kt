@@ -332,6 +332,9 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
         onPauseOrDispose {
             services.hearth.bellStop()
             run.cancel()
+            // Left before Hearth had it all (offline, or at once): sent
+            // when it can be.
+            if (runCatching { services.hearth.bellWaiting() }.getOrDefault(0u) > 0u) com.danvics.hearth.transfers.Work.bell(app)
         }
     }
     // Home's one-time offer of Hearth's contacts and calendars on the device.

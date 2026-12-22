@@ -14,10 +14,12 @@ import Testing
 final class FakePhone: BellSystem, @unchecked Sendable {
     @Locked var badges: [UInt32] = []
     @Locked var showing: [Int64] = []
+    /// The person allows the app's notifications.
+    @Locked var allowed = true
     @Locked var withdrawn: [Int64] = []
 
     func setBadge(_ count: UInt32) async { badges.append(count) }
-    func shown() async -> [ShownNotification] { showing.map { ShownNotification(id: $0, atMs: 0) } }
+    func shown() async -> [ShownNotification]? { !allowed ? nil : showing.map { ShownNotification(id: $0, atMs: 0) } }
     func withdraw(_ ids: [Int64]) async {
         withdrawn.append(contentsOf: ids)
         showing.removeAll { ids.contains($0) }
@@ -81,6 +83,50 @@ struct NotificationsModelTests {
         #expect(bell.items.map(\.id) == [3, 1] && bell.unread == 1)
         #expect(phone.badges.last == 1)
         #expect(phone.withdrawn.sorted() == [1, 2] && phone.showing == [3], "the deleted and the read one are off the phone")
+    }
+
+    /// Dismissed on the phone: iOS tells of one, which is read on Hearth
+    /// before the app rests again; a stack cleared at once is found at the
+    /// next look. Neither is deleted.
+    @Test func whatIsClearedFromThePhoneIsRead() async {
+        core.bellItems = [note(3), note(2), note(1)]
+        phone.showing = [3, 2, 1]
+        let bell = NotificationsModel(core: core, system: phone)
+        await bell.refresh()
+        phone.showing = [2, 1]
+        await bell.dismissed(3)
+        #expect(core.calls.contains("read 3") && core.calls.last == "bell refresh", "sent before it returns")
+        #expect(bell.unread == 2)
+        phone.showing = []
+        await bell.refresh()
+        await until("the cleared stack is read") { bell.unread == 0 && phone.badges.last == 0 }
+        #expect(bell.items.map(\.id) == [3, 2, 1], "read, not deleted")
+    }
+
+    /// Notifications switched off for the app: what the phone no longer
+    /// shows was not cleared by the person.
+    @Test func notificationsSwitchedOffReadNothing() async {
+        core.bellItems = [note(2), note(1)]
+        phone.showing = [2, 1]
+        let bell = NotificationsModel(core: core, system: phone)
+        await bell.refresh()
+        phone.allowed = false
+        phone.showing = []
+        await bell.refresh()
+        phone.allowed = true
+        await bell.refresh()
+        #expect(bell.unread == 2)
+    }
+
+    /// Left at once after a change: it is sent while the app still runs;
+    /// with nothing waiting, nothing is asked.
+    @Test func leavingSendsWhatWaits() async {
+        let bell = NotificationsModel(core: core, system: phone)
+        await bell.sendWaiting()
+        #expect(!core.calls.contains("bell refresh"))
+        core.bellWaits = 1
+        await bell.sendWaiting()
+        #expect(core.calls.contains("bell refresh"))
     }
 
     /// In front, the core runs with Hearth; behind, it is stopped; in

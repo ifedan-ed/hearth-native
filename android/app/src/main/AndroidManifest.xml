@@ -283,15 +283,16 @@
             android:authorities="${applicationId}.firebaseinitprovider"
             tools:node="remove" />
 
-        <!-- Push: a new token, and a notification that arrives while the
-             app is in front (push/PushService.kt). In the background
-             Android shows Hearth's notification itself, on this channel
-             with this icon. -->
+        <!-- Push: a new token, and Hearth's notifications, which the app
+             shows (push/PushService.kt). The channel and icon are for one
+             Firebase would show itself. -->
         <service android:name=".push.PushService" android:exported="false">
             <intent-filter>
                 <action android:name="com.google.firebase.MESSAGING_EVENT" />
             </intent-filter>
         </service>
+        <!-- One swiped off the shade is read in Hearth. -->
+        <receiver android:name=".push.DismissedReceiver" android:exported="false" />
         <meta-data android:name="com.google.firebase.messaging.default_notification_channel_id" android:value="notifications" />
         <meta-data android:name="com.google.firebase.messaging.default_notification_icon" android:resource="@drawable/ic_notifications" />
     </application>

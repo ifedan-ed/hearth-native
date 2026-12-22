@@ -156,4 +156,15 @@ impl Hearth {
         let shown: Vec<bell::Shown> = shown.into_iter().map(|s| bell::Shown { id: s.id, at_ms: s.at_ms }).collect();
         Ok(self.the_bell()?.withdrawn(&shown)?)
     }
+
+    /// The app's look at what the phone shows now (none: it cannot say,
+    /// notifications being off). What the last look saw and is no longer
+    /// shown was cleared by the person and is marked read, here and on
+    /// Hearth; answers what to take off the phone, as `bell_withdrawn`.
+    /// For iOS, which does not tell the app of every dismissal.
+    pub fn bell_look(&self, shown: Option<Vec<ShownNotification>>) -> Result<Vec<i64>, CoreError> {
+        let shown: Option<Vec<bell::Shown>> =
+            shown.map(|all| all.into_iter().map(|s| bell::Shown { id: s.id, at_ms: s.at_ms }).collect());
+        Ok(self.the_bell()?.look(shown.as_deref())?)
+    }
 }

@@ -156,11 +156,28 @@ final class FakeCore: HearthProtocol, @unchecked Sendable {
         takeHearthsBell()
     }
     func bellStop() { calls.append("bell stop") }
-    func bellWaiting() throws -> UInt32 { 0 }
+    @Locked var bellWaits: UInt32 = 0
+    func bellWaiting() throws -> UInt32 { bellWaits }
     /// Read ones and ones the list no longer holds (the core's own rule
     /// is tested in the core).
     func bellWithdrawn(shown: [ShownNotification]) throws -> [Int64] {
         shown.map(\.id).filter { id in bellItems.first { $0.id == id }?.read ?? true }
+    }
+    /// What the last look saw; what is gone since is read, as the core has
+    /// it (its own limits are tested in the core).
+    @Locked var bellLooked: [Int64] = []
+    func bellLook(shown: [ShownNotification]?) throws -> [Int64] {
+        guard let shown else {
+            bellLooked = []
+            return []
+        }
+        let ids = shown.map(\.id)
+        let gone = try bellWithdrawn(shown: shown)
+        for id in bellLooked where !ids.contains(id) && bellItems.contains(where: { $0.id == id && !$0.read }) {
+            try bellMarkRead(id: id)
+        }
+        bellLooked = ids.filter { !gone.contains($0) }
+        return gone
     }
     private func takeHearthsBell() {
         if let bellOnHearth { bellItems = bellOnHearth }

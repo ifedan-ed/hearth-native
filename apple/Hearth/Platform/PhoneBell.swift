@@ -17,8 +17,11 @@ struct PhoneBell: BellSystem {
         try? await UNUserNotificationCenter.current().setBadgeCount(Int(count))
     }
 
-    func shown() async -> [ShownNotification] {
-        await Self.delivered().map { ShownNotification(id: $0.id, atMs: $0.atMs) }
+    func shown() async -> [ShownNotification]? {
+        // Switched off, the system shows none and forgets those it had:
+        // not the person clearing them.
+        guard await UNUserNotificationCenter.current().notificationSettings().notificationCenterSetting == .enabled else { return nil }
+        return await Self.delivered().map { ShownNotification(id: $0.id, atMs: $0.atMs) }
     }
 
     func withdraw(_ ids: [Int64]) async {

@@ -67,6 +67,12 @@ struct HearthApp: App {
                     .task(id: UpdateMoment(active: phase == .active, account: app.account?.userId)) {
                         guard phase == .active else {
                             app.bell?.pause()
+                            #if os(iOS)
+                            // Cleared and left at once: Hearth still hears.
+                            let id = UIApplication.shared.beginBackgroundTask(withName: "bell")
+                            await app.bell?.sendWaiting()
+                            UIApplication.shared.endBackgroundTask(id)
+                            #endif
                             return
                         }
                         #if os(iOS)
