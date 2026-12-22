@@ -245,12 +245,12 @@ private fun TaskListScreen(model: TasksModel, quickAsked: Int, onBack: (() -> Un
                     }
                 }
                 val groups = model.data.groups
-                if (groups.isEmpty()) item(key = "none", contentType = "none") { NoTasks(model, Modifier.fillParentMaxHeight(0.6f)) }
+                if (groups.isEmpty()) item(key = "none", contentType = "none") { NoTasks(model) }
                 for (g in groups) group(g, model, today, words, h24, writable, onRename = { renaming = it })
             }
         }
         // Between the list and quick add, not over the list: it hides no task.
-        SnackbarHost(undos)
+        SnackbarHost(undos, Modifier.align(Alignment.CenterHorizontally))
         if (writable) QuickAdd(model, if (list != null) title else null, quickAsked, today, words) { id -> model.itemIndex(id)?.let { bringIntoSight(rows, it + HEADER_ITEMS) } }
     }
     if (newSection) NameDialog(R.string.add_section, R.string.add, "", onDone = { model.addSection(it); newSection = false }, onDismiss = { newSection = false })
@@ -335,9 +335,10 @@ private fun DayRing(done: Int, of: Int) {
 /** A view with nothing in it: All done when the day's tasks were, else
  *  that there are none. */
 @Composable
-private fun NoTasks(model: TasksModel, modifier: Modifier) {
+private fun NoTasks(model: TasksModel) {
     val done = if (model.view == TaskViewArg.Today) model.nav.doneToday.toInt() else 0
-    Column(modifier.fillMaxWidth().padding(24.dp).testTag("tasks-none"), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+    // Its own height, never the screen's: over a keyboard its words would be cut.
+    Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 56.dp).testTag("tasks-none"), horizontalAlignment = Alignment.CenterHorizontally) {
         Box(Modifier.size(96.dp).background(if (done > 0) hearthColours.ok.copy(alpha = 0.12f) else hearthColours.fill, CircleShape), contentAlignment = Alignment.Center) {
             Icon(
                 painterResource(if (done > 0) R.drawable.ic_check else R.drawable.ic_app_tasks), null, Modifier.size(44.dp),
