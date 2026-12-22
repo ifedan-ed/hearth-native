@@ -146,9 +146,6 @@ object OnCall {
         resting?.cancel()
         rested.value = false
         Calls.hold(app)
-        // The live stream stays while the call lasts, also behind other
-        // apps: the call's new keys and its end come on it.
-        parts.talk.start()
         words++
         val (engine, video) = parts.newCall()
         val direct = parts.talk.room(args.roomId)?.kind == RoomKind.Direct
@@ -160,7 +157,6 @@ object OnCall {
             onOver = { atOnce -> over(app, args, atOnce) },
             onTold = {
                 words--
-                parts.talk.stop()
                 Calls.told()
             },
         )

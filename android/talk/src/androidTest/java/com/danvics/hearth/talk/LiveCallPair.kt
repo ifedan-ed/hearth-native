@@ -261,6 +261,9 @@ class LiveCallPair {
             }
             other = Other(userB, passB)
             val room = other.chat(user)
+            // The new chat's keys reach the app first: a call in the same
+            // second is refused (talk_stale_keys, the core's to mend).
+            pause(10_000)
             // A chat with nothing said in it is in its maker's list alone.
             other.say(room, "Hello")
             compose.waitUntilAtLeastOneExists(hasTestTag("row:${other.name}"), 60_000)
