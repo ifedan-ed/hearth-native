@@ -197,7 +197,7 @@ jobs:
       # left nothing installed and the whole lane red. Installed here with
       # retries and a check of the image's files; the action then finds
       # it installed and downloads nothing.
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@v4
         with:
           path: /usr/local/lib/android/sdk/system-images/android-35/google_apis/x86_64
           key: android-system-image-35-google_apis-x86_64-v1
@@ -244,6 +244,11 @@ jobs:
             ~/.cargo/bin/cargo-ndk
             core/target
           key: android-core-${{ hashFiles('core/Cargo.lock', 'core/rust-toolchain.toml') }}
+      - if: github.ref == 'refs/heads/main'
+        uses: actions/cache/save@v4
+        with:
+          path: /usr/local/lib/android/sdk/system-images/android-35/google_apis/x86_64
+          key: android-system-image-35-google_apis-x86_64-v1
 
   # The Maestro flows (flows/maestro/*-android.yaml) on a phone emulator,
   # the debug build against the stand-in (ci/lanes/android.sh maestro).
@@ -292,7 +297,7 @@ jobs:
       # left nothing installed and the whole lane red. Installed here with
       # retries and a check of the image's files; the action then finds
       # it installed and downloads nothing.
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@v4
         with:
           path: /usr/local/lib/android/sdk/system-images/android-35/google_apis/x86_64
           key: android-system-image-35-google_apis-x86_64-v1
