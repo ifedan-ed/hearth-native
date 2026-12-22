@@ -589,3 +589,93 @@ async fn an_edit_of_an_older_version_never_replaces_the_newer() {
     assert_eq!(transfer(&f, id).state, TransferState::Done);
     assert_eq!(hearth.bytes(), b"my edit");
 }
+
+/// A Hearth holding one PDF, file 77, in /To Read until it is moved to
+/// /Science (or deleted); every request it answers is counted.
+#[derive(Clone)]
+struct Mover(Arc<Mutex<(Option<String>, Vec<String>)>>);
+
+impl Mover {
+    fn new() -> Self {
+        Mover(Arc::new(Mutex::new((Some("/To Read/c.pdf".into()), Vec::new()))))
+    }
+    fn place(&self, at: Option<&str>) {
+        self.0.lock().unwrap().0 = at.map(Into::into);
+    }
+    /// The content requests answered so far.
+    fn fetches(&self) -> usize {
+        self.0.lock().unwrap().1.iter().filter(|r| r.contains("/files/content")).count()
+    }
+    fn json(p: &str, dir: bool) -> serde_json::Value {
+        let mut v = item(p, dir, if dir { "" } else { "e1" });
+        if !dir {
+            v["id"] = 77.into();
+        }
+        v
+    }
+}
+
+impl Respond for Mover {
+    fn respond(&self, r: &Request) -> ResponseTemplate {
+        let mut g = self.0.lock().unwrap();
+        let q: std::collections::HashMap<_, _> = r.url.query_pairs().into_owned().collect();
+        let asked = q.get("path").cloned().unwrap_or_default();
+        g.1.push(format!("{} {} {asked}", r.method, r.url.path()));
+        let at = g.0.clone();
+        let gone = || {
+            ResponseTemplate::new(404)
+                .set_body_json(serde_json::json!({"status": 404, "code": "not_found", "message": "Not found"}))
+        };
+        match r.url.path() {
+            "/api/v1/files/list" => {
+                let kids = if asked == "/" {
+                    vec![Self::json("/To Read", true), Self::json("/Science", true)]
+                } else {
+                    let here = at.clone().filter(|p| hearth_core_store::parent_of(p) == asked);
+                    here.iter().map(|p| Self::json(p, false)).collect()
+                };
+                ResponseTemplate::new(200).set_body_json(listing(&asked, &kids))
+            }
+            "/api/v1/files/content" if at.as_deref() == Some(asked.as_str()) => {
+                ResponseTemplate::new(200).insert_header("ETag", "\"e1\"").set_body_bytes(b"%PDF".to_vec())
+            }
+            "/api/v1/files/by-id/77" => match at {
+                Some(p) => ResponseTemplate::new(200).set_body_json(Self::json(&p, false)),
+                None => gone(),
+            },
+            _ => gone(),
+        }
+    }
+}
+
+async fn moving() -> (MockServer, Mover) {
+    let s = MockServer::start().await;
+    let hearth = Mover::new();
+    Mock::given(wiremock::matchers::any()).respond_with(hearth.clone()).mount(&s).await;
+    (s, hearth)
+}
+
+/// Repro (old code): a PDF moved on Hearth comes back as a new failed
+/// download from its old path every time it is opened, however often the
+/// failed one is removed.
+#[tokio::test]
+async fn repro_a_moved_file_comes_back_after_remove() {
+    let (s, hearth) = moving().await;
+    let dir = tempfile::tempdir().unwrap();
+    let f = files(dir.path());
+    let a = api(&s);
+    f.refresh(&a, "/To Read").await.unwrap();
+    hearth.place(Some("/Science/c.pdf"));
+    for round in 1..=3 {
+        let err = f.open(&a, "/To Read/c.pdf", &none).await.unwrap_err();
+        f.catch_up(&a).await.unwrap();
+        let all = f.transfers().list().unwrap();
+        let failed: Vec<_> = all.iter().filter(|t| t.state == TransferState::Failed).collect();
+        let rows: Vec<_> = failed.iter().map(|t| (t.id, &t.purpose, &t.error)).collect();
+        eprintln!("REPRO round {round}: open error {err:?}; failed rows {rows:?}");
+        assert_eq!(failed.len(), 1);
+        assert!(f.store().entry("/To Read/c.pdf").unwrap().is_some(), "still listed where it was");
+        f.cancel(failed[0].id).unwrap(); // Remove in the Transfers sheet
+    }
+    assert_eq!(hearth.fetches(), 3, "fetched from the old path each time");
+}
