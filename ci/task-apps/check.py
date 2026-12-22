@@ -451,7 +451,7 @@ def davx5_jtx(secret):
 
 def main():
     trust()
-    api("POST", "/auth/signin", {"username": USER, "password": PASSWORD})
+    api("POST", "/auth/signin", {"login": USER, "password": PASSWORD})
     made = api("POST", "/me/app-passwords", {"name": "Task apps", "scope": "dav"})
     say("signed in; an app password for", made["loginName"])
     secret = made["secret"]
