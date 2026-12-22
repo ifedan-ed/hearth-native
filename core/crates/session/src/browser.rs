@@ -18,7 +18,9 @@
 //!   is sent to it.
 //!
 //! What waits is kept in the secret store, not in memory: Android may end
-//! the app while the browser is in front.
+//! the app while the browser is in front. It is kept no longer than Hearth
+//! keeps the page's request ([`WAITS`]): what nobody answered goes at the
+//! next start of the app, and an answer that comes later is refused.
 
 use super::{Session, Step, keys};
 use base64::Engine as _;
@@ -29,6 +31,10 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use url::Url;
 
+/// How long a sign-in waits for its answer: as long as Hearth's page does
+/// (its AppSigninTTL).
+pub(crate) const WAITS: u64 = 10 * 60;
+
 /// The sign-in under way, as it is kept until its answer comes.
 #[derive(Serialize, Deserialize)]
 struct Waiting {
@@ -38,6 +44,21 @@ struct Waiting {
     client: String,
     verifier: String,
     state: String,
+    /// When it was begun, in seconds since 1970 by the device's clock.
+    #[serde(default)]
+    started: u64,
+}
+
+impl Waiting {
+    /// Past its time; also when the device's clock went back before its
+    /// start, as nothing then says how old it is.
+    fn over(&self) -> bool {
+        now().checked_sub(self.started).is_none_or(|age| age > WAITS)
+    }
+}
+
+fn now() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs())
 }
 
 /// 256 random bits as text (43 characters of base64url).
@@ -66,7 +87,13 @@ impl Session {
     pub async fn web_sign_in_begin(&self, client: &str, device_name: &str, platform: &str) -> Result<String, Error> {
         self.cancel();
         let here = self.api.origin();
-        let waiting = Waiting { origin: here.clone(), client: client.into(), verifier: secret(), state: secret() };
+        let waiting = Waiting {
+            origin: here.clone(),
+            client: client.into(),
+            verifier: secret(),
+            state: secret(),
+            started: now(),
+        };
         let out = self
             .api
             .app_signin_start(&types::AppSigninStartInputBody {
@@ -93,6 +120,15 @@ impl Session {
         Ok(out.url)
     }
 
+    /// Forgets a sign-in on the web page that nobody answered in time (at
+    /// start: the verifier has no use after it).
+    pub(crate) fn drop_old_web_sign_in(&self) {
+        let kept = self.secrets.get(keys::WEB_SIGN_IN);
+        if kept.is_some_and(|j| serde_json::from_str::<Waiting>(&j).map_or(true, |w| w.over())) {
+            self.secrets.delete(keys::WEB_SIGN_IN);
+        }
+    }
+
     /// Ends signing in on the web page with the address the browser came
     /// back to. None when there is nothing to do: the person pressed
     /// Cancel, or the address answers no sign-in of this app's.
@@ -109,6 +145,9 @@ impl Session {
         }
         // Its answer, whatever it says, is used once.
         self.secrets.delete(keys::WEB_SIGN_IN);
+        if waiting.over() {
+            return Err(refused("This took too long. Sign in again."));
+        }
         if value("iss").as_deref().and_then(origin_of).as_deref() != Some(waiting.origin.as_str()) {
             return Err(refused("Another server answered. Sign in again."));
         }

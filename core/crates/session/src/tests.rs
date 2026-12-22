@@ -446,3 +446,56 @@ async fn a_page_on_another_address_is_not_opened() {
     assert_eq!(e.to_string(), "This server's address is hearth.example.org:8443");
     assert!(mem.get(keys::WEB_SIGN_IN).is_none());
 }
+
+#[tokio::test]
+async fn an_unanswered_web_sign_in_is_forgotten_after_ten_minutes() {
+    let s = web_page_hearth().await;
+    let (sess, mem) = session(&s.uri());
+    // Begun `ago` seconds ago by the device's clock.
+    let begun = |ago: i64| {
+        let mut w: serde_json::Value = serde_json::from_str(&mem.get(keys::WEB_SIGN_IN).unwrap()).unwrap();
+        w["started"] = (w["started"].as_i64().unwrap() - ago).into();
+        mem.set(keys::WEB_SIGN_IN, &w.to_string());
+    };
+    // A late answer is refused and nothing is sent.
+    let (_, state) = page_parts(&sess.web_sign_in_begin("talk", "Ada's phone", "android").await.unwrap());
+    begun(601);
+    let e = sess.web_sign_in_finish(&answer(&state, &s.uri(), "code=c1")).await.unwrap_err();
+    assert_eq!(e.to_string(), "This took too long. Sign in again.");
+    assert!(exchanges(&s).await.is_empty() && mem.get(keys::WEB_SIGN_IN).is_none());
+    // At the app's next start the verifier goes; one still in time stays, and
+    // one from the clock's future does not.
+    for (ago, stays) in [(601, false), (300, true), (-3600, false)] {
+        sess.web_sign_in_begin("talk", "Ada's phone", "android").await.unwrap();
+        begun(ago);
+        assert!(sess.restore_kept().is_none());
+        assert_eq!(mem.get(keys::WEB_SIGN_IN).is_some(), stays, "{ago}");
+    }
+    // Signed in another way meanwhile: nothing goes on waiting.
+    Mock::given(path("/api/v1/auth/signin"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(boot("app1", &[])))
+        .mount(&s)
+        .await;
+    sess.web_sign_in_begin("talk", "Ada's phone", "android").await.unwrap();
+    sess.sign_in("ada", "pw").await.unwrap();
+    assert!(mem.get(keys::WEB_SIGN_IN).is_none());
+}
+
+/// Held at a two-factor policy's setup step: no session is kept, and the
+/// person reads what to do.
+#[tokio::test]
+async fn a_sign_in_held_at_the_setup_step_says_so() {
+    let s = MockServer::start().await;
+    let mut held = boot("setup1", &[]);
+    held["signedIn"] = false.into();
+    held["setup"] = serde_json::json!({"methods": ["totp", "passkey"]});
+    held.as_object_mut().unwrap().remove("user");
+    Mock::given(path("/api/v1/auth/signin"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(held))
+        .mount(&s)
+        .await;
+    let (sess, mem) = session(&s.uri());
+    let e = sess.sign_in("ada", "pw").await.unwrap_err();
+    assert!(matches!(e, Error::Api { ref code, .. } if code == "two_factor_setup_required"), "{e:?}");
+    assert!(mem.get(keys::SESSION).is_none() && !sess.api().has_token());
+}

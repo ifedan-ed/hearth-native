@@ -30,6 +30,7 @@
     <string name="sign_in">Sign in</string>
     <string name="sign_in_here">Sign in here</string>
     <string name="sign_in_passkey">Sign in with a passkey</string>
+    <string name="signed_in_as">Signed in as %1$s</string>
     <string name="sign_in_with">Sign in with %1$s</string>
     <string name="create_account">Create account</string>
     <string name="use_passkey">Use passkey</string>

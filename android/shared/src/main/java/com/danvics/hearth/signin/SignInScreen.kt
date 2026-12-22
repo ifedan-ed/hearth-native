@@ -2,6 +2,8 @@ package com.danvics.hearth.signin
 
 import com.danvics.hearth.ui.AppIconLayers
 import com.danvics.hearth.ui.AppMark
+import android.content.Context
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.ReportDrawn
@@ -53,6 +55,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
+import com.danvics.hearth.core.Account
 import com.danvics.hearth.shared.R
 import com.danvics.hearth.platform.PasskeyPrompt
 import kotlinx.coroutines.Dispatchers
@@ -95,7 +98,9 @@ fun SignInScreen(
     LaunchedEffect(answer) {
         answer?.let {
             SignInReturn.taken()
-            model.webAnswer(it)
+            // A toast: this screen is gone once signed in.
+            val app = activity.applicationContext
+            model.webAnswer(it) { who -> Toast.makeText(app, signedInAs(app, who), Toast.LENGTH_LONG).show() }
         }
     }
     ReportDrawn()
@@ -124,6 +129,11 @@ fun SignInScreen(
         }
     }
 }
+
+/** "Signed in as Ada (ada)": the name, and the username that tells two
+ *  accounts of one name apart. */
+private fun signedInAs(context: Context, who: Account): String =
+    context.getString(R.string.signed_in_as, if (who.displayName.isEmpty() || who.displayName == who.username) who.username else "${who.displayName} (${who.username})")
 
 @Composable
 private fun FirstStep(

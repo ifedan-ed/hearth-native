@@ -275,6 +275,7 @@ impl Session {
     /// trip). [`Session::restore`] then checks them with Hearth. None when
     /// nothing complete is kept: the app shows sign-in.
     pub fn restore_kept(&self) -> Option<Account> {
+        self.drop_old_web_sign_in();
         let token = self.kept_token()?;
         let account = self.kept_account()?;
         self.api.set_token(Some(token));
@@ -470,8 +471,18 @@ impl Session {
             *self.pending.lock().unwrap_or_else(|e| e.into_inner()) = Some(token);
             return Ok(Step::SecondFactor { methods });
         }
+        // Held at a two-factor policy's setup step, which only the web has.
+        if boot.setup.is_some() {
+            return Err(Error::Api {
+                status: 403,
+                code: "two_factor_setup_required".into(),
+                message: "Your organisation requires a second step. Set one up on the web, then sign in here.".into(),
+            });
+        }
         self.cancel();
         let account = Account::from_boot(&boot).ok_or_else(|| Error::Decode("no user in the answer".into()))?;
+        // Signed in, however: no other sign-in goes on waiting.
+        self.secrets.delete(keys::WEB_SIGN_IN);
         self.secrets.set(keys::ORIGIN, &self.api.origin());
         self.secrets.set(keys::SESSION, &token);
         self.api.set_token(Some(token));

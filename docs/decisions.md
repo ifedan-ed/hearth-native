@@ -25,7 +25,8 @@ browser".
 - The sheet on Apple is ephemeral: nobody stays signed in in Safari for
   signing in to the app. On Android the tab is the browser's own; Hearth
   ends the browser session made only for this.
-- The core holds the verifier and the state in the secret store (Android
+- Signed in, the app says as whom: that was decided on the page.
+- The core holds the verifier and the state, ten minutes at most, in the secret store (Android
   may end the app behind the browser), takes an answer once, only with its
   state and only when `iss` is the server it began with. The page must be
   on the address in the Server field, or the app says which one is.

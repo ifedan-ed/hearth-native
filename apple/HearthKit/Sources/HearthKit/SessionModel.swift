@@ -40,6 +40,8 @@ public final class SessionModel {
     /// Told when the check with Hearth at start could not be made (no
     /// network): the cold start's measurement is abandoned.
     @ObservationIgnored public var onRestoreFailed: @MainActor () -> Void = {}
+    /// Told who signed in on the server's own page (SignInModel).
+    @ObservationIgnored public var onPageSignIn: @MainActor (Account) -> Void = { _ in }
 
     /// Opens signed in at once when a session is kept on the device (no
     /// network for the first frame).
@@ -110,7 +112,9 @@ public final class SessionModel {
     }
 
     private func makeSignIn() -> SignInModel {
-        SignInModel(core: core) { [weak self] in self?.signedIn($0) }
+        let model = SignInModel(core: core) { [weak self] in self?.signedIn($0) }
+        model.onPageSignIn = { [weak self] in self?.onPageSignIn($0) }
+        return model
     }
 
     private func signedIn(_ account: Account) {

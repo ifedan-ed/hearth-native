@@ -69,6 +69,7 @@ public final class TalkAppModel {
         session = SessionModel(core: core)
         self.coreEvents = coreEvents
         self.makeTalk = makeTalk
+        session.onPageSignIn = { [weak self] in self?.notice = $0.signedInAs }
         session.onSignedIn = { [weak self] account, changed in if changed { self?.signedIn(account) } }
         session.onSignedOut = { [weak self] wiped in self?.signedOut(wiped: wiped) }
         if let account = session.account { signedIn(account) }

@@ -5,6 +5,7 @@
 // the answer (core/crates/session/src/browser.rs); the app shows the page.
 
 import Foundation
+import HearthCore
 
 /// What a server's sign-in page offers the apps (`webSignin` of its answer
 /// to GET /api/v1/apps/native); a server from before it has none.
@@ -56,4 +57,12 @@ public struct WebSignInApp: Equatable, Sendable {
 @MainActor
 public protocol PagePresenter {
     func answer(from page: URL, scheme: String) async throws -> URL
+}
+
+extension Account {
+    /// "Signed in as Ada (ada)": the name and the username that tells two
+    /// accounts of one name apart.
+    public var signedInAs: String {
+        displayName.isEmpty || displayName == username ? "Signed in as \(username)" : "Signed in as \(displayName) (\(username))"
+    }
 }

@@ -124,10 +124,12 @@ class SignInModelTest {
         assertTrue(page, page.startsWith("${standIn.origin}/connect/app/"))
         withTimeout(10_000) { m.ui.first { !it.busy } }
         // Another app's link first: nothing happens, and the real one works.
-        m.webAnswer("hearth://signin?code=x&state=guess&iss=${standIn.origin}")
+        m.webAnswer("hearth://signin?code=x&state=guess&iss=${standIn.origin}") { error("nobody signed in") }
         withTimeout(10_000) { m.ui.first { !it.busy } }
         assertEquals(null, m.ui.value.error)
-        m.webAnswer(link(page, "allow"))
+        val told = CompletableDeferred<String>()
+        m.webAnswer(link(page, "allow")) { told.complete(it.username) }
+        assertEquals("demo", withTimeout(10_000) { told.await() })
         assertEquals("demo", withTimeout(10_000) { outcome.account.await() }.username)
     }
 
@@ -139,7 +141,7 @@ class SignInModelTest {
         m.webSignIn { opened.complete(it) }
         val page = withTimeout(10_000) { opened.await() }
         withTimeout(10_000) { m.ui.first { !it.busy } }
-        m.webAnswer(link(page, "cancel"))
+        m.webAnswer(link(page, "cancel")) { error("nobody signed in") }
         withTimeout(10_000) { m.ui.first { !it.busy } }
         assertEquals(SignInUi(), m.ui.value)
     }

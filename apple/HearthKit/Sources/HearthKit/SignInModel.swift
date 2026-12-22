@@ -41,7 +41,12 @@ public final class SignInModel {
     public private(set) var error: String?
 
     @ObservationIgnored private let core: any HearthProtocol
+    /// The account the last step signed in, until told (pageSignInEnded).
+    @ObservationIgnored private var lastSignedIn: Account?
     @ObservationIgnored private let signedIn: @MainActor (Account) -> Void
+    /// Hears the account after a sign-in on the server's page, where who
+    /// signed in was decided out of the app's sight: the app says who it is.
+    @ObservationIgnored public var onPageSignIn: @MainActor (Account) -> Void = { _ in }
 
     /// `signedIn` hears the account once a step ends signed in.
     public init(core: any HearthProtocol, signedIn: @escaping @MainActor (Account) -> Void) {
@@ -134,6 +139,7 @@ public final class SignInModel {
         let core = core
         let alone = stage == .credentials
         let onPage = ways.web?.passkeys == true
+        var byPage = false
         await step {
             // An older server has no page: asked by the app or not at all.
             if ways.native || !onPage {
@@ -148,8 +154,10 @@ public final class SignInModel {
                     // The platform could not ask: the page can.
                 }
             }
+            byPage = true
             return try await Self.signIn(on: page, core: core, app: app)
         }
+        if byPage { pageSignInEnded() }
     }
 
     /// Signs in on the server's own page, in any way it has (the
@@ -157,6 +165,14 @@ public final class SignInModel {
     public func webSignIn(app: WebSignInApp, page: any PagePresenter) async {
         let core = core
         await step { try await Self.signIn(on: page, core: core, app: app) }
+        pageSignInEnded()
+    }
+
+    /// After a step on the page: tells who signed in, if someone did.
+    private func pageSignInEnded() {
+        guard let account = lastSignedIn else { return }
+        lastSignedIn = nil
+        onPageSignIn(account)
     }
 
     private static func signIn(on page: any PagePresenter, core: any HearthProtocol, app: WebSignInApp) async throws -> SignInStep {
@@ -202,6 +218,7 @@ public final class SignInModel {
         case .signedIn(let account):
             password = ""
             code = ""
+            lastSignedIn = account
             signedIn(account)
         case .secondFactor(let names):
             let methods = names.compactMap(SecondFactor.init(rawValue:))

@@ -165,8 +165,12 @@ class SignInModel(private val core: HearthInterface, private val outcome: SignIn
         return null
     }
 
-    /** The browser came back to the app with [url] (SignInReturn). */
-    fun webAnswer(url: String) = attempt { core.webSignInFinish(url) }
+    /** The browser came back to the app with [url] (SignInReturn). Who
+     *  signs in was decided there, out of the app's sight: [onSignedIn] says
+     *  who it was. */
+    fun webAnswer(url: String, onSignedIn: (Account) -> Unit) = attempt {
+        core.webSignInFinish(url).also { if (it is SignInStep.SignedIn) onSignedIn(it.account) }
+    }
 
     /** From the second step back to the password. */
     fun back() {

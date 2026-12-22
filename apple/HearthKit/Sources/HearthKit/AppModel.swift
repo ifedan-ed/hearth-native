@@ -163,6 +163,7 @@ public final class AppModel {
             bell = makeBell()
             budgets.coldStartBegan()
         }
+        session.onPageSignIn = { [weak self] in self?.notice = $0.signedInAs }
         session.onSignedIn = { [weak self] account, _ in self?.signedIn(account) }
         session.onSignedOut = { [weak self] wiped in self?.signedOut(wiped: wiped) }
         session.onRestoreFailed = { [weak self] in self?.budgets.coldStartAbandoned() }

@@ -926,6 +926,8 @@ final class TalkUITests: XCTestCase {
         XCTAssertTrue(allow.waitForExistence(timeout: 40), "the server's page")
         shot("websignin", "02-page")
         allow.tap()
+        // Who signed in was decided on the page: the app says who.
+        XCTAssertTrue(labelled("Signed in as Demo Person (demo)").waitForExistence(timeout: 30), "who signed in")
         wait("chat.Ben Okafor", timeout: 30)
     }
 
