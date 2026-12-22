@@ -931,7 +931,12 @@ impl Talk {
                 if !r.messages.iter().any(|m| m.seq == seq && m.sender == user && m.kind == kind::NOTICE) {
                     return Some((422, json!({"status": 422, "code": "talk_bad_call", "message": "Not a call"}), None));
                 }
-                let c = self.new_call(room, user, seq, video);
+                // One call at a time in a room: one going on is handed back
+                // to join, as Hearth does.
+                let c = match r.call.clone() {
+                    Some(live) => live,
+                    None => self.new_call(room, user, seq, video),
+                };
                 ok(json!({"call": c, "url": "wss://livekit.standin", "token": format!("lk-{user}-{}", c["id"])}))
             }
             (Method::Post, ["rooms", room, "calls", call, "join"]) => {
