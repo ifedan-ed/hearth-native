@@ -39,10 +39,11 @@ import com.danvics.hearth.talk.ui.talkColours
 /**
  * Calls: the chats with a call under way first (Join), then every chat
  * with its call and video buttons. Hearth keeps no call history apart
- * from the chats' own call lines, so this is where a call starts.
+ * from the chats' own call lines, so this is where a call starts. For a
+ * moment after a call the buttons rest ([mayDial], OnCall).
  */
 @Composable
-fun CallsScreen(model: ChatListModel, pictures: Pictures, contentPadding: PaddingValues, onCall: (Room, Boolean) -> Unit, onJoin: (Room) -> Unit) {
+fun CallsScreen(model: ChatListModel, pictures: Pictures, contentPadding: PaddingValues, mayDial: Boolean, onCall: (Room, Boolean) -> Unit, onJoin: (Room) -> Unit) {
     val ui by model.ui.collectAsState()
     val c = talkColours
     val rooms = (ui.pinned + ui.rows).map { it.room }
@@ -65,12 +66,12 @@ fun CallsScreen(model: ChatListModel, pictures: Pictures, contentPadding: Paddin
                 if (r.call?.active == true) {
                     Text(
                         stringResource(R.string.join), color = c.onAccentFill, style = MaterialTheme.typography.labelLarge,
-                        modifier = Modifier.background(c.accentFill, RoundedCornerShape(18.dp)).clickable { onJoin(r) }
+                        modifier = Modifier.background(c.accentFill, RoundedCornerShape(18.dp)).clickable(enabled = mayDial) { onJoin(r) }
                             .padding(horizontal = 18.dp, vertical = 8.dp).testTag("join:${r.name}"),
                     )
                 } else {
-                    IconButton(onClick = { onCall(r, true) }) { Icon(painterResource(R.drawable.ic_video), stringResource(R.string.video_call), tint = c.accent) }
-                    IconButton(onClick = { onCall(r, false) }) { Icon(painterResource(R.drawable.ic_call), stringResource(R.string.voice_call), tint = c.accent) }
+                    IconButton(onClick = { onCall(r, true) }, enabled = mayDial) { Icon(painterResource(R.drawable.ic_video), stringResource(R.string.video_call), tint = c.accent) }
+                    IconButton(onClick = { onCall(r, false) }, enabled = mayDial, modifier = Modifier.testTag("voice-call:${r.name}")) { Icon(painterResource(R.drawable.ic_call), stringResource(R.string.voice_call), tint = c.accent) }
                 }
             }
         }

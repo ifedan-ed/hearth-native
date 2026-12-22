@@ -544,6 +544,31 @@ docs/design.md (Hearth Talk) has the look.
   Calls ring a closed app from Hearth's call push (the FCM token given to
   Hearth at sign-in; the push read by the core); the app's Firebase set-up
   is still to come.
+- A call belongs to the app's process, not to a screen (app/OnCall.kt):
+  closing or turning the screen changes nothing about it, and answering
+  on a headset, declining, hanging up and hold work with Talk not open.
+  Only the call buttons place calls, through one function, and they rest
+  for 2.5 s after a call's screen has gone, so a second press of End or a
+  cheek on the glass calls nobody back. Talk swiped away hangs up.
+- Permissions: the microphone is asked for as a call starts or is
+  answered, the camera in a video call or at its button (over the lock
+  screen, after unlocking). The call goes on meanwhile, muted and with
+  the camera off; each comes on once allowed. Refused for good, the button
+  says so with the way to the app's settings.
+- The call's service is a phone call that uses the microphone and, while
+  it is on, the camera (Android's foreground service types), from dialing
+  or answering to the end, so both go on behind other apps.
+- A ring is the phone's own ringtone and vibration until it is taken
+  (channel `calls-ring`; silent mode and do not disturb treat it as any
+  call). It shows also where notifications are refused (Android 13 and
+  later); where it cannot, the open app shows the ringing call. Settings
+  says Off beside Notifications, and shows Calls on the lock screen where
+  Android 14 took the full screen away. A call nobody took, or that came
+  during another, leaves a missed call, whose tap opens the chat.
+- The sound stays where the phone has it (a headset, the car); a video
+  call starts on the speaker otherwise. With Bluetooth there, the speaker
+  button opens the choice. An ordinary phone call puts Talk's on hold,
+  with Resume. At the ear the screen goes off; with a picture it stays on.
 - Meetings: a meeting's link (https://<Hearth>/meet/<token>) opens in
   Talk (App Links; Hearth's assetlinks.json names Talk for /meet/) and is
   joined there: as oneself when it is the server Talk is signed in to,
@@ -561,6 +586,9 @@ data, design/talk-samples) when launched with the `hearth.talk.samples`
 extra; the UI tests and their screenshots use them until the stand-in
 serves Talk. `ci/lanes/android.sh` builds and tests both apps
 (`HN_ONLY=talk` runs Talk's flows alone).
+`HN_TALK_CLASS=permissions` runs the calls on a phone that allowed Talk
+nothing beforehand (CallPermissionsTest: each question as it comes, then
+refused for good); every other flow has them granted.
 To repeat the call model's JVM tests alone, use the `test` step with
 `HN_UNIT_TESTS=com.danvics.hearth.talk.CallModelTest` and
 `HN_UNIT_REPEAT` set to the number of runs. A fully qualified Talk

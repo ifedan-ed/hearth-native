@@ -1,5 +1,6 @@
 package com.danvics.hearth.talk.meet
 
+import android.Manifest
 import android.content.Context
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -8,6 +9,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.AndroidView
+import com.danvics.hearth.talk.ui.allowed
 import io.livekit.android.LiveKit
 import io.livekit.android.RoomOptions
 import io.livekit.android.events.RoomEvent
@@ -61,7 +63,7 @@ class LiveKitMeeting(context: Context) : MeetingMedia {
      *  left to give it. */
     private val earlier = HashSet<String>()
 
-    override suspend fun connect(url: String, token: String, video: Boolean) {
+    override suspend fun connect(url: String, token: String, video: Boolean): MeetingDevices {
         scope.launch {
             room.events.collect { e ->
                 when (e) {
@@ -83,9 +85,15 @@ class LiveKitMeeting(context: Context) : MeetingMedia {
         room.connect(url, token)
         room.remoteParticipants.values.mapNotNullTo(earlier) { it.identity?.value }
         seen()
-        room.localParticipant.setMicrophoneEnabled(true)
-        if (video) setCameraNow(true)
+        // Without the person's permission the meeting goes on muted; the
+        // microphone's button turns it on once allowed (a track published
+        // before that would stay silent).
+        val on = MeetingDevices(
+            microphone = allowed(app, Manifest.permission.RECORD_AUDIO) && setMicrophone(true),
+            camera = video && setCamera(true),
+        )
         findRemote()
+        return on
     }
 
     private fun seen() {
@@ -167,17 +175,13 @@ class LiveKitMeeting(context: Context) : MeetingMedia {
         remote.value = track
     }
 
-    private suspend fun setCameraNow(on: Boolean) {
-        room.localParticipant.setCameraEnabled(on)
-        local.value = if (on) room.localParticipant.getTrackPublication(Track.Source.CAMERA)?.track as? LocalVideoTrack else null
-    }
+    override suspend fun setMicrophone(on: Boolean): Boolean =
+        runCatching { room.localParticipant.setMicrophoneEnabled(on) }.getOrDefault(false) && on
 
-    override fun setMicrophone(on: Boolean) {
-        scope.launch { room.localParticipant.setMicrophoneEnabled(on) }
-    }
-
-    override fun setCamera(on: Boolean) {
-        scope.launch { setCameraNow(on) }
+    override suspend fun setCamera(on: Boolean): Boolean {
+        val done = runCatching { room.localParticipant.setCameraEnabled(on) }.getOrDefault(false) && on
+        local.value = if (done) room.localParticipant.getTrackPublication(Track.Source.CAMERA)?.track as? LocalVideoTrack else null
+        return done
     }
 
     override suspend fun leave() {

@@ -56,7 +56,7 @@ class VisibleBubbleTest {
         compose.setContent {
             chat = viewModel { ChatModel(talk, times, room) }
             TalkTheme("#1D635C") {
-                ChatScreen(chat, times, Pictures { null }, { emptyList() }, true, {}, {}, {}, {})
+                ChatScreen(chat, times, Pictures { null }, { emptyList() }, true, {}, {}, {}, {}, true)
             }
         }
         compose.untilStill("msg:outbox")

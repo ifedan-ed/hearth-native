@@ -37,7 +37,11 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import android.app.NotificationManager
+import android.os.Build
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.danvics.hearth.talk.BuildConfig
+import com.danvics.hearth.talk.platform.Calls
 import com.danvics.hearth.talk.R
 import com.danvics.hearth.talk.ui.Avatar
 import com.danvics.hearth.talk.ui.talkColours
@@ -78,7 +82,16 @@ fun SettingsScreen(
             }
         }
         Spacer(Modifier.padding(top = 16.dp))
-        Row_(R.drawable.ic_notifications, stringResource(R.string.notifications), "settings-notifications") { openNotifications(context) }
+        // Read again on the way back from the phone's settings.
+        var rings by remember { mutableStateOf(true) }
+        var fullScreen by remember { mutableStateOf(true) }
+        LifecycleResumeEffect(Unit) {
+            rings = context.getSystemService(NotificationManager::class.java)?.areNotificationsEnabled() == true && Calls.ringsVisibly(context)
+            fullScreen = Calls.ringsFullScreen(context)
+            onPauseOrDispose {}
+        }
+        Row_(R.drawable.ic_notifications, stringResource(R.string.notifications), "settings-notifications", off = !rings) { openNotifications(context) }
+        if (!fullScreen) Row_(R.drawable.ic_calls, stringResource(R.string.full_screen_calls), "settings-full-screen", off = true) { openFullScreen(context) }
         var previews by remember { mutableStateOf(settings.linkPreviews) }
         Toggle(R.drawable.ic_link, stringResource(R.string.previews_setting), "settings-previews", previews) { previews = it; settings.linkPreviews = it }
         if (canTranscribe) {
@@ -108,9 +121,10 @@ fun SettingsScreen(
     }
 }
 
-/** One 56 dp row: the icon in the muted colour, the label. */
+/** One 56 dp row: the icon in the muted colour, the label, and Off where
+ *  what it opens is turned off. */
 @Composable
-private fun Row_(icon: Int, label: String, tag: String, danger: Boolean = false, onClick: () -> Unit) {
+private fun Row_(icon: Int, label: String, tag: String, danger: Boolean = false, off: Boolean = false, onClick: () -> Unit) {
     val c = talkColours
     val colour = if (danger) MaterialTheme.colorScheme.error else c.text
     Row(
@@ -119,7 +133,8 @@ private fun Row_(icon: Int, label: String, tag: String, danger: Boolean = false,
     ) {
         Icon(painterResource(icon), null, tint = if (danger) colour else c.muted)
         Spacer(Modifier.width(20.dp))
-        Text(label, style = MaterialTheme.typography.bodyLarge, color = colour)
+        Text(label, style = MaterialTheme.typography.bodyLarge, color = colour, modifier = Modifier.weight(1f))
+        if (off) Text(stringResource(R.string.off), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
     }
 }
 
@@ -143,6 +158,14 @@ private fun openNotifications(context: Context) {
     context.startActivity(
         Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+    )
+}
+
+/** The system's page where a call may take the locked phone's whole screen. */
+private fun openFullScreen(context: Context) {
+    if (Build.VERSION.SDK_INT < 34) return
+    context.startActivity(
+        Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, Uri.fromParts("package", context.packageName, null)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
     )
 }
 

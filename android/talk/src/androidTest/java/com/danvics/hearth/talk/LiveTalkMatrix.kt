@@ -155,7 +155,10 @@ class LiveTalkMatrix {
         })
         val (user, pass) = shell("cat /data/local/tmp/hearth-live").lines()
         val pkg = ctx.packageName
-        for (p in listOf("RECORD_AUDIO", "CAMERA", "POST_NOTIFICATIONS")) shell("pm grant $pkg android.permission.$p")
+        // The notifications, for the message scenarios; the microphone and the
+        // camera are asked for by the calls themselves, as on a person's
+        // phone, and allowed as they are asked ([allow]).
+        shell("pm grant $pkg android.permission.POST_NOTIFICATIONS")
         ctx.getSharedPreferences("server", Context.MODE_PRIVATE).edit().clear().commit()
         ServerChoice.choose(ctx, Shots.origin)
         try {
@@ -240,6 +243,15 @@ class LiveTalkMatrix {
         }
         assertTrue("no closed-app steps in the plan", ran)
         assertTrue("failed steps:\n" + failures.joinToString("\n"), failures.isEmpty())
+    }
+
+    /** The system's question for the microphone, then the camera, allowed.
+     *  Once each: the next calls find them held. */
+    private fun allow() {
+        val missing = listOf("RECORD_AUDIO", "CAMERA").any {
+            ctx.checkSelfPermission("android.permission.$it") != android.content.pm.PackageManager.PERMISSION_GRANTED
+        }
+        if (missing) Allowing.allowAll(device, 3_000)
     }
 
     private fun steps(s: JSONObject): List<JSONObject> {
@@ -438,6 +450,7 @@ class LiveTalkMatrix {
                     openChat(chat)
                     compose.onNodeWithTag(if (s.optBoolean("video")) "video-call" else "voice-call").performClick()
                     event("tapped")
+                    allow()
                     compose.waitUntilAtLeastOneExists(hasTestTag("call"), 30_000)
                     answerTapped = now()
                     chatOpen = null
@@ -464,28 +477,17 @@ class LiveTalkMatrix {
                         answer = find()
                     }
                     event("answerShown") { put("found", answer != null) }
-                    if (answer != null) {
-                        answer.click()
-                    } else {
-                        // UiAutomator found no Answer on this emulator (runs of
-                        // 2026-12-16: the notification was there, its button
-                        // not found); the notification's own intent answers
-                        // instead, as its button would. Reported as such.
-                        device.pressBack()
-                        val ringing = checkNotNull(Calls.connection.value) { "no call ringing" }
-                        ctx.startActivity(
-                            Intent(ctx, TalkActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                                .putExtra(Calls.EXTRA_ANSWER, ringing.answerToken),
-                        )
-                        event("answeredByIntent")
-                    }
+                    // Never by an intent of the test's own: a ring whose
+                    // Answer a person cannot find is a failure.
+                    checkNotNull(answer) { "no Answer on the ringing call's notification" }.click()
                     answerTapped = now()
                     event("answered")
+                    allow()
                     compose.waitUntilAtLeastOneExists(hasTestTag("call"), 30_000)
                     chatOpen = null
                 }
                 "mute", "unmute" -> compose.onNodeWithTag("call-mic").performClick()
-                "cameraOn", "cameraOff" -> compose.onNodeWithTag("call-camera").performClick()
+                "cameraOn", "cameraOff" -> { compose.onNodeWithTag("call-camera").performClick(); allow() }
                 "flip" -> compose.onNodeWithTag("self-view").performClick()
                 "netOff" -> {
                     if (lastLiveAt < now() - 3_000 || !validated()) fail(d, "no live call on a validated network before the drop")
@@ -524,6 +526,14 @@ class LiveTalkMatrix {
                         waitTick(100)
                     }
                     event("closed")
+                    // An ended call places no other (22 December: 1.4 s after
+                    // End the same person was called again).
+                    val quiet = minOf(end, now() + 10_000)
+                    while (now() < quiet) {
+                        check(!exists("call") && Calls.connection.value == null) { "a call started by itself after End" }
+                        pause(250)
+                    }
+                    event("quiet")
                 }
                 "expectEnded" -> {
                     val planned = at("expectEnded")
@@ -600,6 +610,11 @@ class LiveTalkMatrix {
                 }
                 "voice" -> {
                     openChat(chat)
+                    // The first hold only asks, where no call asked before.
+                    if (ctx.checkSelfPermission("android.permission.RECORD_AUDIO") != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                        compose.onNodeWithTag("mic").performTouchInput { down(center); up() }
+                        allow()
+                    }
                     compose.onNodeWithTag("mic").performTouchInput {
                         down(center)
                         advanceEventTime(600)

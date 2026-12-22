@@ -29,6 +29,7 @@ import com.danvics.hearth.core.TalkSticker
 import com.danvics.hearth.core.TalkStickerPack
 import com.danvics.hearth.core.talkMatchRoomNames
 import com.danvics.hearth.core.talkSearchStickers
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -85,8 +86,10 @@ class CoreTalk private constructor(private val talk: TalkInterface, private val 
     override suspend fun open() = talk.open().app()
     override fun passkeyRequest() = PasskeyRequest(talk.passkeyRequest().requestJson)
     override suspend fun unlockWithPasskey(credentialId: String, prfOutput: ByteArray) = talk.unlockWithPasskey(credentialId, prfOutput).app()
-    override fun start() = talk.start()
-    override fun stop() = talk.stop()
+    /** Who wants the live stream: the app in front, a call. */
+    private val wanting = AtomicInteger()
+    override fun start() { if (wanting.getAndIncrement() == 0) talk.start() }
+    override fun stop() { if (wanting.decrementAndGet() == 0) talk.stop() }
 
     override fun rooms() = read("rooms", emptyList()) { talk.rooms().map { it.app() } }
     override fun listRequestedMs() = talk.listRequestedMs()

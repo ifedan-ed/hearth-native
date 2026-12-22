@@ -7,6 +7,9 @@ import kotlinx.coroutines.flow.StateFlow
 /** One line of a meeting's chat. */
 data class ChatLine(val id: String, val from: String, val name: String, val text: String, val atMs: Long, val mine: Boolean)
 
+/** What of the person's is on once in the call. */
+data class MeetingDevices(val microphone: Boolean, val camera: Boolean)
+
 /**
  * A meeting's call as the screen uses it: LiveKit's room with no
  * end-to-end key (Hearth sees and hears a meeting, as its page says), and
@@ -15,9 +18,10 @@ data class ChatLine(val id: String, val from: String, val name: String, val text
  * chat"). [LiveKitMeeting] is the real one; tests give a stand-in.
  */
 interface MeetingMedia {
-    suspend fun connect(url: String, token: String, video: Boolean)
-    fun setMicrophone(on: Boolean)
-    fun setCamera(on: Boolean)
+    suspend fun connect(url: String, token: String, video: Boolean): MeetingDevices
+    /** On or off; whether it is on then (the person may not allow it). */
+    suspend fun setMicrophone(on: Boolean): Boolean
+    suspend fun setCamera(on: Boolean): Boolean
     suspend fun leave()
 
     /** The chat so far, oldest first. */

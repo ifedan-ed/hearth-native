@@ -31,6 +31,8 @@ object Shots {
     /** Hearth Talk over the sample chats (no Hearth). */
     fun samples(breakout: Int = 0, answerAfterMs: Long = 0): ActivityScenario<TalkActivity> {
         val ctx = instrumentation.targetContext
+        // A call outlives its screen: one an earlier flow failed in is over.
+        instrumentation.runOnMainSync { com.danvics.hearth.talk.platform.Calls.hangUp(ctx) }
         return ActivityScenario.launch(
             Intent(ctx, TalkActivity::class.java).putExtra("hearth.talk.samples", true).putExtra("hearth.talk.samples.breakout", breakout)
                 .putExtra("hearth.talk.samples.answerAfter", answerAfterMs),

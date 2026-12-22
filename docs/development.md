@@ -334,6 +334,20 @@ preview and the browser displays it.
     # Web (Hearth's checkout): GOLIVE_B, GOLIVE_D, GOLIVE_PASSWORD, TALKQ_PLAN in a file, then
     scripts/golive-dell.sh https://<hearth> <file> talk-matrix.spec.ts --project desktop
 
+The Android app gets the microphone and the camera as a person gives
+them: asked for by its first call, and allowed then. An Answer button the
+test cannot find on the ringing call is a failure.
+
+`HN_ONLY=talk-pair` (the same `live` step, HN_LIVE_USER_B and
+HN_LIVE_PASSWORD_B a second temporary account) needs no other client: the
+person at the other end is a second core and LiveKit engine inside the
+test (`LiveCallPair`), so each step asserts what they see. The app calls,
+is answered and hangs up, and nothing rings there again though the call
+button's place is touched; it answers and declines on the notification;
+the other gives up, declines, and calls at the same moment. Three runs:
+nothing allowed beforehand, no screen of Talk open (Decline, and a
+headset's answer), and the microphone and the camera refused for good.
+
 Every client prints one `callq {...}` JSON line per scenario: its steps
 with their times, the call's line as it changed, Reconnecting (times and
 seconds), the time to join, when it saw Call ended, and the media both

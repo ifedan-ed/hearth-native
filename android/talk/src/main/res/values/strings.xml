@@ -161,10 +161,26 @@
     <string name="calls_channel">Calls</string>
     <string name="messages_channel">Messages</string>
     <string name="ongoing_call">Ongoing call</string>
+    <string name="missed_channel">Missed calls</string>
+    <string name="missed_call">Missed call</string>
+    <string name="missed_video_call">Missed video call</string>
+    <string name="on_hold">On hold</string>
+    <string name="resume">Resume</string>
+    <string name="sound">Sound</string>
+    <string name="route_phone">Phone</string>
+    <string name="route_headset">Headset</string>
+    <string name="route_bluetooth">Bluetooth</string>
+    <string name="microphone_not_allowed">Microphone not allowed</string>
+    <string name="camera_not_allowed">Camera not allowed</string>
+    <string name="app_settings">App settings</string>
+    <string name="no_camera">No camera app</string>
+    <string name="not_sent">Not sent</string>
 
     <!-- Settings -->
     <string name="account">Account</string>
     <string name="notifications">Notifications</string>
+    <string name="full_screen_calls">Calls on the lock screen</string>
+    <string name="off">Off</string>
     <string name="open_hearth">Hearth</string>
     <string name="sign_out">Sign out</string>
     <string name="sign_out_confirm">Sign out of Hearth and Hearth Talk?</string>

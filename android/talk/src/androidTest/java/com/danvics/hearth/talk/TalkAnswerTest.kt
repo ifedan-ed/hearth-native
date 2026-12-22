@@ -46,13 +46,13 @@ class TalkAnswerTest {
         }.use { Shots.guard("answer-outside") {
             compose.until("row:Grace Bello")
             assertEquals(0, compose.onAllNodesWithTag("call").fetchSemanticsNodes().size)
-            assertNull(Calls.requests.value)
+            assertNull(Calls.connection.value)
         } }
         // A guessed token, with no call ringing.
         samples { putExtra(Calls.EXTRA_ANSWER, "guess") }.use { Shots.guard("answer-guess") {
             compose.until("row:Grace Bello")
             assertEquals(0, compose.onAllNodesWithTag("call").fetchSemanticsNodes().size)
-            assertNull(Calls.requests.value)
+            assertNull(Calls.connection.value)
         } }
     }
 

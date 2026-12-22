@@ -18,6 +18,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -70,19 +72,12 @@ interface CallVideo {
  * and its time left stand under the call's length, a host's broadcast
  * under them, and the room's whiteboard, once someone opens it, between
  * the top and the controls, hidden and shown again by its own button.
+ * On hold for an ordinary phone call, it says so, with Resume.
  */
 @Composable
-fun CallScreen(model: CallModel, video: CallVideo, pictureKey: String?, picture: suspend () -> String?, onEnded: () -> Unit) {
+fun CallScreen(model: CallModel, video: CallVideo, devices: CallDevices, pictureKey: String?, picture: suspend () -> String?, onResume: () -> Unit) {
     val ui by model.ui.collectAsState()
     val remote by model.remoteVideo.collectAsState()
-    // Ended by someone else (the other side hung up, a host ended it, it
-    // rang out or failed): "Call ended" or why stands a moment before the
-    // screen closes. The person's own press closes it at once.
-    LaunchedEffect(ui.phase) {
-        val ended = ui.phase as? CallPhase.Ended ?: return@LaunchedEffect
-        if (!ui.endedHere || !ended.problem.isNullOrEmpty()) kotlinx.coroutines.delay(ENDED_SHOWN_MS)
-        onEnded()
-    }
     var boardHidden by remember { mutableStateOf(false) }
     // The room's board, while shown, takes the grid's place (as on Apple):
     // drawn over it, the tiles showed around its edges.
@@ -120,7 +115,7 @@ fun CallScreen(model: CallModel, video: CallVideo, pictureKey: String?, picture:
                 when (ui.phase) {
                     CallPhase.Connecting -> stringResource(R.string.connecting)
                     CallPhase.Calling -> stringResource(R.string.calling)
-                    is CallPhase.Live -> if (ui.reconnecting) stringResource(R.string.reconnecting) else CallModel.duration(ui.elapsedS)
+                    is CallPhase.Live -> if (ui.held) stringResource(R.string.on_hold) else if (ui.reconnecting) stringResource(R.string.reconnecting) else CallModel.duration(ui.elapsedS)
                     is CallPhase.Ended -> (ui.phase as CallPhase.Ended).problem?.takeIf(String::isNotEmpty) ?: stringResource(R.string.call_ended)
                 },
                 color = Color.White.copy(alpha = 0.85f), fontSize = 15.sp, letterSpacing = 0.3.sp,
@@ -128,7 +123,8 @@ fun CallScreen(model: CallModel, video: CallVideo, pictureKey: String?, picture:
             )
             if (ui.breakoutRoom > 0) RoomLine(ui.breakoutRoom, ui.breakoutEndsMs)
             ui.said?.let { Said(it, model::dismissSaid) }
-            if (ui.mayEndForEveryone && ui.phase !is CallPhase.Ended) EndForEveryone(model::endForEveryone)
+            if (ui.held && ui.phase !is CallPhase.Ended) Pill(stringResource(R.string.resume), Color.White, "call-resume", onResume)
+            if (ui.mayEndForEveryone && ui.phase !is CallPhase.Ended) Pill(stringResource(R.string.end_for_everyone), Color(0xFFFF6B60), "call-end-all", model::endForEveryone)
         }
         val board = ui.board
         if (board != null && board.shown) {
@@ -165,12 +161,12 @@ fun CallScreen(model: CallModel, video: CallVideo, pictureKey: String?, picture:
         ) {
             Control(
                 if (ui.microphone) R.drawable.ic_mic_on else R.drawable.ic_mic_off, R.string.microphone, on = !ui.microphone,
-                tag = "call-mic", onClick = model::toggleMicrophone,
+                tag = "call-mic", onClick = devices.microphone,
             )
-            Control(R.drawable.ic_speaker, R.string.speaker, on = ui.speaker, tag = "call-speaker", onClick = model::toggleSpeaker)
+            Sound(ui, model)
             Control(
                 if (ui.camera) R.drawable.ic_video_on else R.drawable.ic_video_off, R.string.camera_on, on = false,
-                tag = "call-camera", onClick = model::toggleCamera,
+                tag = "call-camera", onClick = devices.camera,
             )
             Box(
                 Modifier.size(96.dp, 68.dp).clip(RoundedCornerShape(34.dp)).background(Color(0xFFE5372C))
@@ -251,19 +247,16 @@ private fun RoomLine(room: Int, endsMs: Long?) {
     )
 }
 
-/** How long "Call ended" stands before the screen closes. */
-private const val ENDED_SHOWN_MS = 1_500L
-
-/** A host's End for everyone: red words on a dark pill, under the call's
- *  lines (the web's sits in the call's top bar). */
+/** A button of words on a dark pill under the call's lines: a host's End
+ *  for everyone (the web's sits in the call's top bar), and Resume. */
 @Composable
-private fun EndForEveryone(onClick: () -> Unit) {
+private fun Pill(words: String, colour: Color, tag: String, onClick: () -> Unit) {
     Box(
         Modifier.padding(top = 12.dp).height(48.dp).clip(RoundedCornerShape(24.dp)).background(Color.Black.copy(alpha = 0.55f))
-            .clickable(onClick = onClick).padding(horizontal = 18.dp).testTag("call-end-all").semantics { role = Role.Button },
+            .clickable(onClick = onClick).padding(horizontal = 18.dp).testTag(tag).semantics { role = Role.Button },
         contentAlignment = Alignment.Center,
     ) {
-        Text(stringResource(R.string.end_for_everyone), color = Color(0xFFFF6B60), fontSize = 16.sp)
+        Text(words, color = colour, fontSize = 16.sp)
     }
 }
 
@@ -278,6 +271,40 @@ private fun Said(text: String, onDismiss: () -> Unit) {
         Text(text, color = Color.White, fontSize = 16.sp, modifier = Modifier.weight(1f, fill = false))
         Box(Modifier.size(48.dp).clickable(onClick = onDismiss).semantics { role = Role.Button }, contentAlignment = Alignment.Center) {
             Icon(painterResource(R.drawable.ic_close), stringResource(R.string.dismiss), Modifier.size(20.dp), tint = Color.White)
+        }
+    }
+}
+
+/** The speaker, on or off; with a Bluetooth device there, the choice of
+ *  where the sound goes. */
+@Composable
+private fun Sound(ui: CallUi, model: CallModel) {
+    val audio = ui.audio
+    if (audio == null || CallRoute.Bluetooth !in audio.available) {
+        Control(R.drawable.ic_speaker, R.string.speaker, on = ui.speaker, tag = "call-speaker", onClick = model::toggleSpeaker)
+        return
+    }
+    var choosing by remember { mutableStateOf(false) }
+    Box {
+        Control(R.drawable.ic_speaker, R.string.sound, on = ui.speaker, tag = "call-speaker", onClick = { choosing = true })
+        DropdownMenu(choosing, onDismissRequest = { choosing = false }, modifier = Modifier.testTag("call-routes")) {
+            for (route in audio.available) {
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            when (route) {
+                                CallRoute.Earpiece -> stringResource(R.string.route_phone)
+                                CallRoute.Speaker -> stringResource(R.string.speaker)
+                                CallRoute.Headset -> stringResource(R.string.route_headset)
+                                CallRoute.Bluetooth -> audio.bluetooth ?: stringResource(R.string.route_bluetooth)
+                            },
+                        )
+                    },
+                    trailingIcon = if (route == audio.route) ({ Icon(painterResource(R.drawable.ic_selected), stringResource(R.string.selected_one)) }) else null,
+                    onClick = { choosing = false; model.route(route) },
+                    modifier = Modifier.testTag("route:${route.name}"),
+                )
+            }
         }
     }
 }

@@ -111,15 +111,14 @@ class LiveKitEngine(context: Context) : CallEngine, CallVideo {
     override val reconnecting: StateFlow<Boolean> = mending.asStateFlow()
     private val packets = MutableSharedFlow<CallPacket>(extraBufferCapacity = 64)
     override val received: SharedFlow<CallPacket> = packets
-    /** The microphone and camera as last set, for a move to another room. */
+    /** The microphone and camera as last chosen, for a move to another room. */
     private var microphoneOn = true
     private var cameraOn = false
     // Until the room opens, controls change what will be published.
     private var ready = false
 
-    /** Set by the screen's owner: told when the speaker should change
-     *  (the Connection's audio route). */
-    var route: (speaker: Boolean) -> Unit = {}
+    /** On hold: the microphone and the camera stay off meanwhile. */
+    private var held = false
 
     override var onLost: () -> Unit = {}
     /** [leave] was asked: the disconnect that follows is not a loss. */
@@ -172,10 +171,12 @@ class LiveKitEngine(context: Context) : CallEngine, CallVideo {
         if (leaving) return
         e2ee = room.e2eeManager
         ready = true
-        room.localParticipant.setMicrophoneEnabled(microphoneOn)
+        // Published only once it may record: a track published without the
+        // person's permission stays silent when the permission comes.
+        if (microphoneOn && !held) microphone(true)
         currentCoroutineContext().ensureActive()
         if (leaving) return
-        if (cameraOn) setCameraNow(true)
+        if (cameraOn && !held && !camera(true)) onCameraFailed()
         findRemote()
     }
 
@@ -293,26 +294,53 @@ class LiveKitEngine(context: Context) : CallEngine, CallVideo {
 
     override var onCameraFailed: () -> Unit = {}
 
-    /** The camera on or off. One that cannot start never fails the call:
-     *  before, a video call failed at once where another app held the
-     *  camera; now the call goes on with the camera shown off. */
-    private suspend fun setCameraNow(on: Boolean) {
+    /** The camera on or off, and whether it is on then. One that cannot
+     *  start never fails the call: before, a video call failed at once
+     *  where another app held the camera; now the call goes on with the
+     *  camera shown off. A later choice made meanwhile stands. */
+    private suspend fun camera(on: Boolean): Boolean {
         val done = runCatching { room.localParticipant.setCameraEnabled(on) }.getOrDefault(false)
         currentCoroutineContext().ensureActive()
-        if (!ready || cameraOn != on) return
+        if (!ready || cameraOn != on) return cameraOn
         cameraOn = on && done
-        local.value = if (cameraOn) room.localParticipant.getTrackPublication(Track.Source.CAMERA)?.track as? LocalVideoTrack else null
-        if (on && !done) onCameraFailed()
+        showLocal(cameraOn)
+        return cameraOn
     }
 
-    override fun setMicrophone(on: Boolean) {
+    private fun showLocal(on: Boolean) {
+        local.value = if (on) room.localParticipant.getTrackPublication(Track.Source.CAMERA)?.track as? LocalVideoTrack else null
+    }
+
+    private suspend fun microphone(on: Boolean): Boolean {
+        val done = runCatching { room.localParticipant.setMicrophoneEnabled(on) }.getOrDefault(false)
+        currentCoroutineContext().ensureActive()
+        return on && done
+    }
+
+    override suspend fun setMicrophone(on: Boolean): Boolean {
         microphoneOn = on
-        if (ready) scope.launch { room.localParticipant.setMicrophoneEnabled(on) }
+        if (!ready || held) return on
+        return microphone(on).also { if (microphoneOn == on) microphoneOn = it }
     }
 
-    override fun setCamera(on: Boolean) {
+    override suspend fun setCamera(on: Boolean): Boolean {
         cameraOn = on
-        if (ready) scope.launch { setCameraNow(on) }
+        if (!ready || held) return on
+        return camera(on)
+    }
+
+    override fun setHeld(held: Boolean) {
+        if (this.held == held) return
+        this.held = held
+        room.setSpeakerMute(held)
+        if (!ready) return
+        scope.launch {
+            if (microphoneOn) runCatching { room.localParticipant.setMicrophoneEnabled(!held) }
+            if (cameraOn) {
+                val done = runCatching { room.localParticipant.setCameraEnabled(!held) }.getOrDefault(false)
+                showLocal(!held && done)
+            }
+        }
     }
 
     override fun flipCamera() {
@@ -320,8 +348,6 @@ class LiveKitEngine(context: Context) : CallEngine, CallVideo {
         val front = track.options.position != CameraPosition.BACK
         track.switchCamera(position = if (front) CameraPosition.BACK else CameraPosition.FRONT)
     }
-
-    override fun setSpeaker(on: Boolean) = route(on)
 
     override fun rekey(key: ByteArray, index: Int) {
         keys.rtcKeyProvider.setSharedKey(index, key)

@@ -86,10 +86,10 @@ class SampleCall(
     }
 
     override suspend fun send(data: ByteArray, topic: String) = Unit
-    override fun setMicrophone(on: Boolean) = Unit
-    override fun setCamera(on: Boolean) = Unit
+    override suspend fun setMicrophone(on: Boolean) = on
+    override suspend fun setCamera(on: Boolean) = on
     override fun flipCamera() = Unit
-    override fun setSpeaker(on: Boolean) = Unit
+    override fun setHeld(held: Boolean) = Unit
     override fun rekey(key: ByteArray, index: Int) = Unit
     override suspend fun leave() {
         answering?.cancel()
