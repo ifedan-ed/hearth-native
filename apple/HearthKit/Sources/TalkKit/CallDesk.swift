@@ -101,7 +101,7 @@ public final class CallDesk {
     /// "Call ended" for a moment) or whose ring stopped is none.
     public var busy: Bool {
         if let held, held.stopped == nil { return true }
-        return app.call.map { $0.phase != .ended } ?? false
+        return app.call != nil
     }
 
     // MARK: Pushes
@@ -119,7 +119,7 @@ public final class CallDesk {
             if !busy, held?.callId != push.callId, !over.contains(push.callId) { app.pushed(push) }
         case .answered, .end:
             guard let push else { break }
-            cover()
+            if held?.callId == push.callId { cover() } else { coverNew() }
             finished(push.callId)
             app.pushed(push)
         case nil:
@@ -137,6 +137,12 @@ public final class CallDesk {
             system.incoming(held.id, room: held.roomId, name: held.title, video: held.video) { _ in }
             return
         }
+        coverNew()
+    }
+
+    private func coverNew() {
+        guard let system else { return }
+        covered = true
         let id = UUID()
         system.incoming(id, room: 0, name: "Hearth Talk", video: false) { [weak system] _ in system?.ended(id, .elsewhere) }
     }
@@ -243,7 +249,6 @@ public final class CallDesk {
         guard let held, held.id == id, held.ringing, held.stopped == nil, let callId = held.callId, app.incoming?.callId == callId,
               let call = app.answering(media: media())
         else { return false }
-        self.held?.ringing = false
         self.held?.call = call
         sound?.begin(speaker: held.video)
         Task { await call.answer(callId: callId) }

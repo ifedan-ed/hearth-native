@@ -142,7 +142,7 @@ public final class CallSound {
     /// Brings the engine to where it should be.
     private func settle() {
         step { sound in
-            guard sound.active && sound.wanted else {
+            guard sound.wanted else {
                 if sound.running {
                     sound.running = false
                     try? await sound.engine.stop()
