@@ -104,7 +104,7 @@ impl Notes {
     async fn fetch_ink(&self, api: &Client, path: &str) -> Result<Option<(Ink, String)>, Error> {
         let dest = self.dir.join("notes-staging").join(format!("read-{}.svg", rand::random::<u64>()));
         std::fs::create_dir_all(dest.parent().unwrap_or(&self.dir)).map_err(|e| Error::Internal(e.to_string()))?;
-        let a = api.fetch_to(&api.files_download_request(Some(path), None, None, None), &dest).await;
+        let a = api.fetch_to(&api.files_download_request(Some(path), None, None, None, None, None), &dest).await;
         let text = std::fs::read_to_string(&dest).unwrap_or_default();
         let _ = std::fs::remove_file(&dest);
         let a = a?;
@@ -192,11 +192,11 @@ impl Notes {
             let (merged, req) = match self.fetch_ink(api, &w.path).await? {
                 Some((file, etag)) => {
                     let cond = format!("\"{etag}\"");
-                    (w.over(&file), api.files_upload_request(Some(&w.path), None, Some(true), Some(&cond)))
+                    (w.over(&file), api.files_upload_request(Some(&w.path), None, None, Some(true), Some(&cond)))
                 }
                 None => {
                     let merged = w.over(&Ink::empty(w.mine.w, w.mine.h));
-                    (merged, api.files_upload_request(Some(&w.path), None, Some(false), None))
+                    (merged, api.files_upload_request(Some(&w.path), None, None, Some(false), None))
                 }
             };
             let staged = self.stage(&ink::to_svg(&merged))?;

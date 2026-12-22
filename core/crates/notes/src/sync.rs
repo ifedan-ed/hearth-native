@@ -591,7 +591,7 @@ impl Notes {
             return Ok(local);
         }
         let part = local.with_extension("part");
-        let a = api.fetch_to(&api.files_download_request(Some(path), None, None, None), &part).await?;
+        let a = api.fetch_to(&api.files_download_request(Some(path), None, None, None, None, None), &part).await?;
         if let Some(e) = a.refusal() {
             let _ = std::fs::remove_file(&part);
             return Err(e.into());
@@ -720,7 +720,7 @@ pub(crate) async fn ensure_inbox(store: &Store, sink: &Arc<dyn NotesSink>, api: 
         None => {
             let book = match own_book(store)? {
                 Some(b) => b,
-                None => api.notes_notebook_create(&types::NNameBodyBody { name: FIRST_NOTEBOOK.into() }).await?.id,
+                None => api.notes_notebook_create(&types::NNotebookBodyBody { name: FIRST_NOTEBOOK.into(), kind: None }).await?.id,
             };
             let s =
                 api.notes_section_create(book, &types::NSectionCreateInputBody { name: QUICK_SECTION.into() }).await?;

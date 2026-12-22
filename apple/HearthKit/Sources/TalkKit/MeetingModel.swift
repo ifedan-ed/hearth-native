@@ -5,6 +5,10 @@
 // seconds until someone lets the visitor in or turns them away. In the
 // call, those who may let others in see who waits; the chat goes over the
 // call's data channel (MeetingMedia).
+//
+// A meeting held on an outside service (plugNmeet, Zoom, ...) has no call
+// here: the same lobby gives the service's own address, which the screen
+// opens in the browser. This page stays behind it, with who waits.
 
 import Foundation
 import HearthCore
@@ -76,6 +80,15 @@ public final class MeetingModel {
     public private(set) var microphone = true
     public private(set) var camera = true
     public private(set) var error: String?
+    /// An outside service's address to open now (the screen opens it and
+    /// says `opened`): short-lived, never kept.
+    public private(set) var open: URL?
+    /// The meeting's screen is in front. An outside service's address is
+    /// good for a short time and opens only from there: one that comes
+    /// while it is not is let go, and asked for again.
+    @ObservationIgnored public var visible = true
+    /// An outside service is being asked: a second press asks nothing.
+    @ObservationIgnored private var asking = false
     /// Hearth refused this person's End for everyone (403): not offered again.
     public private(set) var endRefused = false
 
@@ -123,6 +136,7 @@ public final class MeetingModel {
 
     /// Join with video or audio only: the call, or the lobby.
     public func join(video: Bool) async {
+        if info?.service != nil && asking { return }
         self.video = video
         camera = video
         error = nil
@@ -130,6 +144,10 @@ public final class MeetingModel {
     }
 
     private func knock() async {
+        if let service = info?.service {
+            await knock(at: service.id)
+            return
+        }
         let answer: MeetingCallState
         do {
             answer = try await meeting.call(video: video)
@@ -144,6 +162,58 @@ public final class MeetingModel {
             stage = .waiting
             poll { await $0.knock() }
         case .turnedAway: stage = .turnedAway
+        }
+    }
+
+    /// The outside service `id` asked for: its address, or the lobby.
+    private func knock(at id: String) async {
+        asking = true
+        defer { asking = false }
+        let answer: MeetingServiceJoin
+        do {
+            answer = try await meeting.openService(service: id)
+        } catch {
+            // Cancelled in the lobby: the page is ready again already.
+            if Task.isCancelled { return }
+            self.error = CoreErrors.message(error)
+            stage = .ready
+            return
+        }
+        if Task.isCancelled { return }
+        switch answer {
+        case .open(let address):
+            guard visible else {
+                poll { await $0.knock() }
+                return
+            }
+            stage = .ready
+            open = URL(string: address)
+        case .waiting:
+            stage = .waiting
+            poll { await $0.knock() }
+        case .turnedAway: stage = .turnedAway
+        }
+    }
+
+    /// The screen opened the outside service's address.
+    public func opened() { open = nil }
+
+    /// The meeting's page on the web (a service this build does not know).
+    public var page: URL? { URL(string: meeting.page()) }
+
+    /// Reads an outside service's meeting again every few seconds while its
+    /// page is in front: who waits, whether it can be joined yet, its end.
+    public func watch() async {
+        while !Task.isCancelled {
+            try? await Task.sleep(for: every)
+            guard !Task.isCancelled, info?.service != nil else { continue }
+            if case .gone = stage { continue }
+            guard stage != .turnedAway, let now = try? await meeting.info(), !Task.isCancelled else { continue }
+            info = now
+            if now.ended {
+                polling?.cancel()
+                stage = Self.stage(of: now)
+            }
         }
     }
 

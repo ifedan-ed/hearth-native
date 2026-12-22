@@ -34,6 +34,10 @@
     <!-- Hearth itself: whether it is signed in here (the sign-in handoff). -->
     <queries>
         <package android:name="com.danvics.hearth" />
+        <!-- The browser a meeting's own page opens in (MeetingBrowser). -->
+        <intent>
+            <action android:name="android.support.customtabs.action.CustomTabsService" />
+        </intent>
     </queries>
 
     <application

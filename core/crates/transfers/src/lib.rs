@@ -527,7 +527,7 @@ impl Transfers {
                 if let Some(p) = dest.parent() {
                     std::fs::create_dir_all(p).map_err(|e| Error::Local(format!("{}: {e}", p.display())))?;
                 }
-                let req = api.files_download_request(Some(&t.remote), None, None, range.as_deref());
+                let req = api.files_download_request(Some(&t.remote), None, None, None, None, range.as_deref());
                 let (id, size) = (t.id, t.size);
                 let base = if range.is_some() { have } else { 0 };
                 let answer =
@@ -723,7 +723,7 @@ impl Transfers {
                 let got = Arc::new(AtomicU64::new(0));
                 under_way.insert(n, got.clone());
                 let (req, file, (off, len)) = (
-                    api.files_download_request(Some(&t.remote), None, None, None),
+                    api.files_download_request(Some(&t.remote), None, None, None, None, None),
                     partial.clone(),
                     chunk_range(t.size, n),
                 );
@@ -1025,7 +1025,7 @@ impl Transfers {
                     std::fs::create_dir_all(p).map_err(|e| Error::Local(e.to_string()))?;
                 }
                 let f = part_file(&dest);
-                (api.files_download_request(Some(&t.remote), None, None, None), None, Some(f.clone()), f)
+                (api.files_download_request(Some(&t.remote), None, None, None, None, None), None, Some(f.clone()), f)
             }
             Part::Put => (self.put_request(api, t), Some(PathBuf::from(&t.local)), None, PathBuf::new()),
             Part::Start => {
@@ -1042,7 +1042,7 @@ impl Transfers {
             }
             Part::Range(n) => {
                 let (off, len) = chunk_range(t.size, n);
-                let mut req = api.files_download_request(Some(&t.remote), None, None, None);
+                let mut req = api.files_download_request(Some(&t.remote), None, None, None, None, None);
                 req.headers.push(("Range".into(), format!("bytes={off}-{}", off + len - 1)));
                 let f = files.join(format!("{step}.range"));
                 (req, None, Some(f.clone()), f)
@@ -1548,7 +1548,7 @@ impl Transfers {
         // Hearth's overwrite defaults to true: a new name says false, so
         // a file of that name made meanwhile is a conflict, not lost.
         let cond = quoted(&t.base_etag);
-        api.files_upload_request(Some(&t.remote), None, Some(t.overwrite || cond.is_some()), cond.as_deref())
+        api.files_upload_request(Some(&t.remote), None, None, Some(t.overwrite || cond.is_some()), cond.as_deref())
     }
 
     fn finish_body(&self, t: &Transfer) -> types::UploadFinishBody {

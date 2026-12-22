@@ -200,6 +200,10 @@ talk-breakouts-join
 talk-meeting
 talk-meeting-guest
 talk-meeting-call
+# A meeting on an outside service: its short-lived address (the same
+# lobby): plugNmeet's, and every other's
+talk-meeting-plugnmeet
+talk-meeting-conference
 talk-meeting-leave
 talk-meeting-lobby
 talk-meeting-door

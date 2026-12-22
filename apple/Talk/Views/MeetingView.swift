@@ -3,7 +3,9 @@
 // or audio only, the lobby's wait, then the call: the others' video, one's
 // own in the corner, who waits (Admit, Deny, for those who let people in),
 // "Let people in directly" for the organiser, the chat over the call, and
-// the controls. Label and control only.
+// the controls. A meeting held on an outside service has one Join, which
+// opens it in the browser; this page stays, with who waits and the door.
+// Label and control only.
 
 import HearthCore
 import HearthKit
@@ -17,6 +19,12 @@ struct MeetingView: View {
     @Environment(\.colours) private var colours
     @State private var chatOpen = false
     @State private var ending = false
+    /// An outside service's page, or the meeting's own on the web.
+    @State private var browsing: BrowsedLink?
+    @Environment(\.scenePhase) private var phase
+
+    /// This page is what the person sees.
+    private var inFront: Bool { phase == .active && browsing == nil }
 
     var body: some View {
         ZStack {
@@ -34,6 +42,20 @@ struct MeetingView: View {
             }
         }
         .task { await model.load() }
+        .onChange(of: inFront, initial: true) { _, now in model.visible = now }
+        .task(id: inFront) { if inFront { await model.watch() } }
+        .onChange(of: model.open) { _, address in
+            guard let address else { return }
+            model.opened()
+            // Its app when it is installed (Zoom, Teams), else the browser,
+            // which asks for the camera and the microphone itself.
+            MessageLinks.open(address, origin: nil, joinMeeting: { _ in false }) { browsing = BrowsedLink(url: $0) }
+        }
+        .fullScreenCover(item: $browsing) { link in
+            InAppBrowser(url: link.url) { browsing = nil }
+                .ignoresSafeArea()
+                .accessibilityIdentifier("meeting.browser")
+        }
         .onChange(of: model.stage) { _, now in if now == .left { close() } }
         .sheet(isPresented: $chatOpen, onDismiss: { model.media.chatSeen(false) }) {
             MeetingChat(media: model.media)
@@ -67,42 +89,99 @@ struct MeetingView: View {
                 }
             }
             Spacer().frame(height: 12)
-            switch model.stage {
-            case .name:
-                TextField("Your name", text: $model.name)
-                    .textContentType(.name)
-                    .padding(14)
-                    .glass(RoundedRectangle(cornerRadius: 14))
-                    .accessibilityIdentifier("meeting.name")
-                Button { Task { await model.continueAsGuest() } } label: { Text("Continue").frame(maxWidth: .infinity) }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.large)
-                    .disabled(model.name.trimmingCharacters(in: .whitespaces).isEmpty)
-                    .accessibilityIdentifier("meeting.continue")
-            case .waiting:
-                ProgressView()
-                Text("Waiting to be let in").accessibilityIdentifier("meeting.waiting")
-                Button("Cancel") { model.cancelWaiting() }
-            default:
-                Button { Task { await model.join(video: true) } } label: {
-                    Label("Join with video", image: "ic_video").frame(maxWidth: .infinity)
+            if let service = model.info?.service, service.name == nil {
+                // The browser is given the address itself: the system
+                // would hand Talk's own link back to Talk.
+                Button { browsing = model.page.map(BrowsedLink.init) } label: {
+                    Label("Open in browser", image: "ic_open").frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.borderedProminent)
                 .controlSize(.large)
-                .accessibilityIdentifier("meeting.joinVideo")
-                Button { Task { await model.join(video: false) } } label: {
-                    Label("Join with audio only", image: "ic_mic").frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.bordered)
-                .controlSize(.large)
-                .accessibilityIdentifier("meeting.joinAudio")
+                .accessibilityIdentifier("meeting.openPage")
+            } else if let service = model.info?.service, service.state != .ready {
+                Text(Self.notice(service)).multilineTextAlignment(.center).accessibilityIdentifier("meeting.serviceState")
+            } else if let info = model.info, info.service == nil, !info.calls {
+                Text("Calls are not set up on this server").multilineTextAlignment(.center)
+            } else {
+                joining
             }
             if let error = model.error {
                 Text(error).font(.footnote).foregroundStyle(Color(colours.danger)).multilineTextAlignment(.center)
             }
+            // The service has no lobby of its own: Hearth's is kept here.
+            if let info = model.info, info.service != nil {
+                if info.admits, !info.waiting.isEmpty { lobby(info) }
+                if info.organising { door(info) }
+            }
+            Button("Close", action: close).padding(.top, 8).accessibilityIdentifier("meeting.close")
         }
         .padding(24)
         .frame(maxWidth: 440)
+    }
+
+    /// Why an outside service's meeting cannot be joined now.
+    private static func notice(_ service: MeetingService) -> String {
+        let name = service.name ?? ""
+        return switch service.state {
+        case .preparing: "Preparing \(name)…"
+        case .failed: "Could not be set up with \(name)"
+        case .uncertain: "Not confirmed by \(name)"
+        case .ready, .unavailable: "\(name) is not available now"
+        }
+    }
+
+    /// "Let people in directly" (the organiser's).
+    private func door(_ info: MeetingInfo) -> some View {
+        Toggle("Let people in directly", isOn: Binding(get: { info.door }, set: { on in Task { await model.setDoor(on) } }))
+            .accessibilityIdentifier("meeting.door")
+    }
+
+    /// The visitor's name, the lobby's wait, or Join.
+    @ViewBuilder private var joining: some View {
+        switch model.stage {
+        case .name:
+            TextField("Your name", text: $model.name)
+                .textContentType(.name)
+                .padding(14)
+                .glass(RoundedRectangle(cornerRadius: 14))
+                .accessibilityIdentifier("meeting.name")
+            Button { Task { await model.continueAsGuest() } } label: { Text("Continue").frame(maxWidth: .infinity) }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.large)
+                .disabled(model.name.trimmingCharacters(in: .whitespaces).isEmpty)
+                .accessibilityIdentifier("meeting.continue")
+        case .waiting:
+            ProgressView()
+            Text("Waiting to be let in").accessibilityIdentifier("meeting.waiting")
+            Button("Cancel") { model.cancelWaiting() }
+        default:
+            if let service = model.info?.service {
+                Button { Task { await model.join(video: true) } } label: {
+                    Label("Join with \(service.name ?? "")", image: "ic_video").frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.large)
+                .accessibilityIdentifier("meeting.joinService")
+            } else {
+                joinHere
+            }
+        }
+    }
+
+    /// Talk's own call: with video, or audio only.
+    @ViewBuilder private var joinHere: some View {
+        Button { Task { await model.join(video: true) } } label: {
+            Label("Join with video", image: "ic_video").frame(maxWidth: .infinity)
+        }
+        .buttonStyle(.borderedProminent)
+        .controlSize(.large)
+        .accessibilityIdentifier("meeting.joinVideo")
+        Button { Task { await model.join(video: false) } } label: {
+            Label("Join with audio only", image: "ic_mic").frame(maxWidth: .infinity)
+        }
+        .buttonStyle(.bordered)
+        .controlSize(.large)
+        .accessibilityIdentifier("meeting.joinAudio")
     }
 
     // MARK: The call
@@ -121,11 +200,7 @@ struct MeetingView: View {
                     }
                 }
                 if let info = model.info, info.admits, !info.waiting.isEmpty { lobby(info) }
-                if let info = model.info, info.organising {
-                    Toggle("Let people in directly", isOn: Binding(get: { info.door }, set: { on in Task { await model.setDoor(on) } }))
-                        .foregroundStyle(.white)
-                        .accessibilityIdentifier("meeting.door")
-                }
+                if let info = model.info, info.organising { door(info).foregroundStyle(.white) }
                 Spacer()
                 controls
             }

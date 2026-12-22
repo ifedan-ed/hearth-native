@@ -81,7 +81,7 @@ pub use breakouts::Breakouts;
 pub use calls::{CallInvite, CallJoin};
 pub use details::{MediaKind, Member};
 pub use keys::{KeyState, forget_secrets};
-pub use meeting::{Meeting, MeetingCall, MeetingJoin, MeetingView, Waiter};
+pub use meeting::{Meeting, MeetingCall, MeetingJoin, MeetingService, MeetingView, ServiceJoin, ServiceState, Waiter};
 pub use payload::{Body, Kind, Media, PollOption};
 pub use pins::Pinned;
 pub use scheduled::Later;

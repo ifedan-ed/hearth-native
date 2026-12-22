@@ -7,6 +7,9 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import com.danvics.hearth.core.CoreConfig
@@ -39,15 +42,23 @@ class MeetingActivity : ComponentActivity() {
             finish()
             return
         }
-        // The microphone and the camera are asked for before joining.
-        registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {}
-            .launch(arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.CAMERA))
+        // The microphone and the camera are asked for before joining, once
+        // the meeting is known to be Talk's own (an outside service's page
+        // asks for them itself).
+        val devices = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {}
         val hearth = coreFor(origin)
         val model = ViewModelProvider(this, object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T = MeetingModel(hearth.meeting(token, null), LiveKitMeeting(applicationContext)) as T
         })[MeetingModel::class.java]
-        setContent { TalkTheme("") { MeetingScreen(model, model.media, onClose = ::finish) } }
+        setContent {
+            val ui by model.ui.collectAsState()
+            val here = ui.info?.let { it.service == null && it.calls } == true
+            LaunchedEffect(here) {
+                if (here) devices.launch(arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.CAMERA))
+            }
+            TalkTheme("") { MeetingScreen(model, model.media, onClose = ::finish) }
+        }
     }
 
     override fun onNewIntent(intent: Intent) {

@@ -119,6 +119,14 @@
     <string name="continue_">Continue</string>
     <string name="join_video">Join with video</string>
     <string name="join_audio">Join with audio only</string>
+    <!-- %1$s: an outside meeting service's name (plugNmeet, Zoom). -->
+    <string name="join_with">Join with %1$s</string>
+    <string name="open_in_browser">Open in browser</string>
+    <string name="service_preparing">Preparing %1$s…</string>
+    <string name="service_failed">Could not be set up with %1$s</string>
+    <string name="service_uncertain">Not confirmed by %1$s</string>
+    <string name="service_unavailable">%1$s is not available now</string>
+    <string name="calls_not_set_up">Calls are not set up on this server</string>
     <string name="lobby_waiting">Waiting to be let in</string>
     <string name="lobby_refused">You were not let into this meeting</string>
     <string name="meeting_ended">This meeting has ended</string>

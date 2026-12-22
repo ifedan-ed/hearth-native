@@ -9,6 +9,11 @@
 //! A meeting needs no Talk keys: its call has no end-to-end key (Hearth
 //! can see and hear it, as the web says), so this works without
 //! [`crate::Talk`], also for a guest whose app is signed in nowhere.
+//!
+//! A meeting may be held on an outside service instead (plugNmeet, Zoom,
+//! ...: [`MeetingView::service`]). Hearth has no call for it: after the
+//! same lobby it gives the service's own address, good for a short time,
+//! which the app opens in a browser ([`Meeting::open_service`]).
 
 use hearth_core_api::{Client, Error as ApiError, types};
 use std::sync::Mutex;
@@ -25,6 +30,45 @@ pub struct Waiter {
     pub who: i64,
     /// The name they come under.
     pub name: String,
+}
+
+/// The services that take a meeting's visitor out of Hearth, by Hearth's
+/// id, with the name shown (the web's shared/providers.ts).
+const SERVICES: [(&str, &str); 7] = [
+    ("plugnmeet", "plugNmeet"),
+    ("google_meet", "Google Meet"),
+    ("zoom", "Zoom"),
+    ("teams", "Microsoft Teams"),
+    ("webex", "Webex"),
+    ("bigbluebutton", "BigBlueButton"),
+    ("jitsi", "Jitsi Meet"),
+];
+
+/// Whether an outside service's meeting can be joined.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ServiceState {
+    /// Join opens it.
+    Ready,
+    /// The service is still making it.
+    Preparing,
+    /// The service refused to make it.
+    Failed,
+    /// The service never said whether it made it.
+    Uncertain,
+    /// The service or the organiser's account is not connected now.
+    Unavailable,
+}
+
+/// The outside service a meeting is held on.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MeetingService {
+    /// Hearth's id of it.
+    pub id: String,
+    /// Its name; None: a service this build does not know, whose meeting
+    /// is joined on its web page ([`Meeting::page`]).
+    pub name: Option<String>,
+    /// Whether it can be joined.
+    pub state: ServiceState,
 }
 
 /// A meeting as its page shows it.
@@ -60,6 +104,8 @@ pub struct MeetingView {
     pub admits: bool,
     /// Who waits in the lobby.
     pub waiting: Vec<Waiter>,
+    /// The outside service it is held on (None: Talk's own call).
+    pub service: Option<MeetingService>,
 }
 
 /// LiveKit's address and token for the meeting's call.
@@ -78,6 +124,18 @@ pub struct MeetingJoin {
 pub enum MeetingCall {
     /// In: LiveKit's address and token.
     Joined(MeetingJoin),
+    /// Waiting in the lobby: ask again in a few seconds (the next knock).
+    Waiting,
+    /// Someone in the meeting turned the visitor away.
+    TurnedAway,
+}
+
+/// What asking for an outside service's meeting came to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ServiceJoin {
+    /// Let in: the service's address for this visitor, to open at once
+    /// (it is good for a short time, and theirs alone).
+    Open(String),
     /// Waiting in the lobby: ask again in a few seconds (the next knock).
     Waiting,
     /// Someone in the meeting turned the visitor away.
@@ -125,7 +183,7 @@ impl Meeting {
     /// Asks for the call: in, still waiting (knocked), or turned away.
     pub async fn call(&self, video: bool) -> Result<MeetingCall, ApiError> {
         let g = self.guest();
-        match self.api.talk_meeting_call(&self.token, g.as_deref(), &types::MeetCallInputBody { video }).await {
+        match self.api.talk_meeting_call(&self.token, g.as_deref(), None, &types::MeetCallInputBody { video }).await {
             Ok(j) => Ok(MeetingCall::Joined(MeetingJoin { call_id: j.call.id, url: j.url, token: j.token })),
             Err(ApiError::Api { code, .. }) if code == LOBBY => Ok(MeetingCall::Waiting),
             Err(ApiError::Api { code, .. }) if code == TURNED_AWAY => Ok(MeetingCall::TurnedAway),
@@ -133,10 +191,34 @@ impl Meeting {
         }
     }
 
+    /// Asks for the outside service's meeting (`service`: its id): its
+    /// address, still waiting (knocked), or turned away.
+    pub async fn open_service(&self, service: &str) -> Result<ServiceJoin, ApiError> {
+        let g = self.guest();
+        let answer = if service == "plugnmeet" {
+            self.api.talk_meeting_plugnmeet(&self.token, g.as_deref()).await
+        } else {
+            self.api.talk_meeting_conference(&self.token, g.as_deref()).await
+        };
+        match answer {
+            Ok(a) if leaves_hearth(&a.url, &self.page()) => Ok(ServiceJoin::Open(a.url)),
+            // Never with the address: it lets whoever has it in.
+            Ok(_) => Err(ApiError::Decode("the meeting service's address".into())),
+            Err(ApiError::Api { code, .. }) if code == LOBBY => Ok(ServiceJoin::Waiting),
+            Err(ApiError::Api { code, .. }) if code == TURNED_AWAY => Ok(ServiceJoin::TurnedAway),
+            Err(e) => Err(e),
+        }
+    }
+
+    /// The meeting's page on the web.
+    pub fn page(&self) -> String {
+        self.api.site_url(&format!("/meet/{}", self.token))
+    }
+
     /// Hangs up in the meeting's call.
     pub async fn leave(&self, call_id: i64) -> Result<(), ApiError> {
         let g = self.guest();
-        self.api.talk_meeting_leave(&self.token, call_id, g.as_deref()).await?;
+        self.api.talk_meeting_leave(&self.token, call_id, g.as_deref(), None, None).await?;
         Ok(())
     }
 
@@ -170,8 +252,34 @@ impl Meeting {
     }
 }
 
+/// Whether `address` is a web address of another host than Hearth's, as a
+/// service's always is, with no name or password in it.
+fn leaves_hearth(address: &str, hearth: &str) -> bool {
+    let (Ok(to), Ok(from)) = (url::Url::parse(address), url::Url::parse(hearth)) else { return false };
+    to.scheme() == "https" && to.origin() != from.origin() && to.username().is_empty() && to.password().is_none()
+}
+
+/// The outside service of a meeting, from Hearth's `provider` and
+/// `providerState` (both absent: Talk's own call).
+fn service_of(provider: Option<String>, state: Option<&str>, on: bool) -> Option<MeetingService> {
+    if provider.is_none() && state.is_none() {
+        return None;
+    }
+    let id = provider.unwrap_or_default();
+    let name = SERVICES.iter().find(|(known, _)| *known == id).map(|(_, name)| name.to_string());
+    let state = match state {
+        Some("pending") => ServiceState::Preparing,
+        Some("failed") => ServiceState::Failed,
+        Some("uncertain") => ServiceState::Uncertain,
+        None | Some("ready") if on => ServiceState::Ready,
+        _ => ServiceState::Unavailable,
+    };
+    Some(MeetingService { id, name, state })
+}
+
 /// Hearth's view in the apps' terms.
 fn view_of(v: types::TalkMeetingView) -> MeetingView {
+    let service = service_of(v.provider, v.provider_state.as_deref(), v.calls);
     let call = v.call.filter(|c| c.ended_at.is_none());
     MeetingView {
         title: v.title,
@@ -188,6 +296,7 @@ fn view_of(v: types::TalkMeetingView) -> MeetingView {
         lobby: v.lobby.unwrap_or_default(),
         admits: v.admits,
         waiting: v.waiting.unwrap_or_default().into_iter().map(|w| Waiter { who: w.who, name: w.name }).collect(),
+        service,
     }
 }
 
@@ -204,7 +313,31 @@ pub fn token_of_link(link: &str) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::token_of_link;
+    use super::{ServiceState, leaves_hearth, service_of, token_of_link};
+
+    #[test]
+    fn a_meeting_says_which_service_holds_it() {
+        assert_eq!(service_of(None, None, true), None, "Talk's own call");
+        let of = |id: &str, state: Option<&str>, on| service_of(Some(id.into()), state, on).unwrap();
+        let p = of("plugnmeet", None, true);
+        assert_eq!((p.name.as_deref(), p.state), (Some("plugNmeet"), ServiceState::Ready));
+        assert_eq!(of("plugnmeet", None, false).state, ServiceState::Unavailable);
+        assert_eq!(of("zoom", Some("pending"), false).state, ServiceState::Preparing);
+        assert_eq!(of("teams", Some("failed"), false).state, ServiceState::Failed);
+        assert_eq!(of("webex", Some("uncertain"), false).state, ServiceState::Uncertain);
+        assert_eq!(of("webex", Some("a later word"), true).state, ServiceState::Unavailable);
+        assert_eq!(of("a later service", Some("ready"), true).name, None);
+    }
+
+    #[test]
+    fn only_another_hosts_address_is_opened() {
+        let hearth = "https://hearth.example/meet/AbCdEfGhIjKlMnOpQrSt_-";
+        assert!(leaves_hearth("https://meet.example/?access_token=x", hearth));
+        assert!(!leaves_hearth("https://hearth.example/meet/AbCdEfGhIjKlMnOpQrSt_-", hearth));
+        assert!(!leaves_hearth("http://meet.example/", hearth));
+        assert!(!leaves_hearth("https://me:secret@meet.example/", hearth));
+        assert!(!leaves_hearth("intent://meet.example/", hearth));
+    }
 
     #[test]
     fn meeting_links_give_their_token() {

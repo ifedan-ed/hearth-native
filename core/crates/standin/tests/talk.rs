@@ -886,6 +886,35 @@ async fn meeting_by_its_link() {
     assert!(guest.info().await.is_err());
 }
 
+/// A meeting held on an outside service: the meeting names it, Talk's call
+/// is refused, and the service's address comes after the same lobby.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_meeting_on_an_outside_service() {
+    let s = standin();
+    let control = |body: serde_json::Value| {
+        let to = format!("{}/standin/talk/meeting", s.1);
+        async move { reqwest::Client::new().post(to).json(&body).send().await.unwrap().error_for_status().unwrap() }
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let g = hearth(&s.1, dir.path(), Arc::new(Mem::default()));
+    let guest = g.meeting("StandinMeetingToken_01".into(), None);
+    assert_eq!(guest.info().await.unwrap().service, None, "Talk's own");
+    control(serde_json::json!({"provider": "plugnmeet"})).await;
+    let service = guest.join_as_guest("Ada Visitor".into()).await.unwrap().service.unwrap();
+    assert_eq!(service.name.as_deref(), Some("plugNmeet"));
+    assert_eq!(service.state, MeetingServiceState::Ready);
+    assert!(guest.call(true).await.is_err(), "there is no Talk call");
+    assert_eq!(guest.open_service(service.id.clone()).await.unwrap(), MeetingServiceJoin::Waiting);
+    control(serde_json::json!({"admit": true})).await;
+    let MeetingServiceJoin::Open { url } = guest.open_service(service.id).await.unwrap() else { panic!("not let in") };
+    assert!(url.starts_with("https://meet.standin.example/"), "{url}");
+    assert_eq!(guest.page(), format!("{}/meet/StandinMeetingToken_01", s.1));
+
+    // Every other service is asked for by Hearth's other way.
+    control(serde_json::json!({"provider": "zoom"})).await;
+    assert!(matches!(guest.open_service("zoom".into()).await.unwrap(), MeetingServiceJoin::Open { .. }));
+}
+
 /// A chat's details as the apps' details screen uses them, and the rest of
 /// the web's chat tools: mute kept by Hearth (another device sees it);
 /// members, adding Cara to a group and taking her out, its name, its
