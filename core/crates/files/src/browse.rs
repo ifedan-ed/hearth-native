@@ -75,7 +75,7 @@ impl Files {
         }
         self.keep_current(&path, &children)?;
         for id in moved {
-            self.follow(api, id).await?;
+            self.follow_moved(api, id).await?;
         }
         Ok(listing.changed)
     }
