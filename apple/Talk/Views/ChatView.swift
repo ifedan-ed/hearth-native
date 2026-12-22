@@ -192,7 +192,8 @@ struct ChatView: View {
 
     /// The call going on in this chat, unless this device is in it.
     private var live: CallInfo? {
-        guard let call = chat.chat?.call, call.active, app.call?.callId != call.id, app.incoming?.callId != call.id else { return nil }
+        guard let call = chat.chat?.call, call.active, app.call?.callId != call.id, app.incoming?.callId != call.id,
+              !app.hungUp.contains(call.id) else { return nil }
         return call
     }
 

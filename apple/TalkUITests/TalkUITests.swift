@@ -913,19 +913,43 @@ final class TalkUITests: XCTestCase {
         if element("call.end").exists { tap("call.end") }
     }
 
-    /// A first call with the microphone refused, to a room nobody can
-    /// connect to (the stand-in has no LiveKit): the call is not lost for
-    /// the refusal, says in plain words that it could not connect, and
-    /// offers another try. An error's own text never shows.
-    func testCallNotAllowed() throws {
-        let own = XCUIApplication()
-        own.resetAuthorizationStatus(for: .microphone)
+    /// What a call goes on without, said on its screen with the button that
+    /// mends it, and a call that could not connect, which stays with Try
+    /// again. Plain words: an error's own text never shows.
+    func testCallNotices() throws {
+        let words = ["microphone": "Your microphone is not allowed", "camera": "Your camera is not allowed", "sound": "This call has no sound"]
+        for (trouble, say) in words.sorted(by: { $0.key < $1.key }) {
+            openAda(trouble: trouble)
+            tap("chat.call")
+            wait("call.trouble")
+            XCTAssertEqual(element("call.trouble").label, say)
+            XCTAssertTrue(element(trouble == "sound" ? "call.soundRetry" : "call.allow").isHittable, "its button")
+            XCTAssertTrue(element("call.end").isHittable, "the call goes on")
+            Thread.sleep(forTimeInterval: 0.8)
+            shot("call", "06-without-\(trouble)")
+        }
+        openAda(trouble: "failed")
+        tap("chat.call")
+        wait("call.retry")
+        XCTAssertEqual(element("call.time").label, "The call could not connect")
+        XCTAssertTrue(element("call.retry").isHittable)
+        shot("call", "07-could-not-connect")
+        tap("call.end")
+        XCTAssertTrue(element("call.end").waitForNonExistence(timeout: 5), "End closes it")
+    }
+
+    /// The microphone is asked for once signed in, before anyone can call,
+    /// and a no does not stop a call. The simulator's CallKit ends a call
+    /// at once, so its screen is testCallNotices' to look at. Last in the
+    /// alphabet: the refusal lasts until the next mode grants it again
+    /// (ci/apple/talk-tests.sh).
+    func testZMicrophoneIsAskedForAtSignIn() throws {
+        XCUIApplication().resetAuthorizationStatus(for: .microphone)
         launch(reset: true, samples: false)
         wait("signin.login")
         type("signin.login", "demo")
         type("signin.password", "demo")
         tap("signin.submit")
-        // Asked for once signed in, before anyone can call.
         let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         let question = springboard.alerts.containing(NSPredicate(format: "label CONTAINS[c] 'microphone'")).firstMatch
         XCTAssertTrue(question.waitForExistence(timeout: 30), "the microphone is asked for before a first call")
@@ -934,14 +958,9 @@ final class TalkUITests: XCTestCase {
         tap("chat.Ben Okafor")
         wait("composer.field")
         tap("chat.call")
-        wait("call.time", timeout: 20)
-        shot("call", "04-not-allowed")
-        XCTAssertFalse(element("call.time").label.contains("Error"), "an error's own text: \(element("call.time").label)")
-        wait("call.retry", timeout: 60)
-        XCTAssertEqual(element("call.time").label, "The call could not connect")
-        shot("call", "05-could-not-connect")
-        tap("call.end")
-        XCTAssertTrue(element("call.end").waitForNonExistence(timeout: 5), "the call screen closes")
+        // The call's line in the chat: Hearth took the call.
+        XCTAssertTrue(labelled("Call").waitForExistence(timeout: 20))
+        XCTAssertFalse(labelled("Error Domain").exists)
     }
 
     /// The core's Talk against the stand-in: the list from Hearth, a chat
@@ -1265,8 +1284,8 @@ final class TalkUITests: XCTestCase {
     // MARK: Helpers
 
     /// Signed in (the stand-in's demo) on the sample chats, Ada's chat open.
-    private func openAda() {
-        launch(reset: true)
+    private func openAda(trouble: String? = nil) {
+        launch(reset: true, trouble: trouble)
         wait("signin.login")
         type("signin.login", "demo")
         type("signin.password", "demo")
@@ -1278,12 +1297,13 @@ final class TalkUITests: XCTestCase {
 
     /// Starts the app on the stand-in; `samples`: the mockups' chats
     /// instead of the core's Talk.
-    private func launch(reset: Bool, samples: Bool = true, breakout: Int = 0, manualAnswer: Bool = false) {
+    private func launch(reset: Bool, samples: Bool = true, breakout: Int = 0, manualAnswer: Bool = false, trouble: String? = nil) {
         app = XCUIApplication()
         app.launchEnvironment["HEARTH_TEST_ORIGIN"] = env["HN_STANDIN_ORIGIN"]
         if samples { app.launchEnvironment["HEARTH_TEST_TALK"] = "samples" }
         if breakout > 0 { app.launchEnvironment["HEARTH_TEST_BREAKOUT"] = String(breakout) }
         if manualAnswer { app.launchEnvironment["HEARTH_TEST_MANUAL_ANSWER"] = "1" }
+        if let trouble { app.launchEnvironment["HEARTH_TEST_TROUBLE"] = trouble }
         if reset { app.launchEnvironment["HEARTH_TEST_RESET"] = "1" }
         if env["HN_TEXT"] == "xxxl" {
             app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]

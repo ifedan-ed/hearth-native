@@ -49,9 +49,10 @@ xcrun simctl boot "$udid" 2>/dev/null
 xcrun simctl bootstatus "$udid" -b >/dev/null
 # The microphone for the voice note's tests (testVoiceLock): granted, as a
 # person would when asked; the system's prompt would stand over the chat.
-# The camera for the video call's (testOwnCallNeverRings). The test of a
-# call with neither allowed takes both back itself (testCallNotAllowed).
-for p in microphone camera; do xcrun simctl privacy "$udid" grant "$p" com.danvics.hearth.talk 2>/dev/null || true; done
+# The camera for the video call's (testOwnCallNeverRings). Granted again for
+# each mode: the last test of one refuses the microphone
+# (testZMicrophoneIsAskedForAtSignIn).
+allow() { for p in microphone camera; do xcrun simctl privacy "$udid" grant "$p" com.danvics.hearth.talk 2>/dev/null || true; done; }
 
 port=18992
 origin="http://127.0.0.1:$port"
@@ -145,6 +146,7 @@ for c in ${HN_UI_MODES:-light:default dark:default light:xxxl dark:xxxl}; do
   name=$device-$theme-$text
   xcrun simctl ui "$udid" appearance "$theme"
   fresh_standin
+  allow
   step "UI tests $name"
   env TEST_RUNNER_HN_STANDIN_ORIGIN="$origin" TEST_RUNNER_HN_SHOTS="$out/shots" TEST_RUNNER_HN_DEVICE="$device" \
     TEST_RUNNER_HN_THEME="$theme" TEST_RUNNER_HN_TEXT="$text" \
