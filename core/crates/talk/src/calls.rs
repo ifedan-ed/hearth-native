@@ -83,7 +83,7 @@ impl Talk {
     }
 
     /// Starts a call: a new key sealed into the room as the call's notice,
-    /// then Hearth's call from it.
+    /// then Hearth's call from it. Joins the call going on there, if one is.
     pub async fn start_call(&self, room: i64, video: bool) -> Result<CallJoin> {
         let raw = *hearth_crypt::random_key()?;
         let payload = Payload {
@@ -98,20 +98,23 @@ impl Talk {
         // (told to this device's live stream too) never rings here.
         self.lock_live().starting.insert(room);
         let started = self.api.talk_call_start(room, &types::TalkCallStartInputBody { seq, video }).await;
-        let mut live = self.lock_live();
-        live.starting.remove(&room);
+        self.lock_live().starting.remove(&room);
         let j = started?;
-        live.joined.insert(j.call.id, (room, seq, 0));
-        drop(live);
-        Ok(joined(j, room, raw, 0))
+        // A call was going on there already (someone started one at the
+        // same moment, or Call was pressed in a chat with one): Hearth
+        // gives that one to join, whose key is its own notice's. With the
+        // key just made, neither side could open the other's sound.
+        let at = key_notice(&j.call);
+        let (raw, n) = if at == seq { (raw, 0) } else { self.call_key(room, at).await? };
+        self.lock_live().joined.insert(j.call.id, (room, j.call.start_seq, n));
+        Ok(joined(j, room, raw, n))
     }
 
     /// Joins a running call: Hearth's token, and the key from the call's
     /// current notice (held, or fetched and opened).
     pub async fn join_call(&self, room: i64, call: i64) -> Result<CallJoin> {
         let j = self.api.talk_call_join(room, call).await?;
-        let at = if j.call.key_seq > 0 { j.call.key_seq } else { j.call.start_seq };
-        let (raw, n) = self.call_key(room, at).await?;
+        let (raw, n) = self.call_key(room, key_notice(&j.call)).await?;
         self.lock_live().joined.insert(call, (room, j.call.start_seq, n));
         Ok(joined(j, room, raw, n))
     }
@@ -232,6 +235,11 @@ impl Talk {
         self.api.talk_call_key(room, call, &types::TalkCallKeyInputBody { seq }).await?;
         Ok(())
     }
+}
+
+/// The notice that holds a call's key now: its latest, else its first.
+fn key_notice(call: &types::TalkCall) -> i64 {
+    if call.key_seq > 0 { call.key_seq } else { call.start_seq }
 }
 
 fn joined(j: types::TalkJoining, room: i64, raw: [u8; 32], n: u32) -> CallJoin {
