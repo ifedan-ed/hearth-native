@@ -32,7 +32,17 @@ public struct Person: Sendable, Equatable, Hashable {
 /// What a message holds, without its content (the list's preview, the
 /// quote's icon).
 public enum MessageKind: Sendable, Equatable {
-    case text, photo, video, file, voice, sticker, gif, xkcd, card, call, notice, poll, deleted, unreadable
+    case text, photo, video, file, voice, sticker, gif, xkcd, card, call, notice, poll, deleted, waiting, unreadable
+
+    /// Its words where the core has none to give.
+    var words: String? {
+        switch self {
+        case .deleted: "Deleted"
+        case .waiting: "Waiting for this message"
+        case .unreadable: "Cannot be read on this device"
+        default: nil
+        }
+    }
 }
 
 /// One answer of a poll: its words, the reaction that votes for it (1️⃣,
@@ -233,7 +243,8 @@ public enum MessageBody: Sendable, Equatable {
     /// as a reaction.
     case poll(question: String, options: [PollOption])
     case deleted
-    /// Sealed with a key this device does not hold.
+    /// Its key has not come to this device yet: it opens by itself then.
+    case waiting
     case unreadable
 
     /// The kind, for quotes and previews.
@@ -252,6 +263,7 @@ public enum MessageBody: Sendable, Equatable {
         case .notice: .notice
         case .poll: .poll
         case .deleted: .deleted
+        case .waiting: .waiting
         case .unreadable: .unreadable
         }
     }
@@ -272,7 +284,7 @@ public enum MessageBody: Sendable, Equatable {
     /// a deleted message).
     public var threadable: Bool {
         switch self {
-        case .call, .notice, .deleted, .unreadable: false
+        case .call, .notice, .deleted, .waiting, .unreadable: false
         default: true
         }
     }
@@ -405,8 +417,7 @@ public struct ChatMessage: Sendable, Equatable, Identifiable {
         case .call(let video): video ? "Video call" : "Call"
         case .notice(let t): t
         case .poll(let question, _): question
-        case .deleted: "Deleted"
-        case .unreadable: "Cannot be read on this device"
+        case .deleted, .waiting, .unreadable: body.kind.words ?? ""
         }
     }
 }

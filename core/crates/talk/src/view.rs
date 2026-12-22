@@ -207,7 +207,10 @@ impl Talk {
         let payload = if crate::plain::is_plain(&m.body) {
             crate::plain::open(&m.body).ok().and_then(|p| serde_json::from_slice(p.payload).ok())
         } else {
-            self.with_ring(|r| Ok(r.open(&m.body)?)).ok().and_then(|(_, p)| serde_json::from_slice(&p).ok())
+            self.with_ring(|r| Ok(r.open(&m.body)?))
+                .ok()
+                .or_else(|| self.lock_making().get(&m.room).and_then(|r| r.open(&m.body).ok()))
+                .and_then(|(_, p)| serde_json::from_slice(&p).ok())
         };
         let mut opened = Opened { payload };
         // A call's key leaves the payload here: it is only ever handed to
@@ -218,13 +221,26 @@ impl Talk {
             self.remember_call_key(m.room, m.seq, &key, p);
         }
         let opened = Arc::new(opened);
-        // A live call notice may precede the room's keys. Joining must
-        // be able to try the same notice again once they arrive.
-        if m.kind == kind::NOTICE as i64 && opened.payload.is_none() {
+        // A message can come before the room's key (the first in a new
+        // generation always may): it is tried again each time it is asked
+        // for, until the key is here. Kept as it was, it could not be read
+        // until the app started again.
+        if opened.payload.is_none() {
+            if self.waits_for_key(m) {
+                self.lock_live().keyless.insert(m.room);
+            }
             return opened;
         }
         self.lock_opened().insert((m.room, m.seq), opened.clone());
         opened
+    }
+
+    /// The room's key this message is sealed with has not come yet.
+    pub(crate) fn waits_for_key(&self, m: &TalkMessageRow) -> bool {
+        let (room, g) = (m.room as u64, m.generation as u32);
+        !crate::plain::is_plain(&m.body)
+            && self.with_ring(|r| Ok(r.room_key(room, g).is_none())).unwrap_or(false)
+            && self.lock_making().get(&m.room).is_none_or(|r| r.room_key(room, g).is_none())
     }
 
     /// The chat list: pinned first, then the newest.
@@ -460,7 +476,11 @@ impl Talk {
         ctx: &PageContext,
     ) -> Message {
         let own = m.sender == self.me;
-        let mut body = p.map(|p| Body::of(m.kind as u8, p)).unwrap_or(Body::Unreadable);
+        let mut body = match p {
+            Some(p) => Body::of(m.kind as u8, p),
+            None if self.waits_for_key(m) => Body::Waiting,
+            None => Body::Unreadable,
+        };
         let mut edited = false;
         if let Some(f) = fold {
             if f.deleted_by(m.sender) {

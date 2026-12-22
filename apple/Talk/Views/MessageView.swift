@@ -135,8 +135,8 @@ struct MessageView: View {
                 .font(.footnote)
                 .foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity)
-        case .deleted:
-            bubble { words(Self.plain("Deleted"), italic: true) }
+        case .deleted, .waiting, .unreadable:
+            bubble { words(Self.plain(message.summary), italic: true) }
         case .poll(let question, let options):
             bubble { PollView(question: question, options: options, vote: react) }
         case .card(let kind, let title, let sub, let url):

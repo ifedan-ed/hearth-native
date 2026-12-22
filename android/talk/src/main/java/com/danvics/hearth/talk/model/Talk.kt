@@ -24,7 +24,7 @@ enum class KeyState {
 enum class RoomKind { Direct, Group, Own }
 
 /** A message's kind, for the list's one-line preview. */
-enum class Kind { Text, Photo, Video, File, Voice, Sticker, Gif, Xkcd, Card, Call, Notice, Poll, Deleted, Unreadable }
+enum class Kind { Text, Photo, Video, File, Voice, Sticker, Gif, Xkcd, Card, Call, Notice, Poll, Deleted, Waiting, Unreadable }
 
 /** Where a message stands. There is no "delivered": the second tick means
  *  read (Hearth keeps read marks only). */
@@ -113,6 +113,8 @@ sealed interface Body {
      *  as a reaction. */
     data class Poll(val question: String, val options: List<PollOption>) : Body
     data object Deleted : Body
+    /** Its key has not come yet: it opens by itself once it has. */
+    data object Waiting : Body
     data object Unreadable : Body
 }
 

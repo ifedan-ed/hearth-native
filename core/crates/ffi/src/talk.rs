@@ -81,6 +81,8 @@ pub enum TalkKind {
     Poll,
     /// Deleted.
     Deleted,
+    /// Its key has not come yet.
+    Waiting,
     /// Not readable here.
     Unreadable,
 }
@@ -102,6 +104,7 @@ impl From<core_talk::Kind> for TalkKind {
             K::Notice => TalkKind::Notice,
             K::Poll => TalkKind::Poll,
             K::Deleted => TalkKind::Deleted,
+            K::Waiting => TalkKind::Waiting,
             K::Unreadable => TalkKind::Unreadable,
         }
     }
@@ -381,6 +384,8 @@ pub enum TalkBody {
     },
     /// Deleted by its sender.
     Deleted,
+    /// Its key has not come yet: it opens by itself once it has.
+    Waiting,
     /// Could not be opened here.
     Unreadable,
 }
@@ -422,6 +427,7 @@ impl From<payload::Body> for TalkBody {
                     .collect(),
             },
             B::Deleted => TalkBody::Deleted,
+            B::Waiting => TalkBody::Waiting,
             B::Unreadable => TalkBody::Unreadable,
         }
     }

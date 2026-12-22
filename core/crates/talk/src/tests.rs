@@ -632,15 +632,142 @@ fn a_chat_folds_reactions_edits_deletions_and_ticks() {
     assert_eq!(rooms[0].last.as_ref().unwrap().text, "Deleted");
     assert!(rooms[0].online);
 
-    // A message of a generation this device never opened is unreadable,
-    // never an error.
+    // A message of a generation this device has no key of waits for it, and
+    // one that was changed on its way is unreadable; neither is an error.
     let mut other = Keyring::new(BEN as u64);
     other.add_identity(1, Identity::generate().unwrap());
     other.new_generation(1, 2).unwrap();
     let body = other.seal(kind::MESSAGE, 1, 2, 0, [7; 16], b"{\"v\":1,\"text\":\"x\"}").unwrap();
     let row = TalkMessageRow { seq: 10, generation: 2, body, client: "07".repeat(16), ..rows[0].clone() };
-    f.store.put_talk_messages(&[row]).unwrap();
-    assert_eq!(f.talk.messages(1, None, 50).unwrap().last().unwrap().body, Body::Unreadable);
+    let mut changed = rows[0].clone();
+    *changed.body.last_mut().unwrap() ^= 1;
+    let changed = TalkMessageRow { seq: 11, client: "08".repeat(16), ..changed };
+    f.store.put_talk_messages(&[row, changed]).unwrap();
+    let page = f.talk.messages(1, None, 50).unwrap();
+    assert_eq!(page[page.len() - 2].body, Body::Waiting);
+    assert_eq!(page.last().unwrap().body, Body::Unreadable);
+}
+
+/// The chat list with one direct chat with Ben in its generation `g`, and
+/// that generation's key as Ben made and wrapped it.
+fn list_with_key(f: &Fixture, room: i64, g: i64, made: &talk::Generation) -> Value {
+    json!({
+        "me": {
+            "ready": true, "sealedCopy": false, "newKeysSealedCopy": false, "tag": "tag",
+            "switches": {"online": true, "lastSeen": true, "typing": true, "requireTwoFactor": false}
+        },
+        "rooms": [{
+            "id": room, "kind": "direct", "name": "", "gen": g, "rotate": false,
+            "lastSeq": 2, "lastAt": "2026-12-22T12:00:00Z", "members": 2, "readSeq": 0, "msgs": 2,
+            "unread": 0, "role": "member", "waiting": false, "copilot": false, "standard": false, "open": {},
+            "favourite": false, "muted": false, "threadUnread": 0, "scheduled": 0, "scheduledStale": 0
+        }],
+        "keys": [{
+            "room": room, "gen": g, "creator": BEN, "creatorPgen": 1,
+            "commitment": b64(&made.commitment), "signature": b64(&made.signature),
+            "wrap": b64(&f.ben.wrap_for(&f.me_public, room as u64, g as u32).unwrap())
+        }],
+        "keysTo": 9, "signers": [], "requests": [], "calls": true
+    })
+}
+
+/// A call in a chat whose keys moved on (Ben wrote first in a new chat, or
+/// someone left) reads the list and is sealed in the room's key, as a
+/// message is. The generation this device made for it, which Hearth
+/// refused, never takes the place of the room's own.
+#[test]
+fn a_call_is_sealed_again_when_the_rooms_keys_moved_on() {
+    use wiremock::matchers::{method, path, query_param};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    let mut f = Fixture::new();
+    let server = f.rt.block_on(MockServer::start());
+    let app = hearth_core_api::AppId { platform: "android".into(), build: 1 };
+    Arc::get_mut(&mut f.talk).unwrap().api = hearth_core_api::Client::new(&server.uri(), &app).unwrap();
+    // Just made: no key generation yet, as far as this device knows.
+    f.store
+        .put_talk_room(&TalkRoomRow {
+            id: 1,
+            kind: "direct".into(),
+            peer: BEN,
+            members: 2,
+            last_at: 1,
+            ..TalkRoomRow::default()
+        })
+        .unwrap();
+    let made = f.ben.new_generation(1, 1).unwrap();
+    let list = list_with_key(&f, 1, 1, &made);
+    let at = "2026-12-22T12:00:00Z";
+    let person = |id: i64| {
+        json!({"user": id, "username": "p", "displayName": "P", "guest": false, "role": "member",
+               "readSeq": 0, "pending": false})
+    };
+    let call = json!({"id": 8, "room": 1, "startSeq": 3, "keySeq": 3, "startedBy": ME, "startedAt": at,
+        "video": false, "people": [], "joined": []});
+    let answer = |status: u16, body: Value| ResponseTemplate::new(status).set_body_json(body);
+    f.rt.block_on(async {
+        let post = || Mock::given(method("POST")).and(path("/api/v1/talk/rooms/1/messages"));
+        let stale = json!({"status": 409, "code": "talk_stale_keys", "message": "The chat's keys changed; send again"});
+        post().respond_with(answer(409, stale)).up_to_n_times(1).expect(1).mount(&server).await;
+        post().respond_with(answer(200, json!({"seq": 3, "at": at, "again": false}))).expect(1).mount(&server).await;
+        let get = |p: &str| Mock::given(method("GET")).and(path(format!("/api/v1/talk{p}")));
+        let details = json!({"members": [person(ME), person(BEN)], "guests": []});
+        get("/rooms/1").respond_with(answer(200, details)).mount(&server).await;
+        let keys = json!({"keys": [{"user": ME, "pgen": 1, "public": b64(&f.me_public), "fingerprint": ""}]});
+        get("/people/keys").respond_with(answer(200, keys)).mount(&server).await;
+        get("/rooms").and(query_param("keysAfter", "0")).respond_with(answer(200, list)).expect(1).mount(&server).await;
+        Mock::given(method("POST"))
+            .and(path("/api/v1/talk/rooms/1/calls"))
+            .respond_with(answer(200, json!({"call": call, "token": "t", "url": "wss://example.invalid"})))
+            .expect(1)
+            .mount(&server)
+            .await;
+
+        let join = f.talk.start_call(1, false).await.unwrap();
+        server.verify().await;
+        let sent: Vec<Value> = server
+            .received_requests()
+            .await
+            .unwrap()
+            .iter()
+            .filter(|r| r.url.path().ends_with("/rooms/1/messages"))
+            .map(|r| serde_json::from_slice(&r.body).unwrap())
+            .collect();
+        assert!(sent[0]["generation"].is_object(), "the first try made a generation");
+        assert!(sent[1]["generation"].is_null(), "the second uses the room's");
+        let body = crate::unb64(sent[1]["body"].as_str().unwrap()).unwrap();
+        let (_, opened) = f.ben.open(&body).expect("Ben opens it with the key he made");
+        let opened: Value = serde_json::from_slice(&opened).unwrap();
+        assert_eq!(opened["key"].as_str(), Some(b64(&join.key).as_str()), "the call's key as LiveKit has it");
+    });
+    let held = f.talk.with_ring(|r| Ok(r.room_key(1, 1).map(|k| **k))).unwrap();
+    assert_eq!(held, Some(*made.key), "the room's key and not the one refused");
+    // A start later has the same: only the room's key was kept.
+    let again = Fixture::start(&f.rt, &f.dir, &f.store, &f.secrets, &f.told);
+    assert_eq!(again.with_ring(|r| Ok(r.room_key(1, 1).map(|k| **k))).unwrap(), held);
+    assert_eq!(again.messages(1, None, 50).unwrap().last().unwrap().body, Body::Call { video: false });
+}
+
+/// The first message in a new key can be told before the key: it waits, is
+/// no error, and opens by itself once the list brings the key. It could not
+/// be read until the app started again.
+#[test]
+fn a_message_before_its_key_waits_and_then_opens() {
+    let mut f = Fixture::new();
+    f.room(1, "direct", "");
+    let made = f.ben.new_generation(1, 2).unwrap();
+    let body = f.ben.seal(kind::MESSAGE, 1, 2, 0, [3; 16], br#"{"v":1,"text":"First"}"#).unwrap();
+    let ev = json!({"t": "message", "room": 1, "message": {"room": 1, "seq": 1, "sender": BEN,
+        "kind": kind::MESSAGE, "gen": 2, "at": "2026-12-22T12:00:00Z", "body": b64(&body)}});
+    f.talk.take_event(serde_json::from_value(ev).unwrap()).unwrap();
+    let last = |f: &Fixture| f.talk.messages(1, None, 50).unwrap().last().unwrap().body.clone();
+    assert_eq!(last(&f), Body::Waiting);
+    assert_eq!(last(&f), Body::Waiting, "asked again, it still waits");
+    f.told.0.lock().unwrap().clear();
+    let list = serde_json::from_value(list_with_key(&f, 1, 2, &made)).unwrap();
+    f.rt.block_on(f.talk.take_list(list, f.talk.list_stamp())).unwrap();
+    assert_eq!(last(&f), Body::Text { text: "First".into() });
+    assert!(f.told.0.lock().unwrap().contains(&"room 1".to_string()), "the open chat is told to draw it");
 }
 
 /// A Standard room on the device: its messages read without keys (the

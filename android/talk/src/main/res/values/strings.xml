@@ -24,6 +24,7 @@
     <string name="call">Call</string>
     <string name="video_call">Video call</string>
     <string name="deleted">Deleted</string>
+    <string name="waiting_message">Waiting for this message</string>
     <string name="unreadable">Cannot be read</string>
     <string name="you">You</string>
     <string name="pin">Pin</string>

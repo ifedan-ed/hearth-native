@@ -332,6 +332,7 @@ public final class CoreTalk: TalkService, @unchecked Sendable {
         case .notice: .notice
         case .poll: .poll
         case .deleted: .deleted
+        case .waiting: .waiting
         case .unreadable: .unreadable
         }
     }
@@ -375,6 +376,7 @@ public final class CoreTalk: TalkService, @unchecked Sendable {
             .poll(question: question,
                   options: options.map { PollOption(text: $0.text, emoji: $0.emoji, votes: $0.votes, mine: $0.mine) })
         case .deleted: .deleted
+        case .waiting: .waiting
         case .unreadable: .unreadable
         }
     }

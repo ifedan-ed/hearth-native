@@ -384,6 +384,8 @@ pub enum Kind {
     Poll,
     /// Deleted by its sender.
     Deleted,
+    /// Its key has not come yet.
+    Waiting,
     /// Could not be opened on this device.
     Unreadable,
 }
@@ -522,7 +524,10 @@ pub enum Body {
     },
     /// Deleted by its sender.
     Deleted,
-    /// Could not be opened here (a key this device does not hold).
+    /// The room's key it is sealed with has not come to this device yet
+    /// (the first message in a new key can be told before the key).
+    Waiting,
+    /// Could not be opened here (changed on its way, or not what it says).
     Unreadable,
 }
 
@@ -619,6 +624,7 @@ impl Body {
             Body::Notice { .. } => Kind::Notice,
             Body::Poll { .. } => Kind::Poll,
             Body::Deleted => Kind::Deleted,
+            Body::Waiting => Kind::Waiting,
             Body::Unreadable => Kind::Unreadable,
         }
     }
@@ -648,7 +654,7 @@ impl Body {
             Body::Call { video: true } => "Video call".into(),
             Body::Call { video: false } => "Call".into(),
             Body::Deleted => "Deleted".into(),
-            Body::Unreadable => String::new(),
+            Body::Waiting | Body::Unreadable => String::new(),
         }
     }
 
