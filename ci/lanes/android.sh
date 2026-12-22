@@ -603,7 +603,7 @@ talk_tests() {
   # The permissions its flows use, granted as a person would.
   for perm in RECORD_AUDIO CAMERA POST_NOTIFICATIONS; do adb shell pm grant $talk_pkg android.permission.$perm 2>/dev/null || true; done
   # Hearth too, for the handoff flow (signed in before each round).
-  # HN_TALK_CLASS: only these Talk test classes, light, in that order (a
+  # HN_TALK_CLASS: only these Talk tests (Class or Class#test, a run each), light (a
   # quick look at one while fixing it, as HN_CLASS for Hearth's);
   # `permissions` is the runs with nothing allowed beforehand.
   if [ -n "${HN_TALK_CLASS:-}" ]; then
@@ -611,7 +611,7 @@ talk_tests() {
     local c
     for c in $HN_TALK_CLASS; do
       if [ "$c" = permissions ]; then talk_permissions "$name"
-      else use_runner=$talk_runner instrument "talk-$name-light" -e class "$c"; fi
+      else use_runner=$talk_runner instrument "talk-$name-${c##*[.#]}" -e class "$c"; fi
     done
     return 0
   fi

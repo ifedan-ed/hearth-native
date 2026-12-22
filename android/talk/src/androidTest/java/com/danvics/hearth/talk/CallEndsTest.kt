@@ -100,14 +100,19 @@ class CallEndsTest {
             for (after in listOf(150L, 700L, 1_400L)) {
                 callAda()
                 waitMs(1_000)
+                Allowing.clear(device)
                 compose.onNodeWithTag("call-end").performClick()
                 compose.waitUntilDoesNotExist(hasTestTag("call"), 5_000)
                 waitMs(after)
                 device.click(button.x.toInt(), button.y.toInt())
+                assertTrue("the touch did not reach Talk", !Allowing.covered(device))
                 nothingDials()
             }
-            // The person means it a moment later: the button works.
-            callAda()
+            // The same touch a while later is meant, and calls: what the
+            // touches above landed on is the button.
+            Allowing.clear(device)
+            device.click(button.x.toInt(), button.y.toInt())
+            compose.until("call")
             compose.onNodeWithTag("call-end").performClick()
             compose.waitUntilDoesNotExist(hasTestTag("call"), 5_000)
         } }
@@ -125,6 +130,7 @@ class CallEndsTest {
             compose.until("call")
             waitMs(1_000)
             val end = place("call-end")
+            Allowing.clear(device)
             repeat(3) {
                 device.click(end.x.toInt(), end.y.toInt())
                 waitMs(300)
@@ -219,10 +225,13 @@ class CallEndsTest {
             incoming(903, 2, "Ada Okafor")
             ringing(903)
             val c = checkNotNull(Calls.connection.value)
-            main { c.onAnswer() }
+            // Hearth's word comes while the call still connects.
+            main {
+                c.onAnswer()
+                Calls.ringStopped(ctx, 903, answered = true)
+            }
+            assertEquals("the phone's own answer ended the call", Connection.STATE_ACTIVE, c.state)
             compose.until("call")
-            assertEquals(Connection.STATE_ACTIVE, c.state)
-            main { Calls.ringStopped(ctx, 903, answered = true) }
             waitMs(2_000)
             assertTrue(onCall())
             assertEquals(Connection.STATE_ACTIVE, c.state)

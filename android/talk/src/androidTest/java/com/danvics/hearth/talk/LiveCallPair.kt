@@ -224,6 +224,7 @@ class LiveCallPair {
      *  person presses it: never by the test's own intent. */
     private fun press(word: String) {
         val named = Pattern.compile("(?i)$word")
+        Allowing.clear(device)
         fun find() = device.findObject(By.text(named)) ?: device.findObject(By.desc(named))
         var button = find()
         if (button == null) {
@@ -269,6 +270,7 @@ class LiveCallPair {
             liveHere()
             pause(5_000)
             val first = other.rang[0].callId
+            Allowing.clear(device)
             compose.onNodeWithTag("call-end").performClick()
             waitFor("the other end hears it is over", 5_000) { first in other.over }
             waitFor("the call's screen closed", 5_000) { !onCall() }

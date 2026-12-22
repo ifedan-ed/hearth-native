@@ -9,7 +9,24 @@ import java.util.regex.Pattern
 object Allowing {
     private val question = Pattern.compile("com\\.(google\\.)?android\\.permissioncontroller")
 
-    fun asked(device: UiDevice, ms: Long = 5_000): Boolean = device.wait(Until.hasObject(By.pkg(question)), ms) == true
+    fun asked(device: UiDevice, ms: Long = 5_000): Boolean {
+        clear(device)
+        return device.wait(Until.hasObject(By.pkg(question)), ms) == true
+    }
+
+    /** Another app's "isn't responding" (a loaded emulator's launcher), which
+     *  covers the screen and takes every touch: put away. */
+    fun clear(device: UiDevice) {
+        val until = System.currentTimeMillis() + 10_000
+        while (covered(device) && System.currentTimeMillis() < until) {
+            device.findObject(By.res("android:id/aerr_wait"))?.click()
+            device.waitForIdle()
+        }
+        check(!covered(device)) { "another app's dialog stays over Talk" }
+    }
+
+    /** Whether such a dialog is up: a touch then says nothing about Talk. */
+    fun covered(device: UiDevice): Boolean = device.hasObject(By.res("android:id/aerr_wait"))
 
     /** While using the app; false when nothing was asked. */
     fun allow(device: UiDevice, ms: Long = 5_000) = press(device, "permission_allow_foreground_only_button|permission_allow_button", ms)
@@ -17,6 +34,7 @@ object Allowing {
     fun refuse(device: UiDevice, ms: Long = 5_000) = press(device, "permission_deny_button|permission_deny_and_dont_ask_again_button", ms)
 
     private fun press(device: UiDevice, ids: String, ms: Long): Boolean {
+        clear(device)
         val button = device.wait(Until.findObject(By.res(Pattern.compile("com\\.(google\\.)?android\\.permissioncontroller:id/($ids)"))), ms) ?: return false
         button.click()
         device.waitForIdle()
