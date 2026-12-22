@@ -204,6 +204,7 @@ public final class SignInModel {
         guard !busy else { return }
         busy = true
         error = nil
+        lastSignedIn = nil
         defer { busy = false }
         do {
             apply(try await run())

@@ -105,8 +105,8 @@ struct WebSignInStandinTests {
         #expect(offers.web == WebSignIn(passkeys: true, sso: nil))
         let (core, _) = try makeCore(MemorySecrets())
         let session = SessionModel(core: core)
-        var told: [String] = []
-        session.onPageSignIn = { told.append($0.signedInAs) }
+        let told = Box<String?>(nil)
+        session.onPageSignIn = { told.value = $0.signedInAs }
         // The page's own link, as the browser follows it.
         let page = Page { address in
             let (html, _) = try await URLSession.shared.data(from: address)
@@ -117,7 +117,7 @@ struct WebSignInStandinTests {
         }
         await session.signIn.passkey(using: Prompt(), ways: PasskeyWays(native: false, web: offers.web), app: .hearth, page: page)
         #expect(session.signIn.error == nil && session.account?.username == "demo")
-        #expect(told == ["Signed in as Demo Person (demo)"])
+        #expect(told.value == "Signed in as Demo Person (demo)")
         #expect(page.opened.first?.absoluteString.hasPrefix(standin! + "/connect/app/") == true)
     }
 }
