@@ -84,9 +84,7 @@ native apps.
   notification) Hearth is given opens Hearth Talk at that chat (Apple:
   its "hearthtalk:" scheme; Android: its package,
   com.danvics.hearth.talk, with the link as the intent's data); when it
-  is not installed, a small "Get Hearth Talk" sheet whose Get the apps
-  opens Hearth's Get the apps page (/admin/apps, an administrator's page
-  today). Copilot's header button waits for the native Copilot
+  is not installed, a small sheet offers the same place in the browser. Copilot's header button waits for the native Copilot
   (section 7); build 15 has none.
 - Mail is not in either app: phones use their own Mail app over Hearth
   Mail's ActiveSync (the profile's Mail payload); Mail stays on the web.

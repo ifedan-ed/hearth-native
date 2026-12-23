@@ -365,7 +365,7 @@ with cargo-ndk and writes the Kotlin bindings from it, so neither is
 committed:
 
     cd android
-    gradle -Phearth.abis=x86_64 -Phearth.distribution=direct -Phearth.speedLane=off -Phearth.push=off assembleDebug testDebugUnitTest
+    gradle -Phearth.abis=x86_64 -Phearth.speedLane=off -Phearth.push=off assembleDebug testDebugUnitTest
 
 The GitHub Android workflow uses Google's Maven Central mirror before
 the Gradle Plugin Portal in the pinned Readium Kotlin toolkit's root
@@ -373,10 +373,7 @@ build and its separate `buildSrc`. The portal remains available for
 plugins. Both apps still take Readium only from local Maven.
 
 `hearth.abis` names the device ABIs to build the core for (`arm64-v8a`,
-`x86_64`, or both, comma-separated). `hearth.distribution` names where
-the build is installed from: `direct` (the APK on Get the apps, adb, and
-every debug and test build) has the in-app updater and
-REQUEST_INSTALL_PACKAGES; `play` (Google Play's AAB) has neither.
+`x86_64`, or both, comma-separated).
 `hearth.push` is `off` or the path of Firebase's `google-services.json`
 for the two apps (never committed): with it, Hearth's notifications reach
 the phone with the app closed and Hearth Talk's calls ring it, through
@@ -436,26 +433,14 @@ signed-in web screens. A library link in the app keeps its selected
 document and review version. Published Spaces pages and Mail stay in
 the browser. The emailed sign-in link uses `/app/signin/...`.
 
-Updates: an APK installed from Hearth checks Hearth for a newer signed
-build at start, on every return to the front and once a day; when Hearth
-cannot answer (offline, restarting) it asks again after 15 seconds,
-doubling up to 15 minutes, and at the next return. Settings then shows Update available with
-Update: the core downloads the build and checks its size and SHA-256
-against the signed manifest, and Android's own installer asks to confirm
-(it installs only over an app signed with the same key). Google Play's
-build has no updater and no permission to install apps: Gradle's
-`hearth.distribution` (`direct` or `play`, required) decides it when the
-app is built. The trusted public key is
-`hearthReleaseKey` in `android/app/build.gradle.kts`. Updates come from
-the Hearth the app is signed in to; one with no releases offers none.
+Updates come from the app stores only: no build has an updater or the
+permission to install apps (docs/decisions.md, "The stores update the apps").
 
 The server is typed in the Server field (empty at first, checked to be a
 Hearth, then kept and offered again), each with its own data folder; the
 address in `android/app/build.gradle.kts` is the host the App Links and
 passkeys name. Debug and benchmark builds also take a Hearth from
-the launch intent's `hearth.origin` extra (the stand-in, for tests),
-and the updater a release key from `hearth.releaseKey`; a release build
-trusts only the key in `android/app/build.gradle.kts`.
+the launch intent's `hearth.origin` extra (the stand-in, for tests).
 
 ## Hearth Talk for Android
 

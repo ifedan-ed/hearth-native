@@ -227,8 +227,12 @@ final class WebPlace: NSObject, WKNavigationDelegate {
     /// Pages of this Hearth stay in the view; a link elsewhere opens in
     /// the browser. Hearth is its origin (LinkRouter.holds): the same
     /// host over http or on another port is elsewhere, and never loads
-    /// in the view that carries the session.
+    /// in the view that carries the session. A scheme that is neither a
+    /// page's nor a person's address (WebLinks) is refused: the app never
+    /// starts an installation (docs/decisions.md, "The stores update the
+    /// apps").
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
+        if let url = action.request.url, !WebLinks.allows(url) { return .cancel }
         guard let hearth, action.targetFrame?.isMainFrame ?? true, let url = action.request.url,
               url.scheme == "http" || url.scheme == "https", !hearth.holds(url)
         else { return .allow }

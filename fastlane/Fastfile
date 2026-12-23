@@ -125,7 +125,8 @@ def write_version(dir, version, build)
   File.write(File.join(dir, "version.txt"), "Version=#{version}\nBuild=#{build}\nMirrorCommit=#{commit}\n")
 end
 
-# The in-app updater's permission, which Play's build must not declare.
+# The permission to install apps, which no build may declare: the stores
+# update the apps (docs/decisions.md, "The stores update the apps").
 INSTALL_PERMISSION = "android.permission.REQUEST_INSTALL_PACKAGES"
 
 # Fails the lane when an AAB's base manifest declares INSTALL_PERMISSION.
@@ -135,6 +136,19 @@ def refuse_install_permission(aab)
   manifest = sh("unzip", "-p", aab, "base/manifest/AndroidManifest.xml", log: false)
   UI.user_error!("#{File.basename(aab)} declares #{INSTALL_PERMISSION}") if manifest.b.include?(INSTALL_PERMISSION)
   UI.success("#{File.basename(aab)}: no #{INSTALL_PERMISSION}")
+end
+
+# Fails the lane when any file of an IPA holds the scheme that installs an
+# iOS build: Apple refuses the app for it (guideline 2.5.2), used or not.
+def refuse_install_link(ipa)
+  Dir.mktmpdir do |dir|
+    sh("unzip", "-q", ipa, "-d", dir, log: false)
+    found = Dir.glob(File.join(dir, "**", "*"), File::FNM_DOTMATCH).select do |f|
+      File.file?(f) && File.binread(f).include?("itms-services")
+    end
+    UI.user_error!("#{File.basename(ipa)} holds an install link: #{found.map { |f| f.delete_prefix(dir) }.join(', ')}") unless found.empty?
+    UI.success("#{File.basename(ipa)}: no install link")
+  end
 end
 
 # The tracks a Play upload may name.
@@ -152,10 +166,8 @@ platform :android do
       project_dir: File.join(ROOT, "android"),
       module: app.fetch(:module),
       task: "assemble",
-      # The APK on Get the apps: the in-app updater and its permission
-      # (docs/decisions.md, "In-app updates"); speedLane off: no test
-      # switch in what ships.
-      properties: { "hearth.abis" => "arm64-v8a", "hearth.distribution" => "direct", "hearth.speedLane" => "off", "hearth.push" => push_file },
+      # speedLane off: no test switch in what ships.
+      properties: { "hearth.abis" => "arm64-v8a", "hearth.speedLane" => "off", "hearth.push" => push_file },
       flags: "--no-daemon --console=plain",
       # The app has no wrapper jar in git (AGENTS.md): the runner's Gradle
       # (setup-gradle, the pinned 8.14.3).
@@ -187,10 +199,8 @@ platform :android do
       project_dir: File.join(ROOT, "android"),
       module: app.fetch(:module),
       task: "bundle",
-      # Play's build: no in-app updater, no REQUEST_INSTALL_PACKAGES
-      # (Play updates the app; docs/decisions.md, "In-app updates");
       # speedLane off: no test switch in what ships.
-      properties: { "hearth.abis" => "arm64-v8a", "hearth.distribution" => "play", "hearth.speedLane" => "off", "hearth.push" => push_file },
+      properties: { "hearth.abis" => "arm64-v8a", "hearth.speedLane" => "off", "hearth.push" => push_file },
       flags: "--no-daemon --console=plain",
       # The app has no wrapper jar in git (AGENTS.md): the runner's Gradle
       # (setup-gradle, the pinned 8.14.3).
@@ -268,11 +278,6 @@ platform :ios do
   lane :release do |options|
     app = app_of(options)
     type = options.fetch(:type)
-    # The in-app updater (docs/decisions.md, "In-app updates"): on for an
-    # ad hoc build installed from Hearth, off for the App Store's, which
-    # Apple updates. Written for each type here, never left to the
-    # xcconfig's default.
-    updater = { "adhoc" => "YES", "appstore" => "NO" }.fetch(type)
     version, build = app_version(app)
     write_host(XCCONFIG, APPLE_HOST)
     profiles = signing(bundle_ids: app.fetch(:targets).values, type: type, renew: options[:renew].to_s == "true")
@@ -287,12 +292,12 @@ platform :ios do
       team_id: TEAM_ID,
       type: type,
       output_directory: dir,
-      # One version for both platforms: the Android file's. (Talk has no
-      # updater; HEARTH_UPDATER is Hearth's setting and Talk ignores it.)
-      xcargs: "MARKETING_VERSION=#{version} CURRENT_PROJECT_VERSION=#{build} HEARTH_UPDATER=#{updater}"
+      # One version for both platforms: the Android file's.
+      xcargs: "MARKETING_VERSION=#{version} CURRENT_PROJECT_VERSION=#{build}"
     )
     final = File.join(dir, "#{name}.ipa")
     FileUtils.mv(ipa, final)
+    refuse_install_link(final)
     verify_ipa(ipa: final, team_id: TEAM_ID, type: type, report: File.join(dir, "#{name}.ipa.verify.txt"))
     write_version(dir, version, build)
     testflight_upload(ipa: final) if type == "appstore"

@@ -169,7 +169,7 @@ private fun openFullScreen(context: Context) {
     )
 }
 
-/** Hearth itself when installed, else its page on Hearth (Get the apps). */
+/** Hearth itself when installed, else its page on Google Play. */
 private fun openHearth(context: Context) {
     val launch = context.packageManager.getLaunchIntentForPackage(HEARTH_PACKAGE)
     val intent = launch ?: Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=$HEARTH_PACKAGE"))

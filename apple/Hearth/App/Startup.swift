@@ -48,11 +48,6 @@ enum Startup {
                                store: DefaultsSettings.make())
             // The Copilot's button reads whether the account has it here.
             CopilotPresence.shared.app = app
-            // The in-app updater (ad hoc builds): its install link opens
-            // in the system, which asks the person.
-            if let updater = try settings.makeUpdater(core: core) {
-                app.updates = UpdateModel(updater: updater) { url in await SystemLinks.open(url) }
-            }
             let runner = TransferRunner(core: core, group: settings.appGroup)
             TransferRunner.shared = runner
             app.transferStopped = { runner.withdraw() }

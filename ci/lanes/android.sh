@@ -20,11 +20,10 @@
 #             HN_UI_REPEAT=N runs each UI test run N times anew (with
 #             HN_ONLY or HN_CLASS, to judge a flake; ui-repeat.txt)
 #   release   the release APK for phones (arm64-v8a, R8), unsigned:
-#             ci/android-sign.sh signs it where the key is; the direct
-#             build (Get the apps), so Hearth's must hold
-#             REQUEST_INSTALL_PACKAGES, and Talk's neither it nor photo
+#             ci/android-sign.sh signs it where the key is; neither
+#             app's may hold REQUEST_INSTALL_PACKAGES, nor Talk's photo
 #             access (release/*-permissions.txt)
-#   play      both apps' Google Play AABs (hearth.distribution=play),
+#   play      both apps' Google Play AABs,
 #             unsigned, and the proof that neither holds
 #             REQUEST_INSTALL_PACKAGES nor Talk photo access
 #             (play/*-permissions.txt)
@@ -90,30 +89,30 @@ apks=android/app/build/outputs/apk
 talk_apks=android/talk/build/outputs/apk
 
 # Gradle as the image has it (8.14.3, no wrapper jar in git):
-# gradle_ ABIS DISTRIBUTION TASKS... Both settings are required by the
+# gradle_ ABIS TASKS... Both settings are required by the
 # build files; every build here but the play step's is `direct`. The
 # lane's test builds have the core's speed-lane switch on (LiveTransferSpeed
 # calls it); its release and play steps and fastlane's builds have it off.
 # Either way coreSwitchCheck, before every build, fails one whose core
 # disagrees (docs/decisions.md, "The speed lane's switch").
 gradle_() {
-  local abis=$1 distribution=$2; shift 2
+  local abis=$1; shift
   # No app build without the pinned Readium in place.
   readium_fork || return 1
-  (cd android && gradle --no-daemon --console=plain --stacktrace -Phearth.abis="$abis" -Phearth.distribution="$distribution" -Phearth.speedLane=on -Phearth.push="${HN_PUSH:-off}" "$@")
+  (cd android && gradle --no-daemon --console=plain --stacktrace -Phearth.abis="$abis" -Phearth.speedLane=on -Phearth.push="${HN_PUSH:-off}" "$@")
 }
 
-# gradle_release ABIS DISTRIBUTION TASKS...: as gradle_, the switch off,
+# gradle_release ABIS TASKS...: as gradle_, the switch off,
 # as a release ships.
 gradle_release() {
-  local abis=$1 distribution=$2; shift 2
+  local abis=$1; shift
   # No app build without the pinned Readium in place.
   readium_fork || return 1
-  (cd android && gradle --no-daemon --console=plain --stacktrace -Phearth.abis="$abis" -Phearth.distribution="$distribution" -Phearth.speedLane=off -Phearth.push="${HN_PUSH:-off}" "$@")
+  (cd android && gradle --no-daemon --console=plain --stacktrace -Phearth.abis="$abis" -Phearth.speedLane=off -Phearth.push="${HN_PUSH:-off}" "$@")
 }
 
-# Permissions Google Play reviews: the updater's (decisions.md, "In-app
-# updates"), only in Hearth's direct build; and broad photo access, which
+# Permissions Google Play reviews: installing apps, which no build holds
+# (decisions.md, "The stores update the apps"); and broad photo access, which
 # Talk never holds (photos come through the system's photo picker).
 install_permission=android.permission.REQUEST_INSTALL_PACKAGES
 photo_permissions="android.permission.READ_MEDIA_IMAGES android.permission.READ_MEDIA_VISUAL_USER_SELECTED android.permission.READ_EXTERNAL_STORAGE"
@@ -218,7 +217,7 @@ build() {
   step build
   local rc=0
   # --continue: every module's lint report is written, failing or not.
-  gradle_ x86_64 direct --continue assembleDebug assembleBenchmark assembleDebugAndroidTest lintDebug || rc=$?
+  gradle_ x86_64 --continue assembleDebug assembleBenchmark assembleDebugAndroidTest lintDebug || rc=$?
   rm -rf "$out/apks" && mkdir -p "$out/apks"
   for m in app talk shared; do
     cp "android/$m/build/reports/lint-results-debug.html" "$out/apks/$m-lint-results-debug.html" 2>/dev/null || true
@@ -256,7 +255,7 @@ unit() {
     [[ "$n" =~ ^[1-9][0-9]*$ ]] || { echo "HN_UNIT_REPEAT must be positive" >&2; return 2; }
     case "$HN_UNIT_TESTS" in com.danvics.hearth.talk.*) module=talk ;; esac
     for i in $(seq 1 "$n"); do
-      if gradle_ x86_64 direct ":${module}:testDebugUnitTest" --rerun --tests "$HN_UNIT_TESTS" && unit_results "$module"; then
+      if gradle_ x86_64 ":${module}:testDebugUnitTest" --rerun --tests "$HN_UNIT_TESTS" && unit_results "$module"; then
         passed=$((passed + 1))
       else
         rc=1
@@ -268,7 +267,7 @@ unit() {
     echo "$HN_UNIT_TESTS: $passed of $n runs passed" | tee "$out/unit-repeat.txt"
     return $rc
   fi
-  gradle_ x86_64 direct testDebugUnitTest || rc=$?
+  gradle_ x86_64 testDebugUnitTest || rc=$?
   unit_results app || rc=1
   unit_results talk || rc=1
   rm -rf "$out/unit" && mkdir -p "$out/unit"
@@ -279,12 +278,11 @@ unit() {
 
 release() {
   step release
-  gradle_release arm64-v8a direct assembleRelease
+  gradle_release arm64-v8a assembleRelease
   rm -rf "$out/release" && mkdir -p "$out/release"
   cp "$apks/release/app-release-unsigned.apk" "$out/release/"
   cp "$talk_apks/release/talk-release-unsigned.apk" "$out/release/"
-  # The direct APK keeps the updater's permission; Talk has no updater.
-  expect_permissions "$out/release/app-release-unsigned.apk" "$out/release/app-permissions.txt" "$install_permission=yes"
+  expect_permissions "$out/release/app-release-unsigned.apk" "$out/release/app-permissions.txt" "$install_permission=no"
   # shellcheck disable=SC2046
   expect_permissions "$out/release/talk-release-unsigned.apk" "$out/release/talk-permissions.txt" "$install_permission=no" $(no_photos)
   cp android/app/build/outputs/mapping/release/mapping.txt "$out/release/" 2>/dev/null || true
@@ -293,11 +291,11 @@ release() {
 }
 
 # Both apps' Google Play AABs, unsigned (fastlane's play lane signs its
-# own on GitHub), and the proof that Play's build has no updater
-# permission.
+# own on GitHub), and the proof that neither may
+# install apps.
 play() {
   step play
-  gradle_release arm64-v8a play :app:bundleRelease :talk:bundleRelease
+  gradle_release arm64-v8a :app:bundleRelease :talk:bundleRelease
   rm -rf "$out/play" && mkdir -p "$out/play"
   cp android/app/build/outputs/bundle/release/app-release.aab android/talk/build/outputs/bundle/release/talk-release.aab "$out/play/"
   cp android/app/build/intermediates/merged_manifests/release/processReleaseManifest/AndroidManifest.xml "$out/play/app-merged-manifest.xml" 2>/dev/null || true
@@ -328,8 +326,8 @@ bundletool_jar() {
 # made for this run (Play re-signs anyway; only the code and manifest
 # matter here), installed fresh on a phone AVD and launched. It passes
 # when the app is in front 10 s later, logcat has no crash of it, nothing
-# on screen offers an update (Play's build has no updater: decisions.md,
-# "In-app updates"), and Hearth shows its Server screen. The release AAB
+# on screen offers an update (decisions.md, "The stores update
+# the apps"), and Hearth shows its Server screen. The release AAB
 # is arm64-v8a; the x86_64 image runs it through Android's ARM translation.
 play_start() {
   step play-start
@@ -382,11 +380,7 @@ failed=()
 standin() {
   local bin=$target/debug/hearth-standin
   [ -x "$bin" ] || (cd core && cargo build -p hearth-core-standin --locked)
-  # The releases offer the app's own debug APK as the Android build, so
-  # the updater's flow (UpdateFlowTest) reaches the system's real
-  # confirmation of a package signed with the same key.
-  local apk=(); [ -f "$apks/debug/app-debug.apk" ] && apk=(--release-apk "$apks/debug/app-debug.apk")
-  "$bin" --listen 127.0.0.1:18990 "${apk[@]}" > "$out/standin.log" 2>&1 &
+  "$bin" --listen 127.0.0.1:18990 > "$out/standin.log" 2>&1 &
   standin_pid=$!
   for _ in $(seq 1 50); do (echo > /dev/tcp/127.0.0.1/18990) 2>/dev/null && return 0; sleep 0.2; done
   echo "the stand-in did not start" >&2; return 1
@@ -2488,7 +2482,7 @@ walk_apks() {
     return 0
   fi
   step "walk: release APKs for the emulator"
-  gradle_release x86_64 direct :app:assembleRelease :talk:assembleRelease
+  gradle_release x86_64 :app:assembleRelease :talk:assembleRelease
   rm -rf "$keep" && mkdir -p "$keep"
   keytool -genkeypair -keystore "$keep/run.jks" -storepass live-walk -keypass live-walk -alias run \
     -keyalg RSA -keysize 2048 -validity 30 -dname CN=live-walk >/dev/null 2>&1

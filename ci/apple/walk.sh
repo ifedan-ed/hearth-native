@@ -59,7 +59,7 @@ build_apps() {
   fi
   # Each app under its release's version and build number (the one place
   # they are written: the Android build files, as fastlane reads them), so
-  # Settings and the updater see the build a person would have.
+  # Settings sees the build a person would have.
   local scheme gradle version build
   for scheme in Hearth Talk; do
     case $scheme in

@@ -31,8 +31,8 @@ import com.danvics.hearth.R
  * Talk is Hearth Talk, an app of its own (Maintainer, 2026-12-03: no Talk
  * inside Hearth). A Talk link the app is given ([LinkRoute.Talk]) starts
  * Hearth Talk with the link, so it can open that chat; when Hearth Talk
- * is not installed, the shell offers it ([GetTalkSheet]) and its button
- * opens Hearth's "Get the apps" page in the browser.
+ * is not installed, the shell offers the same place on the web
+ * ([NoTalkSheet]). Never a page that hands out apps: the stores do that.
  */
 object TalkHandoff {
     /** Hearth Talk's package (its applicationId); the manifest's
@@ -52,23 +52,12 @@ object TalkHandoff {
             false
         }
     }
-
-    /** Hearth's "Get the apps" page (Administration, Get the apps), in
-     *  the browser. */
-    fun getTheApps(context: Context, origin: String) {
-        val page = Intent(Intent.ACTION_VIEW, Uri.parse(origin.trimEnd('/') + "/admin/apps")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        try {
-            context.startActivity(page)
-        } catch (e: ActivityNotFoundException) {
-            // No browser on the device: nothing opens.
-        }
-    }
 }
 
-/** "Get Hearth Talk": its icon and name, Get the apps and Not now. */
+/** Hearth Talk is not installed: its icon and name, Open in browser and Not now. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun GetTalkSheet(onGet: () -> Unit, onDismiss: () -> Unit) {
+fun NoTalkSheet(onOpen: () -> Unit, onDismiss: () -> Unit) {
     ModalBottomSheet(onDismissRequest = onDismiss, modifier = Modifier.testTag("talk-sheet")) {
         Column(
             Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 24.dp).navigationBarsPadding(),
@@ -76,9 +65,9 @@ fun GetTalkSheet(onGet: () -> Unit, onDismiss: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             Icon(painterResource(R.drawable.ic_app_talk), null, Modifier.size(48.dp), tint = MaterialTheme.colorScheme.primary)
-            Text(stringResource(R.string.get_hearth_talk), style = MaterialTheme.typography.titleLarge)
-            Button(onClick = { onGet(); onDismiss() }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("talk-get")) {
-                Text(stringResource(R.string.get_the_apps))
+            Text(stringResource(R.string.hearth_talk), style = MaterialTheme.typography.titleLarge)
+            Button(onClick = { onOpen(); onDismiss() }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("talk-browser")) {
+                Text(stringResource(R.string.open_in_browser))
             }
             TextButton(onClick = onDismiss, modifier = Modifier.testTag("talk-not-now")) { Text(stringResource(R.string.not_now)) }
         }

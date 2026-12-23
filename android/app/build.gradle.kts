@@ -5,12 +5,6 @@
 // Settings (Gradle properties, -P):
 //   hearth.abis  the device ABIs, comma-separated (read by ../shared too;
 //                the emulator lane: x86_64; the release: arm64-v8a)
-//   hearth.distribution  where this build is installed from, required on
-//                every call with no default (docs/decisions.md, "In-app
-//                updates"): `direct` (the APK on Get the apps, adb, and
-//                every debug, benchmark and test build) has the in-app
-//                updater and REQUEST_INSTALL_PACKAGES; `play` (the AAB
-//                for Google Play, which updates it) has neither
 import java.net.URI
 
 plugins {
@@ -34,11 +28,6 @@ extra["hearthPublicHost"] = hearthPublicHost
 // Android build was 1, appVersionSource remote) so this APK installs over
 // them under the same key (D8).
 val hearthVersion = "1.6.5"
-// The public half of Hearth's release key (Ed25519, base64 of the raw 32
-// bytes), built in and written once like the address: the in-app updater
-// takes a build only when Hearth's manifest of it is signed by this key
-// (docs/decisions.md, "In-app updates"). The private half stays on Hearth.
-val hearthReleaseKey = "2tLc6jpqGAjwIy8IhxHVckK2M9/tKySN3Zc1o1xEPQI=" // gitleaks:allow (a public key)
 val hearthBuild = 32
 
 // The core, its bindings and the host library come from the shared module.
@@ -46,12 +35,6 @@ evaluationDependsOn(":shared")
 val hostLibDir: File = project(":shared").extra["coreHostLibDir"] as File
 val deviceAbis: List<String> = (providers.gradleProperty("hearth.abis").orNull ?: error("set -Phearth.abis (arm64-v8a, x86_64, or both)"))
     .split(",").map { it.trim() }.filter { it.isNotEmpty() }
-// Where the build goes, named on every call: Play's build drops the
-// updater and its permission at build time (src/play/AndroidManifest.xml
-// and BuildConfig.HEARTH_DISTRIBUTION, read by updates/Distribution).
-val distributions = setOf("direct", "play")
-val distribution: String = (providers.gradleProperty("hearth.distribution").orNull ?: error("set -Phearth.distribution (direct or play)"))
-    .also { require(it in distributions) { "hearth.distribution is direct or play, not \"$it\"" } }
 
 // Push, named on every call: `off` (the lanes' test builds: no Firebase
 // project is asked for anything), or the path of Firebase's
@@ -106,8 +89,6 @@ android {
         versionName = hearthVersion
         buildConfigField("String", "HEARTH_ORIGIN", "\"$hearthOrigin\"")
         buildConfigField("String", "HEARTH_PUBLIC_ORIGIN", "\"https://$hearthPublicHost\"")
-        buildConfigField("String", "HEARTH_RELEASE_KEY", "\"$hearthReleaseKey\"")
-        buildConfigField("String", "HEARTH_DISTRIBUTION", "\"$distribution\"")
         pushFields(this, pushValues("com.danvics.hearth"))
         // The App Links' host, from the same one place.
         manifestPlaceholders["hearthHost"] = URI(hearthOrigin).host
@@ -148,9 +129,6 @@ android {
         getByName("benchmark").manifest.srcFile("src/testOrigin/AndroidManifest.xml")
         getByName("debug").res.srcDir("src/testOrigin/res")
         getByName("benchmark").res.srcDir("src/testOrigin/res")
-        // Play's release: the updater's permission and receiver removed
-        // from the merged manifest (Play updates the app).
-        if (distribution == "play") getByName("release").manifest.srcFile("src/play/AndroidManifest.xml")
     }
 
     buildFeatures {

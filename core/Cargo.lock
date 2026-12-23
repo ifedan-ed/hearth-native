@@ -1406,7 +1406,6 @@ dependencies = [
  "hearth-core-tasks",
  "hearth-core-theme",
  "hearth-core-transfers",
- "hearth-core-updates",
  "serde_json",
  "tempfile",
  "thiserror",
@@ -1512,7 +1511,6 @@ dependencies = [
  "hearth-core-tasks",
  "hearth-crypt",
  "reqwest",
- "ring",
  "serde_json",
  "sha2 0.10.9",
  "tempfile",
@@ -1588,22 +1586,6 @@ dependencies = [
  "tempfile",
  "thiserror",
  "time",
- "tokio",
- "wiremock",
-]
-
-[[package]]
-name = "hearth-core-updates"
-version = "0.1.0"
-dependencies = [
- "base64 0.22.1",
- "hearth-core-api",
- "ring",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "tempfile",
- "thiserror",
  "tokio",
  "wiremock",
 ]

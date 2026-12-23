@@ -57,12 +57,6 @@ class StandIn : AutoCloseable {
     /** Its Library and files back as they started. */
     fun reset() = post("/standin/reset", "{}")
 
-    /** The public half of its test release key. */
-    fun releaseKey(): String {
-        val text = java.net.URL("$origin/standin/release-key").readText()
-        return Regex("\"key\":\"([^\"]+)\"").find(text)?.groupValues?.get(1) ?: error("no key in $text")
-    }
-
     private fun listening() = try {
         Socket().use { it.connect(InetSocketAddress("127.0.0.1", port), 200) }
         true

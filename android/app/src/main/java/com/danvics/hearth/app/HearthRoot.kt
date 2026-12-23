@@ -79,7 +79,7 @@ import com.danvics.hearth.reader.ReaderActivity
 import com.danvics.hearth.notes.NotesPlace
 import com.danvics.hearth.links.LinkModel
 import com.danvics.hearth.links.LinkRoute
-import com.danvics.hearth.links.GetTalkSheet
+import com.danvics.hearth.links.NoTalkSheet
 import com.danvics.hearth.links.TalkHandoff
 import com.danvics.hearth.links.ShareScreen
 import com.danvics.hearth.links.WebScreen
@@ -106,10 +106,6 @@ import com.danvics.hearth.accounts.ContactsCalendarScreen
 import com.danvics.hearth.accounts.SystemAccount
 import com.danvics.hearth.accounts.SystemAccountModel
 import com.danvics.hearth.signin.SignInModel
-import com.danvics.hearth.updates.Distribution
-import com.danvics.hearth.updates.SystemInstaller
-import com.danvics.hearth.updates.UpdateModel
-import com.danvics.hearth.updates.UpdateRow
 import com.danvics.hearth.signin.SignInScreen
 import com.danvics.hearth.ui.Avatar
 import com.danvics.hearth.ui.HearthTheme
@@ -291,26 +287,6 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
         viewModel(key = "report-${services.origin}-${s.epoch}") { com.danvics.hearth.settings.ProblemReporter(services.hearth) }
     val accounts: SystemAccountModel = viewModel(key = "accounts-${services.origin}-${s.epoch}") {
         SystemAccountModel(app as android.app.Application, services.hearth, s.account, services.origin)
-    }
-    // The in-app updater (none in Google Play's build: Distribution), one
-    // per start of the screen: Hearth is asked at start and whenever the
-    // app comes back (the core asks once a day after Hearth answered, and
-    // the model tries again by itself while it has not); an installation
-    // the system ended without installing is offered again.
-    val updates: UpdateModel? = if (Distribution.current.updater) {
-        viewModel(key = "updates-${s.epoch}") {
-            val dir = java.io.File(app.cacheDir, "updates").path
-            UpdateModel(services.updater(LaunchOrigin.releaseKey(app)), SystemInstaller(app), dir)
-        }
-    } else {
-        null
-    }
-    if (updates != null) {
-        LifecycleResumeEffect(updates) {
-            updates.check()
-            onPauseOrDispose {}
-        }
-        LaunchedEffect(updates) { SystemInstaller.Ended.events.collect { updates.installEnded() } }
     }
     // Hearth's notifications (the bell on Home's bar). The core keeps them
     // in step with Hearth while the app is in front: the list read at
@@ -571,7 +547,7 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
 
     // A link, opened now or before signing in, is followed here.
     val link by links.route.collectAsState()
-    var getTalk by remember { mutableStateOf(false) }
+    var noTalk: String? by remember { mutableStateOf(null) }
     LaunchedEffect(link) {
         // A link leaves an open in the kept page: it goes back to waiting.
         if (link is LinkRoute.Files || link is LinkRoute.Item || link is LinkRoute.Web) {
@@ -674,7 +650,7 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
                 links.done(l)
             }
             is LinkRoute.Talk -> {
-                if (!TalkHandoff.open(app, services.origin, l.next)) getTalk = true
+                if (!TalkHandoff.open(app, services.origin, l.next)) noTalk = l.next
                 links.done(l)
             }
             // The other quick actions (the launcher's shortcuts: AppShortcuts).
@@ -701,7 +677,7 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
             else -> Unit
         }
     }
-    if (getTalk) GetTalkSheet(onGet = { TalkHandoff.getTheApps(app, services.origin) }, onDismiss = { getTalk = false })
+    noTalk?.let { next -> NoTalkSheet(onOpen = { OutsideLinks.open(app, services.origin.trimEnd('/') + next) }, onDismiss = { noTalk = null }) }
     // The kept page loads ahead, once the first screen is up, so the first
     // Office document or PDF shows a page, not a loading one. Office and
     // the PDF app open from Files, so it comes with Files (Hearth lists
@@ -830,7 +806,6 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
                 s.account, connect.takeIf { wide },
                 onSignOut = { scope.launch { accounts.leave(); session.signOut() } },
                 onFilesApp = openFilesApp, onBack = onBack,
-                update = { updates?.let { UpdateRow(it) } },
                 report = { com.danvics.hearth.settings.ReportRow(reporter, (app as HearthApplication).deviceName()) },
                 offline = { com.danvics.hearth.settings.OfflineSection(services.hearth) { com.danvics.hearth.transfers.Work.transfers(app) } },
                 copilot = if (copilot != null) ({ CopilotSettings(copilot) { m -> scope.launch { snackbar.showSnackbar(m) } } }) else null,

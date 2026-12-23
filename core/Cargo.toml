@@ -44,9 +44,6 @@ members = [
     # PDFs: text, search, comments, forms and saving, with Hearth's own
     # PDF engine (the code the web and the server run).
     "crates/pdf",
-    # Updates of a build installed outside the stores: the signed
-    # manifest and the build's file, both checked.
-    "crates/updates",
     # The UniFFI interface the apps call, and nothing else.
     "crates/ffi",
     # Not linked into the apps: a stand-in Hearth for their UI tests.
@@ -79,7 +76,6 @@ hearth-core-notes = { path = "crates/notes" }
 hearth-core-tasks = { path = "crates/tasks" }
 hearth-core-bell = { path = "crates/bell" }
 hearth-core-reader = { path = "crates/reader" }
-hearth-core-updates = { path = "crates/updates" }
 hearth-core-talk = { path = "crates/talk" }
 hearth-core-copilot = { path = "crates/copilot" }
 hearth-crypt = { path = "crates/crypt/core" }
@@ -98,9 +94,6 @@ tokio-util = { version = "0.7", features = ["io"] }
 url = "2"
 base64 = "0.22"
 sha2 = "0.10"
-# The version rustls already links (Cargo.lock): Ed25519 for the updates'
-# signed manifests, never a second crypto library.
-ring = "0.17.14"
 rand = "0.9"
 # The bindings: 0.32, the version uniffi-bindgen-cs v0.12.0 (the C#
 # generator for the Windows app) and hearth/crypt's ffi are built on.

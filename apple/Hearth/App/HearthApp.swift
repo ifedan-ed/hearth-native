@@ -52,19 +52,12 @@ struct HearthApp: App {
                     }
                     // Test builds: a PDF opened at start (its budgets).
                     .task { await PdfBudget.openIfAsked(app) }
-                    // The updater asks at start, at a sign-in and whenever
-                    // the app comes to the front (the core asks Hearth once
-                    // a day after it answered; the model tries again by
-                    // itself while it has not); only signed in.
-                    .task(id: UpdateMoment(active: phase == .active, account: app.account?.userId)) {
-                        if phase == .active, app.account != nil { await app.updates?.check() }
-                    }
                     // Hearth's notifications. In front and signed in, the
                     // bell is kept in step with Hearth (NotificationsModel:
                     // the list read at once, then live), which sets the
                     // icon's badge and withdraws what the phone shows of
                     // notifications read or gone; behind, it rests.
-                    .task(id: UpdateMoment(active: phase == .active, account: app.account?.userId)) {
+                    .task(id: BellMoment(active: phase == .active, account: app.account?.userId)) {
                         guard phase == .active else {
                             app.bell?.pause()
                             return
@@ -110,8 +103,8 @@ struct HearthApp: App {
     }
 }
 
-/// When the updater asks again: the app in front, and who is signed in.
-private struct UpdateMoment: Equatable {
+/// When the bell is looked at again: the app in front, and who is signed in.
+private struct BellMoment: Equatable {
     let active: Bool
     let account: Int64?
 }

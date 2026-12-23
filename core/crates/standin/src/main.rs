@@ -1,7 +1,7 @@
 //! hearth-standin: a stand-in Hearth for the apps' UI tests, screenshots
 //! and speed budgets, so CI never needs the live server or real data.
 //!
-//!   hearth-standin --listen 127.0.0.1:18990 [--release-apk PATH] [--state DIR]
+//!   hearth-standin --listen 127.0.0.1:18990 [--state DIR]
 //!
 //! It answers the few operations the apps call in their shape of Hearth's
 //! API (the core reads them with the same generated types), from fixed
@@ -57,12 +57,6 @@
 //!     (`notification`, `notifications`); `POST /standin/bell/web` does
 //!     what the person does on the web or another device, and
 //!     `GET /standin/bell` lists what Hearth has;
-//!   - native releases for the in-app updater (releases.rs): nothing until
-//!     a test offers a build with `POST /standin/release` (and nothing
-//!     again after `{"case":"none"}`; `/standin/reset` leaves the offer, so
-//!     tests resetting the tree beside an updater test do not take it
-//!     away), signed with a test key (`GET /standin/release-key`);
-//!     `--release-apk PATH` is the Android build's file;
 //!   - a lost answer: after `POST /standin/dav/lose` with
 //!     `{"method": "PUT"}` the next DAV request of that method is done
 //!     and its answer never arrives;
@@ -135,7 +129,6 @@ mod notes;
 mod office;
 mod png;
 mod reader;
-mod releases;
 mod shares;
 mod signing;
 mod talk;
@@ -169,14 +162,6 @@ fn main() {
     // themselves and starting the binary on it raced with each other).
     let bound = server.server_addr().to_ip().map(|a| a.to_string()).unwrap_or(listen);
     eprintln!("hearth-standin: listening on {bound}");
-    // The Android build the releases offer: a real APK when given (the
-    // system's installer then has a package to confirm), else fixed bytes.
-    let apk = args.iter().position(|a| a == "--release-apk").and_then(|i| args.get(i + 1)).map(|p| {
-        std::fs::read(p).unwrap_or_else(|e| {
-            eprintln!("hearth-standin: {p}: {e}");
-            std::process::exit(1);
-        })
-    });
     if let Some(dir) = args.iter().position(|a| a == "--state").and_then(|i| args.get(i + 1)) {
         keep::keep_in(std::path::Path::new(dir));
     }
@@ -186,7 +171,6 @@ fn main() {
         asked: HashMap::new(),
         tree: files::Tree::fixed().with_uploads(keep::uploads()),
         notes: notes::Notes::fixed(),
-        releases: apk.map(releases::Releases::new).unwrap_or_default(),
         reports: Vec::new(),
         signins: sessions.len() as u32,
         sessions,
@@ -484,8 +468,6 @@ struct State {
     notes: notes::Notes,
     /// The Library and reader: the shelf, shelves, places.
     library: reader::Library,
-    /// The native builds offered to the in-app updater.
-    releases: releases::Releases,
     /// Problem reports the apps sent (`GET /standin/reports` lists them).
     reports: Vec<Value>,
     /// The bell: the notifications, their changes and the event stream.
@@ -549,14 +531,6 @@ impl State {
                 self.lost = true;
             }
             return res;
-        }
-        // The releases' controls (`/standin/release...`), before the web
-        // side's plain page for any address that is not the API's.
-        if url.path().starts_with("/standin/release") {
-            let body: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
-            if let Some(res) = self.releases.route(m, url.path(), &body, false) {
-                return res;
-            }
         }
         // The web side a web view sees: the ticket's exchange (a form,
         // answered with a redirect) and a plain page for any web address.
@@ -695,9 +669,6 @@ impl State {
         let host = headers.iter().find(|(k, _)| k == "host").map(|(_, v)| v.as_str()).unwrap_or("127.0.0.1");
         let user = signed_in.then(|| bearer.trim_start_matches("s-"));
         if let Some(res) = self.dav.api(m, url, host, user, &body) {
-            return res;
-        }
-        if let Some(res) = self.releases.route(m, url.path(), &body, signed_in) {
             return res;
         }
         if url.path().starts_with("/standin/talk/")

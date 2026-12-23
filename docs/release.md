@@ -14,8 +14,8 @@ Release builds run on GitHub's runners with fastlane
   release certificate, and then a Maestro flow
   (`flows/maestro/release-smoke.yaml`) installs the signed APK on GitHub's
   emulator and checks that it starts on its sign-in screen. On request,
-  the app's Google Play build (`hearth.distribution=play`: no in-app
-  updater, no REQUEST_INSTALL_PACKAGES, checked in the AAB) is also
+  the app's Google Play build (no
+  REQUEST_INSTALL_PACKAGES, checked in the AAB) is also
   uploaded as an AAB to a Google Play track as a draft.
 - iOS: the iPhone and iPad app, signed ad hoc for the registered devices
   or for the App Store (TestFlight through pilot), with one profile per
@@ -23,8 +23,8 @@ Release builds run on GitHub's runners with fastlane
   and strict.
 - One version for both platforms: `hearthVersion` and `hearthBuild` in
   `android/app/build.gradle.kts`.
-- The iOS lane sets the in-app updater per type: `HEARTH_UPDATER=YES` for
-  ad hoc builds, `NO` for the App Store.
+- No build has an updater or an install link (decisions.md, "The stores
+  update the apps"); the iOS lane searches the IPA for one and fails.
 - The workflow runs only in the `release` environment, which holds the
   signing material. A release build writes Hearth's real address over
   `hearth.example`, in exactly the two places that hold it. The address

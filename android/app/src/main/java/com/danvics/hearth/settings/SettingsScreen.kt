@@ -67,7 +67,6 @@ fun SettingsScreen(
     onSignOut: () -> Unit,
     onFilesApp: () -> Unit,
     onBack: (() -> Unit)?,
-    update: @Composable () -> Unit,
     report: @Composable () -> Unit,
     offline: @Composable () -> Unit,
     copilot: (@Composable () -> Unit)? = null,
@@ -111,7 +110,6 @@ fun SettingsScreen(
                     Section(R.string.sync)
                     SyncItem(connect)
                 }
-                update()
                 ListItem(
                     headlineContent = { Text(stringResource(R.string.version)) },
                     trailingContent = { Text("${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant) },

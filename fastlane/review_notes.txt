@@ -3,3 +3,5 @@ Hearth is a self-hosted cloud for files, mail, calendars, contacts, notes, offic
 To try it: sign in, then use Home (recent files and quick actions), Files (folders, search, the menu on each item, sharing, keeping a file offline), and open a document or PDF. In Settings, "Contacts and Calendar" adds the account's contacts and calendars to the iPhone's own apps through a configuration profile, which iOS asks to install.
 
 The app uses the camera only when you choose to take a photo or scan a document to upload. It has no ads, no tracking and no analytics, and no in-app purchases.
+
+Updates come from the App Store only. Version 1.5.1 contained an updater meant for our test builds, which used the itms-services scheme (guideline 2.5.2). It has been removed from the app, not only switched off.

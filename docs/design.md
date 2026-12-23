@@ -106,8 +106,7 @@ Library a main place; 2026-12-03: Talk out, Hearth Talk is an app of its
 own): Home, Files, Notes and the reader's Library, each when the account
 has the app. A Talk link opens Hearth Talk at that chat (its
 "hearthtalk:" scheme on Apple, its package on Android); when it is not
-installed, a small sheet, "Get Hearth Talk", whose Get the apps opens
-Hearth's Get the apps page. Office
+installed, a small sheet offers the same place in the browser. Office
 documents (to edit), PDFs and books open from Files and Home full screen.
 Contacts and calendars sync into the phone's own apps (Settings turns it
 on). Tasks is native on Android (2026-12-03) without a place in the

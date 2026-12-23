@@ -2366,12 +2366,12 @@ final class HearthUITests: XCTestCase {
         shot("links", "03-web-screen")
         tap("web.done")
         // A Talk link: Hearth Talk's (not installed on the simulator), so
-        // "Get Hearth Talk"; no web screen.
+        // the offer to open it in the browser; no web screen.
         app.terminate()
         launch(reset: false, link: "hearth:///talk/r/42")
         wait("talk.sheet")
         XCTAssertFalse(element("web.done").exists)
-        shot("links", "04-get-talk")
+        shot("links", "04-no-talk")
         tap("talk.notnow")
         files()
 
@@ -3333,39 +3333,6 @@ final class HearthUITests: XCTestCase {
         let copy = app.descendants(matching: .any)["file.Test upload (2).txt"]
         XCTAssertTrue(copy.waitForExistence(timeout: 15), "no copy named as the web names it")
         shot("upload", "04-conflict-copy")
-    }
-
-    /// The in-app updater of an ad hoc build (CI.xcconfig turns it on): the
-    /// stand-in offers a newer build signed with its test key, Settings
-    /// shows "Update available" with Install. Install's itms-services link
-    /// goes to iOS, whose prompt a simulator cannot show, so the test ends
-    /// at the row. iPhone and iPad only (a Mac has no updater).
-    func testUpdateOffered() async throws {
-        try requireStandin()
-        #if os(macOS)
-        throw XCTSkip("the Mac has no in-app updater")
-        #else
-        let origin = env["HN_STANDIN_ORIGIN"]!
-        var offer = URLRequest(url: URL(string: origin + "/standin/release")!)
-        offer.httpMethod = "POST"
-        offer.httpBody = Data(#"{"case":"good","build":100000}"#.utf8)
-        _ = try await URLSession.shared.data(for: offer)
-        let (keyData, _) = try await URLSession.shared.data(from: URL(string: origin + "/standin/release-key")!)
-        let key = try XCTUnwrap((try JSONSerialization.jsonObject(with: keyData) as? [String: Any])?["key"] as? String)
-        app = XCUIApplication()
-        app.launchEnvironment["HEARTH_TEST_RELEASE_KEY"] = key
-        launchPrepared()
-        signIn("demo", "demo")
-        // The app opens on Home after a sign-in: wait for it to be up.
-        files()
-        openSettings()
-        reveal("update.install")
-        wait("update")
-        shot("update", "01-available")
-        // Nothing offered after this test (a reset leaves the offer).
-        offer.httpBody = Data(#"{"case":"none"}"#.utf8)
-        _ = try await URLSession.shared.data(for: offer)
-        #endif
     }
 
     /// The sharing screen: a link, a person with Can edit, may share on.

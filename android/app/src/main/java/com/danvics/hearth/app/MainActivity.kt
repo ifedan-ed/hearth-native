@@ -44,7 +44,6 @@ class MainActivity : ComponentActivity() {
             return
         }
         LaunchOrigin.remember(this, origin)
-        LaunchOrigin.rememberKey(this, intent)
         // The core is made beside the first frame, not before it (plan
         // 5.4): making it on this thread held the first composition back
         // by 150 to 200 ms, and the first frame's own cost (the window's

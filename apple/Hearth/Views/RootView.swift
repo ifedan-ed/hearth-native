@@ -290,10 +290,12 @@ extension SignedInView {
 /// A Talk link (LinkRoute.talk) handed to Hearth Talk, an app of its own
 /// (Maintainer, 2026-12-03: no Talk inside Hearth): opened at the chat through
 /// its "hearthtalk:" scheme; when the system has no app for it, a small
-/// sheet, "Get Hearth Talk", with the way to Hearth's Get the apps page.
+/// sheet with the same place on the web.
 struct TalkHandoff: ViewModifier {
     @Environment(AppModel.self) private var app
     @State private var offer = false
+    /// The place on the web, for the sheet.
+    @State private var page: URL?
 
     func body(content: Content) -> some View {
         content
@@ -301,6 +303,7 @@ struct TalkHandoff: ViewModifier {
                 guard case .talk(let path) = app.route else { return }
                 app.routeOpened()
                 guard let url = LinkRouter.talkAppURL(path) else { return }
+                page = app.links.talkOnTheWeb(path)
                 // SystemLinks answers on the main actor. OpenURLAction's
                 // completion came on another thread on the Mac, and setting
                 // the sheet's state there crashed the app (testLinks).
@@ -309,16 +312,16 @@ struct TalkHandoff: ViewModifier {
                 }
             }
             .sheet(isPresented: $offer) {
-                GetTalkSheet(getTheApps: app.links.getTheApps) { offer = false }
+                NoTalkSheet(page: page) { offer = false }
                     .presentationDetents([.medium])
             }
     }
 }
 
-/// "Get Hearth Talk": the app's name, and Get the apps (Hearth's page,
-/// in the browser) or Not now.
-struct GetTalkSheet: View {
-    let getTheApps: URL
+/// Hearth Talk is not installed: its name, and Open in browser or Not now.
+/// Never a page that hands out apps: the App Store does that.
+struct NoTalkSheet: View {
+    let page: URL?
     let done: () -> Void
     @Environment(\.openURL) private var openURL
     @Environment(\.colours) private var colours
@@ -326,9 +329,9 @@ struct GetTalkSheet: View {
     var body: some View {
         VStack(spacing: 16) {
             HearthIcon(name: "ic_app_talk", size: 48).foregroundStyle(Color(colours.accent))
-            Text("Get Hearth Talk").font(.title2.weight(.semibold))
-            ProminentButton(title: "Get the apps", id: "talk.get") {
-                openURL(getTheApps)
+            Text("Hearth Talk").font(.title2.weight(.semibold))
+            ProminentButton(title: "Open in browser", id: "talk.browser") {
+                if let page { openURL(page) }
                 done()
             }
             Button("Not now", action: done).accessibilityIdentifier("talk.notnow")

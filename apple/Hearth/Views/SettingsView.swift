@@ -87,9 +87,6 @@ struct SettingsView: View {
             if showsSync {
                 Section("Sync") { syncRow }
             }
-            if let updates = app.updates, let row = UpdateRow(model: updates) {
-                Section { row }
-            }
             // Which build this is, as the Android app's Settings say it:
             // what a person is asked for first when something is wrong.
             Section {
@@ -213,39 +210,6 @@ struct SettingsView: View {
     private var connectButton: some View {
         Button { sync.connect(deviceName: Device.name, browser: browser) } label: { SettingsRowLabel { Text("Connect this device") } }
             .accessibilityIdentifier("sync.connect")
-    }
-}
-
-/// "Update available", the offered version and Install (label and control
-/// only); nothing when there is no update.
-struct UpdateRow: View {
-    let model: UpdateModel
-    private let update: Update
-    private let failed: Bool
-
-    init?(model: UpdateModel) {
-        self.model = model
-        switch model.state {
-        case .none: return nil
-        case .available(let u), .opening(let u): (update, failed) = (u, false)
-        case .failed(let u): (update, failed) = (u, true)
-        }
-    }
-
-    var body: some View {
-        LabeledContent {
-            if case .opening = model.state {
-                ProgressView()
-            } else {
-                Button("Install") { Task { await model.install() } }
-                    .buttonStyle(.borderedProminent)
-                    .accessibilityIdentifier("update.install")
-            }
-        } label: {
-            Text(failed ? "Update failed" : "Update available").accessibilityIdentifier("update")
-            // Verbatim: a build number is not a quantity (no "100,000").
-            Text(verbatim: "\(update.version) (\(update.build))")
-        }
     }
 }
 

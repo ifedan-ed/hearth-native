@@ -97,7 +97,7 @@ class HearthApplication : Application() {
             val events = CoreEvents()
             val hearth = Cores.make(this, origin, BuildConfig.HEARTH_ORIGIN, BuildConfig.VERSION_CODE, BuildConfig.VERSION_NAME, secrets, events)
             Timings.mark("start-core")
-            val services = CoreServices(hearth, events, origin) { key -> com.danvics.hearth.core.Updater(hearth, key, packageName) }
+            val services = CoreServices(hearth, events, origin)
             events.onFolderChanged = { path -> com.danvics.hearth.provider.DocumentsNotify.folder(this, path) }
             // The shade follows the bell for the whole process, a screen
             // shown or not: after every change of Hearth's notifications

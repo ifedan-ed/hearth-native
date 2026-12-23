@@ -203,9 +203,9 @@ public struct LinkRouter: Sendable {
         URL(string: "hearthtalk://" + pathAndQuery)
     }
 
-    /// Hearth's "Get the apps" page (Administration, Get the apps), where
-    /// Hearth Talk is downloaded.
-    public var getTheApps: URL { origin.appending(path: "admin").appending(path: "apps") }
+    /// A Talk place (LinkRoute.talk's path) on the web, for a phone
+    /// without Hearth Talk.
+    public func talkOnTheWeb(_ path: String) -> URL? { URL(string: path, relativeTo: origin)?.absoluteURL }
 
     /// The address on Hearth of a web screen's path and query; nil for a
     /// notification with no link.
@@ -225,4 +225,13 @@ public struct LinkRouter: Sendable {
         guard c.scheme == Self.scheme || holds(url) else { return nil }
         return (c.percentEncodedPath, c.percentEncodedQuery, c.percentEncodedFragment)
     }
+}
+
+/// What a page of Hearth's may lead to from inside the app: pages, a
+/// page's own data, and a person's address or number. Every other scheme
+/// is the system's or another app's, and is refused.
+public enum WebLinks {
+    private static let schemes: Set<String> = ["http", "https", "about", "blob", "data", "mailto", "tel", "sms", "facetime"]
+
+    public static func allows(_ url: URL) -> Bool { url.scheme.map { schemes.contains($0.lowercased()) } ?? false }
 }

@@ -9,6 +9,17 @@ struct LinkTests {
 
     func route(_ s: String) -> LinkRoute? { router.route(URL(string: s)!) }
 
+    /// A page in the app leads to pages, addresses and numbers; nothing
+    /// that installs an app or opens another one.
+    @Test func pagesInTheAppOpenNoOtherSchemes() {
+        for ok in ["https://hearth.test/x", "HTTP://a.test", "about:blank", "blob:https://hearth.test/1", "mailto:a@b.test", "tel:123"] {
+            #expect(WebLinks.allows(URL(string: ok)!), "\(ok)")
+        }
+        for no in ["itms-services://?action=download-manifest", "itms-apps://x", "hearthtalk:///talk", "file:///etc/hosts"] {
+            #expect(!WebLinks.allows(URL(string: no)!), "\(no)")
+        }
+    }
+
     @Test func pullToRefreshAndBackGuardTheSameDocuments() {
         #expect(LinkRouter.mayHostOffice("/office/7"))
         #expect(LinkRouter.mayHostOffice("/s/share"))
@@ -114,7 +125,7 @@ struct LinkTests {
         // Talk is Hearth Talk's: handed to that app, never a screen here.
         #expect(route("https://hearth.test/talk/r/42?m=7") == .talk("/talk/r/42?m=7"))
         #expect(LinkRouter.talkAppURL("/talk/r/42")?.absoluteString == "hearthtalk:///talk/r/42")
-        #expect(LinkRouter(origin: URL(string: "https://hearth.test")!).getTheApps.absoluteString == "https://hearth.test/admin/apps")
+        #expect(LinkRouter(origin: URL(string: "https://hearth.test")!).talkOnTheWeb("/talk/r/42")?.absoluteString == "https://hearth.test/talk/r/42")
         // A meeting is Hearth Talk's, or the browser's without it: the
         // app hands the address to the system.
         #expect(route("https://hearth.test/meet/abc") == nil)

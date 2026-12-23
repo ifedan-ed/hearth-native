@@ -110,10 +110,9 @@ jobs:
           key: android-core-${{ hashFiles('core/Cargo.lock', 'core/rust-toolchain.toml') }}
 
   # The release builds' permissions (ci/lanes/android.sh release and play,
-  # both unsigned): the direct APK must hold REQUEST_INSTALL_PACKAGES, the
-  # Google Play AABs must not, and Hearth Talk must hold neither it nor
-  # any photo permission (docs/decisions.md, "In-app updates" and "Talk's
-  # photos"). The lane fails on a wrong one; the dumped lists are kept
+  # both unsigned): neither app may hold REQUEST_INSTALL_PACKAGES, and
+  # Hearth Talk no photo permission (docs/decisions.md, "The stores update
+  # the apps" and "Talk's photos"). The lane fails on a wrong one; the dumped lists are kept
   # whatever happens.
   permissions:
     if: ${{ !inputs.only && !inputs.talk_class && !inputs.hearth_class && !inputs.talk_pair && !inputs.talk_typing }}

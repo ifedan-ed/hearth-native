@@ -166,10 +166,6 @@
     <string name="report_sent">Sent</string>
     <string name="report_what">What went wrong?</string>
     <string name="report_send">Send</string>
-    <!-- The in-app updater's row in Settings (updates/UpdateRow.kt). -->
-    <string name="update_available">Update available</string>
-    <string name="update_install">Update</string>
-    <string name="update_failed">Update failed</string>
     <string name="storage_used">Storage used</string>
     <string name="remove_all_downloads">Remove all downloads</string>
     <string name="remove_all_downloads_confirm">Remove all downloads?</string>
@@ -185,8 +181,8 @@
     <string name="notes">Notes</string>
     <string name="new_note">New note</string>
     <string name="file_not_found">File not found</string>
-    <string name="get_hearth_talk">Get Hearth Talk</string>
-    <string name="get_the_apps">Get the apps</string>
+    <string name="hearth_talk">Hearth Talk</string>
+    <string name="open_in_browser">Open in browser</string>
     <string name="mail">Mail</string>
     <string name="upload_photos">Upload photos</string>
     <string name="see_all">See all</string>

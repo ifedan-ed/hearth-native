@@ -32,7 +32,6 @@ mod signing;
 mod talk;
 mod talk_composer;
 mod tasks;
-mod updates;
 pub use bell::*;
 pub use breakouts::*;
 pub use copilot::*;
@@ -48,7 +47,6 @@ pub use signing::*;
 pub use talk::*;
 pub use talk_composer::*;
 pub use tasks::*;
-pub use updates::*;
 
 uniffi::setup_scaffolding!();
 

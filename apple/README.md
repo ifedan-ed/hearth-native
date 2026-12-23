@@ -11,8 +11,7 @@ iOS 26 and macOS 26, Swift 6 with strict concurrency.
 
     apple/project.yml         the Xcode project, for XcodeGen
     apple/Config/             Hearth.xcconfig (Hearth's address, the app's
-                              groups, the release key, the updater's
-                              switch), CI.xcconfig (ad hoc test builds)
+                              groups), CI.xcconfig (ad hoc test builds)
     apple/Hearth/             the app: views, passkeys, the system browser
                               for connecting the device, the transfers'
                               runner, the Files app's domain
@@ -283,16 +282,8 @@ iOS 26 and macOS 26, Swift 6 with strict concurrency.
   Update, once added, downloads a profile with the new choice; installing
   it replaces the old one, whose passwords are revoked once the new
   profile is in use.
-- Updates (ad hoc iPhone and iPad builds installed from Hearth): Hearth
-  is checked for a newer signed build at start, on every return to the
-  front and once a day, and again after 15 seconds (doubling up to 15
-  minutes) while Hearth cannot answer; Settings
-  then shows Update available with Install, which opens Hearth's
-  short-lived install link and iOS asks to confirm. The updater is on
-  only in builds made with `HEARTH_UPDATER=YES` (the release lane's
-  xcodebuild, CI's test builds); `Hearth.xcconfig` has `NO`, so App Store
-  and TestFlight builds, which Apple updates, have none, and neither has
-  the Mac.
+- Updates come from the App Store only: no build has an updater or an
+  install link (docs/decisions.md, "The stores update the apps").
 - Links: Hearth's links open in the app (Associated Domains, the host from
   `Hearth.xcconfig`): `/files` and `/files/all/<path>` open that folder,
   `/s/<token>` shows the public link's page in a web view, the mailed
@@ -379,8 +370,7 @@ session in a file, for the Mac's ad hoc test build),
 `HEARTH_TEST_UPLOAD=1` (New offers a test file, as a picked one),
 `HEARTH_TEST_TRANSFERS=background` (every transfer through the
 background session), `HEARTH_TEST_TRANSFER_BUDGET=1` (the transfer
-budgets at start) and `HEARTH_TEST_RELEASE_KEY=<key>` (the updater trusts
-the stand-in's test key). The app keeps the stand-in's address in the App
+budgets at start). The app keeps the stand-in's address in the App
 Group in test builds, so its extensions use it too.
 
 ## Hearth Talk (Apple)
