@@ -12,11 +12,15 @@ Work agreed but not started, newest first.
   iOS asks and whether a repeated request keeps the file's time: a stamp
   that changes by itself would bring a cancelled upload back.
 
+## Tests
+
+- Android, CopilotFlowTest.followsAfterContinue (run 51327155631, phone
+  light, once, 2026-12-23): after Stop, Continue did not show within 20 s.
+  The run again passed, and then 12 of 12 (run 51400577927). No picture was
+  kept. Unproven: the button stands at the list's end, and was out of view.
+
 ## Talk
 
-- Talk (iPhone), a meeting closed from the other side: LiveKitMeeting does
-  not hear the room close, so the screen stays in the call (read in the
-  code, 2026-12-23). Android's goes back to Join, or says it has ended.
 - Talk calls, someone taken out of a call (review of next-apps,
   2026-12-22): every phone still in it makes the next call key, where the
   web lets one device do it. Phones take call keys as they arrive, the web

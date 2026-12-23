@@ -8,21 +8,22 @@ import android.content.Intent
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import com.danvics.hearth.R
+import com.danvics.hearth.app.HearthApplication
 import com.danvics.hearth.app.MainActivity
 import com.danvics.hearth.core.CoreException
 import com.danvics.hearth.core.HearthInterface
 import com.danvics.hearth.core.ShownNotification
+import com.danvics.hearth.transfers.Work
 import kotlinx.coroutines.flow.MutableStateFlow
 
 /**
  * Hearth's notifications on the phone. Hearth pushes each one through
- * FCM as a notification with its data (id, kind, link): with the app
- * closed or in the background Android shows it by itself, on [CHANNEL]
- * (the manifest names it as Firebase's default); with the app in front
- * the push comes to [PushService], which shows the same here. A tap
- * starts the app with the data ([LINK]), and MainActivity opens the link.
- * Each is shown under Hearth's id ([tag]), so one read or deleted
- * anywhere is taken off the shade again ([follow]).
+ * FCM with its data (id, kind, link), and [PushService] has it shown here,
+ * the app in front, behind or closed. A tap starts the app with the data
+ * ([LINK]), and MainActivity opens the link. Each is shown under Hearth's
+ * id ([tag]), so one read or deleted anywhere is taken off the shade again
+ * ([follow]); one swiped away here, alone or with Clear all, is read in
+ * Hearth ([read]).
  */
 object Notifications {
     /** The channel's id, as the manifest's Firebase default names it. */
@@ -31,6 +32,9 @@ object Notifications {
     /** The intent extra (and the push's data key) of what a tap opens:
      *  a path on Hearth, such as /files/all/Documents. */
     const val LINK = "link"
+
+    /** The intent extra (and the push's data key) of Hearth's id. */
+    const val ID = "id"
 
     /** The FCM token as it changes, for the signed-in app to give Hearth. */
     val tokens = MutableStateFlow<String?>(null)
@@ -97,6 +101,20 @@ object Notifications {
         manager.activeNotifications.filter { it.notification.channelId == CHANNEL }.forEach { manager.cancel(it.tag, it.id) }
     }
 
+    /** One swiped off the shade: read in Hearth, not deleted, so
+     *  it can still be found. The core queues it, and the work sends it,
+     *  once there is a network and with the app closed too. Off the main
+     *  thread: a closed app opens its core for it. */
+    fun read(context: Context, id: Long) {
+        val hearth = (context.applicationContext as HearthApplication).current()?.takeIf { it.signedIn() }?.hearth ?: return
+        try {
+            hearth.bellMarkRead(id)
+            Work.bell(context)
+        } catch (e: CoreException) {
+            // Signed out meanwhile: nothing is Hearth's to know.
+        }
+    }
+
     /** Shows one notification; a tap opens [link] in the app. [id] is
      *  Hearth's (shown under its [tag], so it shows once and can be
      *  withdrawn), or null for a push that is none of the bell's, which
@@ -104,6 +122,11 @@ object Notifications {
      *  has turned the app's notifications off. */
     fun show(context: Context, id: Long?, fallback: Int, title: String, body: String, link: String) {
         val open = Intent(context, MainActivity::class.java).putExtra(LINK, link).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        // Android sends this for a swipe and for Clear all, never when the
+        // app takes the notification away itself.
+        val dismissed = id?.let {
+            PendingIntent.getBroadcast(context, it.toInt(), Intent(context, DismissedReceiver::class.java).putExtra(ID, it), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        }
         val tap = PendingIntent.getActivity(context, id?.toInt() ?: fallback, open, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val n = NotificationCompat.Builder(context, CHANNEL)
             .setSmallIcon(R.drawable.ic_notifications)
@@ -112,6 +135,7 @@ object Notifications {
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))
             .setAutoCancel(true)
             .setContentIntent(tap)
+            .setDeleteIntent(dismissed)
             .build()
         try {
             // Under the tag alone (id 0), as Android shows Hearth's own

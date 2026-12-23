@@ -115,7 +115,8 @@ impl Bell {
     }
 
     /// Marks one notification read (`id`), or every one (`None`): shown
-    /// at once, sent when Hearth can be reached.
+    /// at once, sent when Hearth can be reached. Also one the list does
+    /// not hold yet: the phone showed it, and it was dismissed there.
     pub fn mark_read(&self, id: Option<i64>) -> Result<(), Error> {
         self.change(id.map_or(BellOp::ReadAll, BellOp::Read))
     }

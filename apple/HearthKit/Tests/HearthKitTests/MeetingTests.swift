@@ -56,6 +56,7 @@ final class StandInMeeting: TalkMeetingProtocol, @unchecked Sendable {
 final class StandInMedia: MeetingMedia {
     var connected: String?
     var leaves = 0
+    var lost: (@MainActor () async -> Void)?
     var chat: [MeetChatLine] = []
     var unread = 0
     func connect(url: String, token: String, video: Bool) async throws { connected = token }
@@ -100,6 +101,22 @@ struct MeetingModelTests {
         let model = MeetingModel(meeting: meeting, media: StandInMedia())
         await model.load()
         #expect(model.stage == .elsewhere(URL(string: page)!) && meeting.knocks == 0)
+    }
+
+    /// The room closed from the other side: said to be over when the
+    /// meeting ended, offered again when only its call did.
+    @Test func aCallClosedFromTheOtherSideDoesNotStayOn() async {
+        for over in [true, false] {
+            let meeting = StandInMeeting(meetingInfo(me: "Bo", lobby: ""), answers: [.joined(callId: 900, url: "wss://lk", token: "t-1")])
+            let media = StandInMedia()
+            let model = MeetingModel(meeting: meeting, media: media)
+            await model.load()
+            await model.join(video: false)
+            #expect(model.stage == .inCall(callId: 900) && !model.callOver)
+            meeting.current.ended = over
+            await media.lost?()
+            #expect(model.stage == (over ? .gone("This meeting has ended") : .ready) && model.callOver)
+        }
     }
 
     @Test func turnedAwayIsSaid() async {

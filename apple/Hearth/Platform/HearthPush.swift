@@ -14,8 +14,14 @@
 // the phone still shows of those is withdrawn (PhoneBell). The system
 // decides whether to wake the app, and never wakes one the person swiped
 // away; the bell does the same reading whenever the app is next opened.
+//
+// The other way round, one the person dismisses on the phone is read on
+// Hearth: iOS tells the app of it for pushes of the category registered
+// here, which Hearth's name. One the person taps opens its place (its
+// link), the app closed or not.
 
 #if os(iOS)
+import HearthKit
 import UIKit
 import UserNotifications
 
@@ -29,6 +35,37 @@ enum HearthPush {
     /// Reads Hearth's notifications now (the signed-in app's bell, set at
     /// start); answers whether Hearth answered.
     static var refreshBell: (@MainActor () async -> Bool)?
+
+    /// The person dismissed one of Hearth's notifications (the signed-in
+    /// app's bell, set at start).
+    static var dismissed: (@MainActor (Int64) async -> Void)?
+
+    /// The links of tapped notifications (followed from the app's start).
+    static let taps = NotificationTaps()
+
+    #if HEARTH_TEST_SEAMS
+    /// The UI tests' notification (HEARTH_TEST_NOTIFICATION): the first of
+    /// the stand-in's bell with this link, shown by the system itself some
+    /// seconds after the person allows notifications, as Hearth's push is.
+    static func showTestNotification(link: String) async {
+        guard (try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .badge, .sound])) == true else { return }
+        let content = UNMutableNotificationContent()
+        content.title = "Hearth"
+        content.body = "Test notification"
+        content.categoryIdentifier = "bell"
+        content.userInfo = ["id": 3, "link": link]
+        let request = UNNotificationRequest(identifier: "test", content: content,
+                                            trigger: UNTimeIntervalNotificationTrigger(timeInterval: 6, repeats: false))
+        UNUserNotificationCenter.current().add(request, withCompletionHandler: nil)
+    }
+    #endif
+
+    /// The category of Hearth's pushes (internal/push's bellCategory).
+    static func registerCategory() {
+        UNUserNotificationCenter.current().setNotificationCategories([
+            UNNotificationCategory(identifier: "bell", actions: [], intentIdentifiers: [], options: .customDismissAction),
+        ])
+    }
 
     /// A push reached the running app (AppDelegate): Hearth's silent one
     /// behind, or any of Hearth's in front.
