@@ -29,6 +29,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -106,10 +107,11 @@ fun NotesList(
     var moving by remember { mutableStateOf<NoteRow?>(null) }
     val list = rememberLazyListState()
     val searching = model.query != null
+    val showsDiary = model.showsDiary && !searching
     // More rows as the list nears its end.
-    LaunchedEffect(list, model.rows) {
+    LaunchedEffect(list, model.rows, showsDiary) {
         snapshotFlow { list.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 }.collect { last ->
-            if (!searching && last >= list.layoutInfo.totalItemsCount - 20) model.more()
+            if (!searching && !showsDiary && last >= list.layoutInfo.totalItemsCount - 20) model.more()
         }
     }
     val rows = if (searching) model.found else model.rows
@@ -119,7 +121,7 @@ fun NotesList(
     // person drags the list, leave their place alone.
     var revealed by remember(model.opened) { mutableStateOf<String?>(null) }
     var moved by remember(model.opened) { mutableStateOf(false) }
-    if (!moved && !searching && selected != null && selected == model.fresh) {
+    if (!moved && !searching && !showsDiary && selected != null && selected == model.fresh) {
         LaunchedEffect(list, model.opened) {
             list.interactionSource.interactions.first { it is DragInteraction.Start }
             moved = true
@@ -143,7 +145,8 @@ fun NotesList(
         Head(model, onFolders, account, onNew, onCapture, leadBeside)
         SearchField(model, Modifier.padding(horizontal = Gutter, vertical = 6.dp))
         if (searching) androidx.activity.compose.BackHandler { model.search(null) }
-        if (rows.isEmpty()) {
+        if (showsDiary) LaunchedEffect(model.diary.today) { model.nextDay() }
+        if (rows.isEmpty() && !showsDiary) {
             EmptyState(R.drawable.ic_app_notes, stringResource(if (searching) R.string.nothing_found else R.string.no_notes))
             return@Column
         }
@@ -158,8 +161,16 @@ fun NotesList(
                 .testTag("notes-rows"),
             contentPadding = PaddingValues(start = Gutter, end = Gutter, bottom = bottom + 16.dp),
         ) {
+            val card: LazyListScope.(List<NoteRow>) -> Unit = { members ->
+                rowsCard(members, h24, selected, model, onOpen = { Timings.start(NotesModel.OPEN_SPAN); model.openNote(it.id) }, onSheet = { sheet = it }, onFile = { moving = it })
+            }
+            if (showsDiary) {
+                diary(model, selected, card)
+                return@LazyColumn
+            }
             for ((group, members) in groups) {
-                groupCard(group, members, fixed, h24, selected, model, onOpen = { Timings.start(NotesModel.OPEN_SPAN); model.openNote(it.id) }, onSheet = { sheet = it }, onFile = { moving = it })
+                groupHead(NoteText.heading(group, fixed))
+                card(members)
             }
         }
     }
@@ -195,19 +206,8 @@ private fun groupNames(): (NoteGroup) -> String {
     }
 }
 
-/** A group: its heading, then its rows as one rounded card. */
-private fun LazyListScope.groupCard(
-    group: NoteGroup,
-    rows: List<NoteRow>,
-    fixed: (NoteGroup) -> String,
-    h24: Boolean,
-    selected: String?,
-    model: NotesModel,
-    onOpen: (NoteRow) -> Unit,
-    onSheet: (NoteRow) -> Unit,
-    onFile: (NoteRow) -> Unit,
-) {
-    val name = NoteText.heading(group, fixed)
+/** A group's heading. */
+private fun LazyListScope.groupHead(name: String) {
     item(key = "group:$name", contentType = "head") {
         Text(
             name,
@@ -215,6 +215,18 @@ private fun LazyListScope.groupCard(
             modifier = Modifier.padding(start = 4.dp, top = 20.dp, bottom = 8.dp).testTag("group:$name"),
         )
     }
+}
+
+/** A group's rows as one rounded card. */
+private fun LazyListScope.rowsCard(
+    rows: List<NoteRow>,
+    h24: Boolean,
+    selected: String?,
+    model: NotesModel,
+    onOpen: (NoteRow) -> Unit,
+    onSheet: (NoteRow) -> Unit,
+    onFile: (NoteRow) -> Unit,
+) {
     for ((i, row) in rows.withIndex()) {
         val shape = RoundedCornerShape(
             topStart = if (i == 0) CARD else 0.dp, topEnd = if (i == 0) CARD else 0.dp,
@@ -222,7 +234,7 @@ private fun LazyListScope.groupCard(
         )
         item(key = "row:${row.id}", contentType = "row") {
             SwipeRow(row, shape, model, onFile) {
-                NoteRowView(row, h24, i < rows.lastIndex, row.id == selected, { onOpen(row) }, { onSheet(row) })
+                NoteRowView(row, Folders.placeOf(model.books, row), h24, i < rows.lastIndex, row.id == selected, { onOpen(row) }, { onSheet(row) })
             }
         }
     }
@@ -280,10 +292,10 @@ private fun SwipeRow(row: NoteRow, shape: Shape, model: NotesModel, onFile: (Not
 }
 
 /** A note's three lines: its title in bold; the time and its first words
- *  (or "No additional text"); its folder. */
+ *  (or "No additional text"); its folder ([place]). */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun NoteRowView(row: NoteRow, h24: Boolean, divider: Boolean, selected: Boolean, onOpen: () -> Unit, onSheet: () -> Unit) {
+private fun NoteRowView(row: NoteRow, place: String, h24: Boolean, divider: Boolean, selected: Boolean, onOpen: () -> Unit, onSheet: () -> Unit) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val stamp = remember(row.updatedMs, row.stamp, h24) {
         NoteText.stamp(row, java.util.TimeZone.getDefault().getOffset(row.updatedMs) / 60_000, h24)
@@ -298,7 +310,7 @@ private fun NoteRowView(row: NoteRow, h24: Boolean, divider: Boolean, selected: 
         Column(Modifier.padding(start = 20.dp, end = 16.dp, top = 12.dp, bottom = 12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    row.title.ifBlank { stringResource(R.string.new_note) },
+                    remember(row.title, row.day) { DiaryDays.title(row) }.ifBlank { stringResource(R.string.new_note) },
                     style = MaterialTheme.typography.titleMedium.copy(fontSize = MaterialTheme.typography.bodyLarge.fontSize * 1.06f),
                     maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
                 )
@@ -322,7 +334,7 @@ private fun NoteRowView(row: NoteRow, h24: Boolean, divider: Boolean, selected: 
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(painterResource(R.drawable.ic_folder_line), null, Modifier.size(15.dp), tint = muted)
                 Spacer(Modifier.width(4.dp))
-                Text(row.section, style = MaterialTheme.typography.bodyMedium, color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(place, style = MaterialTheme.typography.bodyMedium, color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
         if (divider) HorizontalDivider(Modifier.padding(start = 20.dp), color = MaterialTheme.colorScheme.outlineVariant)
@@ -362,12 +374,19 @@ private fun Head(
                 if (onNew != null) BarIcon(R.drawable.ic_compose, stringResource(R.string.new_note), "notes-new", onClick = onNew)
             }
         }
-        Text(
-            model.scopeName ?: stringResource(R.string.notes),
-            style = MaterialTheme.typography.displaySmall,
-            maxLines = 1, overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(top = 4.dp).testTag("notes-title"),
-        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                model.scopeName ?: stringResource(R.string.notes),
+                style = MaterialTheme.typography.displaySmall,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f).padding(top = 4.dp).testTag("notes-title"),
+            )
+            if (model.showsDiary && model.diary.canEdit) {
+                Button(onClick = model::openToday, enabled = !model.openingDay, modifier = Modifier.padding(start = 12.dp).testTag("diary-today")) {
+                    Text(stringResource(R.string.today), maxLines = 1)
+                }
+            }
+        }
         Text(
             pluralStringResource(R.plurals.notes_n, model.count, model.count),
             style = MaterialTheme.typography.bodyLarge,
@@ -451,7 +470,21 @@ fun FoldersList(
                     }
                 }
             }
-            for (b in model.books) {
+            for (b in Folders.ordered(model.books)) {
+                val days = b.sections.singleOrNull()?.takeIf { b.diary }
+                if (days != null) {
+                    // A diary is one row: its one section is all of it.
+                    item(key = "diary:${b.id}") {
+                        Column(Modifier.padding(top = 20.dp).clip(RoundedCornerShape(CARD)).background(hearthColours.fill)) {
+                            val on = (scope as? NoteScopeArg.Section)?.id == days.id
+                            val book = NoteFolder(NoteFolderKind.NOTEBOOK, b.id, b.name)
+                            FolderRow(R.drawable.ic_app_calendar, MaterialTheme.colorScheme.primary, b.name, model.sectionCounts[days.id] ?: 0, on, "diary:${b.name}", actionsOf(model, book)) {
+                                onPick(NoteScopeArg.Section(days.id))
+                            }
+                        }
+                    }
+                    continue
+                }
                 val book = NoteFolder(NoteFolderKind.NOTEBOOK, b.id, b.name)
                 item(key = "book:${b.id}") {
                     Text(

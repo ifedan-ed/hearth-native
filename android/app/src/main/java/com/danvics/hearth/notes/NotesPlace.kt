@@ -11,6 +11,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -68,6 +69,7 @@ fun NotesPlace(
         // the list (or over the folders, when made from there).
         var listed by rememberSaveable { mutableStateOf(false) }
         SideEffect { model.atFolders = !listed }
+        LaunchedEffect(model) { model.diaryMade.collect { listed = true } }
         when {
             open != null -> key(model.opened) {
                 NoteEditorScreen(model, events, open, model.fresh == open, onBack = { model.openNote(null) }, onProblem = onProblem)
@@ -85,6 +87,7 @@ fun NotesPlace(
         return
     }
     SideEffect { model.atFolders = false }
+    LaunchedEffect(model) { model.diaryMade.collect { folders = false } }
     BoxWithConstraints(Modifier.fillMaxSize().testTag("notes-panes")) {
         val three = maxWidth >= THREE_PANES
         Row(Modifier.fillMaxSize()) {

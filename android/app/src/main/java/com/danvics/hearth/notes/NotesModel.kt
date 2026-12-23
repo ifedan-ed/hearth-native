@@ -91,6 +91,21 @@ class NotesModel(
     var fresh by mutableStateOf<String?>(null)
         private set
 
+    /** The diary shown, while [showsDiary]. */
+    val diary = DiaryModel(core, clock)
+
+    /** The folder shown is a diary: its calendar and months take the
+     *  list's place. */
+    val showsDiary: Boolean get() = Folders.diaryOf(books, scope) != null
+
+    /** A day's page is being asked for. */
+    var openingDay by mutableStateOf(false)
+        private set
+
+    /** Grows with each [reload], for what reads the device by itself. */
+    var revision by mutableIntStateOf(0)
+        private set
+
     /** Hearth could not be reached at the last refresh. */
     var offline by mutableStateOf(false)
         private set
@@ -108,6 +123,11 @@ class NotesModel(
 
     /** Refusals and failures, for the snackbar. */
     val problem: SharedFlow<String> = problems.asSharedFlow()
+
+    private val diaries = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+
+    /** A diary was made and is shown: the screen goes to its list. */
+    val diaryMade: SharedFlow<Unit> = diaries.asSharedFlow()
 
     private var searching: Job? = null
 
@@ -132,6 +152,7 @@ class NotesModel(
         viewModelScope.launch {
             events.folderMade.collect { (from, to) ->
                 made[from] = to
+                diary.follow(from, to)
                 reload()
             }
         }
@@ -143,7 +164,8 @@ class NotesModel(
         get() = when (val s = scope) {
             NoteScopeArg.All -> null
             is NoteScopeArg.Notebook -> books.firstOrNull { it.id == s.id }?.name
-            is NoteScopeArg.Section -> books.flatMap { it.sections }.firstOrNull { it.id == s.id }?.name
+            // A diary goes by its own name: its one section is all of it.
+            is NoteScopeArg.Section -> Folders.diaryOf(books, s)?.name ?: books.flatMap { it.sections }.firstOrNull { it.id == s.id }?.name
         }
 
     /** The phone shows its folders, no list (Notes' first screen): New
@@ -189,7 +211,12 @@ class NotesModel(
             return reload()
         }
         sectionCounts = books.flatMap { it.sections }.associate { s -> s.id to ended(0) { core.notesCount(NoteScopeArg.Section(s.id)).toInt() } }
+        Folders.diaryOf(books, scope)?.let { book ->
+            val s = scope as NoteScopeArg.Section
+            ended(Unit) { diary.read(s.id, book.canEdit) }
+        }
         query?.let(::searchHere)
+        revision++
     }
 
     /** [reload] on the main thread, from any thread (a page's run ended:
@@ -298,6 +325,34 @@ class NotesModel(
         }
     }
 
+    /** Opens [day]'s page of the diary shown, made when there is none
+     *  (offline: on the device). */
+    fun openDay(day: java.time.LocalDate) {
+        if (openingDay) return
+        openingDay = true
+        val section = diary.section
+        viewModelScope.launch {
+            try {
+                val id = withContext(Dispatchers.IO) { core.notesOpenDay(section, day.toString()) }
+                reload()
+                openNote(id)
+            } catch (e: CoreException) {
+                say(e)
+            } finally {
+                openingDay = false
+            }
+        }
+    }
+
+    /** Waits for the next day, then marks it in the diary shown. */
+    suspend fun nextDay() {
+        delay(ended(DAY_MS) { diary.msToTomorrow() })
+        reload()
+    }
+
+    /** Opens today's page of the diary shown. */
+    fun openToday() = openDay(ended(diary.today) { diary.todayNow() })
+
     /** The open note [id] was renamed as it is typed: its row shows the
      *  new title at once (the device's row follows at the page's save). */
     fun titled(id: String, title: String) {
@@ -353,8 +408,23 @@ class NotesModel(
     /** Where [folder] can be moved to. */
     fun places(folder: NoteFolder): List<FolderPlace> = Folders.places(books, folder)
 
-    /** Makes a notebook (Hearth adds its first section). */
-    fun createNotebook(name: String) = act { core.notesCreateNotebook(name) }
+    /** The person has no diary of their own yet, so New notebook offers
+     *  one. */
+    val canMakeDiary: Boolean get() = books.none { it.diary && !it.shared }
+
+    /** Makes a notebook (Hearth adds its first section), or a [diary],
+     *  which is then shown. */
+    fun createNotebook(name: String, diary: Boolean) {
+        var id = 0L
+        act(done = { if (diary && id != 0L) showDiary(id) }) { id = core.notesCreateNotebook(name, diary) }
+    }
+
+    private fun showDiary(id: Long) {
+        books = ended(emptyList()) { core.notesBooks() }
+        val section = books.firstOrNull { it.id == id }?.sections?.firstOrNull() ?: return
+        show(NoteScopeArg.Section(section.id))
+        diaries.tryEmit(Unit)
+    }
 
     /** Makes a section at the end of notebook [book]. */
     fun createSection(book: Long, name: String) = act { core.notesCreateSection(book, name) }
@@ -409,6 +479,8 @@ class NotesModel(
     companion object {
         /** Rows read at a time (the first page is what the first frame shows). */
         const val PAGE = 200
+
+        private const val DAY_MS = 86_400_000L
 
         /** Typing stopped this long: Hearth is searched too. */
         const val SEARCH_AFTER_MS = 300L

@@ -257,6 +257,15 @@
     <string name="move_to_folder">Move to folder</string>
     <string name="new_notebook">New notebook</string>
     <string name="new_section">New section</string>
+    <!-- A diary: a notebook with one page a day. -->
+    <string name="notebook">Notebook</string>
+    <string name="diary">Diary</string>
+    <string name="other_pages">Other pages</string>
+    <string name="previous_month">Previous month</string>
+    <string name="next_month">Next month</string>
+    <string name="has_page">Has a page</string>
+    <string name="folded">Collapsed</string>
+    <string name="unfolded">Expanded</string>
     <string name="rename_notebook">Rename notebook</string>
     <string name="rename_section">Rename section</string>
     <string name="move_named">Move %1$s</string>

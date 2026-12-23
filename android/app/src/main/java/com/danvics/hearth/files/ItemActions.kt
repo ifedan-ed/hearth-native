@@ -171,9 +171,10 @@ fun ActionIcon(a: Action) {
 }
 
 /** Select once on opening. Files can leave an editable extension
- *  outside the selection. Other names are selected in full. */
+ *  outside the selection. Other names are selected in full. [above]: a
+ *  choice that goes with the name, over its field. */
 @Composable
-fun NameDialog(title: Int, confirm: Int, initial: String, selectionEnd: Int = initial.length, onDone: (String) -> Unit, onDismiss: () -> Unit) {
+fun NameDialog(title: Int, confirm: Int, initial: String, selectionEnd: Int = initial.length, onDone: (String) -> Unit, onDismiss: () -> Unit, above: (@Composable () -> Unit)? = null) {
     var value by remember(initial, selectionEnd) { mutableStateOf(TextFieldValue(initial, TextRange(0, selectionEnd))) }
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
@@ -182,10 +183,13 @@ fun NameDialog(title: Int, confirm: Int, initial: String, selectionEnd: Int = in
         onDismissRequest = onDismiss,
         title = { Text(stringResource(title)) },
         text = {
-            OutlinedTextField(
-                value, { value = it }, singleLine = true, label = { Text(stringResource(R.string.name)) },
-                modifier = Modifier.fillMaxWidth().focusRequester(focus).testTag("name-field"),
-            )
+            Column {
+                above?.invoke()
+                OutlinedTextField(
+                    value, { value = it }, singleLine = true, label = { Text(stringResource(R.string.name)) },
+                    modifier = Modifier.fillMaxWidth().focusRequester(focus).testTag("name-field"),
+                )
+            }
         },
         confirmButton = { TextButton(onClick = { onDone(value.text.trim()) }, enabled = ok, modifier = Modifier.testTag("name-ok")) { Text(stringResource(confirm)) } },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(SharedR.string.cancel)) } },

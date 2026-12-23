@@ -158,6 +158,8 @@ private fun Editor(
     val files = remember(editor) { PageFiles(notes.core, editor) }
     val list = rememberLazyListState()
     val title = remember(editor) { TextFieldState(editor.title()) }
+    // A diary's day is headed by its written date, which nobody types.
+    val heading = remember(editor, notes.revision) { DiaryDays.label(rowOf(notes, editor).day) }
     val titleFocus = remember { FocusRequester() }
     var focused by remember { mutableStateOf<Long?>(null) }
     var formatOpen by remember { mutableStateOf(false) }
@@ -291,7 +293,7 @@ private fun Editor(
                 onBack = onBack,
                 editing = editing,
                 undo = if (page.canEdit && (editing || page.canUndo || page.canRedo)) page else null,
-                onShare = { shareNote(context, notes.core, rowOf(notes, editor), plainText(title.text.toString(), page.lines)) },
+                onShare = { shareNote(context, notes.core, rowOf(notes, editor), plainText(heading ?: title.text.toString(), page.lines)) },
                 onMore = { more = true },
                 onDone = {
                     formatOpen = false
@@ -312,7 +314,7 @@ private fun Editor(
                         .testTag("note-lines"),
                 ) {
                     item(key = "title") {
-                        TitleField(title, editor, page, type, titleFocus, onTitle = { notes.titled(editor.id(), it) }, onPaste = { clip, plain -> paste(TITLE, clip, plain) }) { focused = TITLE }
+                        if (heading != null) DayHeading(heading, type) else TitleField(title, editor, page, type, titleFocus, onTitle = { notes.titled(editor.id(), it) }, onPaste = { clip, plain -> paste(TITLE, clip, plain) }) { focused = TITLE }
                     }
                     items(page.lines, key = { it.key }, contentType = { if (it.hasText) 0 else it.kind.ordinal + 1 }) { line ->
                         val n by remember(line.key) { derivedStateOf { numbers.value[line.key] ?: 0 } }
@@ -396,7 +398,7 @@ private fun Editor(
             onDismiss = { more = false },
             onPin = { notes.pin(row, !row.pinned) },
             onMove = { moving = true },
-            onShare = { shareNote(context, notes.core, row, plainText(title.text.toString(), page.lines)) },
+            onShare = { shareNote(context, notes.core, row, plainText(heading ?: title.text.toString(), page.lines)) },
             onDelete = { notes.delete(row) },
         )
     }
@@ -464,6 +466,12 @@ private class TitleInput(private val editor: NoteEditorInterface, private val pa
             onTitle(now)
         }
     }
+}
+
+/** The heading of a diary's day: its written date, in the title style. */
+@Composable
+private fun DayHeading(label: String, type: PageType) {
+    Text(label, style = type.title, modifier = Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 6.dp).testTag("note-day"))
 }
 
 /** The page's first line: its title, in the title style. */

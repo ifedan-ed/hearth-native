@@ -73,7 +73,7 @@ fun SheetRow(icon: Int, label: String, tag: String, colour: Color? = null, onCli
 @Composable
 private fun NoteHead(row: NoteRow) {
     Column(Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 8.dp)) {
-        Text(row.title.ifBlank { stringResource(R.string.new_note) }, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(DiaryDays.title(row).ifBlank { stringResource(R.string.new_note) }, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text("${row.notebook} · ${row.section}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
     }
 }
@@ -101,25 +101,36 @@ fun MoveSheet(books: List<NoteBookInfo>, current: Long, onDismiss: () -> Unit, o
     ActionSheet("move-sheet", onDismiss) {
         LazyColumn {
             for (b in books.filter { it.canEdit }) {
+                val days = b.sections.singleOrNull()?.takeIf { b.diary }
+                if (days != null) {
+                    item(key = "section-${days.id}") { PlaceRow(R.drawable.ic_app_calendar, MaterialTheme.colorScheme.primary, b.name, days.id == current) { onDismiss(); onMove(days.id) } }
+                    continue
+                }
                 item(key = "book-${b.id}") {
                     Text(b.name, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = Gutter, top = 12.dp, bottom = 4.dp))
                 }
                 for (s in b.sections) {
                     item(key = "section-${s.id}") {
-                        Row(
-                            Modifier.fillMaxWidth().heightIn(min = 52.dp).clickable(enabled = s.id != current) { onDismiss(); onMove(s.id) }
-                                .padding(horizontal = Gutter).testTag("move-to:${s.name}"),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Icon(painterResource(R.drawable.ic_folder), null, Modifier.size(24.dp), tint = sectionColour(s.color))
-                            Spacer(Modifier.width(16.dp))
-                            Text(s.name, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-                            if (s.id == current) Icon(painterResource(R.drawable.ic_check), null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
-                        }
+                        PlaceRow(R.drawable.ic_folder, sectionColour(s.color), s.name, s.id == current) { onDismiss(); onMove(s.id) }
                     }
                 }
             }
         }
+    }
+}
+
+/** A place a note can go; the one it is in is checked. */
+@Composable
+private fun PlaceRow(icon: Int, tint: Color, name: String, current: Boolean, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 52.dp).clickable(enabled = !current, onClick = onClick)
+            .padding(horizontal = Gutter).testTag("move-to:$name"),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(painterResource(icon), null, Modifier.size(24.dp), tint = tint)
+        Spacer(Modifier.width(16.dp))
+        Text(name, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+        if (current) Icon(painterResource(R.drawable.ic_check), null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
     }
 }
 
@@ -153,14 +164,15 @@ fun BlockSheet(onDismiss: () -> Unit, onRemove: () -> Unit) {
  * page never opened here shares its title and first words).
  */
 fun shareNote(context: Context, core: HearthInterface, row: NoteRow, text: String? = null) {
+    val title = DiaryDays.title(row)
     val words = text ?: try {
         val e = core.notesOpen(row.id)
         val lines = PageModel(e).lines.toList()
         e.closePage()
-        plainText(row.title, lines).ifBlank { listOf(row.title, row.snippet).filter { it.isNotBlank() }.joinToString("\n") }
+        plainText(title, lines).ifBlank { listOf(title, row.snippet).filter { it.isNotBlank() }.joinToString("\n") }
     } catch (e: com.danvics.hearth.core.CoreException) {
-        listOf(row.title, row.snippet).filter { it.isNotBlank() }.joinToString("\n")
+        listOf(title, row.snippet).filter { it.isNotBlank() }.joinToString("\n")
     }
-    val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, words).putExtra(Intent.EXTRA_SUBJECT, row.title)
-    context.startActivity(Intent.createChooser(send, row.title))
+    val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, words).putExtra(Intent.EXTRA_SUBJECT, title)
+    context.startActivity(Intent.createChooser(send, title))
 }

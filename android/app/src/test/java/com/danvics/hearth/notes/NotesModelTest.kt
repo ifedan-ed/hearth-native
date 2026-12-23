@@ -266,7 +266,7 @@ class NotesModelTest {
             assertEquals(FolderActions(rename = true, delete = true), onMain { m.actions(NoteFolder(NoteFolderKind.SECTION, 4103, "Meetings")) })
 
             // Made, renamed, moved: on the device at once, then on Hearth.
-            onMain { m.createNotebook("Garden") }
+            onMain { m.createNotebook("Garden", diary = false) }
             until { onMain { tree() }.contains("Garden: General") }
             onMain { m.rename(travel, "Trips") }
             until { onMain { tree() }.contains("Personal: Notes, Trips") }
@@ -275,7 +275,7 @@ class NotesModelTest {
 
             // A name taken: Hearth's words.
             val said = async(Dispatchers.Main) { withTimeout(15_000) { m.problem.first() } }
-            onMain { m.createNotebook("Work") }
+            onMain { m.createNotebook("Work", diary = false) }
             assertEquals("Something with this name is already there", said.await())
 
             // The folder shown deleted: the list shows every note.
