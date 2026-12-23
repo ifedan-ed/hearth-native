@@ -278,7 +278,10 @@ pub(crate) fn unhex16(s: &str) -> Result<[u8; 16]> {
 /// endings of the core's own files beside this one.
 fn extension(mime: &str, name: &str) -> String {
     let plain = |e: &&str| {
-        e.len() <= 8 && e.bytes().all(|b| b.is_ascii_alphanumeric()) && !["sealed", "part"].contains(&e.to_ascii_lowercase().as_str())
+        !e.is_empty()
+            && e.len() <= 8
+            && e.bytes().all(|b| b.is_ascii_alphanumeric())
+            && !["sealed", "part"].contains(&e.to_ascii_lowercase().as_str())
     };
     if let Some(ext) = Path::new(name).extension().and_then(|e| e.to_str()).filter(plain) {
         return format!(".{ext}");
