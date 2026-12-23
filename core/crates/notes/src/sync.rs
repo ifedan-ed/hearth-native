@@ -720,7 +720,11 @@ pub(crate) async fn ensure_inbox(store: &Store, sink: &Arc<dyn NotesSink>, api: 
         None => {
             let book = match own_book(store)? {
                 Some(b) => b,
-                None => api.notes_notebook_create(&types::NNotebookBodyBody { name: FIRST_NOTEBOOK.into(), kind: None }).await?.id,
+                None => {
+                    api.notes_notebook_create(&types::NNotebookBodyBody { name: FIRST_NOTEBOOK.into(), kind: None })
+                        .await?
+                        .id
+                }
             };
             let s =
                 api.notes_section_create(book, &types::NSectionCreateInputBody { name: QUICK_SECTION.into() }).await?;

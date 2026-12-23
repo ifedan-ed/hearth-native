@@ -261,7 +261,10 @@ impl Notes {
         match o.kind.as_str() {
             NOTEBOOK_NEW => {
                 let nb = api
-                    .notes_notebook_create(&types::NNotebookBodyBody { name: a.name.clone().unwrap_or_default(), kind: None })
+                    .notes_notebook_create(&types::NNotebookBodyBody {
+                        name: a.name.clone().unwrap_or_default(),
+                        kind: None,
+                    })
                     .await?;
                 let mut made = vec![(id, nb.id)];
                 if let (Some(first), Some(s)) = (a.first, nb.sections.first()) {

@@ -136,12 +136,12 @@ async fn files_bytes_go_over_http1_and_calls_stay_on_http2() {
     let put = c.send_file(&c.uploads_chunk_request("u1", 1, None), &chunk, 0, 3 << 20).await.unwrap();
     assert_eq!(put.status, 204);
     let whole = chunk.with_file_name("whole.bin");
-    let get = c.fetch_to(&c.files_download_request(Some("/a.bin"), None, None, None), &whole).await.unwrap();
+    let get = c.fetch_to(&c.files_download_request(Some("/a.bin"), None, None, None, None, None), &whole).await.unwrap();
     assert_eq!((get.status, std::fs::metadata(&whole).unwrap().len()), (200, FILE as u64));
     let part = chunk.with_file_name("part.bin");
     std::fs::write(&part, vec![0u8; FILE]).unwrap();
     let got = AtomicU64::new(0);
-    let req = c.files_download_request(Some("/a.bin"), None, None, None);
+    let req = c.files_download_request(Some("/a.bin"), None, None, None, None, None);
     let (ranged, written) = c.fetch_range_to(&req, &part, 1 << 20, 1 << 20, &got).await.unwrap();
     assert_eq!((ranged.status, written), (206, true));
     let _ = std::fs::remove_dir_all(chunk.parent().unwrap());
@@ -250,7 +250,7 @@ async fn measure_the_bulk_transports_far_away() {
             let downs = (0..4).map(|i| {
                 let (c, part) = (c.clone(), part.clone());
                 tokio::spawn(async move {
-                    let req = c.files_download_request(Some("/m.bin"), None, None, None);
+                    let req = c.files_download_request(Some("/m.bin"), None, None, None, None, None);
                     let len = (FILE / 4) as u64;
                     c.fetch_range_to(&req, &part, i * len, len, &AtomicU64::new(0)).await
                 })
@@ -261,7 +261,7 @@ async fn measure_the_bulk_transports_far_away() {
             let ranges = mbps(FILE, t);
             // One stream down.
             let t = std::time::Instant::now();
-            let one = c.fetch_to(&c.files_download_request(Some("/m.bin"), None, None, None), &part).await.unwrap();
+            let one = c.fetch_to(&c.files_download_request(Some("/m.bin"), None, None, None, None, None), &part).await.unwrap();
             assert_eq!(one.status, 200);
             let stream = mbps(FILE, t);
             let _ = std::fs::remove_dir_all(src.parent().unwrap());

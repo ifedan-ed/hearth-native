@@ -45,7 +45,9 @@ async fn a_file_is_found_by_its_number() {
         .mount(&s)
         .await;
     Mock::given(path("/api/v1/files/by-id/7"))
-        .respond_with(ResponseTemplate::new(404).set_body_json(serde_json::json!({"code": "not_found", "detail": "Not found"})))
+        .respond_with(
+            ResponseTemplate::new(404).set_body_json(serde_json::json!({"code": "not_found", "detail": "Not found"})),
+        )
         .mount(&s)
         .await;
     Mock::given(path("/api/v1/files/list"))
