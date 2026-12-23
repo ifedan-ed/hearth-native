@@ -14,6 +14,11 @@ Work agreed but not started, newest first.
 
 ## Talk
 
+- Talk (Android), a meeting left with Home: it runs with no foreground
+  service (LiveKitMeeting), so Android may silence the microphone, or stop
+  the app, while another app is in front; Back leaves the meeting. Read in
+  the code on 2026-12-23, not tried on a phone. A chat's call has its
+  service and belongs to no screen.
 - Talk calls, someone taken out of a call (review of next-apps,
   2026-12-22): every phone still in it makes the next call key, where the
   web lets one device do it. Phones take call keys as they arrive, the web
