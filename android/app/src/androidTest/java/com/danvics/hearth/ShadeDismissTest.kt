@@ -9,7 +9,8 @@ import androidx.test.uiautomator.Direction
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
 import com.danvics.hearth.push.Notifications
-import com.danvics.hearth.push.PushService
+import com.google.android.gms.tasks.Tasks
+import com.google.firebase.messaging.FcmBroadcastProcessor
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -17,6 +18,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.util.concurrent.TimeUnit
 import java.util.regex.Pattern
 
 /**
@@ -47,15 +49,15 @@ class ShadeDismissTest {
     }
 
     /** Hearth's push of notification [id], as Google Play services hand it
-     *  to the app's service. */
+     *  to the app: into Firebase's own receiver's processor, which queues
+     *  it and starts the app's service (PushService). */
     private fun push(id: Long) {
-        context.startService(
-            Intent("com.google.android.c2dm.intent.RECEIVE").setClass(context, PushService::class.java)
-                .putExtra("google.message_id", "m$id-${System.nanoTime()}").putExtra("from", "1")
-                .putExtra("gcm.n.e", "1").putExtra("gcm.notification.title", "Hearth").putExtra("gcm.notification.body", "Notification $id")
-                .putExtra("gcm.notification.tag", "n$id")
-                .putExtra("id", "$id").putExtra("kind", "share").putExtra("link", "/files/all"),
-        )
+        val message = Intent("com.google.android.c2dm.intent.RECEIVE")
+            .putExtra("google.message_id", "m$id-${System.nanoTime()}").putExtra("from", "1")
+            .putExtra("gcm.n.e", "1").putExtra("gcm.notification.title", "Hearth").putExtra("gcm.notification.body", "Notification $id")
+            .putExtra("gcm.notification.tag", "n$id")
+            .putExtra("id", "$id").putExtra("kind", "share").putExtra("link", "/files/all")
+        Tasks.await(FcmBroadcastProcessor(context).process(message), 30, TimeUnit.SECONDS)
     }
 
     private fun shade(): Set<Long> = manager.activeNotifications.mapNotNull { Notifications.idOf(it.tag) }.toSet()
