@@ -66,11 +66,6 @@ Work agreed but not started, newest first.
   notification not received" at every step, 60 s each); the other three
   modes and the iPad passed it. Something on Home kept animating once;
   not seen again yet.
-- HearthKit on Linux (the test machine's swift lane, 2026-12-15, branch
-  live-events): SystemRouteTests theIndexHearsOfTheStartSignInChanges-
-  AndListsReadAgain (heard 1, not 2, after a fixed 50 ms) failed in
-  the whole suite in both runs and passed 10 of 10 alone. Check the
-  event on the main actor while the stand-in redraws other folders.
 
 Apple UI test failures left after Hearth 29 (Maintainer, 2026-12-13: note
 the test-only ones and fix them later; each is marked "Known problem"

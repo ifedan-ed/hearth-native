@@ -313,15 +313,12 @@ struct SystemRouteTests {
         // Making the model (before the first frame) tells nothing.
         #expect(heard.value == 0)
         let run = Task { await app.run() }
-        try? await Task.sleep(for: .milliseconds(50))
+        // Waited for, not timed: beside the other suites on the main actor
+        // a fixed 50 ms was too short (2026-12-15, 2026-12-23).
+        await until { heard.value >= 1 }
         #expect(heard.value == 1)
         events.folderChanged(path: "/")
-        try? await Task.sleep(for: .milliseconds(50))
-        // Known problem (the test machine's swift lane, 2026-12-15, live-events):
-        // 1, not 2, in the whole suite twice, while it passes 10 of 10 run
-        // alone (suspected: the fixed 50 ms wait, with the stand-in suites'
-        // live folders now redrawing on the main actor beside it);
-        // docs/todo.md, "Test stability (later)".
+        await until { heard.value >= 2 }
         #expect(heard.value == 2)
         await app.files!.homePlace(.recent).refresh()
         #expect(heard.value == 3)
