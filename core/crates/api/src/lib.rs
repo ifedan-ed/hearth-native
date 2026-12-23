@@ -784,7 +784,9 @@ fn segment(s: &str) -> String {
 }
 
 /// A wildcard path parameter (`{path...}`): each part encoded as a
-/// segment, the slashes between them kept.
+/// segment, the slashes between them kept. build.rs writes the calls; no
+/// operation of operations.txt has such a parameter now.
+#[allow(dead_code)]
 fn segments(s: &str) -> String {
     s.split('/').map(segment).collect::<Vec<_>>().join("/")
 }
