@@ -248,6 +248,8 @@ pub struct TasksNav {
     pub important: u32,
     /// All tasks'.
     pub all: u32,
+    /// Tasks finished today.
+    pub done_today: u32,
     /// The list new tasks go to when none is named (0: not known yet).
     pub default_list: i64,
 }
@@ -434,6 +436,7 @@ impl Hearth {
             upcoming: counts.upcoming,
             important: counts.important,
             all: counts.all,
+            done_today: counts.done_today,
             default_list: settings.map(|s| s.default_list).unwrap_or(0),
         })
     }

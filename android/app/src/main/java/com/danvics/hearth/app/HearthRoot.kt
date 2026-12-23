@@ -832,7 +832,11 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
                 LaunchedEffect(key) { place = Places.HOME; pushed = null }
             }
             Places.TASKS -> if (tasks != null) {
-                TasksPlace(tasks, panes, quickTask, onBack = onBack, onProblem = { m -> scope.launch { snackbar.showSnackbar(m) } })
+                val appPasswords = stringResource(R.string.app_passwords)
+                val access = com.danvics.hearth.tasks.TasksAccess(services.origin, s.account.username) {
+                    scope.launch { openWeb("/settings/app-passwords", appPasswords) }
+                }
+                TasksPlace(tasks, access, panes, quickTask, onBack = onBack, onProblem = { m -> scope.launch { snackbar.showSnackbar(m) } })
             } else {
                 // The account lost Tasks while it was open.
                 LaunchedEffect(key) { place = Places.HOME; pushed = null }

@@ -518,7 +518,7 @@ final class FakeCore: HearthProtocol, @unchecked Sendable {
         let open = UInt32(taskRows.filter { !$0.done }.count)
         let inbox = TaskListInfo(id: 1, name: "Inbox", color: "", owner: "", writable: true, hidden: false,
                                  sections: taskSections, openCount: open)
-        return TasksNav(inbox: inbox, lists: [], today: 0, upcoming: 0, important: 0, all: open, defaultList: 1)
+        return TasksNav(inbox: inbox, lists: [], today: 0, upcoming: 0, important: 0, all: open, doneToday: 0, defaultList: 1)
     }
     func tasksView(view: TaskViewArg, sort: TaskSortArg, showDone: Bool, nowMs: Int64, utcOffsetMin: Int32) throws -> TaskViewData {
         let rows = taskRows.filter { showDone || !$0.done }
