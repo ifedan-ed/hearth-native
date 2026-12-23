@@ -22,8 +22,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
  * the app in front, behind or closed. A tap starts the app with the data
  * ([LINK]), and MainActivity opens the link. Each is shown under Hearth's
  * id ([tag]), so one read or deleted anywhere is taken off the shade again
- * ([follow]); one tapped or swiped away here, alone or with Clear all, is
- * read in Hearth ([read]).
+ * ([follow]); one swiped away here, alone or with Clear all, is read in
+ * Hearth ([read]).
  */
 object Notifications {
     /** The channel's id, as the manifest's Firebase default names it. */
@@ -101,7 +101,7 @@ object Notifications {
         manager.activeNotifications.filter { it.notification.channelId == CHANNEL }.forEach { manager.cancel(it.tag, it.id) }
     }
 
-    /** One tapped or swiped off the shade: read in Hearth, not deleted, so
+    /** One swiped off the shade: read in Hearth, not deleted, so
      *  it can still be found. The core queues it, and the work sends it,
      *  once there is a network and with the app closed too. Off the main
      *  thread: a closed app opens its core for it. */
@@ -125,7 +125,6 @@ object Notifications {
         // Android sends this for a swipe and for Clear all, never when the
         // app takes the notification away itself.
         val dismissed = id?.let {
-            open.putExtra(ID, it.toString())
             PendingIntent.getBroadcast(context, it.toInt(), Intent(context, DismissedReceiver::class.java).putExtra(ID, it), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         }
         val tap = PendingIntent.getActivity(context, id?.toInt() ?: fallback, open, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)

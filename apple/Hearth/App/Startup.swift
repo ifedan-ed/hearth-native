@@ -7,8 +7,6 @@ import HearthKit
 import os
 #if os(macOS)
 import AppKit
-#else
-import UIKit
 #endif
 
 /// The app's start: the core and the app model, or why there is none.
@@ -91,10 +89,6 @@ enum Startup {
             #if os(iOS)
             HearthPush.refreshBell = { [weak app] in await app?.bell?.refresh() ?? false }
             HearthPush.dismissed = { [weak app] id in await app?.bell?.dismissed(id) }
-            HearthPush.open = { [weak app] link in
-                guard let app, let url = app.links.webAddress(link) else { return }
-                if !app.open(url, fromApp: true) { UIApplication.shared.open(url) }
-            }
             #endif
             // Notes in Spotlight.
             app.notesIndexer = NoteSpotlight()

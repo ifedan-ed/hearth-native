@@ -25,10 +25,6 @@
 //! it for one [`Bell::refresh`]; either way the app then asks
 //! [`Bell::withdrawn`] which of the notifications the phone still shows
 //! are read or gone, and takes those off the lock screen.
-//!
-//! The other way round, one the person dismisses on the phone (swiped
-//! away, or tapped) is marked read, not deleted: Android tells the app of
-//! each, iOS of most, and [`Bell::look`] finds the rest.
 
 use hearth_core_api::{Client, Error as ApiError, Heard, Subscription, types};
 use hearth_core_store::{BellOp, BellRow, Store, now_ms};
@@ -45,18 +41,6 @@ const RETRY_MOST: Duration = Duration::from_secs(60);
 /// Live events are gathered this long before the list is read again (a
 /// run of reads on the web is one read here).
 const EVENTS_SETTLE: Duration = Duration::from_millis(300);
-
-/// The setting that keeps what the phone showed at the last [`Bell::look`]
-/// ("id:milliseconds", spaces between).
-const LOOKED: &str = "bell_looked";
-
-/// What a look takes as the person's doing is at most this old: the
-/// system lets go of old notifications by itself.
-const LOOK_BACK_MS: i64 = 2 * 24 * 60 * 60 * 1000;
-
-/// With this many still shown, the system may have made room for new ones
-/// by itself, so nothing is concluded from one that is gone.
-const LOOK_MOST: usize = 50;
 
 /// What the core tells the app about the bell, from any thread.
 pub trait BellSink: Send + Sync {
@@ -131,7 +115,8 @@ impl Bell {
     }
 
     /// Marks one notification read (`id`), or every one (`None`): shown
-    /// at once, sent when Hearth can be reached.
+    /// at once, sent when Hearth can be reached. Also one the list does
+    /// not hold yet: the phone showed it, and it was dismissed there.
     pub fn mark_read(&self, id: Option<i64>) -> Result<(), Error> {
         self.change(id.map_or(BellOp::ReadAll, BellOp::Read))
     }
@@ -186,44 +171,6 @@ impl Bell {
             }
         };
         Ok(shown.iter().filter(|&s| gone(s)).map(|s| s.id).collect())
-    }
-
-    /// The app's look at what the phone shows (`shown`; None when it
-    /// cannot say, its notifications being off), for a system that does
-    /// not tell the app of every dismissal (iOS, a stack cleared at once).
-    /// An unread notification the last look saw and this one does not was
-    /// cleared by the person: marked read. Only one a look saw counts, so
-    /// what was never shown is never read. Answers what to take off the
-    /// phone, as [`Bell::withdrawn`]; that is not the person's doing and
-    /// is not remembered.
-    pub fn look(&self, shown: Option<&[Shown]>) -> Result<Vec<i64>, Error> {
-        let Some(shown) = shown else {
-            self.store.set_setting(LOOKED, "")?;
-            return Ok(Vec::new());
-        };
-        let gone = self.withdrawn(shown)?;
-        let unread: Vec<i64> = self.store.bell_rows()?.iter().filter(|r| !r.read).map(|r| r.id).collect();
-        let before = self.store.setting(LOOKED)?.unwrap_or_default();
-        if shown.len() < LOOK_MOST {
-            let since = now_ms() - LOOK_BACK_MS;
-            for s in before.split(' ').filter_map(looked) {
-                if s.at_ms > since && unread.contains(&s.id) && !shown.iter().any(|x| x.id == s.id) {
-                    self.mark_read(Some(s.id))?;
-                }
-            }
-        }
-        // One not listed yet waits for the list: until then a mark set by
-        // an older list (none unread) could take it off the phone.
-        let now: Vec<String> = shown
-            .iter()
-            .filter(|s| unread.contains(&s.id) && !gone.contains(&s.id))
-            .map(|s| format!("{}:{}", s.id, s.at_ms))
-            .collect();
-        let now = now.join(" ");
-        if now != before {
-            self.store.set_setting(LOOKED, &now)?;
-        }
-        Ok(gone)
     }
 
     /// Sends what is waiting and reads Hearth's list now (the bell
@@ -356,12 +303,6 @@ fn concerns_bell(h: &Heard) -> bool {
         Heard::Resumed => true,
         Heard::Event(e) => e.kind == "notification" || e.kind == "notifications",
     }
-}
-
-/// One notification of the last look, as [`LOOKED`] keeps it.
-fn looked(text: &str) -> Option<Shown> {
-    let (id, at_ms) = text.split_once(':')?;
-    Some(Shown { id: id.parse().ok()?, at_ms: at_ms.parse().ok()? })
 }
 
 /// Hearth's notification as the store keeps it.

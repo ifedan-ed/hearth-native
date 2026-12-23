@@ -7,10 +7,7 @@
 // read or deleted on the web or another device changes here within a
 // moment, and at the next open otherwise. After every change the app
 // icon's badge is the unread count, and what the phone still shows of a
-// notification that is read or gone is taken off it (BellSystem). One
-// the person takes off the phone is read here and on Hearth: iOS tells of
-// one dismissed (``dismissed(_:)``), and a stack cleared at once is found
-// by what the phone no longer shows (the core's bellLook).
+// notification that is read or gone is taken off it (BellSystem).
 
 import Foundation
 import HearthCore
@@ -22,9 +19,8 @@ public protocol BellSystem: Sendable {
     /// Sets the app icon's number.
     func setBadge(_ count: UInt32) async
     /// Hearth's notifications the phone shows now, each with Hearth's id
-    /// (the push carried it) and when it was shown; nil when the phone
-    /// cannot say (its notifications are off for the app).
-    func shown() async -> [ShownNotification]?
+    /// (the push carried it) and when it was shown.
+    func shown() async -> [ShownNotification]
     /// Takes the shown notifications with these ids off the phone.
     func withdraw(_ ids: [Int64]) async
 }
@@ -34,7 +30,7 @@ public protocol BellSystem: Sendable {
 public struct NoBellSystem: BellSystem {
     public init() {}
     public func setBadge(_ count: UInt32) async {}
-    public func shown() async -> [ShownNotification]? { nil }
+    public func shown() async -> [ShownNotification] { [] }
     public func withdraw(_ ids: [Int64]) async {}
 }
 
@@ -151,18 +147,11 @@ public final class NotificationsModel {
         change { try core.bellMarkRead(id: id) }
     }
 
-    /// One the person dismissed on the phone, or tapped there: read here,
-    /// and on Hearth before this returns, as the system lets the app run
-    /// only so long (offline, it waits in the core).
+    /// One the person dismissed on the phone: read here, and on Hearth
+    /// before this returns, as the system lets the app run only so long
+    /// (offline, it waits in the core).
     public func dismissed(_ id: Int64) async {
         markRead(id)
-        await refresh()
-    }
-
-    /// The app went behind: what Hearth has not been told yet goes now,
-    /// while the system still lets the app run.
-    public func sendWaiting() async {
-        guard let waiting = try? core.bellWaiting(), waiting > 0 else { return }
         await refresh()
     }
 
@@ -217,13 +206,9 @@ public final class NotificationsModel {
 
     private func followOnce() async {
         read()
-        // Looked at before the number is set: none unread, and iOS clears
-        // what it shows by itself.
-        let shown = await system.shown()
-        let gone = (try? core.bellLook(shown: shown)) ?? []
-        // The look may have found some cleared, so read.
-        read()
         await system.setBadge(unread)
-        if !gone.isEmpty { await system.withdraw(gone) }
+        let shown = await system.shown()
+        guard !shown.isEmpty, let gone = try? core.bellWithdrawn(shown: shown), !gone.isEmpty else { return }
+        await system.withdraw(gone)
     }
 }

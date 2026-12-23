@@ -15,12 +15,9 @@
 // decides whether to wake the app, and never wakes one the person swiped
 // away; the bell does the same reading whenever the app is next opened.
 //
-// The other way round, what the person does to a notification on the phone
-// reaches Hearth: Hearth's pushes carry the category registered here, for
-// which iOS tells the app when one is dismissed (swiped away, or its X).
-// It does not promise that for a stack or everything cleared at once;
-// those the bell finds by looking (the core's bellLook), which is why a
-// push also wakes the app when it arrives.
+// The other way round, one the person dismisses on the phone is read on
+// Hearth: iOS tells the app of it for pushes of the category registered
+// here, which Hearth's name.
 
 #if os(iOS)
 import UIKit
@@ -37,11 +34,9 @@ enum HearthPush {
     /// start); answers whether Hearth answered.
     static var refreshBell: (@MainActor () async -> Bool)?
 
-    /// The person dismissed or tapped one of Hearth's notifications (the
-    /// signed-in app's bell, set at start).
+    /// The person dismissed one of Hearth's notifications (the signed-in
+    /// app's bell, set at start).
     static var dismissed: (@MainActor (Int64) async -> Void)?
-    /// Opens the place a tapped notification names.
-    static var open: (@MainActor (String) -> Void)?
 
     /// The category of Hearth's pushes (internal/push's bellCategory).
     static func registerCategory() {

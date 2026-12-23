@@ -144,8 +144,6 @@ final class TransferRunner {
                 guard let runner = shared else { task.setTaskCompleted(success: false); return }
                 let work = Task {
                     _ = try? await runner.core.catchUp(budgetMs: 20_000)
-                    // And the bell: what waited, and a look at the phone.
-                    _ = await HearthPush.refreshBell?()
                     await runner.pump.pump()
                 }
                 task.expirationHandler = { work.cancel() }
@@ -177,8 +175,8 @@ final class TransferRunner {
 #if os(iOS)
 /// UIKit's calls that SwiftUI has no form of: the background session's
 /// wake-up, the background refresh's registration at launch, the
-/// device's push token, Hearth's silent push, and what the person does to
-/// a notification of Hearth's.
+/// device's push token, Hearth's silent push, and a notification of
+/// Hearth's dismissed.
 @MainActor
 final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
     func application(_ application: UIApplication,
@@ -189,14 +187,10 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         return true
     }
 
-    /// One of Hearth's was dismissed, or tapped (its place opens): read on
-    /// Hearth either way.
+    /// One of Hearth's was dismissed: read on Hearth.
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
-        let info = response.notification.request.content.userInfo
-        guard let id = (info["id"] as? NSNumber)?.int64Value else { return }
-        let link = info["link"] as? String
-        let tapped = response.actionIdentifier == UNNotificationDefaultActionIdentifier
-        await MainActor.run { if tapped, let link { HearthPush.open?(link) } }
+        guard response.actionIdentifier == UNNotificationDismissActionIdentifier,
+              let id = (response.notification.request.content.userInfo["id"] as? NSNumber)?.int64Value else { return }
         await HearthPush.dismissed?(id)
     }
 

@@ -593,14 +593,8 @@ licence, so none changed.
 
 ## Dismissed on the phone is read (2026-12-22)
 
-A notification swiped away, cleared or tapped on the phone is marked read
-on Hearth, never deleted. Where iOS does not tell the app (a stack
-cleared at once), the core compares two looks at what the phone shows
-(Bell::look): an unread one seen before and gone now was cleared. Nothing
-is concluded from one no look saw, one shown over two days ago, with the
-app's notifications off, or with 50 or more still shown, when the system
-may have made room; those stay unread. What the app withdrew itself is
-not remembered. On Android the app shows Firebase's pushes itself
+A notification swiped away or cleared on the phone is marked read on
+Hearth, never deleted. On Android the app shows Firebase's pushes itself
 (PushService.handleIntent), chosen over data-only messages because Hearth
 would have to know each install's version, and older apps show nothing of
 those. ShadeDismissTest guards the two Firebase keys it relies on.

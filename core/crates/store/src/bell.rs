@@ -137,7 +137,7 @@ impl Store {
     /// deleting what is gone) is not queued; answers whether it was.
     /// Reading one the list does not hold is queued all the same, once:
     /// the phone showed it before the app listed it, and it was dismissed
-    /// or tapped there.
+    /// there.
     pub fn push_bell_out(&self, op: BellOp) -> Result<bool, Error> {
         let mut conn = self.conn();
         let tx = conn.transaction()?;

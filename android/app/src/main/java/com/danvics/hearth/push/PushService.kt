@@ -78,7 +78,7 @@ class PushService : FirebaseMessagingService() {
         const val BODY = "body"
 
         /** The key that makes a push a notification to Firebase, by its two
-         *  names (PushShownTest fails when a new Firebase changes them). */
+         *  names (ShadeDismissTest fails when a new Firebase changes them). */
         val SHOWN_BY_FIREBASE = listOf("gcm.n.e", "gcm.notification.e")
     }
 }

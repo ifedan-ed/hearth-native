@@ -82,13 +82,7 @@ class MainActivity : ComponentActivity() {
         AppShortcuts.routeOf(intent)?.let { links.offer(it); return }
         // A tapped notification: the push's link, a path on this Hearth
         // (Android starts the app with the push's data when it showed the
-        // notification itself, before the app did; push/Notifications now).
-        // Tapped, it is read (off the main thread, which may still be
-        // making the core).
-        intent.getStringExtra(com.danvics.hearth.push.Notifications.ID)?.toLongOrNull()?.takeIf { it > 0 }?.let { id ->
-            intent.removeExtra(com.danvics.hearth.push.Notifications.ID)
-            kotlin.concurrent.thread { com.danvics.hearth.push.Notifications.read(applicationContext, id) }
-        }
+        // notification itself; push/Notifications when the app did).
         intent.getStringExtra(com.danvics.hearth.push.Notifications.LINK)?.takeIf { it.startsWith("/") }?.let { path ->
             intent.removeExtra(com.danvics.hearth.push.Notifications.LINK)
             router.routeOfPath(path)?.let { links.offer(it) }

@@ -24,8 +24,8 @@ import java.util.concurrent.TimeUnit
  *     their files fetched ([CatchUpWorker]); once when the app starts or a
  *     run found Hearth unreachable (it then waits for a network), and
  *     every few hours;
- *   - "bell": what was done to Hearth's notifications with the app closed
- *     or offline ([BellWorker]).
+ *   - "bell": Hearth's notifications swiped off the shade, read in Hearth
+ *     ([BellWorker]).
  */
 object Work {
     private const val TRANSFERS = "transfers"

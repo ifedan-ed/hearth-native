@@ -6,8 +6,8 @@ import androidx.work.WorkerParameters
 import com.danvics.hearth.app.HearthApplication
 import com.danvics.hearth.core.CoreException
 
-/** Sends what was done to Hearth's notifications while the app was closed
- *  or Hearth could not be reached, and reads Hearth's list. */
+/** Sends that Hearth's notifications were swiped off the shade (read), the
+ *  app closed or not, and reads Hearth's list. */
 class BellWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
         val services = (applicationContext as HearthApplication).current()?.takeIf { it.signedIn() } ?: return Result.success()
