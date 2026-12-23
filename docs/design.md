@@ -206,6 +206,10 @@ then chips behind an icon each: the day (Today, Tomorrow, Weekend, Pick
 date), its time, repeat and No date once it has one, the priority, the
 list and section; the labels; Delete in the danger colour.
 
+More ends with Use another tasks app: a sheet with the address and the
+username to copy, Create app password (the web's page), and the steps for
+Tasks.org and DAVx5 as numbered rows in those apps' own words.
+
 ## Home
 
 Google's Drive and Files, Apple's Files and Notes are the model: no
