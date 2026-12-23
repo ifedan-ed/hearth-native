@@ -1,6 +1,7 @@
 # Copying a phone's folders to Hearth: a plan
 
-Asked about on 2026-12-24 (as MEGA's app has it). Nothing is decided or
+Asked about on 2026-12-24 (as MEGA's app has it), and decided the same
+day: not needed, neither folders nor photos. Kept for reference; nothing is
 built. One way first: what is in a chosen folder is copied to a folder in
 Hearth. Nothing is deleted or changed on the phone, and a file deleted on
 the phone stays in Hearth. Both ways would come later, on the sync engine.
