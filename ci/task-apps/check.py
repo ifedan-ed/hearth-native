@@ -272,7 +272,7 @@ def tasksorg_work(lst, name):
         time.sleep(1)
         shot("due")
         tap("Tomorrow", scroll=False)
-        tap("9:00 AM", "09:00", "9:00", wait=6, scroll=False)
+        tap("9 AM", "9:00 AM", "09:00", wait=6, scroll=False)
         shot("due-set")
         tap("OK", "Save", "Done", wait=6, scroll=False)
     rounds = [n for n in dump() if n[2].endswith("RadioButton")]
@@ -385,13 +385,15 @@ def davx5_open():
 def davx5_choose(name):
     """The list [name] ticked in DAVx5 (its switch beside it)."""
     davx5_open()
+    # The lists come in while DAVx5 still asks Hearth for them.
     n = None
-    for _ in range(6):
+    for i in range(12):
         n = find(name)
         if n:
             break
-        sh("input swipe 540 1700 540 1000 300")
-        time.sleep(1)
+        if i == 6:
+            tap("Refresh list", wait=3, scroll=False)
+        time.sleep(4)
     if n:
         boxes = [b for b in dump() if b[7] and b[4] <= (n[4] + n[6]) / 2 <= b[6]]
         if boxes:
@@ -447,6 +449,27 @@ def jtx_db():
     return next((d for d in sh(f"ls /data/data/{JTX}/databases").split() if not d.endswith(("-wal", "-shm", "-journal"))), "jtx_database")
 
 
+def jtx_tick(name):
+    """The box beside [name] in jtx Board's list of tasks."""
+    n = find(name, part=True)
+    if not n:
+        return say(f"  ({way}: no row {name})")
+    far = lambda b: abs((b[4] + b[6]) / 2 - (n[4] + n[6]) / 2)
+    boxes = sorted((b for b in dump() if b[7] and far(b) < 120), key=far)
+    if boxes:
+        tap_at((boxes[0][3] + boxes[0][5]) / 2, (boxes[0][4] + boxes[0][6]) / 2)
+
+
+def stored(lst, name, secret):
+    """The task [name] as Hearth keeps it, read as an app reads it."""
+    t = next(t for t in tasks() if t["list"] == lst and t["summary"] == name)
+    home = next(c for c in api("GET", "/tasks/lists")["lists"] if c["id"] == lst)["uri"]
+    auth = base64.b64encode(f"{USER}:{secret}".encode()).decode()
+    req = urllib.request.Request(f"{URL}/remote.php/dav/calendars/{USER}/{home}/{t['uri']}", headers={"Authorization": f"Basic {auth}"})
+    with urllib.request.urlopen(req, context=TLS, timeout=30) as r:
+        return r.read().decode()
+
+
 def davx5_jtx(secret):
     global way
     way = "davx5-jtx"
@@ -472,18 +495,23 @@ def davx5_jtx(secret):
         tap(ok, wait=2, scroll=False)
     tap("Tasks", wait=8, scroll=False)
     shot("jtx-tasks")
-    n = find("Buy milk", part=True)
-    if n:
-        far = lambda b: abs((b[4] + b[6]) / 2 - (n[4] + n[6]) / 2)
-        boxes = sorted((b for b in dump() if b[7] and far(b) < 120), key=far)
-        if boxes:
-            tap_at((boxes[0][3] + boxes[0][5]) / 2, (boxes[0][4] + boxes[0][6]) / 2)
+    jtx_tick("Buy milk")
     shot("jtx-ticked")
     say(rows())
     until("a task ticked there is completed on Hearth", lambda: next(t for t in tasks() if t["list"] == lst and t["summary"] == "Buy milk")["status"] == "COMPLETED", nudge=davx5_sync)
     t = next(t for t in tasks() if t["list"] == lst and t["summary"] == "Book hotel")
     api("PATCH", f"/tasks/{t['list']}/{t['uri']}", {"etag": t["etag"], "task": {"summary": "Book the hotel"}})
     until("a later change on Hearth came down", lambda: "Book the hotel" in rows(), nudge=davx5_sync)
+    # A repeating one finished there: said as it is, for the manual (jtx
+    # Board keeps each time done apart, where Hearth moves the one task on).
+    start(JTX)
+    tap("Tasks", wait=8, scroll=False)
+    jtx_tick("Pay rent")
+    shot("jtx-repeat-ticked")
+    for _ in range(3):
+        davx5_sync()
+    say(rows())
+    say("  the repeating task on Hearth:\n" + stored(lst, "Pay rent", secret))
     on_hearth(lst)
     shot("end")
 
