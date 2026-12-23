@@ -32,6 +32,9 @@ import AppKit
 ///   HEARTH_TEST_LINK=URL  a link handed to the app at start, as onOpenURL
 ///                        hands one (a link opened by a UI test reaches a
 ///                        second copy of the app, not the test's)
+///   HEARTH_TEST_NOTIFICATION=PATH a notification with that link, shown by
+///                        the system some seconds after the start (iPhone,
+///                        iPad): tapped and dismissed by the tests
 ///   HEARTH_TEST_OPEN=PATH open that folder at start (the budget of a
 ///                        folder's first rows, measured with no UI test
 ///                        attached: ci/apple/ui-tests.sh)
@@ -258,6 +261,16 @@ struct LaunchSettings {
     static var testLink: URL? {
         #if HEARTH_TEST_SEAMS
         ProcessInfo.processInfo.environment["HEARTH_TEST_LINK"].flatMap(URL.init(string:))
+        #else
+        nil
+        #endif
+    }
+
+    /// The link of a notification the system shows after the start
+    /// (HEARTH_TEST_NOTIFICATION), test builds only.
+    static var testNotification: String? {
+        #if HEARTH_TEST_SEAMS
+        ProcessInfo.processInfo.environment["HEARTH_TEST_NOTIFICATION"]
         #else
         nil
         #endif

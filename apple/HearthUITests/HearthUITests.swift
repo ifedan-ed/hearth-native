@@ -310,6 +310,65 @@ final class HearthUITests: XCTestCase {
         tap("bell.done")
     }
 
+    #if os(iOS)
+    /// A notification the system shows with the app behind: a tap opens its
+    /// place, not only the app; one cleared in Notification Centre is read
+    /// on Hearth, not deleted.
+    func testNotificationTap() throws {
+        try requireStandin()
+        launch(reset: true)
+        signIn("demo", "demo")
+        wait("home")
+        app.terminate()
+
+        app = XCUIApplication()
+        app.launchEnvironment["HEARTH_TEST_NOTIFICATION"] = "/files/all/Documents/Letters"
+        launchPrepared(reset: false)
+        behindWithNotification().tap()
+        // Letters is empty: its "No files" shows it opened.
+        let empty = app.staticTexts["No files"].firstMatch
+        let opened = empty.waitForExistence(timeout: 20)
+        shot("notification", "02-tapped")
+        XCTAssertTrue(opened, "the tapped notification's folder did not open")
+        app.terminate()
+
+        XCTAssertEqual(hearthsBell().ids, [3, 2, 1])
+        let unread = hearthsBell().unread
+        launchPrepared(reset: false)
+        let shown = behindWithNotification(centre: true)
+        shown.swipeLeft()
+        let clear = springboard.buttons["Clear"].firstMatch
+        if clear.waitForExistence(timeout: 3) { clear.tap() }
+        XCTAssertTrue(poll(seconds: 20) { self.hearthsBell().unread == unread - 1 }, "dismissed on the phone, still unread on Hearth: \(hearthsBell())")
+        XCTAssertEqual(hearthsBell().ids, [3, 2, 1], "dismissing deleted it")
+        shot("notification", "03-dismissed")
+    }
+
+    /// The system's own screens: its question, banners, Notification Centre.
+    private var springboard: XCUIApplication { XCUIApplication(bundleIdentifier: "com.apple.springboard") }
+
+    /// Allows notifications when asked, puts the app behind and answers the
+    /// test's notification: its banner, or (`centre`) its row in
+    /// Notification Centre.
+    private func behindWithNotification(centre: Bool = false) -> XCUIElement {
+        let allow = springboard.alerts.buttons["Allow"].firstMatch
+        if allow.waitForExistence(timeout: centre ? 2 : 15) { allow.tap() }
+        XCUIDevice.shared.press(.home)
+        let shown = springboard.descendants(matching: .any)
+            .matching(NSPredicate(format: "label CONTAINS 'Test notification'")).firstMatch
+        let came = shown.waitForExistence(timeout: 20)
+        if centre || !came {
+            // Its banner gone, the row is Notification Centre's.
+            if centre { _ = shown.waitForNonExistence(timeout: 15) }
+            springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.01))
+                .press(forDuration: 0.1, thenDragTo: springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.7)))
+        }
+        XCTAssertTrue(shown.waitForExistence(timeout: 10), "the system shows no notification")
+        shot("notification", centre ? "03-centre" : "01-banner")
+        return shown
+    }
+    #endif
+
     /// Hearth's own list of notifications (the stand-in's): the ids,
     /// newest first, and how many are unread.
     private func hearthsBell() -> (ids: [Int64], unread: Int) {

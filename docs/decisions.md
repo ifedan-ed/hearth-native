@@ -549,3 +549,11 @@ the same before it is merged. The PDF engine stays MIT OR Apache-2.0 (a
 private fork of PdfCraft). Copies published before today stay MIT; the
 apps carry the change in their next normal build. No screen named a
 licence, so none changed.
+
+## Dismissed on the phone is read (2026-12-22)
+
+A notification swiped away or cleared on the phone is marked read on
+Hearth, never deleted. On Android the app shows Firebase's pushes itself
+(PushService.handleIntent), chosen over data-only messages because Hearth
+would have to know each install's version, and older apps show nothing of
+those. ShadeDismissTest guards the two Firebase keys it relies on.

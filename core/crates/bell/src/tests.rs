@@ -258,3 +258,20 @@ fn nothing_is_withdrawn_that_may_be_unread_beyond_the_list_or_before_any_list() 
     store.put_bell_snapshot(&[row(92, false), row(90, false)], 2, ASKED).unwrap();
     assert_eq!(b.withdrawn(&shown).unwrap(), [40, 89, 91]);
 }
+
+#[test]
+fn one_dismissed_on_the_phone_before_the_app_listed_it_is_read_on_hearth() {
+    let (b, store, _) = seeded();
+    b.mark_read(Some(9)).unwrap();
+    b.mark_read(Some(9)).unwrap();
+    // One already read, or deleted here, is not sent again.
+    b.mark_read(Some(3)).unwrap();
+    b.mark_read(Some(3)).unwrap();
+    b.delete(2).unwrap();
+    b.mark_read(Some(2)).unwrap();
+    let waiting: Vec<BellOp> = store.bell_outbox().unwrap().iter().map(|o| o.op).collect();
+    assert_eq!(waiting, [BellOp::Read(9), BellOp::Read(3), BellOp::Delete(2)]);
+    // Hearth's list from before it heard: 9 shows read at once.
+    store.put_bell_snapshot(&[row(9, false), row(1, false)], 2, ASKED + 1).unwrap();
+    assert_eq!(b.page().unwrap(), Page { items: vec![row(9, true), row(1, false)], unread: 1 });
+}

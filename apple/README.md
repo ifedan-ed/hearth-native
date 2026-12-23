@@ -367,6 +367,8 @@ session in a file, for the Mac's ad hoc test build),
 `HEARTH_TEST_NO_OFFER=1` (the offers after sign-in count as answered),
 `HEARTH_TEST_OPEN=<path>` (open a folder at start, for its budget),
 `HEARTH_TEST_LINK=<url>` (a link handed to the app at start),
+`HEARTH_TEST_NOTIFICATION=<path>` (a notification with that link, shown
+by the system some seconds after the start),
 `HEARTH_TEST_UPLOAD=1` (New offers a test file, as a picked one),
 `HEARTH_TEST_TRANSFERS=background` (every transfer through the
 background session), `HEARTH_TEST_TRANSFER_BUDGET=1` (the transfer

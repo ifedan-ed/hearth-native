@@ -10,6 +10,7 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.OutOfQuotaPolicy
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
+import com.danvics.hearth.push.BellWorker
 import java.util.concurrent.TimeUnit
 
 /**
@@ -22,12 +23,15 @@ import java.util.concurrent.TimeUnit
  *   - "catch-up": the changes made offline, kept folders listed again and
  *     their files fetched ([CatchUpWorker]); once when the app starts or a
  *     run found Hearth unreachable (it then waits for a network), and
- *     every few hours.
+ *     every few hours;
+ *   - "bell": Hearth's notifications swiped off the shade, read in Hearth
+ *     ([BellWorker]).
  */
 object Work {
     private const val TRANSFERS = "transfers"
     private const val CATCH_UP = "catch-up"
     private const val CATCH_UP_PERIODIC = "catch-up-periodic"
+    private const val BELL = "bell"
 
     private val network = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
 
@@ -59,5 +63,17 @@ object Work {
         wm.enqueueUniqueWork(CATCH_UP, ExistingWorkPolicy.APPEND_OR_REPLACE, once)
         val periodic = PeriodicWorkRequestBuilder<CatchUpWorker>(4, TimeUnit.HOURS).setConstraints(network).build()
         wm.enqueueUniquePeriodicWork(CATCH_UP_PERIODIC, ExistingPeriodicWorkPolicy.KEEP, periodic)
+    }
+
+    /** Sends what waits for Hearth in the bell. A moment later, begun again
+     *  at each call: Clear all says so once for every notification, and one
+     *  sending takes them all (a change is let go only once Hearth has it). */
+    fun bell(context: Context) {
+        val work = OneTimeWorkRequestBuilder<BellWorker>()
+            .setConstraints(network)
+            .setInitialDelay(1, TimeUnit.SECONDS)
+            .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 10, TimeUnit.SECONDS)
+            .build()
+        WorkManager.getInstance(context).enqueueUniqueWork(BELL, ExistingWorkPolicy.REPLACE, work)
     }
 }
