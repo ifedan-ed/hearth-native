@@ -54,7 +54,8 @@ struct RootView: View {
         .task { if let link = LaunchSettings.testLink { app.open(link) } }
         .task(id: app.pdf?.id) {
             guard app.pdf != nil, let link = LaunchSettings.testLinkOverPdf else { return }
-            try? await Task.sleep(for: .seconds(4))
+            // Long enough for a busy Mac's test to see the PDF first.
+            try? await Task.sleep(for: .seconds(15))
             if !Task.isCancelled { app.open(link) }
         }
         .confirmationDialog("Sign in to Hearth Talk as \(app.account?.displayName ?? "")", isPresented: handoffAsked,

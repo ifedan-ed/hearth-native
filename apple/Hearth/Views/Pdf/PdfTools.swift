@@ -268,16 +268,12 @@ struct PdfFormBar: View {
     @ViewBuilder private var control: some View {
         switch field.kind {
         case .text:
-            TextField("", text: Binding(get: { model.fieldText }, set: { model.editFieldText($0) }),
-                      axis: field.multiline ? .vertical : .horizontal)
-                .textFieldStyle(.roundedBorder)
-                .focused($typing)
-                .onSubmit { move(1) }
-                // A form's line holds names and numbers: none of them is a
-                // misspelling, which a tap beside it selects whole for the
-                // next letter to replace.
-                .autocorrectionDisabled(!field.multiline)
-                .accessibilityIdentifier("pdf.field.text")
+            let words = Binding(get: { model.fieldText }, set: { model.editFieldText($0) })
+            #if os(iOS)
+            if field.multiline { box(words) } else { PdfFormLine(text: words, index: index) { move(1) } }
+            #else
+            box(words)
+            #endif
         case .checkBox:
             Toggle(label, isOn: Binding(get: { (field.value.first ?? "Off") != "Off" }, set: { model.fill(field.name, .check(on: $0)) }))
                 .accessibilityIdentifier("pdf.field.check")
@@ -305,10 +301,87 @@ struct PdfFormBar: View {
         }
     }
 
+    /// SwiftUI's own field: a form's box of several lines, and every text
+    /// field on the Mac.
+    private func box(_ words: Binding<String>) -> some View {
+        TextField("", text: words, axis: field.multiline ? .vertical : .horizontal)
+            .textFieldStyle(.roundedBorder)
+            .focused($typing)
+            .onSubmit { move(1) }
+            .autocorrectionDisabled(!field.multiline)
+            .accessibilityIdentifier("pdf.field.text")
+    }
+
     private func move(_ by: Int) {
         model.goToField(index + by)
     }
 }
+
+#if os(iOS)
+/// A form's single line. It holds names and numbers, none of them a
+/// misspelling: iOS selects a word it takes for one whole when tapped
+/// beside, and the next letter replaces it. SwiftUI's TextField can turn
+/// the correction off but not that check, so this is UIKit's field.
+private struct PdfFormLine: UIViewRepresentable {
+    @Binding var text: String
+    /// The form's field shown here: another one takes the keyboard again.
+    let index: Int
+    /// Return: on to the next field.
+    let next: () -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    func makeUIView(context: Context) -> Line {
+        let line = Line()
+        line.borderStyle = .roundedRect
+        line.font = .preferredFont(forTextStyle: .body)
+        line.adjustsFontForContentSizeCategory = true
+        line.autocorrectionType = .no
+        line.spellCheckingType = .no
+        line.accessibilityIdentifier = "pdf.field.text"
+        line.text = text
+        line.delegate = context.coordinator
+        line.addTarget(context.coordinator, action: #selector(Coordinator.changed(_:)), for: .editingChanged)
+        line.setContentHuggingPriority(.required, for: .vertical)
+        line.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        return line
+    }
+
+    func updateUIView(_ line: Line, context: Context) {
+        let moved = context.coordinator.parent.index != index
+        context.coordinator.parent = self
+        if line.text != text { line.text = text }
+        if moved { line.becomeFirstResponder() }
+    }
+
+    /// The field, with the keyboard as soon as it is on the screen.
+    final class Line: UITextField {
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            if window != nil { becomeFirstResponder() }
+        }
+    }
+
+    @MainActor
+    final class Coordinator: NSObject, UITextFieldDelegate {
+        var parent: PdfFormLine
+
+        init(_ parent: PdfFormLine) { self.parent = parent }
+
+        /// Each change goes to the model, which cuts it to the form's own
+        /// limit: what it kept is what the field shows.
+        @objc func changed(_ line: UITextField) {
+            parent.text = line.text ?? ""
+            if line.text != parent.text { line.text = parent.text }
+        }
+
+        func textFieldShouldReturn(_ line: UITextField) -> Bool {
+            parent.next()
+            return false
+        }
+    }
+}
+#endif
 
 /// The search: its field and the hits as they are found (page and the
 /// words around); a tap shows one.

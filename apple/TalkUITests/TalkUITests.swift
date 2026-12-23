@@ -996,12 +996,22 @@ final class TalkUITests: XCTestCase {
         wait("composer.field")
         func typed() async throws -> Int { (try await standin("/standin/talk/typed")["typed"] as? [Any] ?? []).count }
         let before = try await typed()
+        // Hearth is told beside the typing: looked for until it is there.
+        // No key is pressed meanwhile, so nothing later counts for it.
+        func told(over count: Int) async throws -> Int {
+            for _ in 0..<40 {
+                let now = try await typed()
+                if now > count { return now }
+                try await Task.sleep(for: .milliseconds(250))
+            }
+            return try await typed()
+        }
         compose("Hello")
-        let first = try await typed()
+        let first = try await told(over: before)
         XCTAssertGreaterThan(first, before, "keys in the field are typing")
         press("composer.send")
         element("composer.field").typeText("And")
-        let second = try await typed()
+        let second = try await told(over: first)
         XCTAssertGreaterThan(second, first, "the next message, begun at once")
 
         let title = element("chat.title")

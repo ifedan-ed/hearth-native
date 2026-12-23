@@ -2353,7 +2353,7 @@ final class HearthUITests: XCTestCase {
         launchPrepared(reset: false, link: "hearth:///file/Documents/Harbour%20form.pdf")
         wait("pdf.close")
         shot("links", "02a-pdf")
-        wait("web.done", timeout: 20)
+        wait("web.done", timeout: 40)
         XCTAssertFalse(element("pdf.close").exists)
         shot("links", "02b-link-over-pdf")
         tap("web.done")
