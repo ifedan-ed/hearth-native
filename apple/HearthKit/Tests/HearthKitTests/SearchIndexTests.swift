@@ -196,7 +196,7 @@ struct SearchIndexerTests {
         // Not at once: the start of the app is never a pass.
         try? await Task.sleep(for: .milliseconds(20))
         #expect(await index.puts == 0)
-        await eventually { await index.puts == 1 }
+        await until { await index.puts == 1 }
         try? await Task.sleep(for: .milliseconds(150))
         #expect(await index.puts == 1)
     }
@@ -315,10 +315,10 @@ struct SystemRouteTests {
         let run = Task { await app.run() }
         // Waited for, not timed: beside the other suites on the main actor
         // a fixed 50 ms was too short (2026-12-15, 2026-12-23).
-        await eventually { heard.value >= 1 }
+        for _ in 0..<200 where heard.value < 1 { try? await Task.sleep(for: .milliseconds(10)) }
         #expect(heard.value == 1)
         events.folderChanged(path: "/")
-        await eventually { heard.value >= 2 }
+        for _ in 0..<200 where heard.value < 2 { try? await Task.sleep(for: .milliseconds(10)) }
         #expect(heard.value == 2)
         await app.files!.homePlace(.recent).refresh()
         #expect(heard.value == 3)
@@ -327,7 +327,7 @@ struct SystemRouteTests {
 }
 
 /// Waits (two seconds at most) for `done`.
-private func eventually(_ done: () async -> Bool) async {
+private func until(_ done: () async -> Bool) async {
     for _ in 0..<200 {
         if await done() { return }
         try? await Task.sleep(for: .milliseconds(10))
