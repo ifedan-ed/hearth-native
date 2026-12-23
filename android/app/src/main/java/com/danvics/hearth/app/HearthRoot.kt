@@ -80,6 +80,7 @@ import com.danvics.hearth.notes.NotesPlace
 import com.danvics.hearth.links.LinkModel
 import com.danvics.hearth.links.LinkRoute
 import com.danvics.hearth.links.NoTalkSheet
+import com.danvics.hearth.links.OutsideLinks
 import com.danvics.hearth.links.TalkHandoff
 import com.danvics.hearth.links.ShareScreen
 import com.danvics.hearth.links.WebScreen

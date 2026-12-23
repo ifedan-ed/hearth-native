@@ -88,16 +88,6 @@ object Device {
         c.disconnect()
     }
 
-    /** What the stand-in's releases offer next (releases.rs's cases). */
-    fun offerRelease(case: String, build: Long) {
-        val c = java.net.URL("$origin/standin/release").openConnection() as java.net.HttpURLConnection
-        c.requestMethod = "POST"
-        c.doOutput = true
-        c.outputStream.use { it.write("""{"case":"$case","build":$build}""".toByteArray()) }
-        check(c.responseCode == 204) { "release: ${c.responseCode}" }
-        c.disconnect()
-    }
-
     /** Signed in as demo without the screens (tests of the provider, the
      *  share target, the workers). */
     fun signedInDemo(): com.danvics.hearth.core.HearthInterface {
