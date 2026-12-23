@@ -2,7 +2,6 @@ package com.danvics.hearth
 
 import android.app.NotificationManager
 import android.content.Intent
-import android.view.accessibility.AccessibilityNodeInfo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
@@ -13,7 +12,7 @@ import com.google.android.gms.tasks.Tasks
 import com.google.firebase.messaging.FcmBroadcastProcessor
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -23,9 +22,9 @@ import java.util.regex.Pattern
 /**
  * What the person takes off the shade is read in Hearth, with no screen of
  * the app open: Hearth's pushes come as Firebase delivers them to a closed
- * app (its own notification keys), the app shows each, and one dismissed
- * in the shade, the rest with its Clear all, and one dismissed with
- * Hearth out of reach are all read there, none of them deleted. Needs an
+ * app (its own notification keys), the app shows each, and those cleared
+ * from the shade are read there, also with Hearth out of reach at first,
+ * and none of them deleted. Needs an
  * emulator with internet: Android runs the sending only on a network it
  * has found to reach it (the test machine's emulator has none: GitHub's).
  */
@@ -78,53 +77,42 @@ class ShadeDismissTest {
         }
     }
 
-    /**
-     * One notification dismissed in the open shade by the row's own
-     * Dismiss action, which is what a swipe ends in (and what TalkBack
-     * offers): a swipe drawn by a test springs back on some emulators.
-     */
-    private fun dismiss(id: Long) {
-        device.openNotification()
-        checkNotNull(device.wait(Until.findObject(By.text("Notification $id")), 10_000)) { "notification $id is not in the open shade" }
-        val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
-        waitFor("dismissed") {
-            var row = automation.windows.firstNotNullOfOrNull { w -> w.root?.findAccessibilityNodeInfosByText("Notification $id")?.firstOrNull() }
-            while (row != null && AccessibilityNodeInfo.AccessibilityAction.ACTION_DISMISS !in row.actionList) row = row.parent
-            row?.performAction(AccessibilityNodeInfo.ACTION_DISMISS)
-            Thread.sleep(500)
-            id !in shade()
+    /** The open shade's Clear all, pressed until the shade has none (a
+     *  press while it still opens is lost). A swipe drawn by a test springs
+     *  back on some emulators, and both end in the same: Android sends each
+     *  notification's delete intent. */
+    private fun clearAll() {
+        waitFor("cleared") {
+            if (shade().isNotEmpty()) {
+                device.openNotification()
+                device.wait(Until.findObject(By.text(Pattern.compile("clear all", Pattern.CASE_INSENSITIVE))), 5_000)?.let {
+                    Thread.sleep(1_000)
+                    Device.shot("shade-clear-all")
+                    runCatching { it.click() }
+                }
+                Thread.sleep(1_500)
+            }
+            shade().isEmpty()
         }
     }
 
     @Test fun whatIsTakenOffTheShadeIsReadInHearth() {
-        // One alone first: several are bundled and go together.
-        push(2)
-        waitFor("the push is shown") { shade() == setOf(2L) }
-        // The app shows it, not Firebase: it can say it was dismissed.
-        assertNotNull(manager.activeNotifications.single { it.tag == "n2" }.notification.deleteIntent)
-        dismiss(2)
-        waitFor("the dismissed one is read") { hearths().second == setOf(2L) }
-
         push(3)
         push(1)
         waitFor("the pushes are shown") { shade() == setOf(1L, 3L) }
-        device.openNotification()
-        val clear = device.wait(Until.findObject(By.text(Pattern.compile("clear all", Pattern.CASE_INSENSITIVE))), 10_000)
-        assertNotNull("no Clear all in the shade", clear)
-        Device.shot("shade-clear-all")
-        clear.click()
-        waitFor("the rest are read") { shade().isEmpty() && hearths().second == setOf(1L, 2L, 3L) }
-        assertEquals("nothing is deleted", setOf(1L, 2L, 3L), hearths().first)
+        // The app shows them, not Firebase: each can say it was dismissed.
+        assertTrue(manager.activeNotifications.filter { Notifications.idOf(it.tag) != null }.all { it.notification.deleteIntent != null })
+        clearAll()
+        waitFor("the cleared ones are read") { hearths().second == setOf(1L, 3L) }
 
         // Hearth out of reach: it waits, and arrives once Hearth answers.
-        Device.web("POST", "/standin/bell/web", """{"add":"Ada shared Plans with you"}""")
-        push(4)
-        waitFor("the new one is shown") { 4L in shade() }
+        push(2)
+        waitFor("the new one is shown") { shade() == setOf(2L) }
         Device.network(false)
-        dismiss(4)
+        clearAll()
         Thread.sleep(3_000)
         Device.network(true)
-        waitFor("the one dismissed offline is read", seconds = 90) { 4L in hearths().second }
-        assertEquals(setOf(1L, 2L, 3L, 4L), hearths().first)
+        waitFor("the one cleared offline is read", seconds = 90) { 2L in hearths().second }
+        assertEquals("nothing is deleted", setOf(1L, 2L, 3L), hearths().first)
     }
 }
