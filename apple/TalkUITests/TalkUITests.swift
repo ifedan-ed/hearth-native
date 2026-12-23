@@ -1016,7 +1016,9 @@ final class TalkUITests: XCTestCase {
         XCTAssertTrue(shown, "under the name")
         shot("typing", "01-header")
         let gone = expectation(for: NSCompoundPredicate(notPredicateWithSubpredicate: writing), evaluatedWith: title)
-        let ended = await XCTWaiter().fulfillment(of: [gone], timeout: 9)
+        // Five seconds in the app; the wait looks only every seven or so on
+        // a slow simulator (run 51127720084: gone, and not looked at again).
+        let ended = await XCTWaiter().fulfillment(of: [gone], timeout: 20)
         XCTAssertEqual(ended, .completed, "it goes by itself")
         if device != "ipad" { app.navigationBars.buttons.firstMatch.tap() }
         wait("chat.Ben Okafor")
