@@ -91,6 +91,7 @@ class ShadeDismissTest {
             } catch (e: StaleObjectException) {
                 continue
             }
+            Device.shot("shade-swipe-$id")
             device.swipe(at.x, at.y, device.displayWidth - 5, at.y, 15)
             Thread.sleep(2_000)
         }
