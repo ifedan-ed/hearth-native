@@ -45,7 +45,7 @@ struct NotesList: View {
             .onChange(of: query) { notes.search(query) }
             .onSubmit(of: .search) { Task { await notes.askHearth(query.trimmingCharacters(in: .whitespaces)) } }
             .toolbar { bar }
-            .overlay { if notes.count == 0 && searching == false { empty } }
+            .overlay { if notes.count == 0 && searching == false && notes.diary(of: scope) == nil { empty } }
             .refreshable { await notes.refresh() }
             .onAppear {
                 notes.show(scope)
@@ -77,6 +77,8 @@ struct NotesList: View {
             } header: {
                 header("Notes")
             }
+        } else if notes.showsDiary {
+            DiaryList(notes: notes, selected: selection?.wrappedValue, open: { open($0, false) }) { row($0) }
         } else {
             ForEach(notes.groups) { group in
                 Section {
@@ -112,7 +114,7 @@ struct NotesList: View {
 
     private func row(_ row: NoteRow) -> some View {
         Button { open(row.id, false) } label: {
-            NoteRowView(row: row, format: notes.format, showsSection: notes.showsSection)
+            NoteRowView(row: row, format: notes.format, place: notes.showsSection ? notes.place(of: row) : nil)
         }
         .buttonStyle(.plain)
         .tag(row.id)
@@ -151,7 +153,7 @@ struct NotesList: View {
             Button { moving = row.id } label: {
                 Label { Text("Move to Folder") } icon: { Image("ic_note_move") }
             }
-            ShareLink(item: row.title + (row.snippet.isEmpty ? "" : "\n" + row.snippet)) {
+            ShareLink(item: notes.format.name(row) + (row.snippet.isEmpty ? "" : "\n" + row.snippet)) {
                 Label { Text("Share") } icon: { Image("ic_share") }
             }
             Divider()
@@ -207,13 +209,14 @@ struct AccountButton {
 struct NoteRowView: View {
     let row: NoteRow
     let format: NoteFormat
-    let showsSection: Bool
+    /// Its folder's name, in a list of more than one folder's pages.
+    let place: String?
     @Environment(\.colours) private var colours
 
     var body: some View {
         let detail = format.detail(row)
         VStack(alignment: .leading, spacing: 3) {
-            Text(row.title.isEmpty ? "New Note" : row.title)
+            Text(format.name(row))
                 .font(.headline)
                 .foregroundStyle(Color(colours.text))
                 .lineLimit(1)
@@ -223,10 +226,10 @@ struct NoteRowView: View {
             }
             .font(.subheadline)
             .foregroundStyle(Color(colours.muted))
-            if showsSection {
+            if let place {
                 HStack(spacing: 4) {
                     HearthIcon(name: "ic_app_files", size: 15)
-                    Text(row.section).lineLimit(1)
+                    Text(place).lineLimit(1)
                 }
                 .font(.subheadline)
                 .foregroundStyle(Color(colours.muted))
@@ -255,20 +258,15 @@ struct NotesFolders: View {
             Section {
                 folder(.all, "All Notes", icon: "ic_app_notes")
             }
-            ForEach(notes.books, id: \.id) { book in
-                Section {
-                    folder(.notebook(book.id), "All in \(book.name)", icon: "ic_app_notes")
-                        .folderActions(notes, NoteFolder(kind: .notebook, id: book.id, name: book.name))
-                    ForEach(book.sections, id: \.id) { s in
-                        folder(.section(s.id), s.name, icon: "ic_app_files")
-                            .folderActions(notes, NoteFolder(kind: .section, id: s.id, name: s.name))
+            ForEach(notes.orderedBooks, id: \.id) { book in
+                if book.diary, book.sections.count == 1, let days = book.sections.first {
+                    // A diary is one row: its one section is all of it.
+                    Section {
+                        folder(.section(days.id), book.name, icon: "ic_app_calendar")
+                            .folderActions(notes, NoteFolder(kind: .notebook, id: book.id, name: book.name))
                     }
-                } header: {
-                    Text(book.name)
-                        .font(.title3.bold())
-                        .foregroundStyle(Color(colours.text))
-                        .textCase(nil)
-                        .padding(.leading, -4)
+                } else {
+                    notebook(book)
                 }
             }
         }
@@ -296,6 +294,24 @@ struct NotesFolders: View {
         .onAppear { notes.listShown() }
         .onDisappear { notes.listHidden() }
         .accessibilityIdentifier("notes.folders")
+    }
+
+    /// A notebook's rows: every page of it, then its sections.
+    private func notebook(_ book: NoteBookInfo) -> some View {
+        Section {
+            folder(.notebook(book.id), "All in \(book.name)", icon: "ic_app_notes")
+                .folderActions(notes, NoteFolder(kind: .notebook, id: book.id, name: book.name))
+            ForEach(book.sections, id: \.id) { s in
+                folder(.section(s.id), s.name, icon: "ic_app_files")
+                    .folderActions(notes, NoteFolder(kind: .section, id: s.id, name: s.name))
+            }
+        } header: {
+            Text(book.name)
+                .font(.title3.bold())
+                .foregroundStyle(Color(colours.text))
+                .textCase(nil)
+                .padding(.leading, -4)
+        }
     }
 
     private func folder(_ scope: NotesScope, _ name: String, icon: String) -> some View {

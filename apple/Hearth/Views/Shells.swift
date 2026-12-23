@@ -291,6 +291,12 @@ struct SplitShell: View {
             .onChange(of: NoteRequests.shared.asked, initial: true) {
                 if NoteRequests.shared.takeShow(), notesScope == nil { select.wrappedValue = .notes(.all) }
             }
+            // A diary just made: shown.
+            .onChange(of: app.notes?.toShow) {
+                guard let scope = app.notes?.toShow else { return }
+                app.notes?.toShow = nil
+                select.wrappedValue = .notes(scope)
+            }
             .task {
                 if Navigation.hasNotes(account) {
                     presenter.newNote = openNewNote

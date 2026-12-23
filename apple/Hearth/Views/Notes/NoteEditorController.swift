@@ -312,7 +312,7 @@ final class NoteEditorController: NSObject {
         let markers = NoteLines.markers(lines)
         boxes = lines.indices.map { LineBox(lines[$0], marker: markers[$0]) }
         applying = true
-        storage.setAttributedString(text.page(title: session.title, lines: lines, boxes: boxes))
+        storage.setAttributedString(text.page(title: session.firstLine, lines: lines, boxes: boxes))
         applying = false
         #if os(iOS)
         textView.typingAttributes = text.typing(lines.first ?? .make(.paragraph), box: boxes.first ?? LineBox(.make(.paragraph)))
@@ -446,7 +446,7 @@ final class NoteEditorController: NSObject {
 
     /// The page as plain text (the share sheet's).
     var plainText: String {
-        ([session.title] + session.lines.map(\.plain)).joined(separator: "\n")
+        ([session.firstLine] + session.lines.map(\.plain)).joined(separator: "\n")
     }
 
     // MARK: Paragraphs
@@ -788,9 +788,17 @@ final class NoteEditorController: NSObject {
         if replacement.isEmpty, range.length == 1, range.location < ns.length, ns.character(at: range.location) == 10 {
             let index = paragraph(at: range.location)
             guard index < lines.count else { return true }
-            return joining(index, lines)
+            // Nothing joins the heading of a diary's day.
+            return joining(index, lines) && (index > 0 || session.heading == nil)
         }
         let p = paragraph(at: range.location)
+        if p == 0, session.heading != nil {
+            // The heading is not typed in: a change reaching past it is
+            // made to the lines alone.
+            let rest = belowHeading(range)
+            if rest.length > 0 { insert(replacement, at: rest) }
+            return false
+        }
         // The title, and changes across lines: as typed.
         guard p >= 1, p - 1 < lines.count else { return true }
         let index = p - 1
@@ -810,6 +818,14 @@ final class NoteEditorController: NSObject {
         }
         split(at: range, line: line, paragraph: p)
         return false
+    }
+
+    /// The part of `range` below the heading of a diary's day; the whole
+    /// range on any other page.
+    private func belowHeading(_ range: NSRange) -> NSRange {
+        guard session.heading != nil else { return range }
+        let body = start(of: 1)
+        return range.location >= body ? range : NSRange(location: body, length: max(0, range.upperBound - body))
     }
 
     /// Delete at the start of line `index`: an item leaves its list (a
@@ -944,7 +960,7 @@ final class NoteEditorController: NSObject {
     func paste(_ pasted: [NoteLine], text: String) {
         // A paste is a step of its own, never run on with the typing.
         session.cutStep()
-        var sel = selectedRange
+        var sel = belowHeading(selectedRange)
         // A selection across lines goes first, as Delete takes it; the
         // paste then lands at a caret.
         if sel.length > 0, paragraph(at: sel.location) != paragraph(at: sel.upperBound) {

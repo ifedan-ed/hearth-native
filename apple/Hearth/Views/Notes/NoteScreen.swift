@@ -258,17 +258,14 @@ struct MoveNoteSheet: View {
     var body: some View {
         NavigationStack {
             List {
-                ForEach(notes.books, id: \.id) { book in
-                    Section(book.name) {
-                        ForEach(book.sections, id: \.id) { s in
-                            Button {
-                                chosen(s.id)
-                                dismiss()
-                            } label: {
-                                Label { Text(s.name) } icon: { Image("ic_app_files") }
+                ForEach(notes.orderedBooks, id: \.id) { book in
+                    if book.diary, book.sections.count == 1, let days = book.sections.first {
+                        Section { place(days.id, book.name, icon: "ic_app_calendar", enabled: book.canEdit) }
+                    } else {
+                        Section(book.name) {
+                            ForEach(book.sections, id: \.id) { s in
+                                place(s.id, s.name, icon: "ic_app_files", enabled: book.canEdit)
                             }
-                            .disabled(!book.canEdit)
-                            .accessibilityIdentifier("move.\(s.name)")
                         }
                     }
                 }
@@ -283,5 +280,17 @@ struct MoveNoteSheet: View {
                 }
             }
         }
+    }
+
+    /// A section a note can go to.
+    private func place(_ section: Int64, _ name: String, icon: String, enabled: Bool) -> some View {
+        Button {
+            chosen(section)
+            dismiss()
+        } label: {
+            Label { Text(name) } icon: { Image(icon) }
+        }
+        .disabled(!enabled)
+        .accessibilityIdentifier("move.\(name)")
     }
 }

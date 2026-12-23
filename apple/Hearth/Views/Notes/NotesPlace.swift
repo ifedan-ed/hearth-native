@@ -46,6 +46,11 @@ struct NotesPhone: View {
         }
         .modifier(NotesNotice(notes: notes))
         .modifier(FolderDialogs(notes: notes))
+        .onChange(of: notes.toShow) {
+            guard let scope = notes.toShow else { return }
+            notes.toShow = nil
+            path = [.list(scope)]
+        }
         .onChange(of: requests.pending, initial: true) {
             switch requests.take() {
             case .new: make(quick: false)
@@ -141,21 +146,35 @@ struct NotesSidebarItems<Tag: Hashable>: View {
                 }
             }
             .accessibilityIdentifier("nav.notes")
-        ForEach(notes.books, id: \.id) { book in
-            Label { Text(book.name) } icon: { Image("ic_app_notes") }
-                .badge(notes.count(of: .notebook(book.id)))
-                .padding(.leading, 12)
-                .tag(tag(.notebook(book.id)))
-                .contextMenu { FolderMenu(notes: notes, folder: NoteFolder(kind: .notebook, id: book.id, name: book.name)) }
-                .accessibilityIdentifier("nav.notes.\(book.name)")
-            ForEach(book.sections, id: \.id) { s in
-                Label { Text(s.name) } icon: { Image("ic_app_files") }
-                    .badge(notes.count(of: .section(s.id)))
-                    .padding(.leading, 28)
-                    .tag(tag(.section(s.id)))
-                    .contextMenu { FolderMenu(notes: notes, folder: NoteFolder(kind: .section, id: s.id, name: s.name)) }
-                    .accessibilityIdentifier("nav.notes.\(book.name).\(s.name)")
+        ForEach(notes.orderedBooks, id: \.id) { book in
+            if book.diary, book.sections.count == 1, let days = book.sections.first {
+                Label { Text(book.name) } icon: { Image("ic_app_calendar") }
+                    .badge(notes.count(of: .section(days.id)))
+                    .padding(.leading, 12)
+                    .tag(tag(.section(days.id)))
+                    .contextMenu { FolderMenu(notes: notes, folder: NoteFolder(kind: .notebook, id: book.id, name: book.name)) }
+                    .accessibilityIdentifier("nav.notes.\(book.name)")
+            } else {
+                notebook(book)
             }
+        }
+    }
+
+    /// A notebook's rows: itself, then its sections.
+    @ViewBuilder private func notebook(_ book: NoteBookInfo) -> some View {
+        Label { Text(book.name) } icon: { Image("ic_app_notes") }
+            .badge(notes.count(of: .notebook(book.id)))
+            .padding(.leading, 12)
+            .tag(tag(.notebook(book.id)))
+            .contextMenu { FolderMenu(notes: notes, folder: NoteFolder(kind: .notebook, id: book.id, name: book.name)) }
+            .accessibilityIdentifier("nav.notes.\(book.name)")
+        ForEach(book.sections, id: \.id) { s in
+            Label { Text(s.name) } icon: { Image("ic_app_files") }
+                .badge(notes.count(of: .section(s.id)))
+                .padding(.leading, 28)
+                .tag(tag(.section(s.id)))
+                .contextMenu { FolderMenu(notes: notes, folder: NoteFolder(kind: .section, id: s.id, name: s.name)) }
+                .accessibilityIdentifier("nav.notes.\(book.name).\(s.name)")
         }
     }
 }

@@ -434,17 +434,18 @@ final class HearthUITests: XCTestCase {
     private func folderChanges() {
         #if os(iOS)
         tap("notes.folders.new")
-        let alert = app.alerts.firstMatch
-        XCTAssertTrue(alert.waitForExistence(timeout: 10), "the name alert did not appear")
-        alert.textFields.firstMatch.typeText("Garden")
+        wait("folder.name")
+        tap("folder.name")
+        app.typeText("Garden")
         shot("notes", "02a-new-notebook")
-        alertAction(alert, "folder.name.save").tap()
+        tap("folder.name.save")
         find("notes.folder.All in Garden")
         shot("notes", "02b-notebook-made")
         // Renamed from the context menu (the name is in the field).
         revealBelowBar("notes.folder.Travel")
         element("notes.folder.Travel").press(forDuration: 1.2)
         tap("folder.rename")
+        let alert = app.alerts.firstMatch
         XCTAssertTrue(alert.waitForExistence(timeout: 10), "the rename alert did not appear")
         let field = alert.textFields.firstMatch
         XCTAssertEqual(field.value as? String, "Travel")
@@ -678,6 +679,111 @@ final class HearthUITests: XCTestCase {
         }, "Hearth's page is not a checklist of two items: \(notePage("Shopping"))")
         #endif
     }
+
+    /// The diary (iPhone and iPad), on the stand-in whose account is in
+    /// Lagos: made from New Notebook, today written in under its written
+    /// date, a day made with no network and sent when it is back, and a
+    /// second diary not offered.
+    func testDiary() throws {
+        try requireStandin()
+        #if os(macOS)
+        throw XCTSkip("the phone's and the tablet's calendar")
+        #else
+        executionTimeAllowance = 600
+        continueAfterFailure = true
+        launch(reset: true)
+        defer { _ = standinCall("POST", "/standin/network", #"{"up":true}"#) }
+        signIn("demo", "demo")
+        wait("home")
+        toNotes()
+        newNotebook()
+        let kinds = element("folder.kind")
+        XCTAssertTrue(kinds.waitForExistence(timeout: 10), "no choice of Notebook or Diary")
+        app.buttons["Diary"].firstMatch.tap()
+        tap("folder.name")
+        app.typeText("Diary")
+        shot("diary", "01-new")
+        tap("folder.name.save")
+        find("diary.today")
+        shot("diary", "02-empty")
+
+        // Today, headed by its written date, and written in.
+        var lagos = Calendar(identifier: .gregorian)
+        lagos.timeZone = try XCTUnwrap(TimeZone(identifier: "Africa/Lagos"))
+        let day = try lagosDay(Date(), lagos)
+        tap("diary.today")
+        writeInDay(day, "Baked bread")
+        shot("diary", "03-page")
+        XCTAssertTrue(poll(seconds: 30) { self.pageJSON(day.title).contains("Baked bread") }, "today's page is not on Hearth")
+        leaveDay()
+        find("note.row.\(day.title)")
+        shot("diary", "04-list")
+        revealBelowBar("diary.day.\(day.title)")
+        XCTAssertEqual(element("diary.day.\(day.title)").value as? String, "Has a Page")
+
+        // With no network: a day of the month before.
+        let first = try XCTUnwrap(lagos.dateInterval(of: .month, for: Date())?.start)
+        let before = try lagosDay(try XCTUnwrap(lagos.date(byAdding: .day, value: -10, to: first)), lagos)
+        _ = standinCall("POST", "/standin/network", #"{"up":false}"#)
+        tap("diary.previous")
+        tap("diary.day.\(before.title)")
+        writeInDay(before, "Written offline")
+        shot("diary", "05-offline")
+        _ = standinCall("POST", "/standin/network", #"{"up":true}"#)
+        XCTAssertTrue(poll(seconds: 90) { self.pageJSON(before.title).contains("Written offline") }, "the offline day never reached Hearth")
+        leaveDay()
+
+        // The folders: the diary is one row, and no second one is offered.
+        if !split {
+            toFolders()
+            find("notes.folder.Diary")
+            shot("diary", "06-folders")
+        }
+        newNotebook()
+        wait("folder.name")
+        XCTAssertFalse(element("folder.kind").exists, "a second diary is offered")
+        #endif
+    }
+
+    #if os(iOS)
+    /// A day as the diary titles it and as the device writes it.
+    private func lagosDay(_ date: Date, _ calendar: Calendar) throws -> (title: String, written: String) {
+        let p = calendar.dateComponents([.year, .month, .day], from: date)
+        let f = DateFormatter()
+        f.timeZone = calendar.timeZone
+        f.dateStyle = .full
+        return (String(format: "%04d-%02d-%02d", try XCTUnwrap(p.year), try XCTUnwrap(p.month), try XCTUnwrap(p.day)), f.string(from: date))
+    }
+
+    /// New Notebook: in the folders' bar on iPhone, in the sidebar's menu
+    /// on iPad.
+    private func newNotebook() {
+        if split {
+            element("nav.notes").press(forDuration: 1.2)
+            app.buttons["New Notebook"].firstMatch.tap()
+        } else {
+            if !element("notes.folders").exists { toFolders() }
+            tap("notes.folders.new")
+        }
+    }
+
+    /// Writes below the heading of the day just opened.
+    private func writeInDay(_ day: (title: String, written: String), _ words: String) {
+        let text = element("note.text")
+        XCTAssertTrue(text.waitForExistence(timeout: 10), "the day's page did not open")
+        XCTAssertTrue(poll { (text.value as? String ?? "").hasPrefix(day.written) }, "not headed \(day.written): \(text.value ?? "")")
+        text.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+        app.typeText(words)
+        XCTAssertTrue(poll { (text.value as? String ?? "").contains(words) }, "typed words not shown")
+    }
+
+    /// Back from a day to the diary (beside it on iPad).
+    private func leaveDay() {
+        if element("note.done").exists { tap("note.done") }
+        if !split { app.navigationBars.buttons.element(boundBy: 0).tap() }
+        find("diary.today")
+    }
+    #endif
 
     /// Pasting into a note (iPhone and iPad), with the stand-in answering
     /// for Hearth's paste reader: a note written in Markdown pasted into a
