@@ -167,9 +167,25 @@ def type_(text):
     time.sleep(0.8)
 
 
+def keyboard_away():
+    if "mInputShown=true" in sh("dumpsys input_method"):
+        sh("input keyevent KEYCODE_BACK")
+        time.sleep(1)
+
+
 def field(label, value):
-    tap(label, scroll=False)
+    """Tasks.org's fields: the text is under its label."""
+    n = find(label)
+    if not n:
+        return say(f"  ({way}: no field {label})")
+    tap_at((n[3] + n[5]) / 2, n[6] + 48)
     type_(value)
+    keyboard_away()
+
+
+def start(package):
+    sh(f"monkey -p {package} -c android.intent.category.LAUNCHER 1")
+    time.sleep(4)
 
 
 def sql(package, db, query):
@@ -246,26 +262,37 @@ def tasksorg_work(lst, name):
     say(tasksorg_rows())
     say("  schema:", sql(TASKS, "database", "select name from sqlite_master where type='table'").replace("\n", " "))
     shot("list")
-    # A task made there: Tasks.org reads the words of a shared text.
+    # A task made there, weekly by its words, then its day, time, priority
+    # and list on its own screen.
     sh("am start -a android.intent.action.PROCESS_TEXT -t text/plain -n org.tasks/com.todoroo.astrid.activity.ShareLinkActivity"
-       " --es android.intent.extra.PROCESS_TEXT 'Ring Ben every week tomorrow at 9 am !!!'")
+       " --es android.intent.extra.PROCESS_TEXT 'Ring Ben every week'")
     time.sleep(5)
     shot("new-task")
-    # Into this way's list: the list row of the task's screen.
-    if find(name) is None:
-        for n in ("Default list", "Inbox", "Personal", "tasksorg", "davx5-tasksorg"):
-            if n != name and find(n):
-                tap(n)
-                tap(name)
-                break
-    tap("Save", "save", wait=8, scroll=False)
+    if tap("No due date", scroll=False):
+        time.sleep(1)
+        shot("due")
+        tap("Tomorrow", scroll=False)
+        tap("9:00 AM", "09:00", "9:00", wait=6, scroll=False)
+        shot("due-set")
+        tap("OK", "Save", "Done", wait=6, scroll=False)
+    rounds = [n for n in dump() if n[2].endswith("RadioButton")]
+    if rounds:
+        tap_at((rounds[-1][3] + rounds[-1][5]) / 2, (rounds[-1][4] + rounds[-1][6]) / 2)
+    if not find(name):
+        # The list's row: the text after the icon called "list".
+        icon = next((n for n in dump() if n[1] == "list"), None)
+        if icon:
+            tap_at(icon[5] + 60, (icon[4] + icon[6]) / 2)
+            shot("lists")
+            tap(name)
+    shot("new-task-set")
+    tap("Save", wait=8, scroll=False)
     time.sleep(2)
     # The repeating task completed: its box, left of its title.
-    sh(f"monkey -p {TASKS} -c android.intent.category.LAUNCHER 1")
-    time.sleep(4)
+    start(TASKS)
     n = find("Pay rent", part=True)
     if n:
-        tap_at(60, (n[4] + n[6]) / 2)
+        tap_at(70, (n[4] + n[6]) / 2)
     shot("completed")
     # A title changed.
     if tap("Buy milk", part=True):
@@ -274,6 +301,7 @@ def tasksorg_work(lst, name):
         if tap("Buy milk", part=True, wait=6, scroll=False):
             sh("input keyevent KEYCODE_MOVE_END")
             type_(" and bread")
+            keyboard_away()
         tap("Save", "save", wait=8, scroll=False)
     say(tasksorg_rows())
     before = datetime.date.today() + datetime.timedelta(days=1)
@@ -307,7 +335,6 @@ def tasksorg(secret):
     field("URL", f"{URL}/remote.php/dav/")
     field("User", USER)
     field("Password", secret)
-    sh("input keyevent 111")
     shot("filled")
     tap("Sign in")
     time.sleep(8)
@@ -326,25 +353,38 @@ def davx5_account(secret):
     sh(f"am start -n {DAV}/.ui.setup.LoginActivity --es url {URL}/remote.php/dav/ --es username {USER} --es password {secret}")
     time.sleep(6)
     shot("login")
-    for step in ("Continue", "Login", "Login", "Add account", "Finish"):
-        if find("Synchronize now") or not tap(step, wait=10, scroll=False):
-            break
+    for step in ("Continue", "Login", "Finish"):
+        keyboard_away()
+        tap(step, wait=40, scroll=False)
         time.sleep(5)
-        shot(f"after-{step.lower().replace(' ', '-')}")
-    tap("CalDAV", wait=10, scroll=False)
-    time.sleep(2)
+        shot(f"after-{step.lower()}")
+    davx5_open()
     shot("collections")
     say("collections:", sql(DAV, "services.db", "select displayName, supportsVTODO, supportsVEVENT, sync, url from collection"))
 
 
+def davx5_open():
+    """The account's CalDAV page, past the first start's pages."""
+    for i in range(14):
+        if find("Synchronize now"):
+            break
+        if find("Tasks support"):
+            shot("tasks-support")
+        if find("ada@example.org"):
+            tap("ada@example.org", wait=3, scroll=False)
+        elif find("Next"):
+            tap("Next", wait=3, scroll=False)
+        else:
+            start(DAV)
+    else:
+        shot("not-open")
+    tap("CalDAV", wait=6, scroll=False)
+    time.sleep(1)
+
+
 def davx5_choose(name):
     """The list [name] ticked in DAVx5 (its switch beside it)."""
-    sh(f"monkey -p {DAV} -c android.intent.category.LAUNCHER 1")
-    time.sleep(4)
-    tap(USER, "ada@example.org", wait=6, scroll=False)
-    tap("CalDAV", wait=6, scroll=False)
-    if not find("CalDAV"):
-        tap("Refresh collection list", wait=4, scroll=False)
+    davx5_open()
     n = None
     for _ in range(6):
         n = find(name)
@@ -361,10 +401,8 @@ def davx5_choose(name):
 
 
 def davx5_sync():
-    sh(f"monkey -p {DAV} -c android.intent.category.LAUNCHER 1")
-    time.sleep(3)
-    if not find("Synchronize now"):
-        tap(USER, "ada@example.org", wait=5, scroll=False)
+    start(DAV)
+    davx5_open()
     tap("Synchronize now", wait=5, scroll=False)
     time.sleep(8)
 
@@ -436,7 +474,8 @@ def davx5_jtx(secret):
     shot("jtx-tasks")
     n = find("Buy milk", part=True)
     if n:
-        boxes = [b for b in dump() if b[7] and abs((b[4] + b[6]) / 2 - (n[4] + n[6]) / 2) < 120]
+        far = lambda b: abs((b[4] + b[6]) / 2 - (n[4] + n[6]) / 2)
+        boxes = sorted((b for b in dump() if b[7] and far(b) < 120), key=far)
         if boxes:
             tap_at((boxes[0][3] + boxes[0][5]) / 2, (boxes[0][4] + boxes[0][6]) / 2)
     shot("jtx-ticked")
