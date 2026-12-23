@@ -654,13 +654,13 @@ async fn folders_made_renamed_moved_and_deleted_online() {
     let (h, _) = device(&s.1, dir.path(), false).await;
     // Made on Hearth at once, with Hearth's first section; names cleaned
     // as Hearth cleans them.
-    let garden = h.notes_create_notebook("  Garden ".into()).await.unwrap();
+    let garden = h.notes_create_notebook("  Garden ".into(), false).await.unwrap();
     assert!(garden > 0);
     assert_eq!(tree(&h).last().unwrap(), "Garden: General");
     // Refused names: Hearth's words, nothing changed.
-    let taken = h.notes_create_notebook("Garden".into()).await.unwrap_err();
+    let taken = h.notes_create_notebook("Garden".into(), false).await.unwrap_err();
     assert!(matches!(taken, CoreError::Refused { status: 409, .. }), "{taken:?}");
-    assert!(matches!(h.notes_create_notebook("..".into()).await, Err(CoreError::Refused { status: 400, .. })));
+    assert!(matches!(h.notes_create_notebook("..".into(), false).await, Err(CoreError::Refused { status: 400, .. })));
     let seeds = h.notes_create_section(garden, "Seeds".into()).await.unwrap();
     assert!(seeds > 0);
     h.notes_rename_folder(NoteFolderKind::Section, seeds, "Seedlings".into()).await.unwrap();
@@ -681,7 +681,7 @@ async fn folders_made_renamed_moved_and_deleted_online() {
     // A rename Hearth refuses (a name taken there meanwhile by another
     // device) comes back as its error, and the tree is Hearth's again.
     let (other, _) = device(&s.1, tempfile::tempdir().unwrap().path(), false).await;
-    other.notes_create_notebook("Recipes".into()).await.unwrap();
+    other.notes_create_notebook("Recipes".into(), false).await.unwrap();
     let e = h.notes_rename_folder(NoteFolderKind::Notebook, garden, "Recipes".into()).await.unwrap_err();
     assert!(matches!(e, CoreError::Refused { status: 409, .. }), "{e:?}");
     assert_eq!(tree(&h), ["Garden: Seedlings, General", "Personal: Notes", "Recipes: General"]);
@@ -694,7 +694,7 @@ async fn folders_made_offline_reach_hearth_in_order() {
     let (h, told) = device(&s.1, dir.path(), false).await;
     post(&s.1, "/standin/network", r#"{"up":false}"#).await;
     // Offline: placeholders, shown at once.
-    let trips = h.notes_create_notebook("Trips".into()).await.unwrap();
+    let trips = h.notes_create_notebook("Trips".into(), false).await.unwrap();
     assert!(trips < 0);
     let japan = h.notes_create_section(trips, "Japan".into()).await.unwrap();
     assert!(japan < 0 && japan != trips);
@@ -711,7 +711,7 @@ async fn folders_made_offline_reach_hearth_in_order() {
     finish(run).await;
     assert_eq!(h.notes_count(NoteScopeArg::Section { id: japan }).unwrap(), 1);
     // A notebook Hearth will refuse: the same name made elsewhere first.
-    let ideas = h.notes_create_notebook("Ideas".into()).await.unwrap();
+    let ideas = h.notes_create_notebook("Ideas".into(), false).await.unwrap();
     let ideas_first = book(&h, "Ideas").1[0];
     let stray = h.notes_new(Some(ideas_first), false).await.unwrap();
     let (e, run) = open(&h, &stray);
@@ -721,7 +721,7 @@ async fn folders_made_offline_reach_hearth_in_order() {
 
     post(&s.1, "/standin/network", r#"{"up":true}"#).await;
     let (other, _) = device(&s.1, tempfile::tempdir().unwrap().path(), false).await;
-    other.notes_create_notebook("Ideas".into()).await.unwrap();
+    other.notes_create_notebook("Ideas".into(), false).await.unwrap();
     h.notes_refresh().await.unwrap();
     // Hearth's ids, the app told of each.
     let (real, sections) = book(&h, "Travel plans");
@@ -865,4 +865,197 @@ async fn budgets() {
     let rows = h.notes_list(NoteScopeArg::All, 200, 0, now(), 0).unwrap();
     check("first rows of the list", t.elapsed(), Duration::from_millis(100));
     assert!(!rows.is_empty());
+}
+
+/// A diary for the stand-in's world (`/standin/notes/diary`). Answers its
+/// section.
+async fn add_diary(origin: &str, body: &str) -> i64 {
+    let r = reqwest::Client::new()
+        .post(format!("{origin}/standin/notes/diary"))
+        .body(body.to_string())
+        .send()
+        .await
+        .unwrap();
+    let v: serde_json::Value = serde_json::from_slice(&r.bytes().await.unwrap()).unwrap();
+    v["section"].as_i64().unwrap()
+}
+
+/// Opens a day's page, types `text` as its first line, and closes it.
+async fn write_day(h: &Arc<Hearth>, section: i64, day: &str, text: &str) -> String {
+    let id = h.notes_open_day(section, day.into()).await.unwrap();
+    let (e, run) = open(h, &id);
+    e.edit(0, 1, vec![para(text)]).unwrap();
+    e.close();
+    finish(run).await;
+    id
+}
+
+/// A page's lines on Hearth, read by a device of its own.
+async fn on_hearth(origin: &str, id: &str, line: &str) -> Vec<String> {
+    let (web, _) = device(origin, tempfile::tempdir().unwrap().path(), false).await;
+    let (e, run) = open(&web, id);
+    until(line, || plain(&e.lines()).iter().any(|l| l == line)).await;
+    let lines = plain(&e.lines());
+    e.close();
+    finish(run).await;
+    lines
+}
+
+/// The titles of a diary's month.
+fn month(h: &Hearth, section: i64, month: &str) -> Vec<String> {
+    h.notes_month_pages(section, month.into(), now(), 0).unwrap().into_iter().map(|r| r.title).collect()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_diary_has_one_page_a_day() {
+    let s = standin();
+    let dir = tempfile::tempdir().unwrap();
+    let (h, _) = device(&s.1, dir.path(), false).await;
+    let id = h.notes_create_notebook("Diary".into(), true).await.unwrap();
+    assert!(id > 0);
+    let (_, sections) = book(&h, "Diary");
+    let days = sections[0];
+    assert!(tree(&h).contains(&"Diary: Days".to_string()));
+    // Only days: no section is made in it.
+    let e = h.notes_create_section(id, "Trips".into()).await.unwrap_err();
+    assert!(matches!(&e, CoreError::Refused { status: 400, code, .. } if code == "into_diary"), "{e:?}");
+    // A day, asked for twice and by another device: one page.
+    let page = h.notes_open_day(days, "2026-12-24".into()).await.unwrap();
+    assert_eq!(h.notes_open_day(days, "2026-12-24".into()).await.unwrap(), page);
+    let (other, _) = device(&s.1, tempfile::tempdir().unwrap().path(), true).await;
+    assert_eq!(other.notes_open_day(days, "2026-12-24".into()).await.unwrap(), page);
+    let e = h.notes_open_day(days, "2026-02-30".into()).await;
+    assert!(e.is_err(), "no such date");
+    // Another month's day and a page that is no day.
+    h.notes_open_day(days, "2026-11-02".into()).await.unwrap();
+    let idea = h.notes_new(Some(days), false).await.unwrap();
+    let (e, run) = open(&h, &idea);
+    e.set_title("Ideas".into());
+    e.close();
+    finish(run).await;
+    // A device that knows none of it lists it all, and keeps the zone.
+    let (new, _) = device(&s.1, tempfile::tempdir().unwrap().path(), false).await;
+    let months = new.notes_months(days).unwrap();
+    let months: Vec<_> = months.iter().map(|m| (m.month.as_str(), m.days.clone())).collect();
+    assert_eq!(months, [("2026-12", vec![24]), ("2026-11", vec![2])]);
+    assert_eq!(month(&new, days, "2026-12"), ["2026-12-24"]);
+    let row = new.notes_month_pages(days, "2026-12".into(), now(), 0).unwrap().remove(0);
+    assert_eq!(row.day, Some(NoteDay { date: "2026-12-24".into(), words: Some(String::new()) }));
+    let others = new.notes_other_pages(days, now(), 0).unwrap();
+    assert_eq!(others.iter().map(|r| (r.title.as_str(), r.day.clone())).collect::<Vec<_>>(), [("Ideas", None)]);
+    assert_eq!(new.notes_time_zone().unwrap(), "Africa/Lagos");
+    // A day on the device opens with no network.
+    post(&s.1, "/standin/network", r#"{"up":false}"#).await;
+    assert_eq!(new.notes_open_day(days, "2026-11-02".into()).await.unwrap(), row_id(&new, days, "2026-11"));
+}
+
+/// The first page of a diary's month.
+fn row_id(h: &Hearth, section: i64, month: &str) -> String {
+    h.notes_month_pages(section, month.into(), now(), 0).unwrap().remove(0).id
+}
+
+/// Two devices write the same day with no network: one page on Hearth,
+/// with the words of both.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_day_written_offline_on_two_devices_is_one_page() {
+    let s = standin();
+    let days = add_diary(&s.1, r#"{"name": "Diary"}"#).await;
+    let (dir_a, dir_b) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let (a, told) = device(&s.1, dir_a.path(), false).await;
+    let (b, _) = device(&s.1, dir_b.path(), true).await;
+    post(&s.1, "/standin/network", r#"{"up":false}"#).await;
+    let local = write_day(&a, days, "2026-12-24", "Baked bread").await;
+    assert!(local.starts_with("local-"));
+    // Pressed again: the same page.
+    assert_eq!(a.notes_open_day(days, "2026-12-24".into()).await.unwrap(), local);
+    write_day(&b, days, "2026-12-24", "Walked to the lake").await;
+    // A day only opened is made too, as the web makes it.
+    let empty = b.notes_open_day(days, "2026-12-23".into()).await.unwrap();
+    let (e, run) = open(&b, &empty);
+    assert!(!e.close(), "a day's page is not dropped");
+    finish(run).await;
+    post(&s.1, "/standin/network", r#"{"up":true}"#).await;
+
+    a.notes_refresh().await.unwrap();
+    b.notes_refresh().await.unwrap();
+    a.notes_refresh().await.unwrap();
+    for h in [&a, &b] {
+        assert_eq!(month(h, days, "2026-12"), ["2026-12-24", "2026-12-23"]);
+        assert_eq!(h.notes_other_pages(days, now(), 0).unwrap().len(), 0);
+    }
+    let id = row_id(&a, days, "2026-12");
+    assert_eq!(row_id(&b, days, "2026-12"), id);
+    assert!(told.0.lock().unwrap().contains(&format!("renamed {local} {id}")));
+    assert_eq!(on_hearth(&s.1, &id, "Walked to the lake").await, ["Baked bread", "Walked to the lake"]);
+}
+
+/// A day Hearth refuses stays on the device with its words and holds up
+/// nothing else; it is sent when Hearth takes it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_refused_day_keeps_its_words_and_holds_up_nothing() {
+    let s = standin();
+    let days = add_diary(&s.1, r#"{"name": "Diary"}"#).await;
+    let dir = tempfile::tempdir().unwrap();
+    let (h, _) = device(&s.1, dir.path(), false).await;
+    post(&s.1, "/standin/network", r#"{"up":false}"#).await;
+    let refused = write_day(&h, days, "2026-12-22", "Kept words").await;
+    write_day(&h, days, "2026-12-23", "Sent words").await;
+    post(&s.1, "/standin/network", r#"{"up":true}"#).await;
+    post(&s.1, "/standin/notes/refuse-day", r#"{"day": "2026-12-22", "status": 400}"#).await;
+    h.notes_refresh().await.expect("a refused day does not fail the refresh");
+    let rows = h.notes_month_pages(days, "2026-12".into(), now(), 0).unwrap();
+    assert_eq!(rows.iter().map(|r| r.title.as_str()).collect::<Vec<_>>(), ["2026-12-23", "2026-12-22"]);
+    assert!(!rows[0].id.starts_with("local-"));
+    assert_eq!(rows[1].id, refused);
+    assert_eq!(plain(&h.clone().notes_open(refused).unwrap().lines()), ["Kept words"]);
+    // Pressed while refused and new to the device: Hearth's word.
+    post(&s.1, "/standin/notes/refuse-day", r#"{"day": "2026-12-21", "status": 400}"#).await;
+    let e = h.notes_open_day(days, "2026-12-21".into()).await.unwrap_err();
+    assert!(matches!(e, CoreError::Refused { status: 400, .. }), "{e:?}");
+    post(&s.1, "/standin/notes/refuse-day", r#"{"day": "2026-12-22"}"#).await;
+    h.notes_refresh().await.unwrap();
+    let id = h.notes_open_day(days, "2026-12-22".into()).await.unwrap();
+    assert!(!id.starts_with("local-"));
+    assert_eq!(on_hearth(&s.1, &id, "Kept words").await, ["Kept words"]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_diary_one_may_only_read_opens_its_days_and_makes_none() {
+    let s = standin();
+    let shared = r#"{"name": "Ship's log", "readOnly": true, "pages": [["2026-12-20", "Left port"]]}"#;
+    let days = add_diary(&s.1, shared).await;
+    let dir = tempfile::tempdir().unwrap();
+    let (h, _) = device(&s.1, dir.path(), false).await;
+    let id = h.notes_open_day(days, "2026-12-20".into()).await.unwrap();
+    assert_eq!(id, row_id(&h, days, "2026-12"));
+    let e = h.notes_open_day(days, "2026-12-21".into()).await.unwrap_err();
+    assert!(matches!(e, CoreError::Refused { status: 403, .. }), "{e:?}");
+    post(&s.1, "/standin/network", r#"{"up":false}"#).await;
+    let e = h.notes_open_day(days, "2026-12-21".into()).await.unwrap_err();
+    assert!(matches!(e, CoreError::Offline), "{e:?}");
+    assert_eq!(month(&h, days, "2026-12"), ["2026-12-20"]);
+}
+
+/// A diary made on two devices with no network is one diary, with the
+/// days of both; notes made outside it never fall into it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_diary_made_offline_on_two_devices_is_one() {
+    let s = standin();
+    let (dir_a, dir_b) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let (a, _) = device(&s.1, dir_a.path(), false).await;
+    let (b, _) = device(&s.1, dir_b.path(), true).await;
+    post(&s.1, "/standin/network", r#"{"up":false}"#).await;
+    for (h, name, day) in [(&a, "Diary", "2026-12-24"), (&b, "Journal", "2026-12-23")] {
+        assert!(h.notes_create_notebook(name.into(), true).await.unwrap() < 0);
+        let days = book(h, name).1[0];
+        write_day(h, days, day, name).await;
+    }
+    post(&s.1, "/standin/network", r#"{"up":true}"#).await;
+    a.notes_refresh().await.unwrap();
+    b.notes_refresh().await.unwrap();
+    a.notes_refresh().await.unwrap();
+    for h in [&a, &b] {
+        assert_eq!(h.notes_books().unwrap().iter().filter(|b| b.diary).count(), 1);
+        assert_eq!(month(h, book(h, "Diary").1[0], "2026-12"), ["2026-12-24", "2026-12-23"]);
+    }
 }

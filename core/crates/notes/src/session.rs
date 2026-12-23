@@ -11,6 +11,7 @@
 //! keeps the store and Hearth in step behind it.
 
 use crate::blocks::{self, Block, Splice};
+use crate::diary::split_day;
 use crate::doc::Node;
 use crate::history::History;
 use crate::merge::merge3;
@@ -443,6 +444,10 @@ impl PageSession {
             if row.snippet != snip || row.title != title {
                 row.snippet = snip;
                 row.title = title.clone();
+                if let Some(d) = split_day(&title).filter(|_| !row.day.is_empty()) {
+                    // A diary's page renamed to another day.
+                    row.day = d.day.to_string();
+                }
                 row.updated = millis_now();
                 self.store.put_note_page(&row)?;
                 self.sink.list_changed();
@@ -635,6 +640,14 @@ impl PageSession {
         } else if section < 0 {
             return Err(Error::Api(ApiError::Offline));
         }
+        // A diary's day is asked for by its day: Hearth answers the page
+        // another device made for it meanwhile, or makes it.
+        if let Some(d) = split_day(&title).filter(|d| d.rest.is_empty())
+            && self.store.note_section_is_diary(section)?
+        {
+            let made = api.notes_day(section, d.day).await?;
+            return self.become_day(&local, &made.id);
+        }
         let p = api
             .notes_page_create(section, &types::NewNotePage { title: title.clone(), doc: Some(to_api_doc(&doc)) })
             .await?;
@@ -669,10 +682,51 @@ impl PageSession {
             updated: millis(&p.updated),
             level: 0,
             placed: false,
+            day: String::new(),
         })?;
         self.sink.page_renamed(&local, &p.id);
         self.persist()?;
         Ok(())
+    }
+
+    /// A day made on the device is Hearth's page `id` now. What was typed
+    /// here has no base in common with that page: the next sync merges it
+    /// into the words the page has already. Edits of that page the device
+    /// still holds unsent are taken along the same way.
+    fn become_day(&self, local: &str, id: &str) -> Result<(), Error> {
+        let kept = match self.store.note_body(id)?.filter(|b| b.dirty) {
+            Some(b) => Some(YPage::from_state(&b.state).map_err(|e| Error::Internal(e.to_string()))?.read()),
+            None => None,
+        };
+        {
+            let mut g = self.lock();
+            if let Some(kept) = kept {
+                let doc = merge_lines(&Node::empty_doc(), &g.doc, &kept);
+                let cur = g.y.read();
+                g.y.reconcile(&cur, &doc);
+                let (new_blocks, tops) = blocks::flatten_nodes(&doc.content);
+                let splice = blocks::diff(&g.blocks, &new_blocks);
+                g.history.remote(&splice);
+                g.remote.push(splice);
+                g.doc = doc;
+                g.blocks = new_blocks;
+                g.tops = tops;
+            }
+            let typed = g.blocks.iter().any(|b| !b.kind.has_text() || !b.plain().trim().is_empty());
+            g.id = id.to_string();
+            g.title_dirty = false;
+            g.base_doc = Node::empty_doc();
+            g.base_sv = Vec::new();
+            g.etag = String::new();
+            g.dirty = typed;
+            g.unsent = typed;
+            g.synced = false;
+        }
+        // The words under the new id first, so no crash can lose them.
+        self.persist()?;
+        self.store.rename_note_page(local, id)?;
+        self.sink.page_renamed(local, id);
+        self.persist()
     }
 
     /// Brings the page up to date with Hearth, keeping the device's edits
@@ -883,10 +937,7 @@ impl PageSession {
         };
         let title = if title.trim().is_empty() { first_line(&self.lock().doc) } else { title };
         let p = api
-            .notes_page_change(
-                &id,
-                &types::NotePageChange { title: Some(title.clone()), section_id: None, after: None },
-            )
+            .notes_page_change(&id, &types::NotePageChange { title: Some(title.clone()), ..Default::default() })
             .await?;
         let mut g = self.lock();
         if g.title == title {

@@ -3,12 +3,16 @@
 //! made, moved, deleted and pinned (queued while Hearth cannot be
 //! reached), the open pages' sessions, and the files a page points at
 //! (pictures, attachments, drawings). Notebooks and sections made,
-//! renamed, moved and deleted are in [`folders`].
+//! renamed, moved and deleted are in [`folders`], a diary's days in
+//! [`days`].
 
+mod days;
 mod folders;
 
+pub use days::DAYS_SECTION;
 pub use folders::{FIRST_SECTION, Folder, clean_name};
 
+use crate::diary::split_day;
 use crate::doc::Node;
 use crate::ink::{self, Ink};
 use crate::session::PageSession;
@@ -38,6 +42,9 @@ pub const INBOX_PENDING: i64 = 0;
 /// none at all (Hearth's default folder, [`Notes::notes_folder`], has the
 /// same names).
 pub const FIRST_NOTEBOOK: &str = "Notes";
+
+/// Hearth's kind of a notebook that is a diary (its notes.KindDiary).
+const DIARY: &str = "diary";
 
 /// Notes of one account.
 pub struct Notes {
@@ -168,30 +175,20 @@ impl Notes {
     pub async fn refresh(&self, api: &Client) -> Result<(), Error> {
         self.send_pending(api).await?;
         let sections = self.load_tree(api).await?;
+        if self.store.note_books()?.iter().any(|b| b.diary) {
+            self.load_time_zone(api).await?;
+        }
         // Sections' pages, a few at a time.
         for chunk in sections.chunks(4) {
             // Joined: the calls share one HTTP/2 connection.
-            let answers = join_all(chunk.iter().map(|s| api.notes_pages(s.id)).collect()).await;
+            let answers = join_all(chunk.iter().map(|s| self.pages_from(api, s.id)).collect()).await;
             for (s, a) in chunk.iter().zip(answers) {
-                let pages = match a {
-                    Ok(p) => p.pages,
+                let rows = match a {
+                    Ok(rows) => rows,
                     // A section gone meanwhile: its rows go.
-                    Err(ApiError::Api { status: 404, .. }) => Vec::new(),
-                    Err(e) => return Err(e.into()),
+                    Err(Error::Api(ApiError::Api { status: 404, .. })) => Vec::new(),
+                    Err(e) => return Err(e),
                 };
-                let rows: Vec<NotePageRow> = pages
-                    .iter()
-                    .map(|p| NotePageRow {
-                        id: p.id.clone(),
-                        section: s.id,
-                        title: p.title.clone(),
-                        snippet: snippet_of(&p.snippet),
-                        created: millis(&p.created),
-                        updated: millis(&p.updated),
-                        level: p.level,
-                        placed: p.placed,
-                    })
-                    .collect();
                 self.store.put_note_pages(s.id, &rows)?;
             }
             self.sink.list_changed();
@@ -230,7 +227,11 @@ impl Notes {
     /// page alike (Hearth out of reach or unable, the session ended) ends
     /// the round.
     async fn send_dirty(&self, api: &Client) -> Result<(), Error> {
-        for id in self.store.dirty_note_pages()? {
+        // Hearth's own pages first: a day made here offline may turn out to
+        // be one of them, whose edits must be with Hearth by then.
+        let mut dirty = self.store.dirty_note_pages()?;
+        dirty.sort_by_key(|id| id.starts_with("local-"));
+        for id in dirty {
             if self.session_of(&id).is_some() {
                 continue;
             }
@@ -274,27 +275,21 @@ impl Notes {
         let section = self.writable_section(row.section)?;
         if old.starts_with("local-") {
             if section != row.section {
-                self.store.put_note_page(&NotePageRow { section, ..row })?;
+                self.store.put_note_page(&NotePageRow { section, day: String::new(), ..row })?;
                 self.sink.list_changed();
             }
             return Ok(());
         }
         if held.changed {
-            let now = hearth_core_store::now_ms();
-            let id = local_id(now);
+            let id = local_id(hearth_core_store::now_ms());
             // A page made on the device, holding the document as it is:
             // the next round makes it on Hearth (PageSession::create).
             let y = crate::ycodec::YPage::new();
             y.seed(&held.doc);
             self.store.put_note_page(&NotePageRow {
-                id: id.clone(),
-                section,
                 title: held.title.clone(),
                 snippet: snippet_of(&held.doc.plain_text()),
-                created: now,
-                updated: now,
-                level: 0,
-                placed: false,
+                ..row_new(id.clone(), section)
             })?;
             self.store.put_note_body(&hearth_core_store::NoteBody {
                 id: id.clone(),
@@ -394,7 +389,7 @@ impl Notes {
             "delete" => api.notes_page_delete(&o.page).await?,
             "change" => {
                 let c: Change = serde_json::from_str(&o.arg).unwrap_or(Change { section: None });
-                let change = types::NotePageChange { section_id: c.section, title: None, after: None };
+                let change = types::NotePageChange { section_id: c.section, ..Default::default() };
                 api.notes_page_change(&o.page, &change).await?;
             }
             _ => {}
@@ -404,17 +399,18 @@ impl Notes {
 
     /// The section a new note goes into: `section` when given; else the
     /// last one a note was made in, if it is still there and editable;
-    /// else the first editable section. None: the person has no
-    /// editable section (the default folder is made online by [`Notes::ensure_notes_folder`]).
+    /// else the first editable section outside a diary, which holds only
+    /// its days. None: the person has none (the default folder is made
+    /// online by [`Notes::ensure_notes_folder`]).
     pub fn default_section(&self, last: Option<i64>) -> Result<Option<i64>, Error> {
         let books = self.store.note_books()?;
-        let editable: HashSet<i64> = books.iter().filter(|b| b.can_edit).map(|b| b.id).collect();
+        let editable = |s: &NoteSection| books.iter().find(|b| b.id == s.book && b.can_edit);
         let sections = self.store.note_sections()?;
-        let ok = |id: i64| sections.iter().any(|s| s.id == id && editable.contains(&s.book));
+        let ok = |id: i64| sections.iter().any(|s| s.id == id && editable(s).is_some());
         if let Some(l) = last.filter(|l| ok(*l)) {
             return Ok(Some(l));
         }
-        Ok(sections.iter().find(|s| editable.contains(&s.book)).map(|s| s.id))
+        Ok(sections.iter().find(|s| editable(s).is_some_and(|b| !b.diary)).map(|s| s.id))
     }
 
     /// The default folder on the device: the section Hearth marks as the
@@ -446,17 +442,7 @@ impl Notes {
     /// A new, empty page in `section`, made on the device at once: Hearth
     /// makes it once it has a title or words (an empty one is dropped).
     pub fn new_page(&self, section: i64) -> Result<NotePageRow, Error> {
-        let now = hearth_core_store::now_ms();
-        let row = NotePageRow {
-            id: local_id(now),
-            section,
-            title: String::new(),
-            snippet: String::new(),
-            created: now,
-            updated: now,
-            level: 0,
-            placed: false,
-        };
+        let row = row_new(local_id(hearth_core_store::now_ms()), section);
         self.store.put_note_page(&row)?;
         self.sink.list_changed();
         Ok(row)
@@ -521,12 +507,17 @@ impl Notes {
     pub async fn move_to(&self, api: &Client, id: &str, section: i64) -> Result<(), Error> {
         let Some(mut row) = self.store.note_page(id)?.map(|l| l.page) else { return Err(Error::NotFound) };
         row.section = section;
+        row.day = if self.store.note_section_is_diary(section)? {
+            split_day(&row.title).map(|d| d.day.to_string()).unwrap_or_default()
+        } else {
+            String::new()
+        };
         self.store.put_note_page(&row)?;
         self.sink.list_changed();
         if id.starts_with("local-") {
             return Ok(());
         }
-        let change = types::NotePageChange { section_id: Some(section), title: None, after: None };
+        let change = types::NotePageChange { section_id: Some(section), ..Default::default() };
         match api.notes_page_change(id, &change).await {
             Ok(_) => Ok(()),
             Err(ApiError::Offline) => {
@@ -664,35 +655,23 @@ impl Notes {
 
     /// One section's pages again.
     pub async fn refresh_section(&self, api: &Client, section: i64) -> Result<(), Error> {
-        let pages = api.notes_pages(section).await?.pages;
-        let rows: Vec<NotePageRow> = pages
-            .iter()
-            .map(|p| NotePageRow {
-                id: p.id.clone(),
-                section,
-                title: p.title.clone(),
-                snippet: snippet_of(&p.snippet),
-                created: millis(&p.created),
-                updated: millis(&p.updated),
-                level: p.level,
-                placed: p.placed,
-            })
-            .collect();
+        let rows = self.pages_from(api, section).await?;
         self.store.put_note_pages(section, &rows)?;
         self.sink.list_changed();
         Ok(())
     }
 }
 
-/// One's own first notebook one may change, if the device knows one.
 /// The default folder among `sections`: the one Hearth marks as the
 /// default. Hearth alone decides which it is (the apps never guess).
 pub fn default_folder_of(sections: &[NoteSection]) -> Option<i64> {
     sections.iter().find(|s| s.default).map(|s| s.id)
 }
 
+/// One's own first notebook one may change, if the device knows one; no
+/// diary, which takes no sections.
 fn own_book(store: &Store) -> Result<Option<i64>, Error> {
-    Ok(store.note_books()?.into_iter().find(|b| !b.shared && b.can_edit).map(|b| b.id))
+    Ok(store.note_books()?.into_iter().find(|b| !b.shared && b.can_edit && !b.diary).map(|b| b.id))
 }
 
 /// The inbox, if the device knows it: Quick Notes in one's own first
@@ -753,6 +732,7 @@ async fn load_tree(store: &Store, api: &Client) -> Result<Vec<NoteSection>, Erro
             owner: b.owner.clone().unwrap_or_default(),
             can_edit: b.can_edit,
             default: b.default.unwrap_or(false),
+            diary: b.kind.as_deref() == Some(DIARY),
         });
         for s in &b.sections {
             sections.push(NoteSection {
@@ -783,6 +763,37 @@ pub fn resolve_src(page_path: &str, src: &str) -> String {
         }
     }
     format!("/{}", parts.join("/"))
+}
+
+/// A page as Hearth lists it.
+fn row_from(p: &types::NotePageInfo, section: i64) -> NotePageRow {
+    NotePageRow {
+        id: p.id.clone(),
+        section,
+        title: p.title.clone(),
+        snippet: snippet_of(&p.snippet),
+        created: millis(&p.created),
+        updated: millis(&p.updated),
+        level: p.level,
+        placed: p.placed,
+        day: p.day.clone().unwrap_or_default(),
+    }
+}
+
+/// An empty page made now.
+fn row_new(id: String, section: i64) -> NotePageRow {
+    let now = hearth_core_store::now_ms();
+    NotePageRow {
+        id,
+        section,
+        title: String::new(),
+        snippet: String::new(),
+        created: now,
+        updated: now,
+        level: 0,
+        placed: false,
+        day: String::new(),
+    }
 }
 
 /// The id of a page made on the device at `now` (Hearth gives it its own

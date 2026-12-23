@@ -15,7 +15,9 @@
 //!   - session: one open page (its edits, Hearth's relay, saving);
 //!   - sync: the notebooks and pages, lists, search, pages made, moved,
 //!     deleted and pinned, files of a page, the inbox; notebooks and
-//!     sections made, renamed, moved and deleted (sync/folders.rs);
+//!     sections made, renamed, moved and deleted (sync/folders.rs); a
+//!     diary's days (sync/days.rs);
+//!   - diary: which day a diary page's title names;
 //!   - capture: Quick capture's pages (words, links, pictures, a
 //!     recording), made at once and completed once Hearth has them;
 //!   - link: a captured link's title and picture, read from its page;
@@ -24,6 +26,7 @@
 
 pub mod blocks;
 pub mod capture;
+pub mod diary;
 pub mod doc;
 pub mod freehand;
 pub mod history;
@@ -41,7 +44,8 @@ pub mod ycodec;
 pub use capture::Capture;
 pub use session::PageSession;
 pub use sync::{
-    FIRST_SECTION, Folder, INBOX_PENDING, Notes, QUICK_SECTION, clean_name, default_folder_of, resolve_src,
+    DAYS_SECTION, FIRST_SECTION, Folder, INBOX_PENDING, Notes, QUICK_SECTION, clean_name, default_folder_of,
+    resolve_src,
 };
 
 use hearth_core_api::{Error as ApiError, types};
@@ -86,6 +90,9 @@ pub enum Error {
     /// words).
     #[error("Something with this name is already there")]
     Exists,
+    /// A section was to be made in a diary (Hearth's words).
+    #[error("A diary holds only its days")]
+    IntoDiary,
     /// Anything else (a broken state).
     #[error("{0}")]
     Internal(String),

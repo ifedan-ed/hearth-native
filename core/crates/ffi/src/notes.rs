@@ -9,7 +9,7 @@ use hearth_core_notes::blocks::Kind;
 use hearth_core_notes::lines::{self, Cell, Line, Run};
 use hearth_core_notes::list::{self, Group, Stamp};
 use hearth_core_notes::{self as notes, PageSession};
-use hearth_core_store::{NoteListed, NoteScope};
+use hearth_core_store::{NoteListed, NotePageRow, NoteScope};
 use std::collections::HashSet;
 use std::sync::Arc;
 
@@ -73,6 +73,9 @@ impl From<notes::Error> for CoreError {
             e @ notes::Error::Exists => {
                 CoreError::Refused { status: 409, code: "exists".into(), message: e.to_string() }
             }
+            e @ notes::Error::IntoDiary => {
+                CoreError::Refused { status: 400, code: "into_diary".into(), message: e.to_string() }
+            }
             notes::Error::Internal(m) => CoreError::Internal { message: m },
         }
     }
@@ -112,6 +115,9 @@ pub struct NoteBookInfo {
     /// deleted from the apps (deleting it would take the folder with it).
     #[uniffi(default = false)]
     pub fixed: bool,
+    /// A diary: one page a day, shown by its calendar.
+    #[uniffi(default = false)]
+    pub diary: bool,
 }
 
 /// A notebook or a section, for the changes that take either.
@@ -220,6 +226,35 @@ pub struct NoteRow {
     pub group: NoteGroup,
     /// How its time is written.
     pub stamp: NoteStamp,
+    /// A diary's page: its day.
+    #[uniffi(default = None)]
+    pub day: Option<NoteDay>,
+}
+
+/// The day a diary's page is.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct NoteDay {
+    /// The day, as `2026-12-23`.
+    pub date: String,
+    /// The page's title is the date, with these words after it (or none):
+    /// the app writes the date out in the phone's language. None: the
+    /// title is shown as it is (a subpage, or a date written out long
+    /// ago).
+    pub words: Option<String>,
+}
+
+fn day_of(page: &NotePageRow) -> Option<NoteDay> {
+    let words = notes::diary::split_day(&page.title).map(|d| d.rest.to_string());
+    (!page.day.is_empty()).then(|| NoteDay { date: page.day.clone(), words })
+}
+
+/// A month of a diary that has pages.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct NoteMonth {
+    /// The month, as `2026-12`.
+    pub month: String,
+    /// The days of the month with a page, newest first.
+    pub days: Vec<u32>,
 }
 
 fn row_of(l: NoteListed, now: i64, offset: i32) -> NoteRow {
@@ -240,6 +275,7 @@ fn row_of(l: NoteListed, now: i64, offset: i32) -> NoteRow {
         Stamp::Date => NoteStamp::Date,
     };
     NoteRow {
+        day: day_of(&l.page),
         id: l.page.id,
         title: l.page.title,
         snippet: l.page.snippet,
@@ -840,6 +876,7 @@ impl Hearth {
                     })
                     .collect(),
                 fixed: b.default,
+                diary: b.diary,
                 id: b.id,
                 name: b.name,
                 color: b.color,
@@ -992,13 +1029,54 @@ impl Hearth {
         self.signed_out_check(r)
     }
 
-    /// Makes a notebook (Hearth adds its first section). Answers its id:
-    /// Hearth's, or a negative placeholder while Hearth cannot be reached
-    /// (`NotesObserver.note_folder_made` tells when it changes).
-    pub async fn notes_create_notebook(&self, name: String) -> Result<i64, CoreError> {
+    /// Makes a notebook, or a diary (Hearth adds its first section, Days
+    /// in a diary). Answers its id: Hearth's, or a negative placeholder
+    /// while Hearth cannot be reached (`NotesObserver.note_folder_made`
+    /// tells when it changes).
+    #[uniffi::method(default(diary = false))]
+    pub async fn notes_create_notebook(&self, name: String, diary: bool) -> Result<i64, CoreError> {
         let n = self.notes()?;
-        let r = n.create_notebook(self.session.api(), &name).await;
+        let r = n.create_notebook(self.session.api(), &name, diary).await;
         self.signed_out_check(r)
+    }
+
+    /// The page of `day` (`2026-12-23`) in a diary's section, made when
+    /// there is none (offline: on the device). Answers its id; open it with
+    /// `notes_open`.
+    pub async fn notes_open_day(&self, section: i64, day: String) -> Result<String, CoreError> {
+        let n = self.notes()?;
+        let r = n.open_day(self.session.api(), section, &day).await;
+        self.signed_out_check(r)
+    }
+
+    /// A diary's months that have pages, newest first.
+    pub fn notes_months(&self, section: i64) -> Result<Vec<NoteMonth>, CoreError> {
+        let months = self.notes()?.months(section)?;
+        Ok(months.into_iter().map(|m| NoteMonth { month: m.month, days: m.days }).collect())
+    }
+
+    /// The pages of a month (`2026-12`) of a diary, newest day first.
+    pub fn notes_month_pages(
+        &self,
+        section: i64,
+        month: String,
+        now_ms: i64,
+        utc_offset_min: i32,
+    ) -> Result<Vec<NoteRow>, CoreError> {
+        let rows = self.notes()?.month_pages(section, &month)?;
+        Ok(rows.into_iter().map(|l| row_of(l, now_ms, utc_offset_min)).collect())
+    }
+
+    /// A diary's pages that are no day's, newest first.
+    pub fn notes_other_pages(&self, section: i64, now_ms: i64, utc_offset_min: i32) -> Result<Vec<NoteRow>, CoreError> {
+        let rows = self.notes()?.other_pages(section)?;
+        Ok(rows.into_iter().map(|l| row_of(l, now_ms, utc_offset_min)).collect())
+    }
+
+    /// The account's time zone (`Africa/Lagos`), which says which day is
+    /// today in a diary; empty when it has none, the device's then.
+    pub fn notes_time_zone(&self) -> Result<String, CoreError> {
+        Ok(self.notes()?.time_zone()?)
     }
 
     /// Makes a section at the end of a notebook. Answers its id (as

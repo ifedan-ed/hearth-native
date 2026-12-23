@@ -5,7 +5,9 @@
 //! page points at, and a control that edits a page as another person on
 //! the web would (`POST /standin/notes/web-edit`), so the apps' tests see
 //! a remote change arrive; `POST /standin/notes/many` `{"count"}` adds
-//! that many pages for the list budget.
+//! that many pages for the list budget; `POST /standin/notes/diary` adds a
+//! diary (shared to read only when asked), and `POST
+//! /standin/notes/refuse-day` `{"day", "status"}` has a day refused.
 //!
 //! Like Hearth, the stand-in does not read the updates it relays; it only
 //! makes its own web edit with the core's Yjs mapping. The pages' times
@@ -13,6 +15,7 @@
 //! so the lists' groups are the same in every run.
 
 use super::{Answer, json_answer};
+use hearth_core_notes::diary::split_day;
 use hearth_core_notes::doc::Node;
 use hearth_core_notes::ycodec::YPage;
 use serde_json::{Value, json};
@@ -29,11 +32,16 @@ struct Section {
 }
 
 /// A notebook.
+#[derive(Default)]
 struct Book {
     id: i64,
     name: String,
     color: String,
     sections: Vec<Section>,
+    /// A diary, one page a day.
+    diary: bool,
+    /// Shared with the person to read only.
+    read_only: bool,
 }
 
 /// A page.
@@ -63,6 +71,9 @@ pub(crate) struct Notes {
     /// Who has a page open (sessions' tokens).
     viewers: HashMap<String, HashSet<String>>,
     next: i64,
+    /// Days Hearth refuses to make, and with what status
+    /// (`/standin/notes/refuse-day`).
+    refused_days: HashMap<String, u16>,
 }
 
 const S: i64 = 1000;
@@ -125,12 +136,14 @@ impl Notes {
                     Section { id: 4101, name: "Notes".into(), color: String::new() },
                     Section { id: 4102, name: "Travel".into(), color: "#c43e1c".into() },
                 ],
+                ..Book::default()
             },
             Book {
                 id: 4002,
                 name: "Work".into(),
                 color: "#107c41".into(),
                 sections: vec![Section { id: 4103, name: "Meetings".into(), color: String::new() }],
+                ..Book::default()
             },
         ];
         let now = now_ms();
@@ -238,7 +251,11 @@ impl Notes {
             })
             .collect();
         let mut v = json!({"id": b.id, "name": b.name, "color": b.color, "path": format!("/Notebooks/{}", b.name),
-                           "shared": false, "canEdit": true, "permissions": 31, "sections": sections});
+                           "shared": b.read_only, "canEdit": !b.read_only,
+                           "permissions": if b.read_only { 1 } else { 31 }, "sections": sections});
+        if b.diary {
+            v["kind"] = json!("diary");
+        }
         if default.is_some_and(|(nb, _)| nb == b.id) {
             v["default"] = json!(true);
         }
@@ -268,7 +285,7 @@ impl Notes {
         };
         let mut v = json!({
             "id": id, "title": p.title, "fileId": 0, "path": self.path_of(p), "notebook": book, "section": section,
-            "canEdit": true, "created": rfc3339(p.created), "updated": rfc3339(p.updated),
+            "canEdit": self.section(p.section).is_none_or(|(b, _)| !b.read_only), "created": rfc3339(p.created), "updated": rfc3339(p.updated),
             "etag": format!("\"v{}\"", p.version), "doc": p.doc, "yseq": p.yseq, "backlinks": [], "placements": []
         });
         if let Some(s) = &p.ystate {
@@ -354,6 +371,17 @@ impl Notes {
         if *m == Method::Post && path == "/standin/notes/many" {
             return Some(self.many(body["count"].as_i64().unwrap_or(10_000)));
         }
+        if *m == Method::Post && path == "/standin/notes/diary" {
+            return Some(self.add_diary(&body));
+        }
+        if *m == Method::Post && path == "/standin/notes/refuse-day" {
+            let day = body["day"].as_str().unwrap_or("").to_string();
+            match body["status"].as_u64().and_then(|s| u16::try_from(s).ok()) {
+                Some(status) => self.refused_days.insert(day, status),
+                None => self.refused_days.remove(&day),
+            };
+            return Some(empty());
+        }
         // Hearth's paste reader, stood in (hearth-core-notes' paste::standin).
         if *m == Method::Post && path == "/api/v1/notes/paste" {
             let text = |key: &str| body[key].as_str().unwrap_or("");
@@ -381,7 +409,7 @@ impl Notes {
                             self.next += 2;
                             let first = Section { id: self.next, name: "Notes".into(), color: String::new() };
                             let (id, name, color) = (self.next - 1, "Notes".to_string(), String::new());
-                            self.books.push(Book { id, name, color, sections: vec![first] });
+                            self.books.push(Book { id, name, color, sections: vec![first], ..Book::default() });
                         }
                     }
                 }
@@ -395,10 +423,13 @@ impl Notes {
                 if self.books.iter().any(|b| b.name == name) {
                     return Some(exists());
                 }
-                // As Hearth: a notebook starts with one section.
+                // As Hearth: a notebook starts with one section, a diary's
+                // Days.
+                let diary = body["kind"] == "diary";
                 self.next += 2;
-                let first = Section { id: self.next, name: "General".into(), color: String::new() };
-                let b = Book { id: self.next - 1, name, color: String::new(), sections: vec![first] };
+                let first = if diary { "Days" } else { "General" };
+                let first = Section { id: self.next, name: first.into(), color: String::new() };
+                let b = Book { id: self.next - 1, name, sections: vec![first], diary, ..Book::default() };
                 let v = self.book_json(&b);
                 self.books.push(b);
                 json_answer(201, &v)
@@ -446,6 +477,9 @@ impl Notes {
                 let Some(b) = self.books.iter_mut().find(|b| b.id == id) else {
                     return Some(err(404, "not_found", "No such notebook"));
                 };
+                if b.diary {
+                    return Some(err(400, "into_diary", "A diary holds only its days"));
+                }
                 if b.sections.iter().any(|s| s.name == name) {
                     return Some(exists());
                 }
@@ -498,24 +532,19 @@ impl Notes {
                 json_answer(200, &json!({"pages": pages}))
             }
             (Method::Post, ["sections", id, "pages"]) => {
-                self.next += 1;
-                let pid = format!("p-{}", self.next);
-                let now = now_ms();
-                let p = Page {
-                    section: id.parse().unwrap_or(0),
-                    title: body["title"].as_str().filter(|t| !t.is_empty()).unwrap_or("Untitled").into(),
-                    doc: if body["doc"].is_object() { body["doc"].clone() } else { doc(vec![para("")]) },
-                    created: now,
-                    updated: now,
-                    version: 1,
-                    ystate: None,
-                    yseq: 0,
-                    updates: Vec::new(),
-                    last: 0,
-                };
-                let v = self.page_json(&pid, &p);
-                self.pages.insert(pid, p);
-                json_answer(200, &v)
+                let title = body["title"].as_str().filter(|t| !t.is_empty()).unwrap_or("Untitled");
+                let content = if body["doc"].is_object() { body["doc"].clone() } else { doc(vec![para("")]) };
+                let pid = self.add_page(id.parse().unwrap_or(0), title, content);
+                json_answer(200, &self.page_json(&pid, &self.pages[&pid]))
+            }
+            (Method::Get, ["sections", id, "days"]) => {
+                let id: i64 = id.parse().unwrap_or(0);
+                let asked = q.get("months").cloned().unwrap_or_default();
+                self.days(id, &asked)
+            }
+            (Method::Put, ["sections", id, "days", day]) => {
+                let id: i64 = id.parse().unwrap_or(0);
+                self.day(id, day)
             }
             (Method::Get, ["search"]) => {
                 let needle = q.get("q").map(|s| s.to_lowercase()).unwrap_or_default();
@@ -667,6 +696,104 @@ impl Notes {
         for (_, tx) in self.streams.drain(..) {
             let _ = tx.send(crate::END_STREAM.into());
         }
+    }
+
+    /// A page made now. Answers its id.
+    fn add_page(&mut self, section: i64, title: &str, content: Value) -> String {
+        self.next += 1;
+        let id = format!("p-{}", self.next);
+        let now = now_ms();
+        let page = Page {
+            section,
+            title: title.into(),
+            doc: content,
+            created: now,
+            updated: now,
+            version: 1,
+            ystate: None,
+            yseq: 0,
+            updates: Vec::new(),
+            last: 0,
+        };
+        self.pages.insert(id.clone(), page);
+        id
+    }
+
+    /// A diary's days as Hearth lists them: every month with its days, the
+    /// pages of the months `asked` for, and the pages that are no day's.
+    fn days(&self, section: i64, asked: &str) -> Answer {
+        if !self.section(section).is_some_and(|(b, _)| b.diary) {
+            return err(404, "not_found", "No such diary");
+        }
+        let mut months: BTreeMap<&str, Vec<u32>> = BTreeMap::new();
+        let (mut pages, mut others) = (Vec::new(), Vec::new());
+        for (id, p) in self.pages.iter().filter(|(_, p)| p.section == section) {
+            let mut info = Self::info_json(id, p);
+            let Some(d) = split_day(&p.title) else {
+                others.push(info);
+                continue;
+            };
+            let days = months.entry(&d.day[..7]).or_default();
+            days.push(d.day[8..].parse().unwrap_or(0));
+            if asked.split(',').any(|m| m == &d.day[..7]) {
+                info["day"] = json!(d.day);
+                pages.push(info);
+            }
+        }
+        pages.sort_by_key(|p| std::cmp::Reverse(p["day"].as_str().unwrap_or("").to_string()));
+        let months: Vec<Value> = months
+            .into_iter()
+            .rev()
+            .map(|(month, mut days)| {
+                days.sort_unstable_by(|a, b| b.cmp(a));
+                days.dedup();
+                json!({"month": month, "days": days})
+            })
+            .collect();
+        json_answer(200, &json!({"months": months, "pages": pages, "others": others}))
+    }
+
+    /// The page of a day in a diary, made when there is none.
+    fn day(&mut self, section: i64, day: &str) -> Answer {
+        let Some((book, _)) = self.section(section).filter(|(b, _)| b.diary) else {
+            return err(404, "not_found", "No such diary");
+        };
+        let read_only = book.read_only;
+        if split_day(day).is_none_or(|d| d.day != day) {
+            return err(400, "bad_day", "Not a day");
+        }
+        if let Some(status) = self.refused_days.get(day) {
+            return err(*status, "refused", "Refused");
+        }
+        let there = |p: &Page| p.section == section && split_day(&p.title).is_some_and(|d| d.day == day);
+        if let Some((id, _)) = self.pages.iter().find(|(_, p)| there(p)) {
+            return json_answer(200, &json!({"id": id, "made": false}));
+        }
+        if read_only {
+            return err(403, "forbidden", "You may only read this");
+        }
+        let id = self.add_page(section, day, doc(vec![para("")]));
+        json_answer(200, &json!({"id": id, "made": true}))
+    }
+
+    /// A diary for the tests' world: `{"name", "readOnly", "pages":
+    /// [[title, text], ...]}`, the pages in its section Days. Answers the
+    /// section.
+    fn add_diary(&mut self, body: &Value) -> Answer {
+        self.next += 2;
+        let (id, section) = (self.next - 1, self.next);
+        self.books.push(Book {
+            id,
+            name: body["name"].as_str().unwrap_or("Diary").into(),
+            sections: vec![Section { id: section, name: "Days".into(), color: String::new() }],
+            diary: true,
+            read_only: body["readOnly"] == true,
+            ..Book::default()
+        });
+        for p in body["pages"].as_array().into_iter().flatten() {
+            self.add_page(section, p[0].as_str().unwrap_or(""), doc(vec![para(p[1].as_str().unwrap_or(""))]));
+        }
+        json_answer(200, &json!({"section": section}))
     }
 
     /// The list budget's world: `count` more pages in a section of their

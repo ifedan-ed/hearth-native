@@ -169,6 +169,7 @@ fn random_edits_stay_exact() {
             updated: 0,
             level: 0,
             placed: false,
+            day: String::new(),
         };
         store.put_note_page(&row).unwrap();
         let body = hearth_core_store::NoteBody {
@@ -322,6 +323,7 @@ fn an_open_page_undoes_and_redoes_the_persons_steps() {
         updated: 0,
         level: 0,
         placed: false,
+        day: String::new(),
     };
     store.put_note_page(&row).unwrap();
     let s = PageSession::open(store, Arc::new(NoSink), &row).unwrap();

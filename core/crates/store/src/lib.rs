@@ -53,7 +53,7 @@ pub use copilot::CopilotChatRow;
 pub use dav::{DavItem, DavSaved, DavState};
 pub use entries::{Changes, Listing};
 pub use lists::ListRow;
-pub use notes::{NoteBody, NoteBook, NoteListed, NoteOut, NotePageRow, NoteScope, NoteSection};
+pub use notes::{NoteBody, NoteBook, NoteListed, NoteMonth, NoteOut, NotePageRow, NoteScope, NoteSection};
 pub use pending::{Pending, PendingOp};
 pub use reader::{ReaderItem, ReaderPlace, ReaderShelf};
 pub use sort::{Sort, SortKey};
@@ -80,6 +80,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0015_notes_default.sql"),
     include_str!("../migrations/0016_bell.sql"),
     include_str!("../migrations/0017_talk_message_totals.sql"),
+    include_str!("../migrations/0018_notes_diary.sql"),
 ];
 
 /// A store error: SQLite's, said plainly.

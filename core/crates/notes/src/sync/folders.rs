@@ -14,7 +14,7 @@
 //! back as Hearth's error and the device's tree is read again from
 //! Hearth, so it never shows what Hearth did not do.
 
-use super::{Change, Notes, Sent};
+use super::{Change, DAYS_SECTION, DIARY, Notes, Sent};
 use crate::Error;
 use hearth_core_api::{Client, Error as ApiError, types};
 use hearth_core_store::{NoteBook, NoteOut, NoteSection};
@@ -63,6 +63,9 @@ pub(super) struct FolderArg {
     /// A notebook made: the placeholder of its first section.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     first: Option<i64>,
+    /// A notebook made: a diary.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    diary: bool,
 }
 
 /// A notebook's or section's name as Hearth makes it a folder's (Hearth's
@@ -81,9 +84,9 @@ pub fn clean_name(name: &str) -> Result<String, Error> {
 }
 
 impl Notes {
-    /// Makes a notebook (with Hearth's first section). Answers its id:
-    /// Hearth's, or a placeholder while Hearth cannot be reached.
-    pub async fn create_notebook(&self, api: &Client, name: &str) -> Result<i64, Error> {
+    /// Makes a notebook or a diary (with Hearth's first section). Answers
+    /// its id: Hearth's, or a placeholder while Hearth cannot be reached.
+    pub async fn create_notebook(&self, api: &Client, name: &str, diary: bool) -> Result<i64, Error> {
         let name = clean_name(name)?;
         let (mut books, mut sections) = self.tree()?;
         if books.iter().any(|b| !b.shared && b.name == name) {
@@ -100,16 +103,17 @@ impl Notes {
             owner: String::new(),
             can_edit: true,
             default: false,
+            diary,
         });
         sections.push(NoteSection {
             id: first,
             book: id,
-            name: FIRST_SECTION.into(),
+            name: if diary { DAYS_SECTION } else { FIRST_SECTION }.into(),
             color: String::new(),
             default: false,
         });
         self.store.put_note_tree(&books, &sections)?;
-        let arg = FolderArg { name: Some(name), first: Some(first), ..FolderArg::default() };
+        let arg = FolderArg { name: Some(name), first: Some(first), diary, ..FolderArg::default() };
         let sent = self.queue(api, NOTEBOOK_NEW, id, &arg).await?;
         Ok(sent.id_of(id))
     }
@@ -122,6 +126,9 @@ impl Notes {
         let nb = books.iter().find(|b| b.id == book).ok_or(Error::NotFound)?;
         if !nb.can_edit {
             return Err(Error::ReadOnly);
+        }
+        if nb.diary {
+            return Err(Error::IntoDiary);
         }
         if sections.iter().any(|s| s.book == book && s.name == name) {
             return Err(Error::Exists);
@@ -260,12 +267,7 @@ impl Notes {
         let style = || types::NoteStyle { name: a.name.clone(), after: a.after, color: None };
         match o.kind.as_str() {
             NOTEBOOK_NEW => {
-                let nb = api
-                    .notes_notebook_create(&types::NNotebookBodyBody {
-                        name: a.name.clone().unwrap_or_default(),
-                        kind: None,
-                    })
-                    .await?;
+                let nb = self.make_notebook(api, a.name.clone().unwrap_or_default(), a.diary).await?;
                 let mut made = vec![(id, nb.id)];
                 if let (Some(first), Some(s)) = (a.first, nb.sections.first()) {
                     made.push((first, s.id));
@@ -287,6 +289,20 @@ impl Notes {
         Ok(self.store.remove_note_out(o.n)?)
     }
 
+    /// Makes a notebook on Hearth. A diary made on two devices while
+    /// Hearth was out of reach is one diary: one of the person's own that
+    /// is on Hearth by now is this one, so its days stay together.
+    async fn make_notebook(&self, api: &Client, name: String, diary: bool) -> Result<types::Notebook, Error> {
+        if diary {
+            let books = api.notes_notebooks().await?.notebooks;
+            if let Some(own) = books.into_iter().find(|b| !b.shared && b.kind.as_deref() == Some(DIARY)) {
+                return Ok(own);
+            }
+        }
+        let kind = diary.then(|| DIARY.to_string());
+        Ok(api.notes_notebook_create(&types::NNotebookBodyBody { name, kind }).await?)
+    }
+
     /// Hearth made placeholders `made` (placeholder, Hearth's id): the
     /// store takes Hearth's ids everywhere at once (the queued making
     /// goes, later queued changes naming them are rewritten), then the
@@ -304,12 +320,14 @@ impl Notes {
     }
 
     /// Hearth refused to make a placeholder: pages made in it meanwhile go
-    /// to the first section Hearth has, so nothing typed is lost (its rows
-    /// go when the tree is read again).
+    /// to the first section Hearth has outside a diary, so nothing typed is
+    /// lost (its rows go when the tree is read again).
     pub(super) fn unmade(&self, o: &NoteOut) -> Result<(), Error> {
         let Ok(id) = o.page.parse::<i64>() else { return Ok(()) };
         let first = serde_json::from_str::<FolderArg>(&o.arg).ok().and_then(|a| a.first);
-        let Some(home) = self.store.note_sections()?.iter().find(|s| s.id > 0).map(|s| s.id) else { return Ok(()) };
+        let (books, sections) = self.tree()?;
+        let diary = |s: &NoteSection| books.iter().any(|b| b.id == s.book && b.diary);
+        let Some(home) = sections.iter().find(|s| s.id > 0 && !diary(s)).map(|s| s.id) else { return Ok(()) };
         for placeholder in [Some(id), first].into_iter().flatten() {
             self.store.move_note_pages(placeholder, home)?;
         }
