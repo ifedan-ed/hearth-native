@@ -273,9 +273,14 @@ pub(crate) fn unhex16(s: &str) -> Result<[u8; 16]> {
 }
 
 /// A file name's extension for the cache (so the platform's viewers know
-/// the type): the name's own, else one from the type.
+/// the type): the name's own, else one from the type. The name is the
+/// sender's: only letters and digits are taken from it, and never the
+/// endings of the core's own files beside this one.
 fn extension(mime: &str, name: &str) -> String {
-    if let Some(ext) = Path::new(name).extension().and_then(|e| e.to_str()).filter(|e| e.len() <= 8) {
+    let plain = |e: &&str| {
+        e.len() <= 8 && e.bytes().all(|b| b.is_ascii_alphanumeric()) && !["sealed", "part"].contains(&e.to_ascii_lowercase().as_str())
+    };
+    if let Some(ext) = Path::new(name).extension().and_then(|e| e.to_str()).filter(plain) {
         return format!(".{ext}");
     }
     let ext = match mime {
@@ -357,4 +362,21 @@ fn read_full(r: &mut impl Read, buf: &mut [u8]) -> std::io::Result<usize> {
         }
     }
     Ok(n)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::extension;
+
+    #[test]
+    fn a_senders_name_gives_only_a_plain_ending() {
+        assert_eq!(extension("application/pdf", "Plan.final.PDF"), ".PDF");
+        assert_eq!(extension("image/png", "../../files/x.png"), ".png");
+        // Nothing but letters and digits, and never an ending the core
+        // gives its own files beside this one: the type's instead.
+        for name in ["x.a\\..\\b", "x.p g", "x.sealed", "x.PART", "x.", "..", "", "x.waytoolong"] {
+            assert_eq!(extension("application/pdf", name), ".pdf", "{name}");
+            assert_eq!(extension("text/x-other", name), "", "{name}");
+        }
+    }
 }
