@@ -6,6 +6,7 @@ import android.content.Intent
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.danvics.hearth.app.LaunchOrigin
 import com.danvics.hearth.app.MainActivity
 import com.danvics.hearth.push.Notifications
 import java.util.concurrent.CopyOnWriteArrayList
@@ -31,7 +32,10 @@ class MeetingTapTest {
         }
         ins.addMonitor(monitor)
         try {
-            val tap = Intent(ins.targetContext, MainActivity::class.java).putExtra(Notifications.LINK, "/meet/StandinMeetingToken_01")
+            // With a Hearth: without one the app stops at its Server screen.
+            val tap = Intent(ins.targetContext, MainActivity::class.java)
+                .putExtra(LaunchOrigin.EXTRA, Device.origin)
+                .putExtra(Notifications.LINK, "/meet/StandinMeetingToken_01")
             ActivityScenario.launch<MainActivity>(tap).use {
                 assertEquals("$asked", 1, asked.size)
                 assertTrue("${asked[0].data}", asked[0].dataString!!.endsWith("/meet/StandinMeetingToken_01"))
