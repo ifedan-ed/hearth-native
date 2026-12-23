@@ -2,6 +2,13 @@
 
 Work agreed but not started, newest first.
 
+## Notes
+
+- The diary's screens on iPhone, iPad and Mac (branch notes-diary) have not
+  been compiled or seen: the Apple lanes on GitHub, testDiary among them,
+  and its pictures in light, dark and the largest text.
+- The diary on a real phone: a day written offline on two phones.
+
 ## Files app (iPhone)
 
 - A new file saved into Hearth from another app and changed again before
