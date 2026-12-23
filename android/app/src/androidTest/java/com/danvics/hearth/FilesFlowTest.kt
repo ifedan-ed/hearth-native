@@ -88,7 +88,8 @@ class FilesFlowTest {
             compose.webContent(scenario, "/further/files/spaces")
             // Replace the first sheet without closing it. Following the
             // first link again must open it at the requested page.
-            follow(scenario, "/files/id/45")
+            // (One version of a file is the web's; a plain number is native.)
+            follow(scenario, "/files/id/45?version=2")
             follow(scenario, "/files/spaces")
             compose.onNode(hasContentDescription(back)).performClick()
             compose.waitUntilDoesNotExist(hasTestTag("web-page"), WAIT)
