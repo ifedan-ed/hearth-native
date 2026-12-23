@@ -471,11 +471,30 @@ final class FakeCore: HearthProtocol, @unchecked Sendable {
     /// The folder changes' answer (a refusal for a test of one).
     var folderAnswer: Result<Void, CoreError> = .success(())
     var newFolderId: Int64 = 50
-    func notesCreateNotebook(name: String) async throws -> Int64 {
+    func notesCreateNotebook(name: String, diary: Bool) async throws -> Int64 {
         try folderAnswer.get()
-        calls.append("notebook new \(name)")
+        calls.append("\(diary ? "diary" : "notebook") new \(name)")
         return newFolderId
     }
+    /// The account's time zone, a diary's pages by month and its others.
+    var noteZone = ""
+    var diaryPages: [String: [NoteRow]] = [:]
+    var diaryOthers: [NoteRow] = []
+    func notesTimeZone() throws -> String { noteZone }
+    func notesOpenDay(section: Int64, day: String) async throws -> String {
+        try folderAnswer.get()
+        calls.append("notes day \(section) \(day)")
+        return "day-\(day)"
+    }
+    func notesMonths(section: Int64) throws -> [NoteMonth] {
+        diaryPages.keys.sorted(by: >).map { month in
+            NoteMonth(month: month, days: (diaryPages[month] ?? []).compactMap { $0.day.flatMap { UInt32($0.date.suffix(2)) } })
+        }
+    }
+    func notesMonthPages(section: Int64, month: String, nowMs: Int64, utcOffsetMin: Int32) throws -> [NoteRow] {
+        diaryPages[month] ?? []
+    }
+    func notesOtherPages(section: Int64, nowMs: Int64, utcOffsetMin: Int32) throws -> [NoteRow] { diaryOthers }
     func notesCreateSection(notebook: Int64, name: String) async throws -> Int64 {
         try folderAnswer.get()
         calls.append("section new \(notebook) \(name)")

@@ -18,6 +18,11 @@ public final class NoteSession {
     public private(set) var id: String
     /// The title (the editor's first line).
     public private(set) var title: String
+    /// What heads the page in its title's place, for a page whose title
+    /// nobody types (a diary's day, by its written date).
+    public private(set) var heading: String?
+    /// The page's first line as shown.
+    public var firstLine: String { heading ?? title }
     /// The lines below the title, as the view shows them.
     @ObservationIgnored public private(set) var lines: [NoteLine]
     /// The person may edit the page.
@@ -144,7 +149,7 @@ public final class NoteSession {
 
     /// The title typed.
     public func setTitle(_ text: String) {
-        guard text != title else { return }
+        guard heading == nil, text != title else { return }
         title = text
         editor.setTitle(title: text)
     }
@@ -158,8 +163,15 @@ public final class NoteSession {
         let t = editor.title()
         if t != title {
             title = t
-            titleChanged?(t)
+            if heading == nil { titleChanged?(t) }
         }
+    }
+
+    /// The page is headed by `words` from now on (nil: by its title).
+    func headed(_ words: String?) {
+        guard words != heading else { return }
+        heading = words
+        titleChanged?(firstLine)
     }
 
     /// The page got Hearth's id.

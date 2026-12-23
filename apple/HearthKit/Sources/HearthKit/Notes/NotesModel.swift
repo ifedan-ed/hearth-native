@@ -69,6 +69,13 @@ public final class NotesModel {
     /// confirmation): one at a time, shown by the place's root view.
     public var editing: FolderEdit?
 
+    /// The diary shown, while ``showsDiary``.
+    public let diary: DiaryModel
+    /// A day's page is being asked for.
+    public private(set) var openingDay = false
+    /// A diary just made, for the place's root view to show.
+    public var toShow: NotesScope?
+
     @ObservationIgnored public let core: any HearthProtocol
     @ObservationIgnored public let format: NoteFormat
     @ObservationIgnored let budgets: Budgets?
@@ -101,6 +108,7 @@ public final class NotesModel {
         self.format = format
         self.budgets = budgets
         self.now = now
+        diary = DiaryModel(core: core, format: format, now: now)
         let events = NotesEvents()
         core.notesObserve(observer: events)
         let stream = events.stream
@@ -160,6 +168,9 @@ public final class NotesModel {
         count = max(0, Int((try? core.notesCount(scope: scope.arg)) ?? UInt32(read.count)) - hidden)
         inbox = (try? core.notesInbox()) ?? 0
         groups = Self.grouped(rows, format)
+        if let book = diary(of: scope), case .section(let id) = scope {
+            diary.read(id, canEdit: book.canEdit, without: deleting)
+        }
         budgets?.notesListed(rows: read.count, in: ContinuousClock.now - began)
     }
 
@@ -283,7 +294,8 @@ public final class NotesModel {
         case .all: return "All Notes"
         case .notebook(let id): return books.first { $0.id == id }?.name ?? "Notes"
         case .section(let id):
-            return books.lazy.flatMap(\.sections).first { $0.id == id }?.name ?? "Notes"
+            // A diary goes by its own name: its one section is all of it.
+            return diary(of: .section(id))?.name ?? books.lazy.flatMap(\.sections).first { $0.id == id }?.name ?? "Notes"
         }
     }
 
@@ -443,6 +455,39 @@ public final class NotesModel {
         notice = nil
     }
 
+    // MARK: The diary
+
+    /// The list shown is a diary: its calendar and months take the list's
+    /// place.
+    public var showsDiary: Bool { diary(of: scope) != nil }
+
+    /// Today's page of the diary shown, made when there is none (offline:
+    /// on the device). Answers its id to open, or nil (the notice says
+    /// why).
+    public func openToday() async -> String? { await openDay(diary.todayNow()) }
+
+    /// A day's page of the diary shown; answers as ``openToday()``.
+    public func openDay(_ day: DiaryDay) async -> String? {
+        guard !openingDay else { return nil }
+        openingDay = true
+        defer { openingDay = false }
+        do {
+            let id = try await core.notesOpenDay(section: diary.section, day: day.description)
+            reload()
+            return id
+        } catch {
+            notice = CoreErrors.message(error)
+            return nil
+        }
+    }
+
+    /// Waits for the next day, then marks it in the diary shown.
+    public func nextDay() async {
+        try? await Task.sleep(for: .seconds(diary.toTomorrow()))
+        guard !Task.isCancelled else { return }
+        reload()
+    }
+
     // MARK: Open pages
 
     /// Opens a page from the device: its editor's session, registered so
@@ -451,9 +496,18 @@ public final class NotesModel {
         let began = ContinuousClock.now
         let session = try NoteSession(editor: core.notesOpen(id: id), core: core)
         open[session.id] = WeakSession(session)
+        session.headed(heading(of: session.id))
         session.opened = began
         session.budgets = budgets
         return session
+    }
+
+    /// What heads a page whose title nobody types: a diary's day, by its
+    /// written date.
+    private func heading(of id: String) -> String? {
+        let date = now()
+        let row = try? core.notesRow(id: id, nowMs: Self.ms(date), utcOffsetMin: format.utcOffsetMinutes(at: date))
+        return format.label(row?.day)
     }
 
     private func handle(_ event: NotesEvent) {
@@ -463,6 +517,7 @@ public final class NotesModel {
             keepScope()
             reload()
             reindex()
+            for (id, page) in open where page.session?.heading != nil { page.session?.headed(heading(of: id)) }
             if !query.isEmpty { search(query) }
         case .pageChanged(let id):
             open[id]?.session?.remoteChanged()
@@ -474,6 +529,7 @@ public final class NotesModel {
         case .folderMade(let from, let to):
             // The device's store has Hearth's id already.
             made[from] = to
+            diary.follow(from, to: to)
             reloadBooks()
             keepScope()
         }

@@ -152,4 +152,37 @@ struct NotesStandinTests {
         session.close()
         await pageRun.value
     }
+
+    /// A diary made, today's page written in and headed by its date, and
+    /// the day marked in its month.
+    @Test func aDiaryIsMadeAndWrittenIn() async throws {
+        let events = CoreEvents()
+        let (core, _) = try makeCore(MemorySecrets(), events: events)
+        let app = AppModel(core: core, events: events.stream, budgets: budgets(), links: links, store: MemoryStore())
+        let run = Task { await app.run() }
+        defer { run.cancel() }
+        app.signIn.login = "demo"
+        app.signIn.password = "demo"
+        await app.signIn.submitCredentials()
+        let notes = try #require(app.notes)
+        await notes.refresh()
+        #expect(notes.canMakeDiary)
+        let scope = try #require(await notes.createNotebook("Diary \(UUID().uuidString.prefix(8))", diary: true))
+        notes.show(scope)
+        #expect(notes.showsDiary && !notes.canMakeDiary)
+        // The heading is asked of the zone the refresh read.
+        await notes.refresh()
+        let today = notes.diary.todayNow()
+        let id = try #require(await notes.openToday())
+        #expect(notes.diary.written(today.month) == [today.day])
+        let session = try notes.open(id)
+        #expect(session.title == today.description)
+        #expect(session.heading == DiaryCalendar(locale: notes.format.locale).written(today))
+        #expect(await notes.openToday() == id, "a day has one page")
+        session.close()
+        // The stand-in is shared by every test: the diary goes again.
+        let book = try #require(notes.diary(of: scope))
+        await notes.delete(NoteFolder(kind: .notebook, id: book.id, name: book.name))
+        #expect(notes.canMakeDiary)
+    }
 }
