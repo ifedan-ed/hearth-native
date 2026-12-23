@@ -576,6 +576,7 @@ final class TalkUITests: XCTestCase {
         openAda()
         tap("chat.video")
         wait("call.end")
+        wait("call.effects")
         tap("call.mute")
         Thread.sleep(forTimeInterval: 1.2)
         shot("call", "01-video")

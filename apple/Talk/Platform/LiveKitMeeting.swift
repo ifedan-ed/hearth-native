@@ -19,6 +19,7 @@ final class LiveKitMeeting: MeetingMedia, CallStage {
     private(set) var unread = 0
     private var remoteTrack: VideoTrack?
     private var localTrack: VideoTrack?
+    private(set) var effects = false
     @ObservationIgnored private var room: Room?
     @ObservationIgnored var lost: (@MainActor () async -> Void)?
     /// The room was joined: only then is its closing a loss.
@@ -81,8 +82,10 @@ final class LiveKitMeeting: MeetingMedia, CallStage {
     }
 
     private func setCameraOn(_ on: Bool) async throws {
-        let publication = try await room?.localParticipant.setCamera(enabled: on)
+        let options = await (on ? CameraEffects.options() : nil)
+        let publication = try await room?.localParticipant.setCamera(enabled: on, captureOptions: options)
         localTrack = on ? publication?.track as? VideoTrack : nil
+        effects = CameraEffects.offered(on: localTrack)
     }
 
     func chatSeen(_ open: Bool) {

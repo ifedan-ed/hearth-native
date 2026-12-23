@@ -130,7 +130,10 @@ struct MeetingView: View {
                         .accessibilityIdentifier("meeting.inCall")
                     Spacer()
                     if let mine = stage.localVideo {
-                        mine.frame(width: 96, height: 128).clipShape(RoundedRectangle(cornerRadius: 16))
+                        VStack(alignment: .trailing, spacing: 12) {
+                            mine.frame(width: 96, height: 128).clipShape(RoundedRectangle(cornerRadius: 16))
+                            if stage.effects { VideoEffectsButton().foregroundStyle(.white) }
+                        }
                     }
                 }
                 if let info = model.info, info.admits, !info.waiting.isEmpty { lobby(info) }

@@ -286,6 +286,7 @@ final class SampleMedia: CallMedia, CallStage {
     @ObservationIgnored var changed: (@MainActor (CallMediaChange) -> Void)?
     @ObservationIgnored var received: (@MainActor (String, [UInt8], Bool) -> Void)?
     private var camera = false
+    let effects = true
     private let sample: (String) -> URL?
     private let group: @MainActor (Int64) -> Bool
     @ObservationIgnored private var bytes: UInt64 = 0
