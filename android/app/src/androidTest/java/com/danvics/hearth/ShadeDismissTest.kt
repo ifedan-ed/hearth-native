@@ -14,7 +14,6 @@ import com.google.firebase.messaging.FcmBroadcastProcessor
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -86,16 +85,17 @@ class ShadeDismissTest {
     }
 
     @Test fun whatIsTakenOffTheShadeIsReadInHearth() {
-        push(3)
+        // One alone first: several are bundled, and a swipe takes them all.
         push(2)
-        push(1)
-        waitFor("the pushes are shown") { shade() == setOf(1L, 2L, 3L) }
-        // The app shows them, not Firebase: each can say it was dismissed.
-        assertTrue(manager.activeNotifications.filter { Notifications.idOf(it.tag) != null }.all { it.notification.deleteIntent != null })
-
+        waitFor("the push is shown") { shade() == setOf(2L) }
+        // The app shows it, not Firebase: it can say it was dismissed.
+        assertNotNull(manager.activeNotifications.single { it.tag == "n2" }.notification.deleteIntent)
         swipeAway(2)
         waitFor("the swiped one is read") { hearths().second == setOf(2L) }
 
+        push(3)
+        push(1)
+        waitFor("the pushes are shown") { shade() == setOf(1L, 3L) }
         device.openNotification()
         val clear = device.wait(Until.findObject(By.text(Pattern.compile("clear all", Pattern.CASE_INSENSITIVE))), 10_000)
         assertNotNull("no Clear all in the shade", clear)
