@@ -289,6 +289,19 @@ struct SystemRouteTests {
         #expect(files.notice == nil)
     }
 
+    /// A link by number leads to the file where Hearth has it now; one
+    /// that is gone is said, and nothing opens.
+    @Test func aLinkByNumberIsFoundOrSaidToBeGone() async {
+        let core = FakeCore()
+        let app = signedIn(core)
+        core.pathsById = [45: "/Recordings/Meeting.mp4"]
+        await app.openItem(45)
+        #expect(app.route == .folder("/Recordings/Meeting.mp4") && app.notice == nil)
+        app.routeOpened()
+        await app.openItem(46)
+        #expect(app.route == nil && app.notice == "File not found")
+    }
+
     @Test func theIndexHearsOfTheStartSignInChangesAndListsReadAgain() async {
         let core = FakeCore()
         core.kept = account()

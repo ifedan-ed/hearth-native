@@ -249,6 +249,12 @@ struct SignedInView: View {
                 app.routeOpened()
                 Task { await BookOpener.openLink(fileId: id, app: app) }
             }
+            // A file's link by number (/files/id/<id>): where it is now.
+            .onChange(of: app.route, initial: true) {
+                guard case .item(let id) = app.route else { return }
+                app.routeOpened()
+                Task { await app.openItem(id) }
+            }
             // Signed out: the web session goes with the app's.
             .onDisappear {
                 kept?.stop()

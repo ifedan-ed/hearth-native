@@ -574,7 +574,7 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
     var getTalk by remember { mutableStateOf(false) }
     LaunchedEffect(link) {
         // A link leaves an open in the kept page: it goes back to waiting.
-        if (link is LinkRoute.Files || link is LinkRoute.Web) {
+        if (link is LinkRoute.Files || link is LinkRoute.Item || link is LinkRoute.Web) {
             if (webKept) kept.close()
             webKept = false
         }
@@ -584,6 +584,13 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
                 web = null
                 place = Places.FILES
                 files.openPath(l.path)
+                links.done(l)
+            }
+            is LinkRoute.Item -> {
+                pushed = null
+                web = null
+                place = Places.FILES
+                files.openId(l.id, fileNotFound)
                 links.done(l)
             }
             is LinkRoute.NewNote -> {
@@ -766,7 +773,7 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
         }
     }
     if (bellShown) {
-        com.danvics.hearth.bell.BellSheet(bell, onOpen = { link -> bellShown = false; openLink(link) }, onDismiss = { bellShown = false })
+        com.danvics.hearth.bell.BellSheet(bell, onOpen = { link -> bellShown = false; if (link.isNotEmpty()) openLink(link) }, onDismiss = { bellShown = false })
     }
     // The main places' bars lead with the Copilot (plan section 0).
     val copilotButton: (@Composable () -> Unit)? = if (copilot != null) {

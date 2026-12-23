@@ -74,6 +74,16 @@ class RecentShortcutsTest {
             val told = async(start = CoroutineStart.UNDISPATCHED) { withTimeout(10_000) { m.messages.first() } }
             withContext(Dispatchers.Main) { m.openFileAt("/Documents/Gone.pdf", "File not found") }
             assertEquals("File not found", told.await())
+
+            // A notification's link by number: the same file, over its folder.
+            val id = core.fileEntry("/Documents/Contract.pdf")!!.id
+            val byId = async(start = CoroutineStart.UNDISPATCHED) { withTimeout(10_000) { m.openings.first() } }
+            withContext(Dispatchers.Main) { m.openId(id, "File not found") }
+            assertEquals("/Documents/Contract.pdf", (byId.await() as Opening.Pdf).entry.path)
+            assertEquals("/Documents", m.current)
+            val gone = async(start = CoroutineStart.UNDISPATCHED) { withTimeout(10_000) { m.messages.first() } }
+            withContext(Dispatchers.Main) { m.openId(987_654, "File not found") }
+            assertEquals("File not found", gone.await())
         }
     }
 

@@ -231,6 +231,23 @@ public final class AppModel {
         return true
     }
 
+    /// The link by number last followed: a later one leaves it behind.
+    @ObservationIgnored private var itemRequest: UUID?
+
+    /// Follows a link by number: the file wherever Hearth has it now,
+    /// opened over its folder as a link to its path is; gone is said.
+    public func openItem(_ id: Int64) async {
+        let request = UUID()
+        itemRequest = request
+        do {
+            let path = try await core.filePathById(id: id)
+            guard itemRequest == request else { return }
+            if let path { follow(.folder(path)) } else { notice = "File not found" }
+        } catch {
+            if itemRequest == request { notice = CoreErrors.message(error) }
+        }
+    }
+
     /// A Hearth page from a link: a PDF's (`/pdf/<id>`) on the PDF screen
     /// when the device knows the file, any other as Hearth's web screen.
     private func openScreen(_ path: String) {

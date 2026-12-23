@@ -91,7 +91,7 @@ class LinkRouterTest {
         val here = "https://hearth.example"
         val query = "?path=%2FPublic%20files&file=R%26D%20%2B%2050%25.PDF&expectedFileId=45&expectedEtag=a%2Bb%23v#page=2"
         val library = "/spaces/studio-2/libraries/8$query"
-        for (next in listOf("/files/spaces", "/files/id/45", "/files/id/45?view=1#notes")) {
+        for (next in listOf("/files/spaces", "/files/id/45?view=1#notes")) {
             assertEquals(LinkRoute.Web(next), r.route(here + next))
         }
         assertEquals(LinkRoute.Web("/spaces"), r.routeOfPath("/spaces"))
@@ -111,14 +111,40 @@ class LinkRouterTest {
             "/spaces/a/libraries/0", "/spaces/a/libraries/99/doc", "/spaces/%2e%2e/libraries/8",
             "/spaces/a%2Fb/libraries/8", "/spaces/a/libraries/+1", "/spaces/a/libraries/9223372036854775808",
             "/files/id/no", "/files/id/-2", "/files/id/3/extra", "/files/spaces/other",
-            "/p/s/public/-/files/1/book.pdf?view=1", "/pdf/45", "/office/45", "/sign/abc",
+            "/p/s/public/-/files/1/book.pdf?view=1", "/pdf/x", "/office/45", "/sign/abc",
         )) assertNull(path, r.routeOfPath(path))
     }
 
     @Test
-    fun otherFilesViewsOpenTheRoot() {
-        assertEquals(LinkRoute.Files("/"), r.route("https://hearth.example/files/recent"))
-        assertEquals(LinkRoute.Files("/"), r.route("https://hearth.example/files/favourites?x=1"))
+    fun otherFilesViewsAreTheirOwnPages() {
+        assertEquals(LinkRoute.Web("/files/recent"), r.route("https://hearth.example/files/recent"))
+        assertEquals(LinkRoute.Web("/files/favourites?x=1"), r.route("https://hearth.example/files/favourites?x=1"))
+        assertEquals(LinkRoute.Files("/"), r.route("https://hearth.example/files/a-later-view"))
+    }
+
+    /** Every kind of notification Hearth makes (internal/notifications),
+     *  with each form of link it carries: none falls to the top of Files
+     *  or to a browser that may not be signed in. Null is another app's:
+     *  Talk's meeting, the phone's mail (OutsideLinks). The iPhone's
+     *  LinkTests has the same table. */
+    @Test
+    fun everyNotificationHasItsPlace() {
+        val web = listOf(
+            "security" to "/settings/security", "team" to "/teams/4", "share" to "/files/shared", "share" to "/files/shared/by-you",
+            "share" to "/notes/shared/7", "calendar" to "/calendar", "calendar" to "/appointments/bookings?booking=5",
+            "calendar" to "/appointments/polls/3", "calendar" to "/settings/meetings", "server" to "/admin/scan#f3",
+            "server" to "/settings/backups", "deck" to "/deck/board/3", "deck" to "/deck/board/3/card/9", "files" to "/pdf/45",
+            "tasks" to "/tasks/t/3/a%20b.ics", "mention" to "/spaces/studio/pages/4", "mention" to "/spaces/studio/wiki/4",
+            "forms" to "/forms/3/answers", "spaces" to "/spaces/approvals", "spaces" to "/spaces/studio/lists/2?item=8",
+        )
+        for ((kind, link) in web) assertEquals(kind, LinkRoute.Web(link), r.routeOfPath(link))
+        assertEquals(LinkRoute.Item(45), r.routeOfPath("/files/id/45"))
+        assertEquals(LinkRoute.Item(45), r.route("https://hearth.example/files/id/45"))
+        assertEquals(LinkRoute.Files("/"), r.routeOfPath("/files"))
+        assertEquals(LinkRoute.Talk("/talk/r/3?thread=4"), r.routeOfPath("/talk/r/3?thread=4"))
+        for (other in listOf("/mail", "/mail?open=3%3AM1a", "/meet/abc", "/join/abc")) assertNull(other, r.routeOfPath(other))
+        // From outside the app those areas stay the browser's.
+        for (area in listOf("/admin/scan", "/settings/security", "/deck/board/3", "/pdf/45")) assertNull(area, r.route("https://hearth.example$area"))
     }
 
     @Test

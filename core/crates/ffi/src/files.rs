@@ -544,6 +544,14 @@ impl Hearth {
         f.store().entry_by_id(id)?.map(|e| row(&f, e)).transpose()
     }
 
+    /// The path of the file or folder `id` as Hearth has it now (a link by
+    /// number); None when it is gone or not shared with the person.
+    pub async fn file_path_by_id(&self, id: i64) -> Result<Option<String>, CoreError> {
+        let files = self.files()?;
+        let r = files.path_by_id(self.session.api(), id).await.map_err(CoreError::from);
+        self.signed_out_check(r)
+    }
+
     /// Hearth's id of a listed folder (the top one too).
     pub fn folder_id(&self, path: String) -> Result<Option<i64>, CoreError> {
         Ok(self.files()?.store().folder_id(&files::normal(&path))?)

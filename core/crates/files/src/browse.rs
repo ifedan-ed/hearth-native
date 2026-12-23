@@ -1,10 +1,25 @@
 //! Folders from the cache, listed again from Hearth with its validator.
 
 use super::{Error, Files, entry, normal};
-use hearth_core_api::{Client, Conditional};
+use hearth_core_api::{Client, Conditional, Error as ApiError};
 use hearth_core_store::{Changes, Entry, Folder, Sort, now_ms};
 
 impl Files {
+    /// Where Hearth has the file or folder `id` in the person's tree (a
+    /// link by number: a notification's, a Copilot card's). None: gone, or
+    /// not theirs to see. Offline, the device's own list answers.
+    pub async fn path_by_id(&self, api: &Client, id: i64) -> Result<Option<String>, Error> {
+        match api.files_by_id(id).await {
+            Ok(item) => Ok(Some(entry(&item).path)),
+            Err(ApiError::Api { status: 404, .. }) => Ok(None),
+            Err(ApiError::Offline) => match self.store.entry_by_id(id)? {
+                Some(e) => Ok(Some(e.path)),
+                None => Err(ApiError::Offline.into()),
+            },
+            Err(e) => Err(e.into()),
+        }
+    }
+
     /// How many entries the cached folder has (0 if never listed).
     pub fn count(&self, path: &str) -> Result<u64, Error> {
         Ok(self.store.count(&normal(path))?)

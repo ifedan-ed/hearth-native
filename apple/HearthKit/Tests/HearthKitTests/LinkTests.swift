@@ -20,7 +20,7 @@ struct LinkTests {
         let here = "https://hearth.test"
         let query = "?path=%2FPublic%20files&file=R%26D%20%2B%2050%25.PDF&expectedFileId=45&expectedEtag=a%2Bb%23v#page=2"
         let library = "/spaces/studio-2/libraries/8" + query
-        for next in ["/files/spaces", "/files/id/45", "/files/id/45?view=1#notes"] {
+        for next in ["/files/spaces", "/files/id/45?view=1#notes"] {
             #expect(route(here + next) == .webScreen(next))
             #expect(route("hearth://" + next) == .webScreen(next))
         }
@@ -43,7 +43,7 @@ struct LinkTests {
             "/spaces/a/libraries/0", "/spaces/a/libraries/99/doc", "/spaces/%2e%2e/libraries/8",
             "/spaces/a%2Fb/libraries/8", "/spaces/a/libraries/+1", "/spaces/a/libraries/9223372036854775808",
             "/files/id/no", "/files/id/-2", "/files/id/3/extra", "/files/spaces/other",
-            "/p/s/public/-/files/1/book.pdf?view=1", "/pdf/45", "/office/45", "/sign/abc",
+            "/p/s/public/-/files/1/book.pdf?view=1", "/pdf/x", "/office/45", "/sign/abc",
         ] {
             let url = try #require(URL(string: "https://hearth.test" + path))
             #expect(router.route(url, fromApp: true) == nil, "\(path)")
@@ -55,8 +55,38 @@ struct LinkTests {
         #expect(route("https://hearth.test/files/all") == .folder("/"))
         #expect(route("https://hearth.test/files/all/Documents/Letters") == .folder("/Documents/Letters"))
         #expect(route("https://HEARTH.test/files/all/My%20files/Caf%C3%A9") == .folder("/My files/Café"))
-        #expect(route("https://hearth.test/files/recent") == .folder("/"))
+        #expect(route("https://hearth.test/files/recent") == .webScreen("/files/recent"))
+        #expect(route("https://hearth.test/files/a-later-view") == .folder("/"))
         #expect(route("hearth:///files/all/Documents") == .folder("/Documents"))
+    }
+
+    /// Every kind of notification Hearth makes (internal/notifications),
+    /// with each form of link it carries: none falls to the top of Files
+    /// or to a browser that may not be signed in. Nil is another app's:
+    /// Talk's meeting, the phone's mail. Android's LinkRouterTest has the
+    /// same table.
+    @Test func everyNotificationHasItsPlace() throws {
+        func place(_ link: String) throws -> LinkRoute? { router.route(try #require(router.webAddress(link)), fromApp: true) }
+        for (kind, link) in [
+            ("security", "/settings/security"), ("team", "/teams/4"), ("share", "/files/shared"), ("share", "/files/shared/by-you"),
+            ("share", "/notes/shared/7"), ("calendar", "/calendar"), ("calendar", "/appointments/bookings?booking=5"),
+            ("calendar", "/appointments/polls/3"), ("calendar", "/settings/meetings"), ("server", "/admin/scan#f3"),
+            ("server", "/settings/backups"), ("deck", "/deck/board/3"), ("deck", "/deck/board/3/card/9"), ("files", "/pdf/45"),
+            ("tasks", "/tasks/t/3/a%20b.ics"), ("mention", "/spaces/studio/pages/4"), ("mention", "/spaces/studio/wiki/4"),
+            ("forms", "/forms/3/answers"), ("spaces", "/spaces/approvals"), ("spaces", "/spaces/studio/lists/2?item=8"),
+        ] {
+            #expect(try place(link) == .webScreen(link), "\(kind)")
+        }
+        #expect(try place("/files/id/45") == .item(45))
+        #expect(route("https://hearth.test/files/id/45") == .item(45))
+        #expect(try place("/files") == .folder("/"))
+        #expect(try place("/talk/r/3?thread=4") == .talk("/talk/r/3?thread=4"))
+        for other in ["/mail", "/mail?open=3%3AM1a", "/meet/abc", "/join/abc"] { #expect(try place(other) == nil, "\(other)") }
+        #expect(router.webAddress("") == nil, "a group's notification has no link")
+        // From outside the app those areas stay the browser's.
+        for area in ["/admin/scan", "/settings/security", "/deck/board/3", "/pdf/45"] {
+            #expect(route("https://hearth.test" + area) == nil, "\(area)")
+        }
     }
 
     @Test func publicLinksAreHearthsOwnPage() {

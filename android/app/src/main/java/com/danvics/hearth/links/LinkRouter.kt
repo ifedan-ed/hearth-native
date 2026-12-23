@@ -12,6 +12,10 @@ sealed interface LinkRoute {
      */
     data class Files(val path: String) : LinkRoute
 
+    /** The file or folder [id] of Files, by its number (/files/id/<id>: a
+     *  notification's, a Copilot card's): opened over its folder. */
+    data class Item(val id: Long) : LinkRoute
+
     /** A public share link's page ([url], the link as it was opened),
      *  shown in a web view: it needs no account. */
     data class Share(val url: String) : LinkRoute
@@ -74,12 +78,15 @@ sealed interface LinkRoute {
  * manifest's App Links paths; Hearth's assetlinks.json names the app.
  *
  *   /files/all/<path...>      that folder or file, native
- *   /files/spaces, /files/id/<id>   the signed-in Files page
+ *   /files/id/<id>            that file, native, over its folder (with a
+ *                             query or an anchor: the signed-in Files page)
+ *   /files/spaces             the signed-in Files page
  *   /files/library[/...], /reader   the Library, native (the web's
  *                             /reader moved to /files/library)
  *   /reader/<id>              that file in the native reader
- *   /files, /files/<view>     Files at the root (Recent, Favourites and the
- *                             other views are not native yet)
+ *   /files                    Files at the root
+ *   /files/<view>             Shared, Recent and the other views: their
+ *                             signed-in page
  *   /talk...                  Hearth Talk's (an app of its own), path and
  *                             query kept (/talk/r/<id>)
  *   /calendar...              its web screen, path and query kept;
@@ -104,8 +111,9 @@ class LinkRouter(private val origin: String) {
     private val base = WebOrigin(origin)
 
     /** The route of [link]. A link from a notification or a source in
-     *  the app can also open a Spaces library, which the OS leaves to
-     *  the browser. The same origin and path checks apply to both. */
+     *  the app can also open the areas in [AREAS] and a Spaces page,
+     *  signed in; the OS leaves those to the browser. The same origin and
+     *  path checks apply to both. */
     fun route(link: String, fromApp: Boolean = false): LinkRoute? {
         val uri = try {
             URI(link)
@@ -120,7 +128,12 @@ class LinkRouter(private val origin: String) {
             "files" -> when (segments.getOrNull(1)) {
                 LIBRARY -> LinkRoute.Library
                 "spaces" -> if (segments.size == 2) document(segments, uri) else null
-                "id" -> if (segments.size == 3 && validId(segments[2])) document(segments, uri) else null
+                "id" -> when {
+                    segments.size != 3 || !validId(segments[2]) -> null
+                    uri.rawQuery == null && uri.rawFragment == null -> LinkRoute.Item(segments[2].toLong())
+                    else -> document(segments, uri)
+                }
+                in VIEWS -> document(segments, uri)
                 else -> LinkRoute.Files(filesPath(segments.drop(1)))
             }
             "spaces" -> if (fromApp && spaceAddress(segments)) document(segments, uri) else null
@@ -129,6 +142,8 @@ class LinkRouter(private val origin: String) {
             "talk" -> LinkRoute.Talk(webNext(segments, uri))
             "calendar" -> LinkRoute.Web(webNext(segments, uri))
             "app" -> if (segments.getOrNull(1) == "signin") LinkRoute.SignIn(link) else null
+            "pdf" -> if (fromApp && segments.size == 2 && validId(segments[1])) document(segments, uri) else null
+            in AREAS -> if (fromApp) document(segments, uri) else null
             else -> null
         }
     }
@@ -147,9 +162,11 @@ class LinkRouter(private val origin: String) {
     private fun validId(part: String): Boolean =
         part.all { it in '0'..'9' } && (part.toLongOrNull() ?: 0L) > 0
 
-    /** Spaces itself or one library under a named space. */
+    /** Spaces itself, its approvals, or one library, list, page or wiki
+     *  page under a named space. */
     private fun spaceAddress(parts: List<String>): Boolean =
-        parts.size == 1 || (parts.size == 4 && parts[2] == "libraries" && validId(parts[3]) && SLUG.matches(parts[1]))
+        parts.size == 1 || parts == listOf("spaces", "approvals") ||
+            (parts.size == 4 && parts[2] in SPACE_PARTS && validId(parts[3]) && SLUG.matches(parts[1]))
 
     /** A name no path of Hearth's has: one that climbs or stays ("..",
      *  "."), or carries a backslash (a slash to some readers). */
@@ -179,6 +196,15 @@ class LinkRouter(private val origin: String) {
         const val ROOT = "/"
         const val ALL = "all"
         const val LIBRARY = "library"
+
+        /** Files' views that are the web's (its modules/files.ts). */
+        val VIEWS = setOf("shared", "recent", "favourites", "tags", "activity", "trash")
+
+        /** The areas a notification or a Copilot card may name. */
+        val AREAS = setOf(
+            "admin", "appointments", "contacts", "deck", "forms", "notes", "references", "settings", "tables", "tasks", "teams",
+        )
+        val SPACE_PARTS = setOf("libraries", "lists", "pages", "wiki")
         val SLUG = Regex("[a-z0-9]+(-[a-z0-9]+)*")
     }
 }

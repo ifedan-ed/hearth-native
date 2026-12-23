@@ -33,6 +33,36 @@ fn api(s: &MockServer) -> Client {
 
 fn none(_: &hearth_core_transfers::Moving) {}
 
+/// A link by number: Hearth says where the file is now; gone is no error;
+/// with Hearth away the device's list answers for what it knows.
+#[tokio::test]
+async fn a_file_is_found_by_its_number() {
+    let s = MockServer::start().await;
+    let film = item("/Recordings/Meeting.mp4", false, "e");
+    let id = film["id"].as_i64().unwrap();
+    Mock::given(path(format!("/api/v1/files/by-id/{id}")))
+        .respond_with(ResponseTemplate::new(200).set_body_json(&film))
+        .mount(&s)
+        .await;
+    Mock::given(path("/api/v1/files/by-id/7"))
+        .respond_with(ResponseTemplate::new(404).set_body_json(serde_json::json!({"code": "not_found", "detail": "Not found"})))
+        .mount(&s)
+        .await;
+    Mock::given(path("/api/v1/files/list"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(listing("/Recordings", &[film])))
+        .mount(&s)
+        .await;
+    let dir = tempfile::tempdir().unwrap();
+    let f = files(dir.path());
+    let there = Some("/Recordings/Meeting.mp4".to_string());
+    assert_eq!(f.path_by_id(&api(&s), id).await.unwrap(), there);
+    assert_eq!(f.path_by_id(&api(&s), 7).await.unwrap(), None);
+    f.refresh(&api(&s), "/Recordings").await.unwrap();
+    let away = Client::new("http://127.0.0.1:1", &AppId { platform: "ios".into(), build: 1 }).unwrap();
+    assert_eq!(f.path_by_id(&away, id).await.unwrap(), there);
+    assert!(f.path_by_id(&away, 7).await.is_err(), "not known here: not said to be gone");
+}
+
 #[tokio::test]
 async fn an_unchanged_folder_costs_a_304() {
     let s = MockServer::start().await;

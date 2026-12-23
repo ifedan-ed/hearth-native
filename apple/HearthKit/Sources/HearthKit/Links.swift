@@ -16,6 +16,9 @@ import Foundation
 public enum LinkRoute: Equatable, Sendable {
     /// A folder of Files, by its path in the person's tree ("/" the top).
     case folder(String)
+    /// The file or folder of Files with this number (/files/id/<id>: a
+    /// notification's, a Copilot card's): opened over its folder.
+    case item(Int64)
     /// A public link's page (/s/<token>) on Hearth, shown in a web view:
     /// it needs no sign-in.
     case publicLink(URL)
@@ -84,8 +87,16 @@ public struct LinkRouter: Sendable {
         route(url, fromApp: false)
     }
 
-    /// A notification or a source in the app can also open a library.
-    /// Its public web address stays outside the universal link list.
+    /// Files' views that are the web's (its modules/files.ts).
+    private static let views: Set = ["shared", "recent", "favourites", "tags", "activity", "trash"]
+    /// The areas a notification or a Copilot card may name.
+    private static let areas: Set = ["admin", "appointments", "contacts", "deck", "forms", "notes", "references", "settings",
+                                     "tables", "tasks", "teams"]
+    private static let spaceParts: Set = ["libraries", "lists", "pages", "wiki"]
+
+    /// A notification or a source in the app can also open the areas above
+    /// and a Spaces page, signed in. Their public web addresses stay
+    /// outside the universal link list.
     func route(_ url: URL, fromApp: Bool) -> LinkRoute? {
         guard let (rawPath, query, fragment) = appPath(url) else { return nil }
         let parts = rawPath.split(separator: "/", omittingEmptySubsequences: true).map(String.init)
@@ -114,17 +125,23 @@ public struct LinkRouter: Sendable {
         case "files" where parts.count > 1 && (parts[1] == "spaces" || parts[1] == "id"):
             guard !own || (url.host ?? "").isEmpty else { return nil }
             if parts[1] == "spaces" { return parts.count == 2 ? document : nil }
-            return parts.count == 3 && Self.validId(parts[2]) ? document : nil
+            guard parts.count == 3, Self.validId(parts[2]), let id = Int64(parts[2]) else { return nil }
+            return query == nil && fragment == nil ? .item(id) : document
+        case "files" where parts.count > 1 && Self.views.contains(parts[1]):
+            return document
+        case "pdf" where fromApp && !own:
+            return parts.count == 2 && Self.validId(parts[1]) ? document : nil
+        case let area? where fromApp && !own && Self.areas.contains(area):
+            return document
         case "spaces" where fromApp && !own:
-            if parts.count == 1 { return document }
-            guard parts.count == 4, parts[2] == "libraries", Self.validId(parts[3]),
+            if parts.count == 1 || parts == ["spaces", "approvals"] { return document }
+            guard parts.count == 4, Self.spaceParts.contains(parts[2]), Self.validId(parts[3]),
                   parts[1].range(of: "^[a-z0-9]+(-[a-z0-9]+)*$", options: .regularExpression) != nil
             else { return nil }
             return document
         case "files":
             // /files and /files/all/<path> are the folder tree (the web's
-            // routeOf); Files' other views (recent, favourites, shared,
-            // tags, trash, activity) are not native yet and open the top.
+            // routeOf); anything newer than this build opens the top.
             guard parts.count > 1, parts[1] == "all" else { return .folder("/") }
             let names = parts.dropFirst(2).map { $0.removingPercentEncoding ?? $0 }
             return .folder(names.isEmpty ? "/" : "/" + names.joined(separator: "/"))
@@ -190,9 +207,10 @@ public struct LinkRouter: Sendable {
     /// Hearth Talk is downloaded.
     public var getTheApps: URL { origin.appending(path: "admin").appending(path: "apps") }
 
-    /// The address on Hearth of a web screen's path and query.
+    /// The address on Hearth of a web screen's path and query; nil for a
+    /// notification with no link.
     public func webAddress(_ pathAndQuery: String) -> URL? {
-        URL(string: pathAndQuery, relativeTo: origin)?.absoluteURL
+        pathAndQuery.isEmpty ? nil : URL(string: pathAndQuery, relativeTo: origin)?.absoluteURL
     }
 
     private static func validId(_ part: String) -> Bool {

@@ -223,6 +223,9 @@ final class FakeCore: HearthProtocol, @unchecked Sendable {
     func fileEntry(path: String) throws -> FileEntry? { rows.values.flatMap { $0 }.first { $0.path == path } }
     func fileEntryById(id: Int64) throws -> FileEntry? { rows.values.flatMap { $0 }.first { $0.id == id } }
     func folderId(path: String) throws -> Int64? { try fileEntry(path: path)?.id }
+    /// Where Hearth has a file the device never listed, by its number.
+    var pathsById: [Int64: String] = [:]
+    func filePathById(id: Int64) async throws -> String? { pathsById[id] }
     func folderPath(id: Int64) throws -> String? { try fileEntryById(id: id)?.path }
     func keepOffline(path: String, on: Bool) throws { calls.append("keep \(path) \(on)") }
     func keptBy(path: String) throws -> String? { nil }

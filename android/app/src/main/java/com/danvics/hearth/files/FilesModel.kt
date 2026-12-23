@@ -551,6 +551,16 @@ class FilesModel(
         }
     }
 
+    /** Follows a link by number: the file [id], wherever it is now, as
+     *  [openPath]. One that is gone says [notFound]. */
+    fun openId(id: Long, notFound: String) {
+        viewModelScope.launch {
+            var gone = false
+            val path = call { core.filePathById(id).also { gone = it == null } }
+            if (gone) problems.tryEmit(notFound) else if (path != null) openPath(path)
+        }
+    }
+
     /** The link's last step: into the folder, or the file opened. A
      *  path its folder does not have leaves the folder shown. */
     private fun land(path: String, parent: String) {
