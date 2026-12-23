@@ -37,7 +37,7 @@ on:
       # And to some of its tests and modes (ci/apple/ui-tests.sh's
       # HN_UI_TESTS and HN_UI_MODES; empty: all of them).
       tests:
-        description: The full job's UI tests, e.g. "testCopilot testCopilotSelect"
+        description: The full job's UI tests, e.g. "testCopilot testCopilotSelect" ("none" with talk_tests - Talk's alone)
         default: ""
       modes:
         description: The full job's modes, e.g. "light:default dark:xxxl"
@@ -52,6 +52,9 @@ on:
         default: ""
       talk_modes:
         description: Their modes, e.g. "light:default light:xxxl"
+        default: ""
+      talk_repeat:
+        description: How many times each of them runs in a mode (to judge a flake)
         default: ""
       # Hearth Talk's live check alone (the plan's JSON; it holds no
       # address or account, only display names and times).
@@ -277,7 +280,7 @@ jobs:
   # runs nightly), so the macOS runners go to the change at hand.
   full:
     name: full (${{ matrix.device }} ${{ matrix.mode.tag }})
-    if: github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
+    if: (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && inputs.tests != 'none'
     needs: [quick, modes]
     runs-on: macos-26
     # One job per device and mode: a device's four modes in one job came
@@ -370,6 +373,7 @@ jobs:
         env:
           HN_UI_TESTS: ${{ inputs.talk_tests }}
           HN_UI_MODES: ${{ inputs.talk_modes }}
+          HN_UI_REPEAT: ${{ inputs.talk_repeat }}
         run: ci/apple/talk-tests.sh ${{ matrix.device }}
       - if: always()
         uses: actions/upload-artifact@v4

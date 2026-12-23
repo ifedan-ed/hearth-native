@@ -17,6 +17,7 @@
 # A narrower run, for diagnosis (ci/eas-run.sh passes them to the EAS
 # talk-iphone and talk-ipad jobs): HN_UI_MODES the modes ("light:default
 # light:xxxl"), HN_UI_TESTS the tests' names ("testChat testStandinChat").
+# HN_UI_REPEAT=N runs each test N times in a mode, to judge a flake.
 # Unset: every mode and every test, as always (the empty list is spelled
 # ${ui_only[@]+...} for macOS's bash 3.2 under set -u). Hearth is
 # installed beside Talk only when testHandoff, the one test that opens
@@ -75,6 +76,7 @@ step "build for testing ($device)"
 }
 
 ui_only=()
+[ -n "${HN_UI_REPEAT:-}" ] && ui_only+=(-test-iterations "$HN_UI_REPEAT")
 for t in ${HN_UI_TESTS:-}; do ui_only+=("-only-testing:TalkUITests/TalkUITests/$t"); done
 # The live case has its own job and needs temporary accounts. Running it
 # here would only add a skipped case to every stand-in run.
@@ -98,13 +100,17 @@ fi
 # (every thread's stacks; the main thread's name the loop or the wait),
 # with the screen at that moment in shots/talk-stall-MODE-N.png. The
 # xxxl freeze of 2026-12-05 was found so (docs/progress.md).
+# A test that fails has the app sampled at once too: a screen that no
+# longer changes while the app answers the test is seen only so.
 watch_stalls() {
-  local log=$1 name=$2 last=-1 quiet=0 n=0 size pid
+  local log=$1 name=$2 last=-1 quiet=0 n=0 size pid errors=0 now
   while [ $n -lt 3 ]; do
     sleep 5
     size=$(stat -f %z "$log" 2>/dev/null || echo 0)
     if [ "$size" = "$last" ]; then quiet=$((quiet + 5)); else quiet=0; last=$size; fi
-    [ $quiet -ge 20 ] || continue
+    now=$(grep -c 'error: -\[' "$log" 2>/dev/null); now=${now:-0}
+    [ $quiet -ge 20 ] || [ "$now" -gt "$errors" ] || continue
+    errors=$now
     quiet=0
     pid=$(pgrep -f '/HearthTalk\.app/HearthTalk( |$)' | head -1)
     [ -n "$pid" ] || continue
