@@ -5,7 +5,6 @@ import android.content.Intent
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
-import androidx.test.uiautomator.Direction
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
 import com.danvics.hearth.push.Notifications
@@ -76,12 +75,18 @@ class ShadeDismissTest {
         }
     }
 
+    /** Swiped off the shade across its whole width, as a finger does; again
+     *  when the shade was still opening under it and sprang back. */
     private fun swipeAway(id: Long) {
         device.openNotification()
-        val row = device.wait(Until.findObject(By.text("Notification $id")), 10_000)
-        assertNotNull("notification $id is not in the open shade", row)
-        row.swipe(Direction.RIGHT, 1f, 3000)
-        waitFor("swiped away") { id !in shade() }
+        repeat(4) {
+            val row = device.wait(Until.findObject(By.text("Notification $id")), 10_000)
+            assertNotNull("notification $id is not in the open shade", row)
+            device.waitForIdle()
+            val y = row.visibleCenter.y
+            device.swipe(row.visibleCenter.x, y, device.displayWidth - 5, y, 15)
+            if (device.wait(Until.gone(By.text("Notification $id")), 3_000)) return
+        }
     }
 
     @Test fun whatIsTakenOffTheShadeIsReadInHearth() {
@@ -91,6 +96,7 @@ class ShadeDismissTest {
         // The app shows it, not Firebase: it can say it was dismissed.
         assertNotNull(manager.activeNotifications.single { it.tag == "n2" }.notification.deleteIntent)
         swipeAway(2)
+        waitFor("the swiped one is gone") { shade().isEmpty() }
         waitFor("the swiped one is read") { hearths().second == setOf(2L) }
 
         push(3)
@@ -110,6 +116,7 @@ class ShadeDismissTest {
         waitFor("the new one is shown") { 4L in shade() }
         Device.network(false)
         swipeAway(4)
+        waitFor("the offline one is gone") { shade().isEmpty() }
         Thread.sleep(3_000)
         Device.network(true)
         waitFor("the one swiped away offline is read", seconds = 90) { 4L in hearths().second }
