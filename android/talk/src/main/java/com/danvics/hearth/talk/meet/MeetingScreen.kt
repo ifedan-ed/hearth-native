@@ -153,6 +153,10 @@ private fun BeforeJoining(model: MeetingModel, ui: MeetingUi) {
                 }
             }
         }
+        if (ui.callOver) {
+            Spacer(Modifier.height(12.dp))
+            Text(stringResource(R.string.call_ended), color = c.muted, fontSize = 14.sp, modifier = Modifier.testTag("meeting-call-over"))
+        }
         ui.error?.let {
             Spacer(Modifier.height(12.dp))
             Text(it, color = MaterialTheme.colorScheme.error, fontSize = 14.sp, textAlign = TextAlign.Center)

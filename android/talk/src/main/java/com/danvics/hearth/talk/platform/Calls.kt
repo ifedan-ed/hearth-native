@@ -464,6 +464,12 @@ object Calls {
             .build()
     }
 
+    /** The channel of whatever is going on (a call, a meeting), made. */
+    internal fun ongoingChannel(context: Context): String {
+        channels(context)
+        return CHANNEL_ONGOING
+    }
+
     private fun channels(context: Context) {
         val nm = context.getSystemService(NotificationManager::class.java) ?: return
         if (nm.getNotificationChannel(CHANNEL_RING) == null) {

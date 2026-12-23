@@ -11,6 +11,8 @@ import com.danvics.hearth.talk.meet.MeetingDevices
 import com.danvics.hearth.talk.meet.MeetingMedia
 import com.danvics.hearth.talk.meet.MeetingModel
 import com.danvics.hearth.talk.meet.MeetingStage
+import com.danvics.hearth.talk.meet.MeetingUse
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import org.junit.Assert.assertEquals
@@ -60,6 +62,7 @@ class MeetingModelTest {
         override suspend fun setMicrophone(on: Boolean) = on
         override suspend fun setCamera(on: Boolean) = on
         override suspend fun leave() { leaves++ }
+        override val lost = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
         override val chat: StateFlow<List<ChatLine>> = MutableStateFlow(emptyList())
         override val unread: StateFlow<Int> = MutableStateFlow(0)
         override suspend fun say(text: String) = true
@@ -95,6 +98,42 @@ class MeetingModelTest {
         m.leave()
         assertEquals(900L, meeting.left)
         assertEquals(MeetingStage.Left, m.ui.value.stage)
+    }
+
+    /** Kept going behind other apps from the lobby to the end, as what is
+     *  on: a camera turned off is no longer named. */
+    @Test fun it_is_held_from_the_lobby_to_the_end() {
+        val meeting = Meeting(info(me = "Bo"), ArrayDeque(listOf(MeetingCallState.Waiting, MeetingCallState.Joined(900, "wss://lk", "t-1"))))
+        val held = ArrayList<MeetingUse?>()
+        val m = MeetingModel(meeting, Media(), everyMs = 1000, hold = { held += it })
+        assertTrue("nothing is held before Join", held.isEmpty())
+        m.join(video = true)
+        assertEquals(MeetingStage.Waiting, m.ui.value.stage)
+        assertEquals(listOf<MeetingUse?>(MeetingUse("Weekly planning", microphone = true, camera = true)), held)
+        main.dispatcher.scheduler.advanceTimeBy(1001)
+        m.toggleCamera()
+        assertEquals(MeetingUse("Weekly planning", microphone = true, camera = false), held.last())
+        m.leave()
+        assertEquals(null, held.last())
+        assertEquals(3, held.size)
+    }
+
+    /** The room closed from the other side: said to be over when the
+     *  meeting ended, offered again when only its call did. */
+    @Test fun a_call_closed_from_the_other_side_does_not_stay_on() {
+        for (over in listOf(true, false)) {
+            val meeting = Meeting(info(me = "Bo", lobby = ""), ArrayDeque(listOf(MeetingCallState.Joined(900, "wss://lk", "t-1"))))
+            val media = Media()
+            val held = ArrayList<MeetingUse?>()
+            val m = MeetingModel(meeting, media, hold = { held += it })
+            m.join(video = false)
+            assertEquals(MeetingStage.InCall(900), m.ui.value.stage)
+            meeting.info = meeting.info.copy(ended = over)
+            media.lost.tryEmit(Unit)
+            assertEquals(if (over) MeetingStage.Gone(ended = true) else MeetingStage.Ready, m.ui.value.stage)
+            assertTrue(m.ui.value.callOver)
+            assertEquals(null, held.last())
+        }
     }
 
     @Test fun turned_away_is_said() {

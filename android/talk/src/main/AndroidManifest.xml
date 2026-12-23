@@ -97,6 +97,11 @@
             android:name=".platform.CallService"
             android:exported="false"
             android:foregroundServiceType="phoneCall|microphone|camera" />
+        <!-- A meeting's, from its link (MeetingService). -->
+        <service
+            android:name=".meet.MeetingService"
+            android:exported="false"
+            android:foregroundServiceType="phoneCall|microphone|camera" />
 
         <!-- The camera's photo for a chat. -->
         <provider

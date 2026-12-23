@@ -12,6 +12,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.lifecycleScope
 import com.danvics.hearth.core.CoreConfig
 import com.danvics.hearth.core.CoreObserver
 import com.danvics.hearth.core.Hearth
@@ -22,6 +23,8 @@ import com.danvics.hearth.signin.ServerChoice
 import com.danvics.hearth.talk.app.TalkApplication
 import com.danvics.hearth.talk.ui.TalkTheme
 import java.io.File
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 
 /**
  * A Talk meeting's link opened in Hearth Talk (App Links: Hearth's
@@ -48,8 +51,19 @@ class MeetingActivity : ComponentActivity() {
         val hearth = coreFor(origin)
         val model = ViewModelProvider(this, object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
-            override fun <T : ViewModel> create(modelClass: Class<T>): T = MeetingModel(hearth.meeting(token, null), LiveKitMeeting(applicationContext)) as T
+            override fun <T : ViewModel> create(modelClass: Class<T>): T {
+                val hold = MeetingService.Hold(applicationContext, intent.data!!)
+                val made = MeetingModel(hearth.meeting(token, null), LiveKitMeeting(applicationContext), hold = hold)
+                hold.leaves { made.leave() }
+                return made as T
+            }
         })[MeetingModel::class.java]
+        // Hung up from the notification: this screen is not drawn then, so
+        // it could not close itself.
+        lifecycleScope.launch {
+            model.ui.first { it.stage == MeetingStage.Left }
+            finish()
+        }
         setContent {
             val ui by model.ui.collectAsState()
             val ours = ui.info?.let { it.webPage == null } == true

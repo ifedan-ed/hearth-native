@@ -14,11 +14,9 @@ Work agreed but not started, newest first.
 
 ## Talk
 
-- Talk (Android), a meeting left with Home: it runs with no foreground
-  service (LiveKitMeeting), so Android may silence the microphone, or stop
-  the app, while another app is in front; Back leaves the meeting. Read in
-  the code on 2026-12-23, not tried on a phone. A chat's call has its
-  service and belongs to no screen.
+- Talk (iPhone), a meeting closed from the other side: LiveKitMeeting does
+  not hear the room close, so the screen stays in the call (read in the
+  code, 2026-12-23). Android's goes back to Join, or says it has ended.
 - Talk calls, someone taken out of a call (review of next-apps,
   2026-12-22): every phone still in it makes the next call key, where the
   web lets one device do it. Phones take call keys as they arrive, the web
