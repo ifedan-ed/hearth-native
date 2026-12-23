@@ -107,6 +107,8 @@ notes-section-create
 notes-section-update
 notes-section-delete
 notes-pages
+notes-days
+notes-day
 notes-page-create
 notes-page
 notes-page-save
