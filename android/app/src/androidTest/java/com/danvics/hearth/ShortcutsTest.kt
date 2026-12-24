@@ -26,7 +26,6 @@ import com.danvics.hearth.shortcuts.RecentShortcuts
 import java.io.File
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -146,7 +145,7 @@ class ShortcutsTest {
                 HomeScreen.pin(fileShortcuts().single())
                 assertEquals(listOf(name to true), pins())
             }
-            assertNotNull("the file's name on the home screen", HomeScreen.icon(name))
+            HomeScreen.icon(name) ?: throw AssertionError("the file's name on the home screen: ${HomeScreen.seen()}")
             Device.shot("pin-signed-in")
 
             Device.launch().use {
@@ -154,7 +153,7 @@ class ShortcutsTest {
                 signOut()
                 compose.waitUntil(Flows.WAIT) { pins() == listOf("File" to false) }
             }
-            assertNotNull("the plain name", HomeScreen.icon("File"))
+            HomeScreen.icon("File") ?: throw AssertionError("the plain name: ${HomeScreen.seen()}")
             Device.shot("pin-signed-out")
             assertNull("the file's name after the sign-out", HomeScreen.icon(name))
 
@@ -178,10 +177,9 @@ class ShortcutsTest {
                 signInAndPublish("demo")
                 compose.waitUntil(Flows.WAIT) { pins() == listOf("File" to false, name to true) }
             }
-            val icon = HomeScreen.icon(name)
-            assertNotNull("the file's name with its account back", icon)
+            val icon = HomeScreen.icon(name) ?: throw AssertionError("the file's name with its account back: ${HomeScreen.seen()}")
             Device.shot("pin-back")
-            icon!!.click()
+            icon.click()
             val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
             assertTrue("the file's words", device.wait(Until.hasObject(By.textContains("Paint the shed")), Flows.WAIT))
             Device.shot("pin-opened")

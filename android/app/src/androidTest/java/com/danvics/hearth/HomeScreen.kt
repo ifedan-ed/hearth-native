@@ -1,6 +1,5 @@
 package com.danvics.hearth
 
-import android.graphics.Point
 import androidx.core.content.pm.ShortcutInfoCompat
 import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.test.platform.app.InstrumentationRegistry
@@ -48,20 +47,36 @@ object HomeScreen {
         }
     }
 
-    /** The home screen in front, on the page that has an icon named
-     *  [name]: that icon, or null when no page has one. */
+    /** The home screen in front, on the page that has an icon called
+     *  [name], under it or aloud (a greyed one is read out with a word
+     *  more): that icon, or null when no page has one. */
     fun icon(name: String): UiObject2? {
-        val launcher = device.launcherPackageName
-        val named = By.pkg(launcher).text(name)
         device.pressHome()
-        device.wait(Until.hasObject(By.pkg(launcher).depth(0)), 10_000)
+        device.wait(Until.hasObject(By.pkg(device.launcherPackageName).depth(0)), 10_000)
         // The launcher's icons follow a change a moment later.
-        device.wait(Until.findObject(named), 4_000)?.let { return it }
+        find(name, 5_000)?.let { return it }
         repeat(2) {
-            val size = Point(device.displayWidth, device.displayHeight)
-            device.swipe(size.x * 9 / 10, size.y / 2, size.x / 10, size.y / 2, 20)
-            device.wait(Until.findObject(named), 2_000)?.let { return it }
+            device.swipe(device.displayWidth * 9 / 10, device.displayHeight / 2, device.displayWidth / 10, device.displayHeight / 2, 20)
+            find(name, 2_000)?.let { return it }
         }
         return null
     }
+
+    private fun find(name: String, forMs: Long): UiObject2? {
+        val word = Regex("(^|\\W)${Regex.escape(name)}(\\W|$)")
+        val end = android.os.SystemClock.uptimeMillis() + forMs
+        while (true) {
+            for (o in device.findObjects(By.pkg(device.launcherPackageName))) {
+                val hit = runCatching { word.containsMatchIn(o.text.orEmpty()) || word.containsMatchIn(o.contentDescription.orEmpty()) }
+                if (hit.getOrDefault(false)) return o
+            }
+            if (android.os.SystemClock.uptimeMillis() > end) return null
+            Thread.sleep(200)
+        }
+    }
+
+    /** Everything on the screen that has a name, for a failure's words. */
+    fun seen(): String = device.findObjects(By.pkg(Pattern.compile(".*"))).mapNotNull { o ->
+        runCatching { listOfNotNull(o.applicationPackage, o.text, o.contentDescription).takeIf { it.size > 1 }?.joinToString("|") }.getOrNull()
+    }.joinToString("; ", "launcher ${device.launcherPackageName}: ")
 }

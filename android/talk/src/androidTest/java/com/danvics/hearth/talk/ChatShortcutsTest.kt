@@ -23,7 +23,6 @@ import com.danvics.hearth.talk.platform.ChatNotifications
 import com.danvics.hearth.talk.platform.ChatShortcuts
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -88,7 +87,7 @@ class ChatShortcutsTest {
             // Dragged onto the home screen.
             HomeScreen.pin(chat.id)
         } }
-        assertNotNull("the chat's name on the home screen", HomeScreen.icon("Ben Okafor"))
+        HomeScreen.icon("Ben Okafor") ?: throw AssertionError("the chat's name on the home screen: ${HomeScreen.seen()}")
         Shots.shot("pin-signed-in")
         // A chat's shortcut: the chat.
         start(ChatShortcuts.OPEN_CHAT, ben).use { scenario -> Shots.guard("shortcut-chat") {
@@ -108,7 +107,7 @@ class ChatShortcutsTest {
             compose.waitUntil(20_000) { pins() == listOf("Chat" to false) }
         } }
         // What the launcher shows, not only what Android holds.
-        assertNotNull("the plain name", HomeScreen.icon("Chat"))
+        HomeScreen.icon("Chat") ?: throw AssertionError("the plain name: ${HomeScreen.seen()}")
         Shots.shot("pin-signed-out")
         assertNull("the chat's name after the sign-out", HomeScreen.icon("Ben Okafor"))
         // The same account back: the name, and a tap opens the chat.
@@ -116,9 +115,8 @@ class ChatShortcutsTest {
             signIn()
             compose.waitUntil(20_000) { pins() == listOf("Ben Okafor" to true) }
         } }
-        val icon = HomeScreen.icon("Ben Okafor")
-        assertNotNull("the chat's name with its account back", icon)
-        icon!!.click()
+        val icon = HomeScreen.icon("Ben Okafor") ?: throw AssertionError("the chat's name with its account back: ${HomeScreen.seen()}")
+        icon.click()
         val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
         assertTrue("the chat", device.wait(Until.hasObject(By.textContains("bring the map")), 20_000))
         Shots.shot("pin-opened")
