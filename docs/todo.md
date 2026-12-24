@@ -225,6 +225,11 @@ at its test in apple/HearthUITests/HearthUITests.swift). From runs
 - Also failing on iPad before Hearth 29 and not looked at here:
   testContactsSetup, testCopilotParity, testCopilotLinkAndScroll,
   testCopilotDrawingOpens, testSharing, testLibrary, testBudgetsPrepare.
+  Seen on 1.6.7 (51545245575, iPad dark): testLibrary's book opened with
+  its place two paragraphs below the page's top, under the bar's end, and
+  the paragraph above was told as the place: a book left and opened again
+  on an iPad may go back a little each time. Aa is a card there that a
+  swipe down leaves open, so the tap on Close only closed the card.
 
 - GitHub's phone emulator job loses adb at a mode switch (2026-12-05):
   run 47506822655 (build 16 candidate 5d0dbbe5) attempts 1 and 2 passed
