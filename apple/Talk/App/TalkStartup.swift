@@ -56,6 +56,18 @@ enum TalkStartup {
             // one, and is told though nothing changes.
             if !samples { Badge.set(app.unread) }
             if !samples { ChatPushes.app = app }
+            // The newest chats in the Home Screen's menu; told also when
+            // there are none (a session that ended leaves none there).
+            app.onNewestChats = ChatMenu.set
+            ChatMenu.set(app.newestChats)
+            HomeScreenMenu.picked.follow = { [weak app] item in
+                guard let app else { return }
+                switch TalkHomeMenu.ask(item) {
+                case .newChat: app.asksNewChat = true
+                case .chat(let id): if app.session.account != nil { app.askedChat = id }
+                case nil: break
+                }
+            }
             // Voice notes' words on this device; the samples' fixed words
             // where simulators recognise nothing.
             app.recognizer = samples ? SampleRecognizer() : DeviceRecognizer()

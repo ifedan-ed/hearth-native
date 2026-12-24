@@ -40,6 +40,20 @@
 		<string>voip</string>
 		<string>remote-notification</string>
 	</array>
+	<!-- The menu of the icon held on the Home Screen (HomeScreenMenu):
+	     what the app adds comes after these. The pictures are the
+	     app's own. -->
+	<key>UIApplicationShortcutItems</key>
+	<array>
+		<dict>
+			<key>UIApplicationShortcutItemType</key>
+			<string>com.danvics.hearth.talk.new-chat</string>
+			<key>UIApplicationShortcutItemTitle</key>
+			<string>New chat</string>
+			<key>UIApplicationShortcutItemIconFile</key>
+			<string>ic_compose</string>
+		</dict>
+	</array>
 	<!-- Call back from the phone's Recents. -->
 	<key>NSUserActivityTypes</key>
 	<array>

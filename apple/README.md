@@ -256,6 +256,12 @@ iOS 26 and macOS 26, Swift 6 with strict concurrency.
 - Siri, Spotlight and the Shortcuts app also offer Search Hearth (a
   phrase, shown in Files' search), Open Recent File (one of the recent
   files) and, on iPhone and iPad, Scan Document (the document camera).
+- The icon held on the Home Screen (iPhone and iPad): Upload files,
+  Upload photos, Scan and the newest file; Hearth Talk's New chat and the
+  three newest chats (their names stay out while the phone never shows
+  what notifications say). The fixed items are in each app's Info.plist,
+  the rest HomeMenu's and TalkHomeMenu's, through
+  SharedUI/HomeScreenMenu.swift; signing out removes them.
 - Spotlight finds the recent and favourite files (up to 500: name, kind,
   folder, date, and the thumbnail when the device already has one); a
   result opens the file in Hearth. The index is made from what is on the

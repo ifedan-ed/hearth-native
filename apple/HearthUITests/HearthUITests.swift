@@ -2614,6 +2614,67 @@ final class HearthUITests: XCTestCase {
         shot("system", "03-gone")
     }
 
+    #if os(iOS)
+    /// The icon held on the Home Screen: Upload files, Upload photos, Scan
+    /// and the newest file; a pick with the app closed, and one with it
+    /// behind; no file there after a sign-out. (A simulator has no
+    /// document camera: Scan is only seen in the menu.)
+    func testHeldIcon() throws {
+        try requireStandin()
+        launch(reset: true)
+        signIn("demo", "demo")
+        files()
+        // The newest file is given to the system once the lists settle.
+        Thread.sleep(forTimeInterval: 5)
+        app.terminate()
+
+        holdIcon()
+        for item in ["Upload files", "Upload photos", "Scan"] {
+            XCTAssertTrue(springboard.buttons[item].firstMatch.waitForExistence(timeout: 5), "\(item) is not in the menu")
+        }
+        shot("held-icon", "01-menu")
+        // With the app closed: it starts, and the picker comes over it.
+        springboard.buttons["Upload photos"].firstMatch.tap()
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 20), "the pick did not open Hearth")
+        Thread.sleep(forTimeInterval: 4)
+        shot("held-icon", "02-photos")
+        XCTAssertFalse(element("new.menu").isHittable, "no picker over Hearth")
+
+        // Behind: the same through the running app's scene.
+        launch(reset: false)
+        files()
+        holdIcon()
+        springboard.buttons["Upload files"].firstMatch.tap()
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 20))
+        Thread.sleep(forTimeInterval: 4)
+        shot("held-icon", "03-files")
+        XCTAssertFalse(element("new.menu").isHittable, "no picker over Hearth")
+        app.terminate()
+
+        // Signed out: the three fixed ones alone.
+        launch(reset: true)
+        wait("signin.login")
+        Thread.sleep(forTimeInterval: 1)
+        holdIcon()
+        XCTAssertTrue(springboard.buttons["Scan"].firstMatch.waitForExistence(timeout: 5))
+        shot("held-icon", "04-signed-out")
+        XCUIDevice.shared.press(.home)
+    }
+
+    /// Holds Hearth's icon on the Home Screen until its menu shows.
+    private func holdIcon() {
+        XCUIDevice.shared.press(.home)
+        Thread.sleep(forTimeInterval: 1)
+        let icon = springboard.icons["Hearth"].firstMatch
+        for _ in 0..<4 where !icon.isHittable {
+            springboard.swipeLeft()
+            Thread.sleep(forTimeInterval: 0.7)
+        }
+        XCTAssertTrue(icon.isHittable, "Hearth's icon is not on the Home Screen")
+        icon.press(forDuration: 1.5)
+    }
+    #endif
+
     /// Files' places and search: Recent, Favourites, Shared with you (and
     /// Add to My files), Shared by you, Links, Offline; a PDF opened from
     /// the item menu (the PDF screen); the search's results.

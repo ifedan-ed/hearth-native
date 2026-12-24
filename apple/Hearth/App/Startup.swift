@@ -57,7 +57,19 @@ enum Startup {
             // first frame, once the lists have settled.
             let search = SystemSearch(app: app, core: core)
             SystemSearch.shared = search
+            #if os(iOS)
+            // The newest file in the menu of the icon held on the Home
+            // Screen; none is left there from a session that ended while
+            // the app was closed.
+            let menu = HomeMenuFollower(core: core) { HomeScreenMenu.set($0) }
+            if app.account == nil { menu.clear() }
+            app.filesChanged = {
+                search.filesChanged()
+                menu.changed()
+            }
+            #else
             app.filesChanged = { search.filesChanged() }
+            #endif
             app.sessionChanged = { signedIn in
                 if signedIn {
                     FilesDomain.signedIn()
@@ -67,6 +79,9 @@ enum Startup {
                     DeviceWipe.forgetFilesRequests()
                     runner.stop()
                     search.clear()
+                    #if os(iOS)
+                    menu.clear()
+                    #endif
                     // The extension heard of a wipe before the app heard
                     // of the session's end: the wipe is run here.
                     if SessionEndMark.take() == .wiped { DeviceWipe.run() }
@@ -90,6 +105,12 @@ enum Startup {
             HearthPush.taps.follow = { [weak app] link in
                 guard let app, let url = app.links.webAddress(link) else { return }
                 if !app.open(url, fromApp: true) { Task { _ = await SystemLinks.open(url) } }
+            }
+            #endif
+            #if os(iOS)
+            // An item picked in the Home Screen's menu.
+            HomeScreenMenu.picked.follow = { [weak app] item in
+                if let route = HomeMenu.route(item) { app?.follow(route) }
             }
             #endif
             // Notes in Spotlight.

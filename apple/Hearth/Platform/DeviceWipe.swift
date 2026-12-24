@@ -5,8 +5,9 @@
 // rest: the Keychain items of the app's service, the URL cache, the app's
 // caches and temporary files and its settings (AppDataWipe, shared with
 // Hearth Talk), the File Provider domain (the system deletes its items
-// with it), what Spotlight holds of the account's files, and the web
-// places' cookies and storage. A plain 401 (`unauthorized`) is a
+// with it), what Spotlight holds of the account's files, the newest file
+// in the Home Screen's menu of the icon, and the web places' cookies and
+// storage. A plain 401 (`unauthorized`) is a
 // sign-out: the core's own deletion, the domain, the web session and
 // Spotlight's notes go (AppModel, Startup).
 //
@@ -26,6 +27,7 @@ enum DeviceWipe {
         // What Spotlight holds of the account's files (the running app's
         // index; nil before a server is kept).
         SystemSearch.shared?.clear()
+        forgetHomeMenu()
         forgetWebData()
         // The share sheet's last folders (the App Group's shared values).
         GroupSettings().removeAll(prefix: ShareToFiles.storePrefix)
@@ -52,9 +54,17 @@ enum DeviceWipe {
         case .signedOut:
             FilesDomain.signedOut()
             forgetFilesRequests()
+            forgetHomeMenu()
             forgetWebData()
         }
         NoteSpotlight().removeAll()
+    }
+
+    /// The newest file in the Home Screen's menu of the icon.
+    private static func forgetHomeMenu() {
+        #if os(iOS)
+        HomeScreenMenu.set([])
+        #endif
     }
 
     private static func forgetWebData() {

@@ -175,8 +175,8 @@ final class TransferRunner {
 #if os(iOS)
 /// UIKit's calls that SwiftUI has no form of: the background session's
 /// wake-up, the background refresh's registration at launch, the
-/// device's push token, Hearth's silent push, and a notification of
-/// Hearth's dismissed or tapped.
+/// device's push token, Hearth's silent push, a notification of Hearth's
+/// dismissed or tapped, and the window's scene (HomeScreenMenu).
 @MainActor
 final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
     func application(_ application: UIApplication,
@@ -188,6 +188,12 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         if let link = LaunchSettings.testNotification { Task { await HearthPush.showTestNotification(link: link) } }
         #endif
         return true
+    }
+
+    /// The window's scene hears of a pick in the Home Screen's menu.
+    func application(_ application: UIApplication, configurationForConnecting connectingSceneSession: UISceneSession,
+                     options: UIScene.ConnectionOptions) -> UISceneConfiguration {
+        HomeScreenMenu.scene(for: connectingSceneSession, options: options)
     }
 
     /// One of Hearth's was dismissed (read on Hearth) or tapped (its place

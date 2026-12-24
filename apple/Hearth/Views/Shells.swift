@@ -72,8 +72,9 @@ struct PhoneShell: View {
             }
             .modifier(CopilotPresentation())
             // A link to a folder, or a search asked for from outside: to
-            // Files first (its stack opens it). A file and the scan (the
-            // system's search and quick actions) open over Files. A link
+            // Files first (its stack opens it). A file, the scan and the
+            // upload pickers (the system's search, quick actions and
+            // Home Screen's menu) open over Files. A link
             // to the Library: its tab.
             .onChange(of: app.route, initial: true) {
                 switch app.route {
@@ -83,7 +84,7 @@ struct PhoneShell: View {
                 case .file?:
                     tab = .files
                     openSystemRoute(app: app, files: files, presenter: presenter)
-                case .scan?:
+                case .scan?, .upload?:
                     // Over Home when Home is in front (its own sheets are
                     // on screen already), else over Files.
                     if tab != .home { tab = .files }
@@ -129,7 +130,8 @@ struct PhoneShell: View {
 /// Opens what the system's search and quick actions ask for over the
 /// shell: a file as a tap on its row opens it (.file), or the document
 /// camera, scanning into the top folder (.scan; iPhone and iPad with a
-/// camera). The route is taken at once, so it opens only once.
+/// camera), or a picker, uploading into the top folder (.upload).
+/// The route is taken at once, so it opens only once.
 @MainActor
 func openSystemRoute(app: AppModel, files: FilesModel, presenter: Presenter) {
     let route = app.route
@@ -144,6 +146,8 @@ func openSystemRoute(app: AppModel, files: FilesModel, presenter: Presenter) {
         #if os(iOS)
         if DocumentCamera.supported { presenter.scanInto = "/" }
         #endif
+    case .upload(let photos)?:
+        if photos { presenter.photosInto = "/" } else { presenter.filesInto = "/" }
     default:
         break
     }
@@ -265,7 +269,8 @@ struct SplitShell: View {
             // A link to a folder, or a search asked for from outside: from
             // the top of Files (its stack opens it). A file (the system's
             // search, Open Recent File) opens over Files, where a file
-            // that is gone is told; the scan over what is shown. A
+            // that is gone is told; the scan and the upload
+            // pickers over what is shown. A
             // link to the Library: its row.
             .onChange(of: app.route, initial: true) {
                 switch app.route {
@@ -273,7 +278,7 @@ struct SplitShell: View {
                 case .file?:
                     select.wrappedValue = .place(.myFiles)
                     openSystemRoute(app: app, files: files, presenter: presenter)
-                case .scan?: openSystemRoute(app: app, files: files, presenter: presenter)
+                case .scan?, .upload?: openSystemRoute(app: app, files: files, presenter: presenter)
                 case .library?:
                     select.wrappedValue = .app(Navigation.library)
                     app.routeOpened()

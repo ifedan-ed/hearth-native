@@ -118,6 +118,13 @@ struct MainView: View {
             tab = .chats
             open = id
         }
+        // New chat from the Home Screen's menu.
+        .onChange(of: app.asksNewChat, initial: true) {
+            guard app.asksNewChat else { return }
+            app.asksNewChat = false
+            tab = .chats
+            starting = true
+        }
         .sheet(isPresented: $starting) {
             NewChatSheet { id in
                 starting = false

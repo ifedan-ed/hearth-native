@@ -34,6 +34,12 @@ final class ChatPushes: NSObject, UIApplicationDelegate, UNUserNotificationCente
         return true
     }
 
+    /// The window's scene hears of a pick in the Home Screen's menu.
+    func application(_ application: UIApplication, configurationForConnecting connectingSceneSession: UISceneSession,
+                     options: UIScene.ConnectionOptions) -> UISceneConfiguration {
+        HomeScreenMenu.scene(for: connectingSceneSession, options: options)
+    }
+
     func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
         let hex = deviceToken.map { String(format: "%02x", $0) }.joined()
         Self.log.notice("alert token for messages")
