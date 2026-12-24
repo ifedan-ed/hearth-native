@@ -23,6 +23,10 @@ public final class TalkAppModel {
     /// A chat asked to open from outside the screens (a notification's
     /// tap): the screens open it and set this back to nil.
     public var askedChat: Int64?
+    /// New chat asked for from outside the screens (the Home Screen's
+    /// menu), kept through a sign-in: the screens open it and set this
+    /// back to false.
+    public var asksNewChat = false
     /// A call someone started, until answered or declined.
     public private(set) var incoming: IncomingCall?
     /// The call one is in.
@@ -48,6 +52,10 @@ public final class TalkAppModel {
     @ObservationIgnored public var onIncoming: @MainActor (IncomingCall) -> Void = { _ in }
     /// Told when the unread count changes (the app's badge).
     @ObservationIgnored public var onUnread: @MainActor (UInt32) -> Void = { _ in }
+    /// The chats with the newest messages (the Home Screen's menu).
+    @ObservationIgnored public private(set) var newestChats: [TalkHomeMenu.Entry] = []
+    /// Told when those change; none once signed out.
+    @ObservationIgnored public var onNewestChats: @MainActor ([TalkHomeMenu.Entry]) -> Void = { _ in }
     /// Told when a call stops ringing here: answered or declined
     /// elsewhere, over (the push's word or the live stream's), or rung
     /// for ``ringFor`` unanswered.
@@ -389,6 +397,7 @@ public final class TalkAppModel {
             // Said even when it is none: the icon may show an old number.
             unread = talk.unreadTotal()
             onUnread(unread)
+            updateNewest()
             listening?.cancel()
             listening = Task { [weak self] in
                 for await event in events.stream { self?.handle(event) }
@@ -412,6 +421,9 @@ public final class TalkAppModel {
         call = nil
         unread = 0
         onUnread(0)
+        asksNewChat = false
+        newestChats = []
+        onNewestChats([])
         onSignedOut(wiped)
     }
 
@@ -421,10 +433,12 @@ public final class TalkAppModel {
             if let chat { Task { await chat.resumed() } }
         case .roomsChanged:
             list?.reload()
+            updateNewest()
             updateUnread()
         case .roomChanged(let id):
             if chat?.roomId == id { chat?.reload() }
             list?.reload()
+            updateNewest()
             updateUnread()
         case .typing(let id, let names):
             if chat?.roomId == id { chat?.typing(names) }
@@ -448,6 +462,16 @@ public final class TalkAppModel {
             keyState = state
             list?.reload()
         }
+    }
+
+    /// The Home Screen's menu follows the list just read; not while a
+    /// search leaves only its matches there (the next change does).
+    private func updateNewest() {
+        guard let list, list.query.isEmpty else { return }
+        let newest = TalkHomeMenu.newest((list.pinned + list.rows).map(\.chat))
+        guard newest != newestChats else { return }
+        newestChats = newest
+        onNewestChats(newest)
     }
 
     private func updateUnread() {

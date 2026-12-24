@@ -139,11 +139,15 @@ struct LinkTests {
         #expect(route("hearth:///search?q=annual%20report") == .search("annual report"))
         #expect(route("hearth:///search") == .search(""))
         #expect(route("hearth:///scan") == .scan)
+        #expect(route("hearth:///upload/files") == .upload(photos: false))
+        #expect(route("hearth:///upload/photos") == .upload(photos: true))
+        #expect(route("hearth:///upload") == nil && route("hearth:///upload/else") == nil)
         #expect(route("hearth:///file") == nil)
         // No pages of Hearth's: an https link never reaches them.
         #expect(route("https://hearth.test/file/Documents/Report.pdf") == nil)
         #expect(route("https://hearth.test/search?q=a") == nil)
         #expect(route("https://hearth.test/scan") == nil)
+        #expect(route("https://hearth.test/upload/files") == nil)
     }
 
     @Test func aLinkToAFileOrFolderReadsBackAsItsRoute() {

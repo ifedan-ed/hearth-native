@@ -7,7 +7,8 @@
 // The app's scheme alone also names what the system's search and quick
 // actions open (Spotlight's results, the App Shortcuts): a file
 // (hearth:///file/Docs/a.pdf), Files' search (hearth:///search?q=words)
-// and the scan (hearth:///scan). These are no pages of Hearth's, so an
+// the scan (hearth:///scan) and the upload pickers
+// (hearth:///upload/files, /upload/photos). These are no pages of Hearth's, so an
 // https link never reaches them.
 
 import Foundation
@@ -45,6 +46,9 @@ public enum LinkRoute: Equatable, Sendable {
     case search(String)
     /// The document scan, into the top folder (Scan Document).
     case scan
+    /// The picker of files, or of photos and videos, uploading into the
+    /// top folder (the Home Screen's menu, HomeMenu).
+    case upload(photos: Bool)
 
     /// The folders a folder route opens, top first: "/a/b" is ["/a", "/a/b"]
     /// (the navigation stack above the top of Files).
@@ -119,6 +123,8 @@ public struct LinkRouter: Sendable {
             return .search(items?.first { $0.name == "q" }?.value ?? "")
         case "scan" where own && parts.count == 1:
             return .scan
+        case "upload" where own && parts.count == 2 && (parts[1] == "files" || parts[1] == "photos"):
+            return .upload(photos: parts[1] == "photos")
         case "files" where parts.count > 1 && parts[1] == "library":
             // The shelf is native; the highlights hub below it is not yet.
             return parts.count == 2 ? .library : web
