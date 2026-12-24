@@ -3,6 +3,8 @@ package com.danvics.hearth.talk
 import androidx.core.content.pm.ShortcutInfoCompat
 import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
+import androidx.test.runner.lifecycle.Stage
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.UiObject2
@@ -69,11 +71,21 @@ object HomeScreen {
         return null
     }
 
-    /** Taps [icon] and waits for the app's window: before there is one, a
-     *  test that asks for the app's screens fails at once. */
+    /** Taps [icon] and waits for the app in front: before it is, a test
+     *  that asks for its screens fails at once. (Asked of the activity, not
+     *  of what is on the screen: a tablet's launcher, new, lays its hint
+     *  about the taskbar over the first app opened.) */
     fun open(icon: UiObject2) {
         icon.click()
-        check(device.wait(Until.hasObject(By.pkg(context.packageName)), 20_000)) { "the icon did not open the app" }
+        val end = android.os.SystemClock.uptimeMillis() + 20_000
+        var front = false
+        while (!front) {
+            check(android.os.SystemClock.uptimeMillis() < end) { "the icon did not open the app" }
+            Thread.sleep(200)
+            instrumentation.runOnMainSync {
+                front = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED).isNotEmpty()
+            }
+        }
     }
 
     private fun find(name: String, forMs: Long): UiObject2? {
