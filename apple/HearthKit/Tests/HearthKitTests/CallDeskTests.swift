@@ -221,6 +221,11 @@ struct CallDeskTests {
         #expect(phone.kit.shown == ["Family"] && phone.kit.has.isEmpty)
         phone.desk.pushed(PushedCall(roomId: 2, callId: 51, callerName: "", video: false, state: .answered))
         #expect(phone.kit.shown.last == "Design team" && phone.kit.rooms.last == 2)
+        // One's own call, answered from another device: still the chat's.
+        phone.desk.pushed(PushedCall(roomId: 5, callId: 53, callerName: "Me", video: false, state: .answered))
+        #expect(phone.kit.shown.last == "Ada Okafor" && phone.kit.rooms.last == 5)
+        phone.desk.pushed(PushedCall(roomId: 999, callId: 54, callerName: "Ben", video: false, state: .end))
+        #expect(phone.kit.shown.last == "Ben" && phone.kit.rooms.last == 999)
         phone.desk.pushed(PushedCall(roomId: 999, callId: 52, callerName: "", video: false, state: .end))
         #expect(phone.kit.shown.last == "Hearth Talk" && phone.kit.rooms.last == 0 && phone.kit.has.isEmpty)
     }

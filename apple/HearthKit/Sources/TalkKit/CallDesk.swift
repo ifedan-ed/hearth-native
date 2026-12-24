@@ -140,7 +140,10 @@ public final class CallDesk {
             return
         }
         let id = UUID()
-        let name = push.map { app.callName(roomId: $0.roomId, caller: $0.callerName) } ?? ""
+        // The chat's own name first: the push names who started the call,
+        // which may be this person, on another device.
+        let chat = push.map { app.callName(roomId: $0.roomId, caller: "") } ?? ""
+        let name = chat.isEmpty ? push?.callerName ?? "" : chat
         system.incoming(id, room: name.isEmpty ? 0 : push?.roomId ?? 0, name: name.isEmpty ? "Hearth Talk" : name,
                         video: push?.video ?? false) { [weak system] _ in system?.ended(id, .elsewhere) }
     }
