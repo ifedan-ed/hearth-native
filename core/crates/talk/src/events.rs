@@ -201,6 +201,18 @@ impl Talk {
         }
     }
 
+    /// Who a ringing call is shown as from: the caller in a chat of two,
+    /// a group by its own name, as the chat is named in the list.
+    fn ring_name(&self, room: i64, caller: i64) -> Result<String> {
+        if let Some(r) = self.store.talk_room(room)?
+            && r.kind == "group"
+            && !r.name.is_empty()
+        {
+            return Ok(r.name);
+        }
+        Ok(self.store.talk_people()?.into_iter().find(|p| p.user == caller).map(|p| p.name).unwrap_or_default())
+    }
+
     /// Takes one `talk` event into the store and tells the app.
     pub(crate) fn take_event(self: &Arc<Self>, ev: TalkEvent) -> Result<()> {
         match ev.t.as_str() {
@@ -307,13 +319,7 @@ impl Talk {
                 }
                 self.store.set_talk_call(c.room, json.as_deref())?;
                 if ev.ring && active && !self.started_here(&c) {
-                    let caller_name = self
-                        .store
-                        .talk_people()?
-                        .into_iter()
-                        .find(|p| p.user == c.started_by)
-                        .map(|p| p.name)
-                        .unwrap_or_default();
+                    let caller_name = self.ring_name(c.room, c.started_by)?;
                     self.observer.call_incoming(CallInvite {
                         call_id: c.id,
                         room_id: c.room,

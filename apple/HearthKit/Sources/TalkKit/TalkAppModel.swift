@@ -299,6 +299,15 @@ public final class TalkAppModel {
         }
     }
 
+    /// Whose call the phone shows (its call screen and the Phone app's
+    /// Recents): a group by the chat's name, else the caller; the chat's
+    /// name also where the push named nobody. Empty when neither is known.
+    func callName(roomId: Int64, caller: String) -> String {
+        let room = try? talk?.room(id: roomId)
+        if let room, room.kind != .direct || caller.isEmpty, !room.name.isEmpty { return room.name }
+        return caller
+    }
+
     /// A call rings here (the live stream or a push): the system's call
     /// screen, and its own end after ``ringFor``.
     private func ring(_ invite: IncomingCall) {

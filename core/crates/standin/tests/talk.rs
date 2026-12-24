@@ -360,6 +360,14 @@ async fn talk_end_to_end() {
     // over for both.
     assert!(talk.end_call(room, invite.call_id).await.unwrap(), "ended");
     until("the call over for everyone", || talk.room(room).unwrap().unwrap().call.is_none()).await;
+    // Ben calls a group: it rings by the group's name, not his.
+    let group = talk.rooms().unwrap().into_iter().find(|r| r.name == "Weekend trip").unwrap().id;
+    let rang = post(&s.1, "/standin/talk/ring", &format!("{{\"room\":{group}}}"));
+    until("the group's call", || {
+        told.invites.lock().unwrap().iter().any(|i| i.room_id == group && i.caller_name == "Weekend trip")
+    })
+    .await;
+    talk.decline_call(group, rang["call"].as_i64().unwrap()).await.unwrap();
 
     // Offline: a send waits; the app starts again; back online it goes.
     talk.stop();
