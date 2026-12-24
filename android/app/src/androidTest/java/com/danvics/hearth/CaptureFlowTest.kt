@@ -91,6 +91,21 @@ class CaptureFlowTest {
         until("capture-sheet")
     }
 
+    /** Waits until [tag] has not moved for half a second: the sheet slides
+     *  up with the keyboard, and a tap in the midst of it misses. */
+    private fun ComposeTestRule.standsStill(tag: String) {
+        var at: androidx.compose.ui.geometry.Offset? = null
+        var since = 0L
+        waitUntil(WAIT) {
+            val now = onNodeWithTag(tag).fetchSemanticsNode().positionInWindow
+            if (now != at) {
+                at = now
+                since = System.currentTimeMillis()
+            }
+            System.currentTimeMillis() - since >= 500
+        }
+    }
+
     /** Notes' Quick capture (in Notes' bar). */
     private fun ComposeTestRule.openCapture() {
         toAllNotes()
@@ -215,7 +230,10 @@ class CaptureFlowTest {
             val link = "${Device.origin}/standin/link"
             compose.onNodeWithTag("capture-text").performTextInput(link)
             compose.onNodeWithTag("capture-text").assertTextEquals(link)
-            compose.onNodeWithTag("capture-save").assertIsEnabled().performClick()
+            compose.onNodeWithTag("capture-save").assertIsEnabled()
+            compose.standsStill("capture-save")
+            compose.onNodeWithTag("capture-save").performClick()
+            compose.waitUntil(WAIT) { compose.onAllNodes(hasTestTag("capture-sheet")).fetchSemanticsNodes().isEmpty() }
             compose.allNotes()
             compose.note("Autumn walk in the hills", wait = 30_000)
             compose.waitUntil(WAIT) {
