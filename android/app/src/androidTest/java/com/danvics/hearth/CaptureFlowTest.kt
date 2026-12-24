@@ -89,6 +89,7 @@ class CaptureFlowTest {
         until("new-capture")
         onNodeWithTag("new-capture").performClick()
         until("capture-sheet")
+        standsStill("capture-save")
     }
 
     /** Waits until [tag] has not moved for half a second: the sheet slides
@@ -112,6 +113,7 @@ class CaptureFlowTest {
         until("notes-capture")
         onNodeWithTag("notes-capture").performClick()
         until("capture-sheet")
+        standsStill("capture-save")
     }
 
     /** [n] photos as another app shares them: small JPEGs of their own
