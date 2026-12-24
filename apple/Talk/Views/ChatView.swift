@@ -249,7 +249,8 @@ struct ChatView: View {
             // than a comfortable line on an iPad).
             let bubbleMax = min(geo.size.width * 0.8, 560)
             let opener = MessageLinks.action(origin: origin, joinMeeting: joinMeeting) { browsing = BrowsedLink(url: $0) }
-            MessageColumn(items: chat.items, room: geo.safeAreaInsets, epoch: RowEpoch(bubbleMax: bubbleMax, colours: colours, typeSize: typeSize, selecting: chat.selected != nil),
+            MessageColumn(items: chat.items, room: geo.safeAreaInsets, epoch: RowEpoch(bubbleMax: bubbleMax, colours: colours, typeSize: typeSize, selecting: chat.selected != nil,
+                                                                                        undrawn: UndrawnPictures.shared.keys),
                           hasOlder: chat.hasOlder, loadOlder: { Task { await chat.loadOlder() } },
                           reading: reading, showing: chat.showing, reveal: chat.playingVoice) { item in
                 MessageRow(item: item, chat: chat, openMedia: open, forward: { forwarding = $0 }, delete: { deleting = $0 },
@@ -275,6 +276,8 @@ struct ChatView: View {
         /// the marks beside them (the column measures its rows).
         let typeSize: DynamicTypeSize
         let selecting: Bool
+        /// The pictures that became files: a name is lower than a picture.
+        let undrawn: Set<String>
     }
 
     // MARK: The top

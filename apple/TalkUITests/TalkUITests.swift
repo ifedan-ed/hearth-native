@@ -1051,14 +1051,16 @@ final class TalkUITests: XCTestCase {
         type("signin.login", "demo")
         type("signin.password", "demo")
         tap("signin.submit")
-        wait("chat.Ben Okafor", timeout: 30)
-        let row = element("chat.From the web")
-        reveal(row, in: app)
-        row.tap()
+        // The newest chat, so the first: at the largest text the others
+        // stand below the screen's edge.
+        wait("chat.From the web", timeout: 30)
+        element("chat.From the web").tap()
         wait("composer.field", timeout: 20)
         XCTAssertTrue(labelled("broken.png").waitForExistence(timeout: 30), "a picture that is none is a file")
         try await Task.sleep(for: .seconds(1))
         shot("web", "01-newest")
+        let gap = element("composer.field").frame.minY - labelled("broken.png").frame.maxY
+        XCTAssertLessThan(gap, 80, "the row is as high as the name it shows, not as the picture it was")
         reveal(labelled("page.html"), down: true)
         shot("web", "02-files")
         reveal(labelled("Trains to Edale"), down: true)
@@ -1069,8 +1071,11 @@ final class TalkUITests: XCTestCase {
         let drawing = labelled("drawing.svg")
         reveal(drawing, down: false)
         drawing.tap()
+        // The system's viewer is slow to draw on a simulator.
         try await Task.sleep(for: .seconds(3))
         shot("web", "05-drawing-opened")
+        try await Task.sleep(for: .seconds(15))
+        shot("web", "06-drawing-opened-later")
         XCTAssertFalse(element("media.viewer").exists, "not shown as a picture")
     }
 
