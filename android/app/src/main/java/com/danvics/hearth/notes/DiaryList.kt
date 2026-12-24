@@ -24,6 +24,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -42,7 +43,6 @@ import com.danvics.hearth.ui.hearthColours
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.format.TextStyle
-import java.util.Locale
 
 /*
  * A diary in Notes' list, as the web lays it out: a month's calendar, the
@@ -113,7 +113,7 @@ private fun FoldHead(name: String, days: Int, open: Boolean, tag: String, onClic
  *  without a page do nothing. */
 @Composable
 private fun MonthCalendar(diary: DiaryModel, open: LocalDate?, onDay: (LocalDate) -> Unit) {
-    val locale = Locale.getDefault()
+    val locale = LocalLocale.current.platformLocale
     val weekdays = DiaryDays.weekdays(locale)
     val month = diary.shown
     val written = diary.written(month)

@@ -162,7 +162,7 @@ fun NotesList(
             contentPadding = PaddingValues(start = Gutter, end = Gutter, bottom = bottom + 16.dp),
         ) {
             val card: LazyListScope.(List<NoteRow>) -> Unit = { members ->
-                rowsCard(members, h24, selected, model, onOpen = { Timings.start(NotesModel.OPEN_SPAN); model.openNote(it.id) }, onSheet = { sheet = it }, onFile = { moving = it })
+                rowsCard(members, h24, selected, model, placed = !showsDiary, onOpen = { Timings.start(NotesModel.OPEN_SPAN); model.openNote(it.id) }, onSheet = { sheet = it }, onFile = { moving = it })
             }
             if (showsDiary) {
                 diary(model, selected, card)
@@ -217,12 +217,14 @@ private fun LazyListScope.groupHead(name: String) {
     }
 }
 
-/** A group's rows as one rounded card. */
+/** A group's rows as one rounded card, each with its folder when
+ *  [placed]. */
 private fun LazyListScope.rowsCard(
     rows: List<NoteRow>,
     h24: Boolean,
     selected: String?,
     model: NotesModel,
+    placed: Boolean,
     onOpen: (NoteRow) -> Unit,
     onSheet: (NoteRow) -> Unit,
     onFile: (NoteRow) -> Unit,
@@ -234,7 +236,7 @@ private fun LazyListScope.rowsCard(
         )
         item(key = "row:${row.id}", contentType = "row") {
             SwipeRow(row, shape, model, onFile) {
-                NoteRowView(row, Folders.placeOf(model.books, row), h24, i < rows.lastIndex, row.id == selected, { onOpen(row) }, { onSheet(row) })
+                NoteRowView(row, if (placed) Folders.placeOf(model.books, row) else null, h24, i < rows.lastIndex, row.id == selected, { onOpen(row) }, { onSheet(row) })
             }
         }
     }
@@ -291,11 +293,17 @@ private fun SwipeRow(row: NoteRow, shape: Shape, model: NotesModel, onFile: (Not
     }
 }
 
+/** The most lines a day's written date takes (the largest text, in a
+ *  tablet's narrow list). */
+private const val DAY_LINES = 3
+
 /** A note's three lines: its title in bold; the time and its first words
- *  (or "No additional text"); its folder ([place]). */
+ *  (or "No additional text"); its folder ([place]; null in a diary's own
+ *  list, whose pages are all in it). A diary's day is never cut short: its
+ *  number is in the middle of the date. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun NoteRowView(row: NoteRow, place: String, h24: Boolean, divider: Boolean, selected: Boolean, onOpen: () -> Unit, onSheet: () -> Unit) {
+private fun NoteRowView(row: NoteRow, place: String?, h24: Boolean, divider: Boolean, selected: Boolean, onOpen: () -> Unit, onSheet: () -> Unit) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val stamp = remember(row.updatedMs, row.stamp, h24) {
         NoteText.stamp(row, java.util.TimeZone.getDefault().getOffset(row.updatedMs) / 60_000, h24)
@@ -312,7 +320,7 @@ private fun NoteRowView(row: NoteRow, place: String, h24: Boolean, divider: Bool
                 Text(
                     remember(row.title, row.day) { DiaryDays.title(row) }.ifBlank { stringResource(R.string.new_note) },
                     style = MaterialTheme.typography.titleMedium.copy(fontSize = MaterialTheme.typography.bodyLarge.fontSize * 1.06f),
-                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
+                    maxLines = if (row.day == null) 1 else DAY_LINES, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
                 )
                 if (row.pinned) {
                     Spacer(Modifier.width(6.dp))
@@ -330,11 +338,13 @@ private fun NoteRowView(row: NoteRow, place: String, h24: Boolean, divider: Bool
                     style = MaterialTheme.typography.bodyMedium, color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
             }
-            Spacer(Modifier.height(2.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(painterResource(R.drawable.ic_folder_line), null, Modifier.size(15.dp), tint = muted)
-                Spacer(Modifier.width(4.dp))
-                Text(place, style = MaterialTheme.typography.bodyMedium, color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (place != null) {
+                Spacer(Modifier.height(2.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(painterResource(R.drawable.ic_folder_line), null, Modifier.size(15.dp), tint = muted)
+                    Spacer(Modifier.width(4.dp))
+                    Text(place, style = MaterialTheme.typography.bodyMedium, color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
             }
         }
         if (divider) HorizontalDivider(Modifier.padding(start = 20.dp), color = MaterialTheme.colorScheme.outlineVariant)

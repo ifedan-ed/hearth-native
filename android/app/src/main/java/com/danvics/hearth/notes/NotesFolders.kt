@@ -2,6 +2,7 @@ package com.danvics.hearth.notes
 
 import com.danvics.hearth.shared.R as SharedR
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -210,6 +211,8 @@ private fun KindChoice(diary: Boolean, onPick: (Boolean) -> Unit) {
             SegmentedButton(
                 selected = diary == kind, onClick = { onPick(kind) }, shape = SegmentedButtonDefaults.itemShape(i, kinds.size),
                 modifier = Modifier.testTag(if (kind) "kind:diary" else "kind:notebook"), icon = {},
+                // Room for "Notebook" at the largest text on a phone.
+                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp),
             ) { Text(stringResource(label), maxLines = 1, overflow = TextOverflow.Ellipsis) }
         }
     }

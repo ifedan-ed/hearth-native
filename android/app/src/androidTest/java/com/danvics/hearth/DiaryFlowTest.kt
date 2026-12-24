@@ -11,6 +11,7 @@ import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -64,6 +65,13 @@ class DiaryFlowTest {
         if (shown(tag)) return@waitFor true
         runCatching { compose.onNodeWithTag("notes-rows").performScrollToNode(hasTestTag(tag)) }
         false
+    }
+
+    /** Presses a day of the calendar, scrolled into view: the calendar may
+     *  stand half under the list's head. */
+    private fun press(day: LocalDate) {
+        inList("day:$day")
+        compose.onNodeWithTag("day:$day").performScrollTo().performClick()
     }
 
     private fun toFolders() {
@@ -130,8 +138,7 @@ class DiaryFlowTest {
             Device.network(false)
             inList("diary-previous")
             compose.onNodeWithTag("diary-previous").performClick()
-            inList("day:$before")
-            compose.onNodeWithTag("day:$before").performClick()
+            press(before)
             waitFor("the other day's page") {
                 compose.onAllNodes(hasTestTag("note-day")).fetchSemanticsNodes().any { n ->
                     n.config.getOrNull(SemanticsProperties.Text).orEmpty().any { it.text == DiaryDays.written(before) }
@@ -143,8 +150,7 @@ class DiaryFlowTest {
             waitFor("offline day marked") { marked(before) }
             Device.shot("diary-offline")
             Device.network(true)
-            inList("day:$before")
-            compose.onNodeWithTag("day:$before").performClick()
+            press(before)
             waitFor("sent when back") { onHearth("Written offline").contains("\"title\":\"$before\"") }
             toList()
 
@@ -180,8 +186,7 @@ class DiaryFlowTest {
             compose.onNodeWithTag("day:${day.withDayOfMonth(11)}").assertIsNotEnabled()
             inList("note:Crew")
             Device.shot("diary-shared")
-            inList("day:$day")
-            compose.onNodeWithTag("day:$day").performClick()
+            press(day)
             compose.until("note-day")
             compose.onNodeWithTag("note-day").assertTextContains(DiaryDays.written(day))
         }
