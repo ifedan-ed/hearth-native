@@ -219,7 +219,9 @@ struct NoteRowView: View {
             Text(format.name(row))
                 .font(.headline)
                 .foregroundStyle(Color(colours.text))
-                .lineLimit(1)
+                // A diary's day is never cut short: its number is in the
+                // middle of the date.
+                .lineLimit(row.day == nil ? 1 : 3)
             HStack(spacing: 8) {
                 Text(detail.stamp).layoutPriority(1)
                 Text(detail.snippet).lineLimit(1)
