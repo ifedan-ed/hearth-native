@@ -51,6 +51,9 @@ public final class NotesModel {
     public private(set) var groups: [NotesGroup] = []
     /// How many pages the list has in all.
     public private(set) var count = 0
+    /// Bumped when the pages were read again: the folders' counts are asked
+    /// of the device as they are drawn, and nothing else says they changed.
+    private var counted = 0
     /// Hearth is being asked, or could not be.
     public private(set) var status: FolderModel.Status = .idle
     /// The search's text and what it found: on the device as typed, then
@@ -148,12 +151,15 @@ public final class NotesModel {
     /// network); `refresh` brings it up to date behind.
     public func show(_ scope: NotesScope) {
         self.scope = current(scope)
-        reload()
+        // Another list of the same pages: the counts stand, and the folders
+        // under a list being pushed are not drawn again.
+        readRows(limit: max(Self.pageSize, UInt32(rows.count)))
     }
 
     /// Reads the shown list again from the device, as many rows as were
     /// shown (at least a page).
     public func reload() {
+        counted += 1
         readRows(limit: max(Self.pageSize, UInt32(rows.count)))
     }
 
@@ -285,7 +291,8 @@ public final class NotesModel {
 
     /// How many pages a notebook or section has (the folders' counts).
     public func count(of scope: NotesScope) -> Int {
-        Int((try? core.notesCount(scope: scope.arg)) ?? 0)
+        _ = counted
+        return Int((try? core.notesCount(scope: scope.arg)) ?? 0)
     }
 
     /// The shown list's name: "All Notes", a notebook's or a section's.

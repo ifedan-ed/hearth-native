@@ -131,28 +131,33 @@ private struct DiaryMonthView: View {
         let written = diary.written(diary.shown)
         VStack(spacing: 6) {
             head
-            HStack(spacing: 0) {
-                ForEach(Array(calendar.weekdays.enumerated()), id: \.offset) { _, d in
-                    Text(d.short)
-                        .font(.caption)
-                        .foregroundStyle(Color(colours.muted))
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.5)
-                        .frame(maxWidth: .infinity)
-                        .accessibilityLabel(d.full)
-                }
-            }
-            ForEach(Array(calendar.weeks(diary.shown).enumerated()), id: \.offset) { _, week in
+            VStack(spacing: 6) {
                 HStack(spacing: 0) {
-                    ForEach(Array(week.enumerated()), id: \.offset) { _, day in
-                        if let day {
-                            cell(day, written: written.contains(day.day))
-                        } else {
-                            Color.clear.frame(maxWidth: .infinity, maxHeight: 1)
+                    ForEach(Array(calendar.weekdays.enumerated()), id: \.offset) { _, d in
+                        Text(d.short)
+                            .font(.caption)
+                            .foregroundStyle(Color(colours.muted))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.5)
+                            .frame(maxWidth: .infinity)
+                            .accessibilityLabel(d.full)
+                    }
+                }
+                ForEach(Array(calendar.weeks(diary.shown).enumerated()), id: \.offset) { _, week in
+                    HStack(spacing: 0) {
+                        ForEach(Array(week.enumerated()), id: \.offset) { _, day in
+                            if let day {
+                                cell(day, written: written.contains(day.day))
+                            } else {
+                                Color.clear.frame(maxWidth: .infinity, maxHeight: 1)
+                            }
                         }
                     }
                 }
             }
+            // Seven days side by side: any larger, and the numbers run
+            // together. Each day's own name is still read out.
+            .dynamicTypeSize(...DynamicTypeSize.accessibility1)
         }
         .padding(.vertical, 6)
         // Another page's day opened: the calendar turns to it.

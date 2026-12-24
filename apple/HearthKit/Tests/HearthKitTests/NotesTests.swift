@@ -620,6 +620,19 @@ struct NotesFoldersTests {
         #expect(m.books[1].name == "Office")
     }
 
+    /// The folders' counts are drawn again when the pages were read again
+    /// (a note written in a list over them), not when only another list is
+    /// shown.
+    @Test func theFoldersCountsFollowThePages() {
+        let (m, _) = model()
+        let changed = ChangeSeen()
+        withObservationTracking { _ = m.count(of: .section(21)) } onChange: { changed.set() }
+        m.show(.all)
+        #expect(!changed.value)
+        m.reload()
+        #expect(changed.value)
+    }
+
     @Test func eachFolderAllowsWhatTheWebAllows() {
         let (m, _) = model()
         #expect(m.actions(notebook: 1) == FolderActions(newSection: true, rename: true, move: true, delete: true))
