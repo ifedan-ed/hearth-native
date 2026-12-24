@@ -25,7 +25,7 @@ struct TalkStandinTests {
         app.session.signIn.login = "demo"
         app.session.signIn.password = "demo"
         await app.session.signIn.submitCredentials()
-        try #require(app.talk != nil)
+        try #require(app.talk != nil, "not signed in: \(app.session.signIn.error ?? "no word why")")
         await app.openTalk()
         #expect(app.keyState == .ready)
         await app.list?.refresh()
@@ -70,7 +70,7 @@ struct TalkStandinTests {
         app.session.signIn.login = "demo"
         app.session.signIn.password = "demo"
         await app.session.signIn.submitCredentials()
-        let talk = try #require(app.talk)
+        let talk = try #require(app.talk, "not signed in: \(app.session.signIn.error ?? "no word why")")
         await app.openTalk()
         talk.start()
         defer { talk.stop() }
@@ -137,7 +137,7 @@ struct TalkStandinTests {
         app.session.signIn.login = "demo"
         app.session.signIn.password = "demo"
         await app.session.signIn.submitCredentials()
-        let talk = try #require(app.talk)
+        let talk = try #require(app.talk, "not signed in: \(app.session.signIn.error ?? "no word why")")
         await app.openTalk()
         talk.start()
         defer { talk.stop() }

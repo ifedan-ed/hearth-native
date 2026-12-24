@@ -14,6 +14,12 @@ Work agreed but not started, newest first.
 
 ## Tests
 
+- HearthKit on Linux, TalkStandinTests.typingShowsBothWays (run
+  51474273484 on main, once, 2026-12-24): not signed in 46 ms after the
+  password went, no reason kept. The test now says the reason.
+- Android, CopilotFlowTest.followsAfterContinue missed Continue after Stop a
+  second time (run 51452035107, tablet large, 2026-12-24). It keeps a
+  picture and what is shown now; to be explained before a store release.
 - Android, CopilotFlowTest.selectCopyAndOpenALink (run 51393731184, tablet
   light, once, 2026-12-23): after the copy key the clipboard kept its old
   text for 20 s. The other modes and the next full run passed. Unproven.
