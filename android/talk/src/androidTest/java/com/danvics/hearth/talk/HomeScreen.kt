@@ -16,10 +16,17 @@ object HomeScreen {
     private val context get() = instrumentation.targetContext
     private val device get() = UiDevice.getInstance(instrumentation)
 
+    /** The launcher's package, from the shell: the app itself may not see
+     *  it, and UiDevice then names the system's settings. */
+    private val launcher: String by lazy {
+        device.executeShellCommand("cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME")
+            .trim().lines().last().substringBefore('/')
+    }
+
     /** The home screen as on a new phone: what an earlier run put there is
      *  gone (the tests run several times on one emulator). */
     fun fresh(kind: String) {
-        device.executeShellCommand("pm clear ${device.launcherPackageName}")
+        device.executeShellCommand("pm clear ${launcher}")
         device.pressHome()
         val end = android.os.SystemClock.uptimeMillis() + 20_000
         while (pins(kind).isNotEmpty()) {
@@ -52,7 +59,7 @@ object HomeScreen {
      *  more): that icon, or null when no page has one. */
     fun icon(name: String): UiObject2? {
         device.pressHome()
-        device.wait(Until.hasObject(By.pkg(device.launcherPackageName).depth(0)), 10_000)
+        device.wait(Until.hasObject(By.pkg(launcher).depth(0)), 10_000)
         // The launcher's icons follow a change a moment later.
         find(name, 5_000)?.let { return it }
         repeat(2) {
@@ -66,7 +73,7 @@ object HomeScreen {
         val word = Regex("(^|\\W)${Regex.escape(name)}(\\W|$)")
         val end = android.os.SystemClock.uptimeMillis() + forMs
         while (true) {
-            for (o in device.findObjects(By.pkg(device.launcherPackageName))) {
+            for (o in device.findObjects(By.pkg(launcher))) {
                 val hit = runCatching { word.containsMatchIn(o.text.orEmpty()) || word.containsMatchIn(o.contentDescription.orEmpty()) }
                 if (hit.getOrDefault(false)) return o
             }
@@ -78,5 +85,5 @@ object HomeScreen {
     /** Everything on the screen that has a name, for a failure's words. */
     fun seen(): String = device.findObjects(By.pkg(Pattern.compile(".*"))).mapNotNull { o ->
         runCatching { listOfNotNull(o.applicationPackage, o.text, o.contentDescription).takeIf { it.size > 1 }?.joinToString("|") }.getOrNull()
-    }.joinToString("; ", "launcher ${device.launcherPackageName}: ")
+    }.joinToString("; ", "launcher ${launcher}: ")
 }
