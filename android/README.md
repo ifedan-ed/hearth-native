@@ -125,9 +125,11 @@ Files:
   and code; never a file's name or content), sent with one tap to the
   Hearth one is signed in to; with no network, the share sheet.
 - The launcher's shortcuts (a long press on Hearth's icon, and the
-  launcher's search): Scan and Search beside New note and Quick note, and
-  the four most recent files, each opening in the app. Signing out
-  removes the files' shortcuts.
+  launcher's search): Upload files, Upload photos, Scan and the newest
+  file, which is what a long press shows; New note, Quick note, Search
+  and New task are found by the launcher's search. Hearth Talk's: New
+  chat and the three newest chats. Signing out removes the file's and the
+  chats' shortcuts.
 - Hearth in Android's file picker and Files app (a DocumentsProvider):
   browse, search, thumbnails, open (files kept offline also with no
   network), write (saved over Hearth's file only if it is still the

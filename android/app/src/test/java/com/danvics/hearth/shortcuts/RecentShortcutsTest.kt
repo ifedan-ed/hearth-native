@@ -25,7 +25,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
-/** The recent files' shortcuts: which files have one, what a publish
+/** The newest file's shortcut: which file has one, what a publish
  *  changes, and a shortcut's file opened by its path. */
 class RecentShortcutsTest {
     @get:Rule val main = MainRule()
@@ -37,22 +37,20 @@ class RecentShortcutsTest {
     )
 
     @Test
-    fun theFourNewestFilesHaveShortcuts() {
-        val recent = listOf(entry("/a.txt"), entry("/Folder", dir = true), entry(""), entry("/Docs/b.pdf"), entry("/c.txt"), entry("/d.txt"), entry("/e.txt"))
-        val items = RecentShortcuts.items(recent)
-        assertEquals(listOf("/a.txt", "/Docs/b.pdf", "/c.txt", "/d.txt"), items.map { it.path })
-        assertEquals(listOf("a.txt", "b.pdf", "c.txt", "d.txt"), items.map { it.label })
-        assertEquals(listOf(0, 1, 2, 3), items.map { it.rank })
-        assertEquals("file:/Docs/b.pdf", items[1].id)
-        assertEquals(4, RecentShortcuts.MAX)
+    fun theNewestFileHasTheShortcut() {
+        // Folders, and what is shared but not in one's files, are passed over.
+        val recent = listOf(entry("/Folder", dir = true), entry(""), entry("/Docs/b.pdf"), entry("/c.txt"))
+        assertEquals(listOf(RecentShortcuts.Item("file:/Docs/b.pdf", "/Docs/b.pdf", "b.pdf", 0)), RecentShortcuts.items(recent))
+        assertTrue(RecentShortcuts.items(emptyList()).isEmpty())
     }
 
     @Test
     fun aPublishPushesTheNewestAndRemovesTheRest() {
         val items = RecentShortcuts.items(listOf(entry("/new.txt"), entry("/a.txt")))
-        val plan = RecentShortcuts.plan(published = listOf("file:/a.txt", "file:/old.txt", "file:/gone.txt"), items = items)
-        assertEquals(items, plan.push)
-        assertEquals(listOf("file:/old.txt", "file:/gone.txt"), plan.remove)
+        val plan = RecentShortcuts.plan(published = listOf("file:/a.txt", "file:/old.txt"), items = items)
+        assertEquals(listOf("/new.txt"), plan.push.map { it.path })
+        // An earlier version published four: the others go.
+        assertEquals(listOf("file:/a.txt", "file:/old.txt"), plan.remove)
         // Nothing recent (a new account): every shortcut goes.
         assertEquals(listOf("file:/a.txt"), RecentShortcuts.plan(listOf("file:/a.txt"), emptyList()).remove)
     }

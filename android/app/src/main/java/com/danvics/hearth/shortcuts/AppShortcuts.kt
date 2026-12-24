@@ -21,6 +21,13 @@ object AppShortcuts {
     /** A Quick Note, in Quick Notes. */
     const val QUICK_NOTE = "com.danvics.hearth.QUICK_NOTE"
 
+    /** The file picker, uploading where New does: the folder Files shows,
+     *  else the top one. */
+    const val UPLOAD_FILES = "com.danvics.hearth.UPLOAD_FILES"
+
+    /** The picker of photos and videos, uploading as [UPLOAD_FILES]. */
+    const val UPLOAD_PHOTOS = "com.danvics.hearth.UPLOAD_PHOTOS"
+
     /** The document scanner, into the top folder. */
     const val SCAN = "com.danvics.hearth.SCAN"
 
@@ -44,6 +51,8 @@ object AppShortcuts {
     fun routeOf(action: String?, path: String?): LinkRoute? = when (action) {
         NEW_NOTE -> LinkRoute.NewNote(quick = false)
         QUICK_NOTE -> LinkRoute.NewNote(quick = true)
+        UPLOAD_FILES -> LinkRoute.Upload(photos = false)
+        UPLOAD_PHOTOS -> LinkRoute.Upload(photos = true)
         SCAN -> LinkRoute.Scan
         SEARCH -> LinkRoute.Search
         NEW_TASK -> LinkRoute.NewTask

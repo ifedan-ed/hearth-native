@@ -668,6 +668,12 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
                 newActions.scan()
                 links.done(l)
             }
+            is LinkRoute.Upload -> {
+                pushed = null
+                web = null
+                if (l.photos) newActions.media() else newActions.files()
+                links.done(l)
+            }
             is LinkRoute.OpenFile -> {
                 pushed = null
                 web = null

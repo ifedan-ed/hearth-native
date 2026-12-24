@@ -12,18 +12,28 @@ import com.danvics.hearth.core.FileList
 import com.danvics.hearth.core.HearthInterface
 
 /**
- * The launcher's shortcuts to the few most recent files (a long press on
- * Hearth's icon, and the launcher's search): each opens its file in the
- * app ([AppShortcuts.OPEN_FILE]). They are read from the core's store on
+ * The launcher's shortcut to the most recent file (a long press on
+ * Hearth's icon, and the launcher's search): it opens the file in the
+ * app ([AppShortcuts.OPEN_FILE]). It is read from the core's store on
  * the device, never from Hearth, and published off the main thread;
- * signing out and a wipe remove them all.
+ * signing out and a wipe remove it.
  */
 object RecentShortcuts {
     private const val TAG = "hearth.shortcuts"
 
-    /** How many files have a shortcut: launchers show four or five
-     *  shortcuts in all, the fixed ones first. */
-    const val MAX = 4
+    /**
+     * How many files have a shortcut. Launchers show four shortcuts in
+     * all, the fixed ones first; with more fixed ones than fit, Android's
+     * own launcher gives up a fixed one for each of the first two of the
+     * app's. One file therefore leaves room for Upload files, Upload
+     * photos and Scan (shortcuts.xml's first three); a second would put
+     * Scan out.
+     */
+    const val MAX = 1
+
+    /** Counts the clears: a publish that read the files before one gives
+     *  the launcher nothing after it. */
+    private var clears = 0
 
     /** A shortcut to a file: its id (by the file's path), the path, and
      *  the name the launcher shows; [rank] 0 is the most recent. */
@@ -54,15 +64,25 @@ object RecentShortcuts {
      * Brings the launcher's shortcuts to the recent files on the device.
      * Blocking (the store and the launcher): call it off the main thread.
      * Signed out, there is nothing to publish; [clear] has removed them.
+     * The store is read outside the lock: a wipe clears on the core's
+     * thread.
      */
     fun publish(context: Context, core: HearthInterface) {
+        val before = synchronized(this) { clears }
         val recent = try {
             core.listPage(FileList.RECENT, null, 0uL, (MAX * 4).toULong()).map { it.entry }
         } catch (e: CoreException) {
             Log.w(TAG, "recent", e)
             return
         }
-        val plan = plan(ShortcutManagerCompat.getDynamicShortcuts(context).map { it.id }, items(recent))
+        give(context, items(recent), before)
+    }
+
+    /** Gives the launcher [items], unless they were cleared since [before]. */
+    @Synchronized
+    private fun give(context: Context, items: List<Item>, before: Int) {
+        if (before != clears) return
+        val plan = plan(ShortcutManagerCompat.getDynamicShortcuts(context).map { it.id }, items)
         if (plan.remove.isNotEmpty()) ShortcutManagerCompat.removeDynamicShortcuts(context, plan.remove)
         // The least recent first: each push ranks above the ones before it
         // where a launcher orders by use.
@@ -79,7 +99,9 @@ object RecentShortcuts {
     }
 
     /** Removes every shortcut to a file (signed out, or the device wiped). */
+    @Synchronized
     fun clear(context: Context) {
+        clears++
         ShortcutManagerCompat.removeAllDynamicShortcuts(context)
     }
 }

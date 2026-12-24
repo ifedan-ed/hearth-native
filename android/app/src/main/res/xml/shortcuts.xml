@@ -1,9 +1,41 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- A long press on Hearth's icon, and the launcher's search: New note,
-     Quick note, Scan, Search and New task (shortcuts/AppShortcuts.kt names
-     the same actions; the manifest's filter lists them). The recent files' own shortcuts are added
-     by the app (shortcuts/RecentShortcuts.kt). -->
+<!-- A long press on Hearth's icon, and the launcher's search
+     (shortcuts/AppShortcuts.kt names the same actions; the manifest's
+     filters list them). The order counts: launchers show four in all,
+     these in the file's order and then the app's own, so the first three
+     and the newest file (shortcuts/RecentShortcuts.kt) are what a long
+     press shows; the others are found by the launcher's search. -->
 <shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="upload-files"
+        android:enabled="true"
+        android:icon="@drawable/shortcut_upload"
+        android:shortcutShortLabel="@string/upload_files">
+        <intent
+            android:action="com.danvics.hearth.UPLOAD_FILES"
+            android:targetPackage="com.danvics.hearth"
+            android:targetClass="com.danvics.hearth.app.MainActivity" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="upload-photos"
+        android:enabled="true"
+        android:icon="@drawable/shortcut_photos"
+        android:shortcutShortLabel="@string/upload_photos">
+        <intent
+            android:action="com.danvics.hearth.UPLOAD_PHOTOS"
+            android:targetPackage="com.danvics.hearth"
+            android:targetClass="com.danvics.hearth.app.MainActivity" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="scan"
+        android:enabled="true"
+        android:icon="@drawable/shortcut_scan"
+        android:shortcutShortLabel="@string/scan">
+        <intent
+            android:action="com.danvics.hearth.SCAN"
+            android:targetPackage="com.danvics.hearth"
+            android:targetClass="com.danvics.hearth.app.MainActivity" />
+    </shortcut>
     <shortcut
         android:shortcutId="new-note"
         android:enabled="true"
@@ -21,16 +53,6 @@
         android:shortcutShortLabel="@string/quick_note">
         <intent
             android:action="com.danvics.hearth.QUICK_NOTE"
-            android:targetPackage="com.danvics.hearth"
-            android:targetClass="com.danvics.hearth.app.MainActivity" />
-    </shortcut>
-    <shortcut
-        android:shortcutId="scan"
-        android:enabled="true"
-        android:icon="@drawable/shortcut_scan"
-        android:shortcutShortLabel="@string/scan">
-        <intent
-            android:action="com.danvics.hearth.SCAN"
             android:targetPackage="com.danvics.hearth"
             android:targetClass="com.danvics.hearth.app.MainActivity" />
     </shortcut>

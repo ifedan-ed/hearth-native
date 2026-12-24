@@ -124,6 +124,12 @@
                 <action android:name="com.danvics.hearth.OPEN_FILE" />
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
+            <!-- Upload files and Upload photos (shortcuts/AppShortcuts.kt). -->
+            <intent-filter>
+                <action android:name="com.danvics.hearth.UPLOAD_FILES" />
+                <action android:name="com.danvics.hearth.UPLOAD_PHOTOS" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
             <!-- New task (shortcuts/AppShortcuts.kt). -->
             <intent-filter>
                 <action android:name="com.danvics.hearth.NEW_TASK" />

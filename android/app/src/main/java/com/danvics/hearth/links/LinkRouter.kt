@@ -42,6 +42,11 @@ sealed interface LinkRoute {
      *  AppShortcuts' SCAN). */
     data object Scan : LinkRoute
 
+    /** The picker of files, or with [photos] of photos and videos,
+     *  uploading where New does (not a link: AppShortcuts'
+     *  UPLOAD_FILES and UPLOAD_PHOTOS). */
+    data class Upload(val photos: Boolean) : LinkRoute
+
     /** The file at [path], opened as a tap on its row opens it (not a
      *  link: AppShortcuts' OPEN_FILE, the recent files' shortcuts). */
     data class OpenFile(val path: String) : LinkRoute

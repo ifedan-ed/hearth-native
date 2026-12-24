@@ -164,9 +164,14 @@ inside the app would.
   New Note and Quick Note. Spotlight also finds the recent and favourite
   files themselves (up to 500), with the file's kind, folder, date and
   thumbnail; a tap opens the file, or the folder in Files.
-- Android: a long press on Hearth's icon, and the launcher's search,
-  offer New note, Quick note, Scan and Search (and New task, with
-  Tasks), then the four most recent files. Their icons are Hearth's own (Fluent) on a white tile.
+- The icon held on the Home Screen, on both: Upload files, Upload photos,
+  Scan and the newest file, four being what an iPhone and Android's
+  launchers show. On Android the launcher's search also finds New note,
+  Quick note, Search and New task; their icons are Hearth's own (Fluent)
+  on a white tile. Hearth Talk's: New chat and the three chats with the
+  newest messages, by name and never with a word of them, as its
+  notifications; an iPhone set never to show what notifications say
+  shows no chats there.
 - The labels are the action's name only ("Search", "Scan").
 - Only what is already on the device is shown to the system, and nothing
   of it stays after sign-out or a wipe.
