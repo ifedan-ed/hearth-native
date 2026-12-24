@@ -261,7 +261,10 @@ class CopilotFlowTest {
             // Jump to latest shows only while words come: an answer that
             // ended meanwhile takes it away rightly (tablet, light, a
             // repeat on the test machine, 2026-12-14: the check failed there).
-            if (shown("copilot-stop")) check(shown("copilot-jump")) { "Jump to latest went with the keyboard" }
+            // It may also end between the two looks (GitHub's tablet, large,
+            // 2026-12-24): Jump missing counts only with words still coming
+            // after it was looked for.
+            if (!shown("copilot-jump")) check(!shown("copilot-stop")) { "Jump to latest went with the keyboard" }
             // The answer ends (Hearth's copy replaces the one written, the
             // actions row comes under it): nothing moves, Jump goes.
             Device.web("POST", "/standin/copilot", """{"delay_ms":5}""")
