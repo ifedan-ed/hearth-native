@@ -542,7 +542,7 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
     // Hearth. Off the main thread, and never part of the start.
     LaunchedEffect(files) {
         delay(SHORTCUTS_AFTER_MS)
-        files.recentRead.collect { withContext(Dispatchers.IO) { RecentShortcuts.publish(app, services.hearth) } }
+        files.recentRead.collect { withContext(Dispatchers.IO) { RecentShortcuts.publish(app, services.hearth, services.origin) } }
     }
     val fileNotFound = stringResource(R.string.file_not_found)
 

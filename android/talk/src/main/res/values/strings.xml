@@ -12,6 +12,9 @@
     <!-- The list -->
     <string name="search_chats">Search chats</string>
     <string name="new_chat">New chat</string>
+    <!-- A chat's shortcut on the home screen while its account is signed out. -->
+    <string name="shortcut_chat_hidden">Chat</string>
+    <string name="shortcut_signed_out">Sign in to its account to open this</string>
     <string name="typing">typing…</string>
     <string name="typing_one">%1$s is typing…</string>
     <string name="yesterday">Yesterday</string>

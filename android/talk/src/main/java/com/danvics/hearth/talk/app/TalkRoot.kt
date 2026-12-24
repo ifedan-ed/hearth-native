@@ -20,6 +20,7 @@ import androidx.lifecycle.compose.LifecycleStartEffect
 import com.danvics.hearth.talk.model.CoreTalk
 import com.danvics.hearth.talk.model.KeyState
 import com.danvics.hearth.talk.model.TalkEvent
+import com.danvics.hearth.platform.PinnedShortcuts
 import com.danvics.hearth.talk.platform.CallPush
 import com.danvics.hearth.talk.platform.ChatShortcuts
 import com.danvics.hearth.talk.platform.LockedBlank
@@ -114,7 +115,7 @@ fun TalkRoot(core: TalkCore, passkeys: PasskeyPrompt, onServerKept: () -> Unit) 
                 LaunchedEffect(s.epoch) { withContext(Dispatchers.IO) { com.danvics.hearth.platform.AppData.sessionBegan(app) } }
                 // One Talk per sign-in (the session's epoch).
                 val talk = remember(s.epoch) { core.talk() }
-                if (talk == null) Unavailable() else SignedIn(talk, s.account.displayName, core.origin, passkeys, locked, session::signOut, s.epoch)
+                if (talk == null) Unavailable() else SignedIn(talk, s.account.displayName, s.account.userId, core.origin, passkeys, locked, session::signOut, s.epoch)
             }
         }
     }
@@ -126,7 +127,7 @@ fun TalkRoot(core: TalkCore, passkeys: PasskeyPrompt, onServerKept: () -> Unit) 
  * device has no key and Hearth keeps no sealed copy, the passkey opens it.
  */
 @Composable
-private fun SignedIn(talk: CoreTalk, name: String, origin: String, passkeys: PasskeyPrompt, locked: Boolean, onSignOut: () -> Unit, session: Int) {
+private fun SignedIn(talk: CoreTalk, name: String, userId: Long, origin: String, passkeys: PasskeyPrompt, locked: Boolean, onSignOut: () -> Unit, session: Int) {
     val context = LocalContext.current
     var key by remember { mutableStateOf(talk.keyState()) }
     LaunchedEffect(talk) {
@@ -146,8 +147,9 @@ private fun SignedIn(talk: CoreTalk, name: String, origin: String, passkeys: Pas
     // one publish: the flow keeps only the newest while one runs).
     LaunchedEffect(talk) {
         delay(SHORTCUTS_AFTER_MS)
+        val owner = PinnedShortcuts.owner(origin, userId)
         talk.events.filter { it is TalkEvent.RoomsChanged || it is TalkEvent.RoomChanged }.map { }.onStart { emit(Unit) }.conflate()
-            .collect { withContext(Dispatchers.IO) { ChatShortcuts.publish(context.applicationContext, talk) } }
+            .collect { withContext(Dispatchers.IO) { ChatShortcuts.publish(context.applicationContext, talk, owner) } }
     }
     // Calls ring through a notification: asked for once, by the system.
     com.danvics.hearth.platform.NotificationsAsk(Samples.ASKS)

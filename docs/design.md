@@ -170,7 +170,10 @@ inside the app would.
   Quick note, Search and New task; their icons are Hearth's own (Fluent)
   on a white tile. Hearth Talk's: New chat and the three chats with the
   newest messages, by name and never with a word of them, as its
-  notifications; an iPhone set never to show what notifications say
+  notifications. A file or chat dragged from there onto an Android home
+  screen cannot be taken off it by the app: at a sign-out or a wipe it
+  becomes a greyed "File" or "Chat" that opens nothing, and gets its name
+  back when its own account signs in again. An iPhone set never to show what notifications say
   shows no chats there.
 - The labels are the action's name only ("Search", "Scan").
 - Only what is already on the device is shown to the system, and nothing

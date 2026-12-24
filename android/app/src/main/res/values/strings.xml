@@ -185,6 +185,9 @@
     <string name="open_in_browser">Open in browser</string>
     <string name="mail">Mail</string>
     <string name="upload_photos">Upload photos</string>
+    <!-- A file's shortcut on the home screen while its account is signed out. -->
+    <string name="shortcut_file_hidden">File</string>
+    <string name="shortcut_signed_out">Sign in to its account to open this</string>
     <string name="see_all">See all</string>
     <string name="in_files_app">Hearth in the Files app</string>
     <string name="dismiss">Dismiss</string>

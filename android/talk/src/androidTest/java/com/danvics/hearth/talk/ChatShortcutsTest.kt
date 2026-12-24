@@ -14,12 +14,17 @@ import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.uiautomator.By
+import androidx.test.uiautomator.UiDevice
+import androidx.test.uiautomator.Until
 import com.danvics.hearth.signin.ServerChoice
 import com.danvics.hearth.talk.app.TalkActivity
 import com.danvics.hearth.talk.platform.ChatNotifications
 import com.danvics.hearth.talk.platform.ChatShortcuts
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -30,8 +35,9 @@ import org.junit.runner.RunWith
  * A long press on Talk's icon: New chat always; signed in, the newest
  * chats by name; each intent (what a shortcut fires) opens its place, New
  * chat asked for while signed out after the sign-in; signing out removes
- * the chats. The shortcuts are read back from the system; the launcher's
- * own menu is not opened.
+ * the chats, and takes the name off one on the home screen until its
+ * account is back. The menu's shortcuts are read back from the system; the
+ * launcher's own menu is not opened.
  */
 @OptIn(ExperimentalTestApi::class)
 @RunWith(AndroidJUnit4::class)
@@ -62,6 +68,7 @@ class ChatShortcutsTest {
 
     @Test
     fun newChatAndTheNewestChatsAndNoneAfterSignOut() {
+        HomeScreen.fresh("chat:")
         val fixed = ShortcutManagerCompat.getShortcuts(ctx, ShortcutManagerCompat.FLAG_MATCH_MANIFEST).map { it.id }
         assertEquals(listOf("new-chat"), fixed)
         var ben = 0L
@@ -69,18 +76,20 @@ class ChatShortcutsTest {
         start(ChatShortcuts.NEW_CHAT).use { Shots.guard("shortcut-new-chat") {
             compose.until("login")
             assertTrue(chats().isEmpty())
-            compose.onNodeWithTag("login").performTextInput("demo")
-            compose.onNodeWithTag("password").performTextInput("demo")
-            compose.onNodeWithTag("password").performImeAction()
+            signIn()
             compose.until("new-chat")
             Shots.shot("shortcut-new-chat")
             compose.waitUntil(20_000) { chats().isNotEmpty() }
             val shown = chats()
             assertTrue("${shown.map { it.id }}", shown.size <= ChatShortcuts.MAX)
             val chat = shown.first { it.shortLabel == "Ben Okafor" }
-            ben = chat.id.removePrefix("chat:").toLong()
-            assertEquals(ben, chat.intent.getLongExtra(ChatNotifications.EXTRA_ROOM, 0))
+            ben = chat.intent.getLongExtra(ChatNotifications.EXTRA_ROOM, 0)
+            assertTrue(ben > 0)
+            // Dragged onto the home screen.
+            HomeScreen.pin(chat.id)
         } }
+        assertNotNull("the chat's name on the home screen", HomeScreen.icon("Ben Okafor"))
+        Shots.shot("pin-signed-in")
         // A chat's shortcut: the chat.
         start(ChatShortcuts.OPEN_CHAT, ben).use { scenario -> Shots.guard("shortcut-chat") {
             compose.until("chat")
@@ -96,6 +105,33 @@ class ChatShortcutsTest {
             compose.onNodeWithTag("sign-out-confirm").performClick()
             compose.until("login")
             compose.waitUntil(20_000) { chats().isEmpty() }
+            compose.waitUntil(20_000) { pins() == listOf("Chat" to false) }
         } }
+        // What the launcher shows, not only what Android holds.
+        assertNotNull("the plain name", HomeScreen.icon("Chat"))
+        Shots.shot("pin-signed-out")
+        assertNull("the chat's name after the sign-out", HomeScreen.icon("Ben Okafor"))
+        // The same account back: the name, and a tap opens the chat.
+        start(Intent.ACTION_MAIN).use { Shots.guard("pin-back") {
+            signIn()
+            compose.waitUntil(20_000) { pins() == listOf("Ben Okafor" to true) }
+        } }
+        val icon = HomeScreen.icon("Ben Okafor")
+        assertNotNull("the chat's name with its account back", icon)
+        icon!!.click()
+        val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
+        assertTrue("the chat", device.wait(Until.hasObject(By.textContains("bring the map")), 20_000))
+        Shots.shot("pin-opened")
+    }
+
+    /** The chats' shortcuts on the home screen: each one's name, and
+     *  whether it works. */
+    private fun pins() = HomeScreen.pins("chat:").map { it.shortLabel.toString() to it.isEnabled }
+
+    private fun signIn() {
+        compose.until("login")
+        compose.onNodeWithTag("login").performTextInput("demo")
+        compose.onNodeWithTag("password").performTextInput("demo")
+        compose.onNodeWithTag("password").performImeAction()
     }
 }

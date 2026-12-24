@@ -129,7 +129,8 @@ Files:
   file, which is what a long press shows; New note, Quick note, Search
   and New task are found by the launcher's search. Hearth Talk's: New
   chat and the three newest chats. Signing out removes the file's and the
-  chats' shortcuts.
+  chats' shortcuts, and takes the names off those a person dragged onto
+  the home screen (shared: platform/PinnedShortcuts.kt).
 - Hearth in Android's file picker and Files app (a DocumentsProvider):
   browse, search, thumbnails, open (files kept offline also with no
   network), write (saved over Hearth's file only if it is still the

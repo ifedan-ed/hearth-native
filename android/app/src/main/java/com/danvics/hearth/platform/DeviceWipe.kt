@@ -29,7 +29,7 @@ object DeviceWipe {
     fun run(context: Context, secrets: SealedSecretStore) {
         step("work") { WorkManager.getInstance(context).cancelAllWork() }
         step("accounts") { removeOwnAccounts(context) }
-        step("shortcuts") { RecentShortcuts.clear(context) }
+        step("shortcuts") { RecentShortcuts.clear(context, wiped = true) }
         AppData.webSession()
         AppData.wiped(context, secrets)
         step("files app") { SystemFiles.announce(context) }
