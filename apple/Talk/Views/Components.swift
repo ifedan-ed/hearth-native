@@ -58,6 +58,8 @@ struct Initial: View {
 /// while it is on the screen (a UIImageView animates only in a window).
 struct FileImage: View {
     let url: URL
+    /// Told when the file is no picture this device can draw.
+    var undrawn: () -> Void = {}
     /// Fill the frame (cropped) rather than fit inside it.
     var fill = false
     @State private var loaded: Loaded?
@@ -82,7 +84,10 @@ struct FileImage: View {
             case nil: Color.secondary.opacity(0.12)
             }
         }
-        .task(id: url) { loaded = await Self.load(url) }
+        .task(id: url) {
+            loaded = await Self.load(url)
+            if loaded == nil, !Task.isCancelled { undrawn() }
+        }
     }
 
     private static func load(_ url: URL) async -> Loaded? {
@@ -111,6 +116,20 @@ struct FileImage: View {
             total += (delay ?? 0) > 0.01 ? delay! : 0.1
         }
         return images.isEmpty ? nil : UIImage.animatedImage(with: images, duration: total)
+    }
+}
+
+/// The messages whose picture this device could not draw, by key: each is
+/// shown as a file from then on, wherever it stands.
+@MainActor
+@Observable
+final class UndrawnPictures {
+    static let shared = UndrawnPictures()
+    var keys: Set<String> = []
+
+    /// Whether the message is a file to open rather than a picture.
+    func opensAsFile(_ message: ChatMessage) -> Bool {
+        message.body.opensAsFile(undrawn: keys.contains(message.key))
     }
 }
 

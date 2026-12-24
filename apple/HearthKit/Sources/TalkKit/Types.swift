@@ -268,6 +268,26 @@ public enum MessageBody: Sendable, Equatable {
         }
     }
 
+    /// A file to open, not a picture in the chat: a file, a video, or a
+    /// picture this device could not draw (`undrawn`).
+    public func opensAsFile(undrawn: Bool) -> Bool {
+        switch self {
+        case .file, .video: true
+        case .photo: undrawn
+        default: false
+        }
+    }
+
+    /// The name such a file is shown by, over the words sent with it.
+    public var fileName: String {
+        switch self {
+        case .file(let m, _): m.name
+        case .photo(let m, _): m.name.isEmpty ? "Photo" : m.name
+        case .video: "Video"
+        default: ""
+        }
+    }
+
     /// The words a copy takes, or nil for content with none.
     public var copyText: String? {
         switch self {

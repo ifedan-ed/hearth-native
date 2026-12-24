@@ -6,6 +6,7 @@
 // and the microphone (held to record) or Send.
 
 import HearthKit
+import QuickLook
 import SwiftUI
 import TalkKit
 import UIKit
@@ -21,6 +22,8 @@ struct ChatView: View {
     @State private var attaching = false
     @State private var camera = false
     @State private var shown: ChatMessage?
+    /// A file of the chat open in the system's viewer.
+    @State private var opened: URL?
     @State private var forwarding: ChatMessage?
     @State private var deleting: ChatMessage?
     @State private var forwardingSelected = false
@@ -157,6 +160,7 @@ struct ChatView: View {
             .fullScreenCover(item: $shown) { message in
                 MediaViewer(roomId: chat.roomId, message: message) { shown = nil }
             }
+            .quickLookPreview($opened)
             .sheet(item: $forwarding) { message in
                 ForwardSheet { rooms in
                     forwarding = nil
@@ -217,10 +221,18 @@ struct ChatView: View {
         .accessibilityIdentifier("chat.join")
     }
 
+    /// A tap on a picture shows it full screen; on a file or a video,
+    /// opens it in the system's viewer (a page or an SVG drawing as its
+    /// text: the core keeps those under `.txt`).
+    private func open(_ message: ChatMessage) {
+        guard UndrawnPictures.shared.opensAsFile(message) else { return shown = message }
+        Task { opened = try? await app.talk?.attachment(roomId: chat.roomId, key: message.key) }
+    }
+
     // MARK: The column
 
     private var reading: Bool {
-        onScreen && phase == .active && !attaching && !camera && shown == nil &&
+        onScreen && phase == .active && !attaching && !camera && shown == nil && opened == nil &&
         forwarding == nil && deleting == nil && !forwardingSelected && !showingDetails &&
         !deletingSelected && browsing == nil && picking == nil && chat.thread == nil &&
         chat.finding == nil && chat.laterSheet == nil
@@ -240,7 +252,7 @@ struct ChatView: View {
             MessageColumn(items: chat.items, room: geo.safeAreaInsets, epoch: RowEpoch(bubbleMax: bubbleMax, colours: colours, typeSize: typeSize, selecting: chat.selected != nil),
                           hasOlder: chat.hasOlder, loadOlder: { Task { await chat.loadOlder() } },
                           reading: reading, showing: chat.showing, reveal: chat.playingVoice) { item in
-                MessageRow(item: item, chat: chat, openMedia: { shown = $0 }, forward: { forwarding = $0 }, delete: { deleting = $0 },
+                MessageRow(item: item, chat: chat, openMedia: open, forward: { forwarding = $0 }, delete: { deleting = $0 },
                         openLink: { opener($0) })
                     .environment(app)
                     .environment(\.colours, colours)

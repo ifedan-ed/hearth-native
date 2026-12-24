@@ -1039,6 +1039,41 @@ final class TalkUITests: XCTestCase {
         shot("typing", "02-list")
     }
 
+    /// What Hearth's web sends into a Standard chat, from the stand-in:
+    /// links with their cards, one card that cannot be read (its words
+    /// stay), BMP, HEIC and AVIF drawn as pictures, and an SVG drawing, a
+    /// page and a picture that is none as files by their names. A tap on
+    /// the drawing opens it as text.
+    func testFromTheWeb() async throws {
+        _ = try await standin("/standin/talk/from-web")
+        launch(reset: true, samples: false)
+        wait("signin.login")
+        type("signin.login", "demo")
+        type("signin.password", "demo")
+        tap("signin.submit")
+        wait("chat.Ben Okafor", timeout: 30)
+        let row = element("chat.From the web")
+        reveal(row, in: app)
+        row.tap()
+        wait("composer.field", timeout: 20)
+        XCTAssertTrue(labelled("broken.png").waitForExistence(timeout: 30), "a picture that is none is a file")
+        try await Task.sleep(for: .seconds(1))
+        shot("web", "01-newest")
+        reveal(labelled("page.html"), down: true)
+        shot("web", "02-files")
+        reveal(labelled("Trains to Edale"), down: true)
+        shot("web", "03-card-without-picture")
+        reveal(labelled("Kinder Scout"), down: true)
+        try await Task.sleep(for: .seconds(1))
+        shot("web", "04-cards")
+        let drawing = labelled("drawing.svg")
+        reveal(drawing, down: false)
+        drawing.tap()
+        try await Task.sleep(for: .seconds(3))
+        shot("web", "05-drawing-opened")
+        XCTAssertFalse(element("media.viewer").exists, "not shown as a picture")
+    }
+
     /// A Standard group made from New chat (the kind picked for a group
     /// is Standard), marked in its header and in the list; the Copilot
     /// answering "@Copilot" as the server, under its name with the bot mark;
