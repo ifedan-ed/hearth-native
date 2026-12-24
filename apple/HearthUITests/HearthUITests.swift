@@ -3920,6 +3920,9 @@ final class HearthUITests: XCTestCase {
     /// watched it", read aloud from that sentence on, the sentence read
     /// advancing; Contents and Aa; closed back to the shelf.
     func testLibrary() throws {
+        // At the largest text a slow machine needs over the usual four
+        // minutes for all of it.
+        executionTimeAllowance = 420
         try requireStandin()
         continueAfterFailure = true
         launch(reset: true)

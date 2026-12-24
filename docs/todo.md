@@ -294,3 +294,10 @@ at its test in apple/HearthUITests/HearthUITests.swift). From runs
   (CallKit on Apple, ConnectionService on Android) over the LiveKit calls
   the web is getting, and an unread count on Talk's tab (the core needs
   the rooms' unread from GET /talk/rooms first).
+
+- Back in both apps on both phones goes to the screen one came from, with
+  its scroll, filter, tab and search words, and to the natural parent only
+  when a page was opened from outside; an open viewer closes first, and
+  unsaved changes still ask. The web has this since 24 December 2026 (its
+  AGENTS.md, docs/design.md, web/src/lib/router.tsx goBack); the apps'
+  screens are to be checked against it.
