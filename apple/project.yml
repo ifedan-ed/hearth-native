@@ -50,7 +50,7 @@ targets:
     sources: [Hearth, Shared, SharedUI]
     dependencies:
       - package: HearthKit
-        products: [HearthKit, HearthCore, HearthDesign]
+        products: [HearthKit, HearthCore, HearthDesign, HearthGlance]
       # iPhone and iPad only: the Files app's provider (the Mac ships
       # without Finder integration in N1, plan D2), and the share sheet
       # (into Files or a note; Maintainer, 2026-12-10).
@@ -59,6 +59,8 @@ targets:
       # iPhone and iPad only, as the target itself is: without the filter
       # the Mac build embeds it and asks for its provisioning profile.
       - target: HearthCapture
+        destinationFilters: [iOS]
+      - target: HearthWidget
         destinationFilters: [iOS]
       # The EPUB reader (Views/Library): iPhone and iPad only (Readium's
       # toolkit is UIKit's); the Mac opens books in Hearth's web reader.
@@ -149,6 +151,35 @@ targets:
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_CFBundleDisplayName: Hearth
         CODE_SIGN_ENTITLEMENTS: CaptureExtension/CaptureExtension.entitlements
+        TARGETED_DEVICE_FAMILY: "1,2"
+        SKIP_INSTALL: YES
+  # The Home Screen's widget: Scan, Upload and Quick note (small), the
+  # newest files (medium). Without the core: it draws what the app left in
+  # the App Group's container (HearthGlance).
+  HearthWidget:
+    type: app-extension
+    supportedDestinations: [iOS]
+    sources:
+      - WidgetExtension
+      - SharedUI/Icon.swift
+      - Hearth/Intents/ScanDocumentIntent.swift
+      - Hearth/Intents/QuickNoteIntent.swift
+      - Hearth/Intents/UploadFileIntent.swift
+      - Hearth/Assets.xcassets
+    dependencies:
+      - package: HearthKit
+        products: [HearthDesign, HearthGlance]
+      - sdk: WidgetKit.framework
+      - sdk: SwiftUI.framework
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.danvics.hearth.widget
+        PRODUCT_NAME: HearthWidget
+        INFOPLIST_FILE: WidgetExtension/Info.plist
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: Hearth
+        CODE_SIGN_ENTITLEMENTS: WidgetExtension/WidgetExtension.entitlements
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) HEARTH_WIDGET
         TARGETED_DEVICE_FAMILY: "1,2"
         SKIP_INSTALL: YES
   # Hearth Talk (docs/plans/native-everything.md, section 1): chats and

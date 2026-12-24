@@ -27,7 +27,7 @@ enum DeviceWipe {
         // What Spotlight holds of the account's files (the running app's
         // index; nil before a server is kept).
         SystemSearch.shared?.clear()
-        forgetHomeMenu()
+        forgetHomeScreen()
         forgetWebData()
         // The share sheet's last folders (the App Group's shared values).
         GroupSettings().removeAll(prefix: ShareToFiles.storePrefix)
@@ -54,16 +54,18 @@ enum DeviceWipe {
         case .signedOut:
             FilesDomain.signedOut()
             forgetFilesRequests()
-            forgetHomeMenu()
+            forgetHomeScreen()
             forgetWebData()
         }
         NoteSpotlight().removeAll()
     }
 
-    /// The newest file in the Home Screen's menu of the icon.
-    private static func forgetHomeMenu() {
+    /// The newest files in the Home Screen's menu of the icon and in the
+    /// widget.
+    private static func forgetHomeScreen() {
         #if os(iOS)
         HomeScreenMenu.set([])
+        WidgetFiles.set(nil)
         #endif
     }
 

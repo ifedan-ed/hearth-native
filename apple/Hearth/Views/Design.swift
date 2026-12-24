@@ -5,6 +5,7 @@
 // same everywhere and the same as on Android.
 
 import HearthCore
+import HearthGlance
 import HearthKit
 import SwiftUI
 
@@ -48,36 +49,16 @@ struct Avatar: View {
     }
 }
 
-/// A file's kind: its icon and colour (OneDrive's way: documents blue,
-/// sheets green, slides orange, PDFs red, pictures and videos purple;
-/// folders the folder blue; the rest muted). Android's FileKind is the
-/// same table.
+/// An entry's icon and colour: a folder's, or its kind's (FileKindMark).
 enum FileKind {
     static func icon(_ entry: FileEntry) -> String {
-        if entry.isDir { return "ic_folder" }
-        let m = entry.mime
-        if m == "application/pdf" { return "ic_file_pdf" }
-        if m.hasPrefix("image/") { return "ic_file_image" }
-        if m.hasPrefix("video/") { return "ic_file_video" }
-        if m.hasPrefix("audio/") { return "ic_file_music" }
-        if m.contains("spreadsheet") || m.contains("excel") || m == "text/csv" { return "ic_file_sheet" }
-        if m.contains("presentation") || m.contains("powerpoint") { return "ic_file_slides" }
-        if m.contains("wordprocessing") || m.contains("msword") || m.contains("opendocument.text") { return "ic_file_document" }
-        if m == "application/zip" || m.contains("compressed") || m.contains("tar") { return "ic_file_archive" }
-        return "ic_file"
+        entry.isDir ? "ic_folder" : FileKindMark(mime: entry.mime).icon
     }
 
     /// The kind's colour, or nil for the muted text colour.
     static func colour(_ entry: FileEntry, _ colours: HearthColours) -> Color? {
-        switch icon(entry) {
-        case "ic_folder": Color(colours.folder)
-        case "ic_file_pdf": Color(ThemedRGB(light: RGB(0xc50f1f), dark: RGB(0xe37d80)))
-        case "ic_file_document": Color(ThemedRGB(light: RGB(0x185abd), dark: RGB(0x6ca0f0)))
-        case "ic_file_sheet": Color(ThemedRGB(light: RGB(0x107c41), dark: RGB(0x54b054)))
-        case "ic_file_slides": Color(ThemedRGB(light: RGB(0xc43e1c), dark: RGB(0xf0906c)))
-        case "ic_file_image", "ic_file_video": Color(ThemedRGB(light: RGB(0x8764b8), dark: RGB(0xb9a3dc)))
-        default: nil
-        }
+        if entry.isDir { return Color(colours.folder) }
+        return FileKindMark(mime: entry.mime).colour.map { Color(ThemedRGB(light: RGB($0.light), dark: RGB($0.dark))) }
     }
 }
 

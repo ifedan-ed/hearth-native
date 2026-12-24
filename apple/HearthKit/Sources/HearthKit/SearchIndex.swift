@@ -278,13 +278,15 @@ public struct RecentFile: Equatable, Sendable {
     public let name: String
     /// The folder that holds it, by name.
     public let folder: String
+    /// Its type, as Hearth names it.
+    public let mime: String
 
     /// The newest recent files on the device, `limit` at most; none while
     /// signed out.
     public static func newest(core: any HearthProtocol, limit: Int) -> [RecentFile] {
         let rows = (try? core.listPage(list: .recent, sort: nil, offset: 0, limit: UInt64(limit))) ?? []
         return rows.map(\.entry).filter { !$0.isDir && !$0.path.isEmpty }.map {
-            RecentFile(path: $0.path, name: $0.name, folder: SearchIndexPlan.folderName($0.parent))
+            RecentFile(path: $0.path, name: $0.name, folder: SearchIndexPlan.folderName($0.parent), mime: $0.mime)
         }
     }
 

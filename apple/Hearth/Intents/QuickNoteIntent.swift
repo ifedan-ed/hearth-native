@@ -1,5 +1,6 @@
 // Quick Note: Siri, Spotlight and the Shortcuts app open Hearth on a new
-// note in Quick Notes (listed by HearthShortcuts).
+// note in Quick Notes (listed by HearthShortcuts). The widget's Quick note
+// button is the same one, as Scan Document's is.
 
 import AppIntents
 
@@ -9,7 +10,9 @@ struct QuickNoteIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult {
+        #if !HEARTH_WIDGET
         NoteRequests.shared.ask(.quick)
+        #endif
         return .result()
     }
 }

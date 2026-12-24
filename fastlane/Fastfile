@@ -41,7 +41,7 @@ APPS = {
     gradle: File.join(ROOT, "android/app/build.gradle.kts"), prefix: "hearth", module: "app", package: "com.danvics.hearth",
     scheme: "Hearth",
     targets: { "Hearth" => "com.danvics.hearth", "HearthFiles" => "com.danvics.hearth.files",
-               "HearthCapture" => "com.danvics.hearth.share" }
+               "HearthCapture" => "com.danvics.hearth.share", "HearthWidget" => "com.danvics.hearth.widget" }
   },
   "talk" => {
     gradle: File.join(ROOT, "android/talk/build.gradle.kts"), prefix: "talk", module: "talk", package: "com.danvics.hearth.talk",

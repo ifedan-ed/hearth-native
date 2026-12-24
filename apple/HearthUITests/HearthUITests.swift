@@ -2659,6 +2659,78 @@ final class HearthUITests: XCTestCase {
         XCUIDevice.shared.press(.home)
     }
 
+    /// Hearth's widgets, put on the Home Screen as a person does: Recent
+    /// files lists the newest files and one opens in Hearth; Quick
+    /// actions has its three; signed out, no file's name is left.
+    /// iPhone alone: the iPad's Home Screen is laid out otherwise.
+    func testWidget() throws {
+        executionTimeAllowance = 600
+        try requireStandin()
+        launch(reset: true)
+        try XCTSkipIf(split, "the iPhone's Home Screen")
+        signIn("demo", "demo")
+        files()
+        // The newest files are left for the widget once the lists settle.
+        Thread.sleep(forTimeInterval: 5)
+
+        try addWidget("Recent files")
+        let file = springboard.staticTexts["IMG_1006.jpg"].firstMatch
+        XCTAssertTrue(file.waitForExistence(timeout: 20), "the newest file is not in the widget")
+        shot("widget", "01-recent")
+        file.tap()
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 20), "a file in the widget did not open Hearth")
+        Thread.sleep(forTimeInterval: 3)
+        shot("widget", "02-opened")
+
+        try addWidget("Quick actions")
+        for name in ["Scan", "Upload", "Quick note"] {
+            XCTAssertTrue(springboard.buttons[name].firstMatch.waitForExistence(timeout: 10), "\(name) is not in the widget")
+        }
+        shot("widget", "03-actions")
+        springboard.buttons["Quick note"].firstMatch.tap()
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 20), "Quick note did not open Hearth")
+        wait("note.text")
+        shot("widget", "04-note")
+        app.terminate()
+
+        launch(reset: true)
+        wait("signin.login")
+        Thread.sleep(forTimeInterval: 2)
+        XCUIDevice.shared.press(.home)
+        Thread.sleep(forTimeInterval: 3)
+        shot("widget", "05-signed-out")
+        XCTAssertFalse(springboard.staticTexts["IMG_1006.jpg"].exists, "a file's name is left after the sign-out")
+    }
+
+    /// Adds Hearth's widget of this name from the Home Screen's gallery.
+    private func addWidget(_ name: String) throws {
+        XCUIDevice.shared.press(.home)
+        Thread.sleep(forTimeInterval: 1)
+        // An empty place near the foot, held: the Home Screen's editing.
+        springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.72)).press(forDuration: 2)
+        let edit = springboard.buttons["Edit"].firstMatch
+        XCTAssertTrue(edit.waitForExistence(timeout: 10), "the Home Screen is not being edited")
+        edit.tap()
+        springboard.buttons["Add Widget"].firstMatch.tap()
+        let search = springboard.searchFields.firstMatch
+        XCTAssertTrue(search.waitForExistence(timeout: 15), "no widget gallery")
+        search.tap()
+        search.typeText("Hearth")
+        let found = springboard.collectionViews.cells.containing(NSPredicate(format: "label CONTAINS 'Hearth'")).firstMatch
+        shot("widget", "gallery")
+        XCTAssertTrue(found.waitForExistence(timeout: 10), "Hearth has no widget in the gallery")
+        found.tap()
+        for _ in 0..<3 where !springboard.staticTexts[name].firstMatch.isHittable {
+            springboard.swipeLeft()
+            Thread.sleep(forTimeInterval: 1)
+        }
+        shot("widget", "gallery-" + name.lowercased().replacingOccurrences(of: " ", with: "-"))
+        springboard.buttons.containing(NSPredicate(format: "label CONTAINS 'Add Widget'")).firstMatch.tap()
+        Thread.sleep(forTimeInterval: 2)
+        XCUIDevice.shared.press(.home)
+        Thread.sleep(forTimeInterval: 2)
+    }
+
     /// Holds Hearth's icon on the Home Screen until its menu shows.
     private func holdIcon() {
         XCUIDevice.shared.press(.home)

@@ -60,52 +60,11 @@ public enum HomeMenu {
     }
 }
 
-/// Keeps the menu's newest file in step with the device's lists: read
-/// from the core's store off the main thread once changes have settled,
-/// given to the system only when it is another.
-@MainActor
-public final class HomeMenuFollower {
-    private let core: any HearthProtocol
-    private let settle: Duration
-    private let give: ([HomeMenuItem]) -> Void
-    private var waiting: Task<Void, Never>?
-    /// What the system was last given; nil: not known (the app has just
-    /// started).
-    private var given: [HomeMenuItem]?
+/// Keeps the menu's newest file in step with the device's lists.
+public typealias HomeMenuFollower = RecentFollower<[HomeMenuItem]>
 
-    public init(core: any HearthProtocol, settle: Duration = .seconds(2), give: @escaping ([HomeMenuItem]) -> Void) {
-        self.core = core
-        self.settle = settle
-        self.give = give
-    }
-
-    /// The device's lists may have changed.
-    public func changed() {
-        waiting?.cancel()
-        waiting = Task { [weak self, core, settle] in
-            try? await Task.sleep(for: settle)
-            guard !Task.isCancelled else { return }
-            let items = await Self.read(core)
-            // Cleared meanwhile: what was read is the last account's.
-            guard !Task.isCancelled else { return }
-            self?.set(items)
-        }
-    }
-
-    /// Signed out: nothing of the account stays in the menu.
-    public func clear() {
-        waiting?.cancel()
-        waiting = nil
-        set([])
-    }
-
-    private func set(_ items: [HomeMenuItem]) {
-        guard items != given else { return }
-        given = items
-        give(items)
-    }
-
-    nonisolated private static func read(_ core: any HearthProtocol) async -> [HomeMenuItem] {
-        HomeMenu.items(core: core)
+extension RecentFollower where Shown == [HomeMenuItem] {
+    public convenience init(core: any HearthProtocol, settle: Duration = .seconds(2), give: @escaping ([HomeMenuItem]) -> Void) {
+        self.init(none: [], settle: settle, read: { HomeMenu.items(core: core) }, give: give)
     }
 }

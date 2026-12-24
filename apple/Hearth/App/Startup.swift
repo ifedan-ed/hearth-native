@@ -62,10 +62,16 @@ enum Startup {
             // Screen; none is left there from a session that ended while
             // the app was closed.
             let menu = HomeMenuFollower(core: core) { HomeScreenMenu.set($0) }
-            if app.account == nil { menu.clear() }
+            // The newest files in the widget, likewise.
+            let glance = GlanceFollower(core: core) { WidgetFiles.set($0) }
+            if app.account == nil {
+                menu.clear()
+                glance.clear()
+            }
             app.filesChanged = {
                 search.filesChanged()
                 menu.changed()
+                glance.changed()
             }
             #else
             app.filesChanged = { search.filesChanged() }
@@ -81,6 +87,7 @@ enum Startup {
                     search.clear()
                     #if os(iOS)
                     menu.clear()
+                    glance.clear()
                     #endif
                     // The extension heard of a wipe before the app heard
                     // of the session's end: the wipe is run here.

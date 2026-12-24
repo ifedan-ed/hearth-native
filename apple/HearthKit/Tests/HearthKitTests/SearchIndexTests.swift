@@ -207,8 +207,8 @@ struct RecentFileTests {
         let core = FakeCore()
         core.lists[.recent] = [listed("/Docs/a.pdf"), listed("/Folder", dir: true), listed("/b.txt"), listed("/c.txt")]
         let newest = RecentFile.newest(core: core, limit: 3)
-        #expect(newest == [RecentFile(path: "/Docs/a.pdf", name: "a.pdf", folder: "Docs"),
-                           RecentFile(path: "/b.txt", name: "b.txt", folder: "My files")])
+        #expect(newest == [RecentFile(path: "/Docs/a.pdf", name: "a.pdf", folder: "Docs", mime: ""),
+                           RecentFile(path: "/b.txt", name: "b.txt", folder: "My files", mime: "")])
         #expect(RecentFile.among(core: core, paths: ["/c.txt", "/gone.txt"], limit: 10).map(\.path) == ["/c.txt"])
         core.signedOutLists = true
         #expect(RecentFile.newest(core: core, limit: 3).isEmpty)
