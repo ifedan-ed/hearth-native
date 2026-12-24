@@ -113,7 +113,7 @@ class ChatShortcutsTest {
             compose.waitUntil(20_000) { pins() == listOf("Ben Okafor" to true) }
         } }
         val icon = HomeScreen.icon("Ben Okafor") ?: throw AssertionError("the chat's name with its account back: ${HomeScreen.seen()}")
-        icon.click()
+        HomeScreen.open(icon)
         // Waited for through the test's clock, which the app's frames run on.
         compose.until("chat")
         compose.waitUntilAtLeastOneExists(hasText("Yes, see you at ten.", substring = true), 15_000)

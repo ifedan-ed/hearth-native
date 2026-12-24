@@ -69,6 +69,13 @@ object HomeScreen {
         return null
     }
 
+    /** Taps [icon] and waits for the app's window: before there is one, a
+     *  test that asks for the app's screens fails at once. */
+    fun open(icon: UiObject2) {
+        icon.click()
+        check(device.wait(Until.hasObject(By.pkg(context.packageName)), 20_000)) { "the icon did not open the app" }
+    }
+
     private fun find(name: String, forMs: Long): UiObject2? {
         val word = Regex("(^|\\W)${Regex.escape(name)}(\\W|$)")
         val end = android.os.SystemClock.uptimeMillis() + forMs

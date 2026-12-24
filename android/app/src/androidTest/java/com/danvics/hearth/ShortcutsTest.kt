@@ -181,7 +181,7 @@ class ShortcutsTest {
             }
             val icon = HomeScreen.icon(name) ?: throw AssertionError("the file's name with its account back: ${HomeScreen.seen()}")
             Device.shot("pin-back")
-            icon.click()
+            HomeScreen.open(icon)
             // Waited for through the test's clock, which the app's frames
             // run on.
             compose.until("text-viewer-text")
