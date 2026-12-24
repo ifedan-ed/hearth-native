@@ -259,11 +259,32 @@ private fun Chat(
     // the list is now.
     LaunchedEffect(list) {
         snapshotFlow { Triple(list.place, list.layoutInfo.below(), list.layoutInfo.viewportSize.height) }
-            .collect { (now, below, tall) -> follows = rule.follows(follows, now, below, near, tall) }
+            .collect { (now, below, tall) ->
+                val had = follows
+                follows = rule.follows(follows, now, below, near, tall)
+                // TEMPORARY (copilot-top).
+                if (had != follows) android.util.Log.i("hearth.follow", "follows $had to $follows at=${now.index}/${now.offset} below=$below tall=$tall writing=${model.writing}")
+            }
     }
     // To the end in a task of its own: a drag that starts meanwhile
     // cancels the scroll, not the watch below.
-    val toEnd = { scope.launch { list.toEnd(model.turns.size) } }
+    // TEMPORARY (copilot-top): what each scroll to the end asked for, what
+    // the list on screen held, and where it left the chat.
+    val composed = androidx.compose.runtime.rememberUpdatedState(turns.size)
+    val toEnd = {
+        scope.launch {
+            val want = model.turns.size
+            val held = composed.value
+            val from = list.place
+            list.toEnd(want)
+            android.util.Log.i(
+                "hearth.follow",
+                "toEnd want=$want held=$held ${if (want > held) "PAST-THE-END" else "ok"} laid=${list.layoutInfo.totalItemsCount} " +
+                    "from=${from.index}/${from.offset} to=${list.place.index}/${list.place.offset} below=${list.layoutInfo.below()} " +
+                    "follows=$follows writing=${model.writing} dragging=$dragging flinging=$flinging",
+            )
+        }
+    }
     // While it follows, whatever grew (words, a table or picture drawn, a
     // step opened, the keyboard, a finished turn's actions row) is
     // scrolled to, after its layout, as the web's resize observer does.
@@ -731,6 +752,6 @@ fun CopilotButton(onClick: () -> Unit) {
  *  than the screen, and its newest words are at its foot), in one step:
  *  an offset past the end is held at it. Two steps (the turn's top, then
  *  its foot) showed a move up between them, which stopped the following. */
-private suspend fun androidx.compose.foundation.lazy.LazyListState.toEnd(lastIndex: Int) {
+internal suspend fun androidx.compose.foundation.lazy.LazyListState.toEnd(lastIndex: Int) {
     scrollToItem(lastIndex, Int.MAX_VALUE / 2)
 }
