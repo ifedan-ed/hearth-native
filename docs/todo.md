@@ -14,6 +14,11 @@ Work agreed but not started, newest first.
 
 ## Tests
 
+- Apple, full (iphone light-xxxl), run 51480484762 on main (Hearth 1.6.6),
+  2026-12-24, to be explained (compare dark xxxl of the same run):
+  testCopilotCamera chose Take photo and Scan document in Attach, the menu
+  closed and nothing was attached, both times; testDemo's
+  "settings.version" was not found while reading it.
 - HearthKit on Linux, TalkStandinTests.typingShowsBothWays (run
   51474273484 on main, once, 2026-12-24): not signed in 46 ms after the
   password went, no reason kept. The test now says the reason.
