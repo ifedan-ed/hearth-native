@@ -89,12 +89,21 @@ pub struct Payload {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub card: Option<Card>,
     /// The preview of the words' first link, made by the sender's device
-    /// (preview.rs; docs/talk-format.md, "A link's preview").
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    /// (preview.rs; docs/talk-format.md, "A link's preview"). One that
+    /// cannot be read is left out, never the words it came with.
+    #[serde(default, deserialize_with = "preview_or_none", skip_serializing_if = "Option::is_none")]
     pub preview: Option<Preview>,
     /// Forwarded: whose message it was (docs/talk-format.md, "Forwarded").
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fwd: Option<Forwarded>,
+}
+
+/// A preview as read, or None when it is not one (a picture's width that
+/// is no whole number, a title that is no text): the card goes and the
+/// message stays readable.
+fn preview_or_none<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Preview>, D::Error> {
+    let v = serde_json::Value::deserialize(d)?;
+    Ok(serde_json::from_value(v).ok())
 }
 
 /// Where a forwarded message came from.
@@ -398,7 +407,7 @@ pub struct Media {
     pub id: i64,
     /// The file key, base64.
     pub key: String,
-    /// Its type.
+    /// Its type, by the sender's word or its name (kind.rs).
     pub mime: String,
     /// Its name.
     pub name: String,
@@ -416,10 +425,12 @@ pub struct Media {
 
 impl From<&FileRef> for Media {
     fn from(f: &FileRef) -> Self {
+        // A type that says nothing is kept when the name says no more.
+        let known = crate::kind::type_of(&f.name, &f.mime, None);
         Media {
             id: f.id,
             key: f.key.clone(),
-            mime: f.mime.clone(),
+            mime: if known.is_empty() { f.mime.clone() } else { known },
             name: f.name.clone(),
             size: f.size,
             width: f.w.unwrap_or(0),
@@ -566,21 +577,14 @@ impl Body {
                 media.pack_sticker = p.pack_sticker();
                 Body::Sticker { media }
             } else {
-                Body::Photo { media: pic.into(), caption }
+                Body::of_file(pic.into(), caption)
             };
         }
         if let Some(g) = &p.gif {
             return Body::Gif { url: g.webp.clone(), width: g.w, height: g.h, title: g.title.clone() };
         }
         if let Some(f) = &p.file {
-            let media: Media = f.into();
-            return if f.mime.starts_with("image/") {
-                Body::Photo { media, caption }
-            } else if f.mime.starts_with("video/") {
-                Body::Video { media, caption }
-            } else {
-                Body::File { media, caption }
-            };
+            return Body::of_file(f.into(), caption);
         }
         if let Some(poll) = &p.poll {
             // Votes are counted where the reactions are folded (view.rs).
@@ -606,6 +610,18 @@ impl Body {
             };
         }
         Body::Text { text: caption }
+    }
+
+    /// A file as a picture where phones draw its type, a video, or a file
+    /// to open (an SVG drawing is one: neither phone draws it).
+    fn of_file(media: Media, caption: String) -> Body {
+        if crate::kind::is_drawn(&media.mime) {
+            Body::Photo { media, caption }
+        } else if media.mime.starts_with("video/") {
+            Body::Video { media, caption }
+        } else {
+            Body::File { media, caption }
+        }
     }
 
     /// Its kind.
@@ -697,7 +713,8 @@ impl Body {
             return "media";
         }
         if let Some(f) = &p.file {
-            return if f.mime.starts_with("image/") || f.mime.starts_with("video/") { "media" } else { "file" };
+            let mime = crate::kind::type_of(&f.name, &f.mime, None);
+            return if mime.starts_with("image/") || mime.starts_with("video/") { "media" } else { "file" };
         }
         ""
     }
@@ -754,6 +771,77 @@ mod tests {
     fn an_unknown_sticker_shape_keeps_the_message() {
         let b = body(r#"{"v":1,"pic":{"id":7,"key":"a2V5","mime":"image/png"},"sticker":"later"}"#);
         assert!(matches!(b, Body::Photo { .. }), "{b:?}");
+    }
+
+    /// A file is shown by its type, or by its name when the type says
+    /// nothing; one no phone draws is a file, not an empty picture.
+    #[test]
+    fn a_file_is_shown_by_its_type_or_its_name() {
+        for (mime, name, want, section) in [
+            ("image/jpeg", "a.jpg", Kind::Photo, "media"),
+            ("", "IMG_1.HEIC", Kind::Photo, "media"),
+            ("image/heic", "IMG_1.HEIC", Kind::Photo, "media"),
+            ("application/octet-stream", "a.bmp", Kind::Photo, "media"),
+            ("application/octet-stream", "a.avif", Kind::Photo, "media"),
+            ("image/svg+xml", "a.svg", Kind::File, "media"),
+            ("", "a.svg", Kind::File, "media"),
+            ("image/tiff", "a.tiff", Kind::File, "media"),
+            ("application/octet-stream", "a.mov", Kind::Video, "media"),
+            ("text/html", "a.html", Kind::File, "file"),
+            ("application/octet-stream", "a", Kind::File, "file"),
+        ] {
+            let p: Payload = serde_json::from_value(serde_json::json!(
+                {"v": 1, "text": "Look", "file": {"id": 3, "key": "a2V5", "mime": mime, "name": name, "size": 9}}
+            ))
+            .unwrap();
+            let b = Body::of(hearth_crypt::talk::kind::MESSAGE, &p);
+            assert_eq!(b.kind(), want, "{mime} {name}");
+            assert_eq!(Body::section(&p), section, "{mime} {name}");
+        }
+        let b = body(r#"{"v":1,"pic":{"id":7,"key":"a2V5","mime":"image/svg+xml","name":"a.svg"}}"#);
+        assert_eq!(b.kind(), Kind::File, "a drawing sent as a picture");
+        let b = body(r#"{"v":1,"file":{"id":7,"key":"a2V5","mime":"application/octet-stream","name":"a"}}"#);
+        assert_eq!(b.media().unwrap().mime, "application/octet-stream", "kept when nothing says more");
+    }
+
+    /// A link's card as Hearth's web writes it: its picture a JPEG or PNG
+    /// with its measures, or none.
+    #[test]
+    fn the_webs_link_card_is_read() {
+        for mime in ["image/jpeg", "image/png"] {
+            let p: Payload = serde_json::from_value(serde_json::json!({"v": 1, "text": "See https://example.org/hike",
+                "preview": {"url": "https://example.org/hike", "title": "Kinder Scout", "text": "The highest point",
+                    "site": "Example",
+                    "pic": {"id": 41, "key": "a2V5", "mime": mime, "name": "", "size": 48211, "w": 760, "h": 399}}}))
+            .unwrap();
+            let card = LinkCard::of(&p).expect("a card");
+            assert_eq!((card.title.as_str(), card.site.as_str()), ("Kinder Scout", "Example"));
+            let pic = card.picture.expect("its picture");
+            assert_eq!((pic.id, pic.mime.as_str(), pic.width, pic.height), (41, mime, 760, 399));
+        }
+        let p: Payload =
+            serde_json::from_str(r#"{"v":1,"text":"https://example.org","preview":{"url":"https://example.org"}}"#)
+                .unwrap();
+        assert!(LinkCard::of(&p).expect("a card").picture.is_none());
+    }
+
+    /// A preview that cannot be read takes only the card with it.
+    #[test]
+    fn a_broken_link_card_leaves_the_words() {
+        for preview in [
+            r#"{"url":"https://a.example","pic":{"id":1,"key":"a2V5","mime":"image/png","w":12.5,"h":9}}"#,
+            r#"{"url":"https://a.example","pic":{"id":1,"key":"a2V5","w":-1}}"#,
+            r#"{"url":"https://a.example","title":null}"#,
+            r#"{"title":"No link"}"#,
+            r#""later""#,
+            "[1]",
+            "null",
+        ] {
+            let p: Payload = serde_json::from_str(&format!(r#"{{"v":1,"text":"Words","preview":{preview}}}"#))
+                .unwrap_or_else(|e| panic!("{preview}: {e}"));
+            assert!(LinkCard::of(&p).is_none(), "{preview}");
+            assert_eq!(Body::of(hearth_crypt::talk::kind::MESSAGE, &p), Body::Text { text: "Words".into() });
+        }
     }
 
     /// Written back as it was read (a draft or a forward keeps it).

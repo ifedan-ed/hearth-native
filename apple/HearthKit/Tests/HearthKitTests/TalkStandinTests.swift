@@ -120,6 +120,45 @@ struct TalkStandinTests {
         chat.write("")
     }
 
+    /// What Hearth's web sends into a Standard chat, as the screens read it:
+    /// links' cards with and without a picture, a card that cannot be read
+    /// (its words stay), pictures by their type or name, and what no phone
+    /// draws as a file, a page and a drawing opened as text.
+    @Test func whatTheWebSends() async throws {
+        let (core, _) = try makeCore(MemorySecrets(), events: CoreEvents())
+        _ = try await core.signIn(login: "demo", password: "demo")
+        let talk = try CoreTalk(core: core, emojiNames: { _ in "" })
+        _ = try await talk.open()
+        var r = URLRequest(url: URL(string: standin! + "/standin/talk/from-web")!)
+        r.httpMethod = "POST"
+        r.httpBody = Data("{}".utf8)
+        struct Made: Decodable { let room: Int64 }
+        let room = try JSONDecoder().decode(Made.self, from: await URLSession.shared.data(for: r).0).room
+        try await talk.syncRooms()
+        #expect(try talk.room(id: room)?.name == "From the web")
+        try await talk.syncRoom(roomId: room)
+        let page = try talk.messages(roomId: room, beforeSeq: nil, limit: 50)
+        func card(_ words: String) -> LinkCard? { page.first { $0.summary.contains(words) }?.preview }
+        #expect(card("/hike")?.title == "Kinder Scout")
+        #expect(card("/hike")?.hasPicture == true)
+        #expect(card("/map")?.hasPicture == true)
+        #expect(card("/trains")?.hasPicture == false)
+        #expect(page.contains { $0.summary.contains("/weather") })
+        #expect(card("/weather") == nil)
+        for (name, file, ending) in [
+            ("drawing.svg", true, "svg.txt"), ("page.html", true, "html.txt"), ("scan", true, "bmp"),
+            ("picture.bmp", false, "bmp"), ("IMG_1.HEIC", false, "HEIC"), ("picture.avif", false, "avif"),
+        ] {
+            let m = try #require(page.first { $0.body.fileName == name }, "\(name)")
+            #expect(m.body.opensAsFile(undrawn: false) == file, "\(name)")
+            #expect(try await talk.attachment(roomId: room, key: m.key).lastPathComponent.hasSuffix("." + ending), "\(name)")
+        }
+        // A picture that is none: a file once it could not be drawn.
+        let broken = try #require(page.first { $0.body.fileName == "broken.png" })
+        #expect(!broken.body.opensAsFile(undrawn: false))
+        #expect(broken.body.opensAsFile(undrawn: true))
+    }
+
     /// The composer's picker over the core: the stand-in's packs (a
     /// Telegram pack and an admin's), a pack's sticker sent and read by
     /// Ben as the web sends it, the recent list, and the search by a

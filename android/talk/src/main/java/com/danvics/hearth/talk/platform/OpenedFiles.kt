@@ -23,6 +23,25 @@ object OpenedFiles {
         return out
     }
 
+    /**
+     * The name and type a file goes to another app under. [kept] is the
+     * core's own copy's name, whose ending the core chose: `.txt` for a
+     * page or an SVG drawing, which then goes out as text whatever its
+     * sender called it (the receiving app asks the type of the name's
+     * ending too); the first bytes' ending for a file sent without a type,
+     * looked up with [typeOf].
+     */
+    fun handedOut(name: String, mime: String, kept: String, typeOf: (String) -> String?): Pair<String, String> {
+        val ending = kept.substringAfterLast('.', "").lowercase()
+        val asked = name.ifEmpty { kept }
+        if (ending == "txt" && !(name.endsWith(".txt", ignoreCase = true) && mime.startsWith("text/plain"))) {
+            return (if (asked.endsWith(".txt", ignoreCase = true)) asked else "$asked.txt") to "text/plain"
+        }
+        val said = mime.isNotEmpty() && mime != "application/octet-stream"
+        val named = if ('.' in asked || ending.isEmpty()) asked else "$asked.$ending"
+        return named to if (said) mime else typeOf(ending) ?: "*/*"
+    }
+
     /** The last part of [name] as one plain file name ("File" for none);
      *  a long one keeps its end, where the kind is. */
     fun plain(name: String): String {

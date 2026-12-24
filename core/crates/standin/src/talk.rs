@@ -32,6 +32,7 @@
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as B64;
 use hearth_crypt::identity::Identity;
+use hearth_crypt::stream::{Header, StreamKey};
 use hearth_crypt::talk::{self, Keyring, kind};
 use serde_json::{Value, json};
 use sha2::Digest;
@@ -1320,6 +1321,9 @@ impl Talk {
                 );
                 Some((200, json!({"seq": m.seq})))
             }
+            // A Standard chat with what Hearth's web sends: link cards and
+            // files of many kinds.
+            "/standin/talk/from-web" => Some((200, json!({"room": self.web_chat()}))),
             "/standin/talk/typing" => {
                 let room = body["room"].as_i64().unwrap_or(1);
                 self.publish(&[DEMO], json!({"t": "typing", "room": room, "user": BEN}));
@@ -1342,6 +1346,99 @@ impl Talk {
 }
 
 impl Talk {
+    /// Seals `bytes` as an attachment of the room, as a sender does: its
+    /// id and its key, base64.
+    fn attach(&mut self, room: i64, bytes: &[u8]) -> (i64, String) {
+        const CHUNK_EXP: u8 = 16;
+        let key = random::<32>();
+        let header = Header::random(CHUNK_EXP).expect("header");
+        let mut sealed = header.as_bytes().to_vec();
+        let stream = StreamKey::new(&key, header);
+        let chunks: Vec<&[u8]> = bytes.chunks(1 << CHUNK_EXP).collect();
+        for (i, chunk) in chunks.iter().enumerate() {
+            sealed.extend_from_slice(&stream.seal_chunk(i as u64, i + 1 == chunks.len(), chunk));
+        }
+        let id = self.next_attachment;
+        self.next_attachment += 1;
+        self.room(room).expect("room").attachments.insert(id, sealed);
+        (id, B64.encode(key))
+    }
+
+    /// The chat "From the web" (Standard, made once), where Ben's browser
+    /// sent links with their cards (the picture a JPEG, a PNG, none, and
+    /// one card that cannot be read) and a file of each kind a phone may
+    /// not draw, some without a type, as a browser sends what it does not
+    /// know. The drawing and the page hold a script and a picture from
+    /// elsewhere, which no phone may run or fetch.
+    fn web_chat(&mut self) -> i64 {
+        const NAME: &str = "From the web";
+        if let Some(r) = self.rooms.iter().find(|r| r.name == NAME) {
+            return r.id;
+        }
+        let room = self.add_room("group", NAME, vec![DEMO, BEN], BEN);
+        let r = self.room(room).expect("just added");
+        r.standard = true;
+        r.generation = 0;
+        let jpeg: &[u8] = include_bytes!("../testdata/picture.jpg");
+        let png = crate::png::picture(400, 210, [240, 180, 80], [90, 60, 140]);
+        let say = |t: &mut Talk, payload: Value| {
+            t.say_at(room, BEN, kind::MESSAGE, 0, payload, real_text(0));
+        };
+        for (slug, title, mime, bytes, w, h) in [
+            ("hike", "Kinder Scout", "image/jpeg", jpeg, 320, 240),
+            ("map", "The map", "image/png", png.as_slice(), 400, 210),
+        ] {
+            let (id, key) = self.attach(room, bytes);
+            let url = format!("https://example.org/{slug}");
+            say(
+                self,
+                json!({"v": 1, "text": format!("See {url}"), "preview": {"url": url, "title": title,
+                    "text": "The Peak District's highest point", "site": "Example",
+                    "pic": {"id": id, "key": key, "mime": mime, "name": "", "size": bytes.len(), "w": w, "h": h}}}),
+            );
+        }
+        say(
+            self,
+            json!({"v": 1, "text": "Trains: https://example.org/trains",
+                "preview": {"url": "https://example.org/trains", "title": "Trains to Edale", "site": "Example"}}),
+        );
+        say(
+            self,
+            json!({"v": 1, "text": "Weather: https://example.org/weather",
+                "preview": {"url": "https://example.org/weather", "title": "Weather",
+                    "pic": {"id": 1, "key": "", "mime": "image/png", "w": 12.5, "h": 9}}}),
+        );
+        let svg = concat!(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="200" height="120" onload="document.title='ran'">"#,
+            r#"<script>fetch('https://example.org/ran')</script><image href="https://example.org/seen.png" width="9" height="9"/>"#,
+            r#"<circle cx="100" cy="60" r="40" fill="teal"/></svg>"#
+        );
+        let html = concat!(
+            "<!doctype html><title>Page</title><script>fetch('https://example.org/ran')</script>",
+            "<img src=\"https://example.org/seen.png\"><p>Meet at ten.</p>"
+        );
+        let bmp: &[u8] = include_bytes!("../testdata/picture.bmp");
+        for (name, mime, bytes, w, h) in [
+            ("drawing.svg", "image/svg+xml", svg.as_bytes(), 200, 120),
+            ("page.html", "text/html", html.as_bytes(), 0, 0),
+            ("scan", "application/octet-stream", bmp, 0, 0),
+            ("picture.bmp", "application/octet-stream", bmp, 0, 0),
+            ("IMG_1.HEIC", "application/octet-stream", &include_bytes!("../testdata/picture.heic")[..], 0, 0),
+            ("picture.avif", "image/avif", &include_bytes!("../testdata/picture.avif")[..], 320, 240),
+            // Named a picture, and no phone can draw it.
+            ("broken.png", "image/png", &b"not a picture"[..], 0, 0),
+        ] {
+            let (id, key) = self.attach(room, bytes);
+            let mut file = json!({"id": id, "key": key, "mime": mime, "name": name, "size": bytes.len()});
+            if w > 0 {
+                file["w"] = json!(w);
+                file["h"] = json!(h);
+            }
+            say(self, json!({"v": 1, "file": file}));
+        }
+        room
+    }
+
     /// talk-schedule (id None) and talk-schedule-edit: the sealed message
     /// checked as a send's header is (its own, this room, a written
     /// message), a new generation taken with it, kept with its time.

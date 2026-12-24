@@ -253,7 +253,7 @@ fun DetailsScreen(
         items(ui.media, key = { "x-${it.key}" }) { m ->
             Row(
                 Modifier.fillMaxWidth().clickable {
-                    if (m.body is Body.Photo) onView(m) else scope.launch { runCatching { open(context, model.attachment(m), mediaOf(m)) } }
+                    if (m.body is Body.Photo && !opensAsFile(m)) onView(m) else scope.launch { runCatching { openFile(context, model.attachment(m), mediaOf(m)) } }
                 }.heightIn(min = 52.dp).padding(horizontal = 16.dp).testTag("media:${m.key}"),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -313,7 +313,7 @@ private fun AddPeople(model: DetailsModel, onDone: () -> Unit) {
     }
 }
 
-private fun mediaOf(m: Message) = when (val b = m.body) {
+internal fun mediaOf(m: Message) = when (val b = m.body) {
     is Body.File -> b.media
     is Body.Voice -> b.media
     is Body.Video -> b.media
@@ -330,11 +330,16 @@ private fun mediaName(m: Message): String = when (val b = m.body) {
 }
 
 /** A chat's file opened by the app that views its kind: copied where the
- *  file provider hands it out (cache/opened), never the core's own copy. */
-private fun open(context: android.content.Context, path: String, media: com.danvics.hearth.talk.model.Media?) {
+ *  file provider hands it out (cache/opened), never the core's own copy.
+ *  A page or an SVG drawing goes out as text (OpenedFiles.handedOut), so
+ *  no browser runs or loads anything for it. */
+internal fun openFile(context: android.content.Context, path: String, media: com.danvics.hearth.talk.model.Media?) {
     val src = File(path)
-    val out = OpenedFiles.place(context.cacheDir, media?.name ?: src.name).also { it.parentFile?.mkdirs() }
+    val (name, mime) = OpenedFiles.handedOut(media?.name ?: "", media?.mime ?: "", src.name) {
+        android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(it)
+    }
+    val out = OpenedFiles.place(context.cacheDir, name).also { it.parentFile?.mkdirs() }
     src.copyTo(out, overwrite = true)
     val uri = FileProvider.getUriForFile(context, "${context.packageName}.camera", out)
-    context.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri, media?.mime ?: "*/*").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
+    context.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri, mime).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
 }

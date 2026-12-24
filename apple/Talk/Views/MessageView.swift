@@ -103,7 +103,7 @@ struct MessageView: View {
     /// The message holds something pressed by itself.
     private var holdsControls: Bool {
         switch message.body {
-        case .photo, .video, .sticker, .gif, .xkcd, .card: true
+        case .photo, .sticker, .gif, .xkcd, .card: !UndrawnPictures.shared.opensAsFile(message)
         // A table scrolls sideways (a scroll view cannot be merged into
         // one element: its cells would go unread), code has Copy code.
         default: item.blocks.contains { $0.kind == .code || $0.kind == .table }
@@ -111,8 +111,21 @@ struct MessageView: View {
     }
 
     @ViewBuilder private var content: some View {
+        if UndrawnPictures.shared.opensAsFile(message) {
+            // The file's name, then the words sent with it; a tap opens it.
+            bubble { words(Self.plain(message.body.fileName) + item.blocks) }
+                .contentShape(Rectangle())
+                .onTapGesture { openMedia(message) }
+                .accessibilityAddTraits(.isButton)
+        } else {
+            drawn
+        }
+    }
+
+    /// What is not a file.
+    @ViewBuilder private var drawn: some View {
         switch message.body {
-        case .photo(_, let caption), .video(_, let caption):
+        case .photo(_, let caption):
             photo
             if !caption.isEmpty { bubble { words(item.blocks) } }
         case .sticker, .gif, .xkcd:
@@ -323,7 +336,11 @@ struct AttachmentImage: View {
 
     var body: some View {
         Group {
-            if let url { FileImage(url: url, fill: fill) } else { Color.secondary.opacity(0.12) }
+            if let url {
+                FileImage(url: url, undrawn: { UndrawnPictures.shared.keys.insert(key) }, fill: fill)
+            } else {
+                Color.secondary.opacity(0.12)
+            }
         }
         .task(id: key) { url = try? await app.talk?.attachment(roomId: roomId, key: key) }
     }
@@ -348,7 +365,7 @@ struct QuoteView: View {
                 Text(quote.senderName).font(.subheadline.weight(.semibold)).foregroundStyle(mark).lineLimit(1)
                 Text(quote.text).font(.subheadline).lineLimit(1).opacity(0.78)
             }
-            if let quoted, case .photo = quoted.body {
+            if let quoted, case .photo = quoted.body, !UndrawnPictures.shared.opensAsFile(quoted) {
                 Spacer(minLength: 0)
                 AttachmentImage(roomId: roomId, key: quoted.key, fill: true)
                     .frame(width: 36, height: 36)

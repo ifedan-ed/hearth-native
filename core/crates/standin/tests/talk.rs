@@ -1076,3 +1076,62 @@ async fn a_passkey_opens_talk_without_the_sealed_copy() {
     assert_eq!(next.unlock_with_passkey(credential, prf).await.unwrap(), TalkKeyState::Ready);
     assert!(!next.rooms().unwrap().is_empty(), "the chats open");
 }
+
+/// What Hearth's web sends into a Standard chat, read as the apps read it:
+/// a link's card with its JPEG or PNG picture and without one, in the
+/// chat, its picture opened; a card that cannot be read leaves the words;
+/// files shown by their type, or by their name or first bytes when the
+/// browser gave none, and a page or a drawing opened as its text alone.
+#[tokio::test(flavor = "multi_thread")]
+async fn what_the_web_sends() {
+    let s = standin();
+    let dir = tempfile::tempdir().unwrap();
+    let h = hearth(&s.1, dir.path(), Arc::new(Mem::default()));
+    let SignInStep::SignedIn { .. } = h.sign_in("demo".into(), "demo".into()).await.unwrap() else { panic!() };
+    let talk = h.clone().talk(Arc::new(Told::default())).unwrap();
+    talk.open().await.unwrap();
+    let room = post(&s.1, "/standin/talk/from-web", "{}")["room"].as_i64().unwrap();
+    talk.sync_rooms().await.unwrap();
+    let r = talk.room(room).unwrap().expect("the chat in the list");
+    assert!(r.standard && r.unread > 0);
+    talk.sync_room(room).await.unwrap();
+    let page = talk.messages(room, None, 50).unwrap();
+    let say = |words: &str| page.iter().find(|m| text(m) == words).unwrap_or_else(|| panic!("no \"{words}\"")).clone();
+
+    for (words, title, starts) in [
+        ("See https://example.org/hike", "Kinder Scout", &b"\xff\xd8\xff"[..]),
+        ("See https://example.org/map", "The map", b"\x89PNG"),
+    ] {
+        let m = say(words);
+        let card = m.preview.expect("a card");
+        assert_eq!((card.title.as_str(), card.site.as_str(), card.has_picture), (title, "Example", true));
+        let picture = talk.preview_picture(room, m.key).await.unwrap();
+        assert!(std::fs::read(&picture).unwrap().starts_with(starts), "{picture}");
+    }
+    let card = say("Trains: https://example.org/trains").preview.expect("a card");
+    assert_eq!((card.title.as_str(), card.has_picture), ("Trains to Edale", false));
+    assert!(say("Weather: https://example.org/weather").preview.is_none(), "only the card goes");
+
+    // Each file: how it is shown, and the ending its opened copy has.
+    let media = |b: &TalkBody| match b {
+        TalkBody::Photo { media, .. } => Some(("picture", media.name.clone(), media.mime.clone())),
+        TalkBody::File { media, .. } => Some(("file", media.name.clone(), media.mime.clone())),
+        _ => None,
+    };
+    for (name, shown, mime, ending) in [
+        ("drawing.svg", "file", "image/svg+xml", ".svg.txt"),
+        ("page.html", "file", "text/html", ".html.txt"),
+        ("scan", "file", "application/octet-stream", ".bmp"),
+        ("picture.bmp", "picture", "image/bmp", ".bmp"),
+        ("IMG_1.HEIC", "picture", "image/heic", ".HEIC"),
+        ("picture.avif", "picture", "image/avif", ".avif"),
+        ("broken.png", "picture", "image/png", ".png"),
+    ] {
+        let m = page.iter().find(|m| media(&m.body).is_some_and(|(_, n, _)| n == name)).expect(name);
+        assert_eq!(media(&m.body).unwrap(), (shown, name.to_string(), mime.to_string()));
+        let first = talk.attachment(room, m.key.clone()).await.unwrap();
+        assert!(first.ends_with(ending), "{name}: {first}");
+        assert_eq!(talk.attachment(room, m.key.clone()).await.unwrap(), first, "opened once, then kept");
+        assert!(std::path::Path::new(&first).is_file());
+    }
+}
