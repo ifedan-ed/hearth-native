@@ -3,6 +3,7 @@ package com.danvics.hearth
 import android.graphics.Bitmap
 import android.net.Uri
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
@@ -10,9 +11,6 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import androidx.test.uiautomator.By
-import androidx.test.uiautomator.UiDevice
-import androidx.test.uiautomator.Until
 import com.danvics.hearth.Flows.files
 import com.danvics.hearth.Flows.password
 import com.danvics.hearth.Flows.row
@@ -23,6 +21,7 @@ import com.danvics.hearth.files.TestSeams
 import com.danvics.hearth.pdf.FIRST_PAGE
 import com.danvics.hearth.shortcuts.AppShortcuts
 import com.danvics.hearth.shortcuts.RecentShortcuts
+import com.danvics.hearth.signin.ServerChoice
 import java.io.File
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -135,6 +134,9 @@ class ShortcutsTest {
     @Test
     fun aFileOnTheHomeScreenKeepsItsNameOnlyForItsAccount() {
         HomeScreen.fresh("file:")
+        // The launcher's start names no stand-in: the server is the one
+        // kept, as in the released app.
+        ServerChoice.choose(context, Device.origin)
         val name = "Plan for May.txt"
         // The newest file, with words of its own to look for once it opens.
         val made = Device.web("PUT", "/api/v1/files/content?path=/Plan%20for%20May.txt", "Paint the shed")
@@ -180,11 +182,14 @@ class ShortcutsTest {
             val icon = HomeScreen.icon(name) ?: throw AssertionError("the file's name with its account back: ${HomeScreen.seen()}")
             Device.shot("pin-back")
             icon.click()
-            val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
-            assertTrue("the file's words", device.wait(Until.hasObject(By.textContains("Paint the shed")), Flows.WAIT))
+            // Waited for through the test's clock, which the app's frames
+            // run on.
+            compose.until("text-viewer-text")
+            compose.waitUntilAtLeastOneExists(hasText("Paint the shed", substring = true), Flows.WAIT)
             Device.shot("pin-opened")
         } finally {
             Device.shot("pin-end")
+            context.getSharedPreferences("server", android.content.Context.MODE_PRIVATE).edit().clear().commit()
         }
     }
 

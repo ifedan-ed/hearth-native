@@ -14,9 +14,6 @@ import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import androidx.test.uiautomator.By
-import androidx.test.uiautomator.UiDevice
-import androidx.test.uiautomator.Until
 import com.danvics.hearth.signin.ServerChoice
 import com.danvics.hearth.talk.app.TalkActivity
 import com.danvics.hearth.talk.platform.ChatNotifications
@@ -117,8 +114,9 @@ class ChatShortcutsTest {
         } }
         val icon = HomeScreen.icon("Ben Okafor") ?: throw AssertionError("the chat's name with its account back: ${HomeScreen.seen()}")
         icon.click()
-        val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
-        assertTrue("the chat", device.wait(Until.hasObject(By.textContains("bring the map")), 20_000))
+        // Waited for through the test's clock, which the app's frames run on.
+        compose.until("chat")
+        compose.waitUntilAtLeastOneExists(hasText("Yes, see you at ten.", substring = true), 15_000)
         Shots.shot("pin-opened")
     }
 
