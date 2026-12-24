@@ -2672,7 +2672,15 @@ final class HearthUITests: XCTestCase {
             Thread.sleep(forTimeInterval: 0.7)
         }
         XCTAssertTrue(icon.isHittable, "Hearth's icon is not on the Home Screen")
-        icon.press(forDuration: 1.5)
+        // The simulator now and then takes the hold and shows nothing: held
+        // again only while no menu at all is up (the system's own row is in
+        // every one), so a menu without Hearth's rows still fails.
+        for _ in 0..<3 {
+            icon.press(forDuration: 1.5)
+            let own = NSPredicate(format: "label IN {'Edit Home Screen', 'Remove App', 'Delete App'}")
+            if springboard.buttons.matching(own).firstMatch.waitForExistence(timeout: 5) { return }
+        }
+        XCTFail("no menu came up over Hearth's icon")
     }
     #endif
 
