@@ -63,6 +63,7 @@ import com.danvics.hearth.talk.model.RoomKind
 import com.danvics.hearth.talk.model.TalkEvent
 import com.danvics.hearth.talk.model.TalkService
 import com.danvics.hearth.talk.platform.Media
+import com.danvics.hearth.talk.platform.OpenedFiles
 import com.danvics.hearth.talk.ui.Avatar
 import com.danvics.hearth.talk.ui.talkColours
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -332,7 +333,7 @@ private fun mediaName(m: Message): String = when (val b = m.body) {
  *  file provider hands it out (cache/opened), never the core's own copy. */
 private fun open(context: android.content.Context, path: String, media: com.danvics.hearth.talk.model.Media?) {
     val src = File(path)
-    val out = File(context.cacheDir, "opened/${media?.name ?: src.name}").also { it.parentFile?.mkdirs() }
+    val out = OpenedFiles.place(context.cacheDir, media?.name ?: src.name).also { it.parentFile?.mkdirs() }
     src.copyTo(out, overwrite = true)
     val uri = FileProvider.getUriForFile(context, "${context.packageName}.camera", out)
     context.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri, media?.mime ?: "*/*").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
