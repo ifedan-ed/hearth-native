@@ -459,6 +459,16 @@ private struct Banner: View {
     }
 }
 
+/// The composer a picker was opened for: what is picked goes to that chat
+/// or to none. An object, not a plain value in the view's state: the body
+/// never reads it, so SwiftUI hands a full-screen cover or a sheet the
+/// value from before the picker was opened, no composer matches that, and
+/// every photo taken and page scanned was dropped without a word.
+@MainActor
+private final class PickerOwner {
+    var composer = UUID()
+}
+
 /// The field: what the next question carries (files, a branch, a queued
 /// question), Attach (Files, photos, the camera, a scan, the device's
 /// files), the model, Make pictures, Send (Stop while it writes).
@@ -467,7 +477,7 @@ private struct Composer: View {
     let core: any HearthProtocol
     @FocusState.Binding var typing: Bool
     @State private var text = ""
-    @State private var pickerOwner = UUID()
+    @State private var pickerOwner = PickerOwner()
     @State private var picking = false
     @State private var importing = false
     @State private var photos: [PhotosPickerItem] = []
@@ -569,7 +579,7 @@ private struct Composer: View {
         .sheet(isPresented: $picking) {
             FilesPicker(core: core) { f in
                 picking = false
-                Task { [owner = pickerOwner] in
+                Task { [owner = pickerOwner.composer] in
                     if owner == model.composer { await model.attach(f.id) }
                 }
             }
@@ -577,7 +587,7 @@ private struct Composer: View {
         .fileImporter(isPresented: $importing, allowedContentTypes: [.item], allowsMultipleSelection: true) { r in
             guard case .success(let urls) = r else { return }
             for u in urls {
-                Task { [owner = pickerOwner] in
+                Task { [owner = pickerOwner.composer] in
                     if owner == model.composer { await upload(u) }
                 }
             }
@@ -587,18 +597,18 @@ private struct Composer: View {
             let items = photos
             photos = []
             for (i, item) in items.enumerated() {
-                Task { [owner = pickerOwner] in await upload(item, i, owner: owner) }
+                Task { [owner = pickerOwner.composer] in await upload(item, i, owner: owner) }
             }
         }
         #if os(iOS)
         // The photo or the scan's pages go up as a picked photo does.
         .fullScreenCover(isPresented: $shooting) {
-            CameraPicker(photosOnly: true) { [owner = pickerOwner] file in
+            CameraPicker(photosOnly: true) { [owner = pickerOwner.composer] file in
                 Task { await model.upload(taken: file, for: owner) }
             }.ignoresSafeArea()
         }
         .fullScreenCover(isPresented: $scanning) {
-            DocumentCamera { [owner = pickerOwner] pages in
+            DocumentCamera { [owner = pickerOwner.composer] pages in
                 Task { await model.upload(scan: pages, for: owner) }
             }.ignoresSafeArea()
         }
@@ -663,7 +673,7 @@ private struct Composer: View {
     }
 
     private func pick(_ presented: Binding<Bool>) {
-        pickerOwner = model.composer
+        pickerOwner.composer = model.composer
         presented.wrappedValue = true
     }
 
