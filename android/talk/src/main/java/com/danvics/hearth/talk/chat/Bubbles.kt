@@ -74,6 +74,7 @@ import com.danvics.hearth.talk.model.Status
 import com.danvics.hearth.talk.model.plainBlocks
 import com.danvics.hearth.talk.ui.Avatar
 import com.danvics.hearth.talk.ui.FilePicture
+import com.danvics.hearth.talk.ui.Pictures
 import com.danvics.hearth.talk.ui.LocalTone
 import com.danvics.hearth.talk.ui.Ticks
 import com.danvics.hearth.talk.ui.TalkColours
@@ -158,6 +159,8 @@ class BubbleActions(
     val onLongPress: (ChatItem.Bubble) -> Unit,
     val onReply: (Message) -> Unit,
     val onView: (Message) -> Unit,
+    /** A file (or a video) opened by the app that views its kind. */
+    val onOpen: (Message) -> Unit,
     val onPlay: (Message) -> Unit,
     val onRetry: (Message) -> Unit,
     /** An emoji given (or taken back) on a message: a poll's vote. */
@@ -286,9 +289,18 @@ private fun BubbleBody(item: ChatItem.Bubble, playing: Pair<String, Float>?, act
     // rather than its shape; the hold opens the menu at once.
     val click = if (selecting) Modifier.clickable { actions.onToggle(m) } else Modifier.combinedClickable(
         interactionSource = null, indication = null,
-        onClick = { if (m.body is Body.Photo || m.body is Body.Sticker || m.body is Body.Gif || m.body is Body.Xkcd) actions.onView(m) else if (m.status is Status.Failed) actions.onRetry(m) },
+        onClick = { if (opensAsFile(m) && m.status !is Status.Failed) actions.onOpen(m) else if (m.body is Body.Photo || m.body is Body.Sticker || m.body is Body.Gif || m.body is Body.Xkcd) actions.onView(m) else if (m.status is Status.Failed) actions.onRetry(m) },
         onLongClick = { actions.onLongPress(item) },
     )
+    if (opensAsFile(m)) {
+        // Its name (a video's kind), then the words sent with it.
+        val named = when (val b = m.body) {
+            is Body.File -> b.media.name
+            is Body.Photo -> b.media.name.ifEmpty { stringResource(R.string.photo) }
+            else -> stringResource(R.string.video)
+        }
+        return TextBubble(item, plainBlocks(named) + item.blocks, time, actions, click, quoted = true, selecting = selecting)
+    }
     when (val b = m.body) {
         is Body.Photo -> {
             Picture(m, PhotoSide, RoundedCornerShape(BubbleRadius), actions, click, meta = if (b.caption.isEmpty()) time else null)
@@ -307,6 +319,11 @@ private fun BubbleBody(item: ChatItem.Bubble, playing: Pair<String, Float>?, act
         else -> TextBubble(item, plainBlocks(textOf(b)), time, actions, click, quoted = true, selecting = selecting)
     }
 }
+
+/** Whether a message is a file to open: a file, a video, or a picture
+ *  this phone could not draw. */
+fun opensAsFile(m: Message): Boolean =
+    m.body is Body.File || m.body is Body.Video || m.body is Body.Photo && m.key in Pictures.undrawn
 
 /** Under a root: how many replies its thread has (and unread), opening it. */
 @Composable
@@ -334,8 +351,6 @@ private fun ThreadChip(m: Message, onOpen: () -> Unit) {
 @Composable
 private fun textOf(b: Body): String = when (b) {
     is Body.Text -> b.text
-    is Body.Video -> b.caption.ifEmpty { stringResource(R.string.video) }
-    is Body.File -> b.media.name
     is Body.Gif -> b.title.ifEmpty { stringResource(R.string.gif) }
     is Body.Card -> b.title
     is Body.Call -> stringResource(if (b.video) R.string.video_call else R.string.call)
@@ -423,7 +438,7 @@ private fun TextBubble(
         // actions; tapped beside a link, a failed message sent again.
         val touch = if (selecting) null else TextTouch(
             onLink = actions.onLink,
-            onTap = { if (m.status is Status.Failed) actions.onRetry(m) },
+            onTap = { if (m.status is Status.Failed) actions.onRetry(m) else if (opensAsFile(m)) actions.onOpen(m) },
             onLongPress = { actions.onLongPress(item) },
         )
         MessageBlocks(blocks, MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp, lineHeight = 21.sp), lookOf(m, italic), touch) { Meta(m, time, c) }
@@ -626,7 +641,7 @@ private fun Quote(name: String, text: String, quoted: Message?, own: Boolean, ac
             Text(name, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = mark, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(text, fontSize = 13.sp, color = (if (own) c.ownText else c.otherText).copy(alpha = 0.78f), maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        if (quoted != null && (quoted.body is Body.Photo || quoted.body is Body.Sticker)) {
+        if (quoted != null && (quoted.body is Body.Photo && !opensAsFile(quoted) || quoted.body is Body.Sticker)) {
             FilePicture("thumb-${quoted.key}", 36.dp, Modifier.padding(4.dp).size(36.dp).clip(RoundedCornerShape(5.dp)), { actions.picture(quoted) })
         }
     }
@@ -663,6 +678,7 @@ private fun Picture(m: Message, side: Dp, shape: RoundedCornerShape, actions: Bu
                 "pic-${m.key}", side, Modifier.size(side, height),
                 { actions.picture(m) },
                 contentScale = if (fit) androidx.compose.ui.layout.ContentScale.Fit else androidx.compose.ui.layout.ContentScale.Crop,
+                onUndrawn = { Pictures.undrawn[m.key] = Unit },
                 placeholder = { if (!fit) Box(Modifier.size(side, height).background(c.other)) },
             )
         }

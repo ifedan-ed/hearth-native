@@ -18,6 +18,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -53,6 +54,10 @@ object Pictures {
 
     fun cached(key: String): ImageBitmap? = cache.get(key)
 
+    /** Files this phone could not draw (by the message's key): each is
+     *  shown as a file from then on, wherever it stands. */
+    val undrawn = mutableStateMapOf<String, Unit>()
+
     /** [path] decoded to at least [px] on its shorter side; a content URI
      *  (the device's photos) through the system's own thumbnails. */
     fun decode(context: android.content.Context, key: String, path: String, px: Int): ImageBitmap? {
@@ -72,7 +77,8 @@ object Pictures {
 /**
  * A picture fetched by [load] (a file path, or null when there is none),
  * keyed by [key]; [placeholder] shows until it is decoded or when there
- * is none.
+ * is none. [onUndrawn] is told of a file this phone cannot draw (not of
+ * one that could not be fetched).
  */
 @Composable
 fun FilePicture(
@@ -81,6 +87,7 @@ fun FilePicture(
     modifier: Modifier,
     load: suspend () -> String?,
     contentScale: ContentScale = ContentScale.Crop,
+    onUndrawn: () -> Unit = {},
     placeholder: @Composable () -> Unit = {},
 ) {
     val px = with(LocalDensity.current) { size.roundToPx() }
@@ -89,7 +96,9 @@ fun FilePicture(
     val picture by key(cacheKey) {
         produceState(Pictures.cached(cacheKey), cacheKey) {
             if (value != null) return@produceState
-            value = withContext(Dispatchers.IO) { runCatching { load()?.let { Pictures.decode(context, cacheKey, it, px) } }.getOrNull() }
+            val path = withContext(Dispatchers.IO) { runCatching { load() }.getOrNull() } ?: return@produceState
+            value = withContext(Dispatchers.IO) { runCatching { Pictures.decode(context, cacheKey, path, px) }.getOrNull() }
+            if (value == null) onUndrawn()
         }
     }
     val p = picture

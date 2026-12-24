@@ -164,6 +164,7 @@ fun ChatScreen(
             onLongPress = { acting = it },
             onReply = model::replyTo,
             onView = model::view,
+            onOpen = { m -> scope.launch { runCatching { openFile(context, model.attachment(m), mediaOf(m)) } } },
             onPlay = { m -> voiceRun.tap(m) },
             onRetry = model::retry,
             onReact = model::react,
@@ -732,6 +733,14 @@ private fun Viewer(m: Message, actions: BubbleActions, onClose: () -> Unit) {
         FilePicture(
             "full-${m.key}", side, Modifier.fillMaxWidth().height(side * 1.4f),
             { actions.picture(m) }, contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+            // Opened from Chat details before the chat had drawn it.
+            onUndrawn = {
+                if (m.body is Body.Photo) {
+                    com.danvics.hearth.talk.ui.Pictures.undrawn[m.key] = Unit
+                    onClose()
+                    actions.onOpen(m)
+                }
+            },
         )
     }
 }
