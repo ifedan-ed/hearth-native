@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A long press on Hearth Talk's icon, and the launcher's search: New
+     chat (platform/ChatShortcuts.kt names the action; the manifest's
+     filter lists it). The newest chats' own are added by the app. -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="new-chat"
+        android:enabled="true"
+        android:icon="@drawable/shortcut_new_chat"
+        android:shortcutShortLabel="@string/new_chat">
+        <intent
+            android:action="com.danvics.hearth.talk.NEW_CHAT"
+            android:targetPackage="com.danvics.hearth.talk"
+            android:targetClass="com.danvics.hearth.talk.app.TalkActivity" />
+    </shortcut>
+</shortcuts>

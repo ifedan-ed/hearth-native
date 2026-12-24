@@ -13,6 +13,7 @@ import com.danvics.hearth.platform.SealedSecretStore
 import com.danvics.hearth.signin.ServerChoice
 import com.danvics.hearth.talk.BuildConfig
 import com.danvics.hearth.talk.model.CoreTalk
+import com.danvics.hearth.talk.platform.ChatShortcuts
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.MainScope
@@ -76,7 +77,8 @@ class TalkApplication : Application() {
  * session, the store with the chats, Talk's keys and its opened media):
  *
  * - every sign-out, by the person or by Hearth ([signedOut]): the calls'
- *   and messages' notifications, the call on the screen, and the caches
+ *   and messages' notifications, the launcher's shortcuts to chats, the
+ *   call on the screen, and the caches
  *   (photos taken, voice notes and files staged for sending);
  * - a remote wipe ([wiped]): those, then the settings (the server, the
  *   push token) and the sealed secrets with their Keystore key.
@@ -84,6 +86,7 @@ class TalkApplication : Application() {
 internal object TalkWipe {
     fun signedOut(context: Context) {
         context.getSystemService(NotificationManager::class.java)?.cancelAll()
+        ChatShortcuts.clear(context)
         OnCall.signedOut(context)
         AppData.sessionEnded(context)
     }

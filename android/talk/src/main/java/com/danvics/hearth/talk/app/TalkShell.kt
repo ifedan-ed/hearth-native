@@ -155,6 +155,15 @@ private fun Shell(parts: TalkParts, server: String, locked: Boolean, onSignOut: 
             }
         }
     }
+    // New chat from the launcher.
+    val asked by com.danvics.hearth.talk.platform.ChatShortcuts.newChat.collectAsState()
+    LaunchedEffect(asked) {
+        if (asked) {
+            place = Place.Chats
+            newChat = true
+            com.danvics.hearth.talk.platform.ChatShortcuts.newChat.value = false
+        }
+    }
     val startCall = { roomId: Long, name: String, video: Boolean -> OnCall.dial(context, roomId, name, video) }
 
     call?.let {

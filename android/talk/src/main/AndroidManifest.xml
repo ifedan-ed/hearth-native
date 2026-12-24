@@ -61,6 +61,14 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- A long press on the icon (platform/ChatShortcuts.kt): New
+                 chat, and the newest chats. -->
+            <intent-filter>
+                <action android:name="com.danvics.hearth.talk.NEW_CHAT" />
+                <action android:name="com.danvics.hearth.talk.OPEN_CHAT" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
         </activity>
 
         <!-- A Talk meeting's link (https://<Hearth>/meet/<token>): joined

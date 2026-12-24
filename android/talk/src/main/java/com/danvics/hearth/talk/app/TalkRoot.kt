@@ -21,9 +21,15 @@ import com.danvics.hearth.talk.model.CoreTalk
 import com.danvics.hearth.talk.model.KeyState
 import com.danvics.hearth.talk.model.TalkEvent
 import com.danvics.hearth.talk.platform.CallPush
+import com.danvics.hearth.talk.platform.ChatShortcuts
 import com.danvics.hearth.talk.platform.LockedBlank
 import com.danvics.hearth.talk.platform.rememberLocked
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import androidx.compose.foundation.layout.Box
@@ -49,6 +55,10 @@ import com.danvics.hearth.talk.BuildConfig
 import com.danvics.hearth.talk.R
 import com.danvics.hearth.talk.ui.TalkTheme
 import com.danvics.hearth.talk.ui.talkColours
+
+/** How long after the sign-in or start the launcher's shortcuts are
+ *  published: never part of the first screen. */
+private const val SHORTCUTS_AFTER_MS = 2_000L
 
 /**
  * The app over a real Hearth: Hearth's own sign-in (the shared module's,
@@ -130,6 +140,14 @@ private fun SignedIn(talk: CoreTalk, name: String, origin: String, passkeys: Pas
         CallPush.token(context)?.let { CallPush.tokens.value = it }
         launch { com.danvics.hearth.platform.Push.token(context)?.let { CallPush.tokenChanged(context, it) } }
         CallPush.tokens.collect { t -> if (t != null) runCatching { talk.registerPush(t) } }
+    }
+    // The launcher's shortcuts follow the newest chats: once the first
+    // screen has settled, then as the list changes (a burst of changes is
+    // one publish: the flow keeps only the newest while one runs).
+    LaunchedEffect(talk) {
+        delay(SHORTCUTS_AFTER_MS)
+        talk.events.filter { it is TalkEvent.RoomsChanged || it is TalkEvent.RoomChanged }.map { }.onStart { emit(Unit) }.conflate()
+            .collect { withContext(Dispatchers.IO) { ChatShortcuts.publish(context.applicationContext, talk) } }
     }
     // Calls ring through a notification: asked for once, by the system.
     com.danvics.hearth.platform.NotificationsAsk(Samples.ASKS)
