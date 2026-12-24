@@ -9,12 +9,13 @@
 //! to the cache, opened chunk by chunk to a plain file beside them, and
 //! the sealed copy removed; later opens read the plain file.
 
+use crate::kind;
 use crate::payload::{FileRef, Payload, Voice, Xkcd};
 use crate::view::Message;
 use crate::{Error, Result, Talk, b64, unb64};
 use hearth_core_api::RawRequest;
 use hearth_crypt::stream::{Header, StreamKey, plain_size};
-use hearth_crypt::talk::kind;
+use hearth_crypt::talk::kind::MESSAGE;
 use std::io::{Read, Write};
 use std::path::Path;
 use std::sync::Arc;
@@ -51,10 +52,12 @@ impl Talk {
         reply_to: Option<&str>,
     ) -> Result<Message> {
         let (staged, key, size) = self.stage(Path::new(path))?;
+        // Named here when the device gave no type, so every reader knows it.
+        let known = kind::type_of(name, mime, Some(&head(Path::new(path))));
         let file = FileRef {
             id: 0,
             key: b64(&key),
-            mime: mime.to_string(),
+            mime: if known.is_empty() { mime.to_string() } else { known },
             name: name.to_string(),
             size: size as i64,
             w: (width > 0).then_some(width),
@@ -67,7 +70,7 @@ impl Talk {
             reply: self.quote(room, reply_to)?,
             ..Default::default()
         };
-        self.enqueue(room, kind::MESSAGE, 0, &payload, Some(staged))
+        self.enqueue(room, MESSAGE, 0, &payload, Some(staged))
     }
 
     /// Sends a voice note: the recording, its length and its loudness in
@@ -89,7 +92,7 @@ impl Talk {
             wave: b64(waveform),
         };
         let payload = Payload { v: Some(1), voice: Some(voice), ..Default::default() };
-        self.enqueue(room, kind::MESSAGE, 0, &payload, Some(staged))
+        self.enqueue(room, MESSAGE, 0, &payload, Some(staged))
     }
 
     /// Comics from Hearth's xkcd index, by number or words.
@@ -118,7 +121,7 @@ impl Talk {
             xkcd: Some(Xkcd { num: comic.num, title: comic.title.clone(), alt: comic.alt.clone() }),
             ..Default::default()
         };
-        self.enqueue(room, kind::MESSAGE, 0, &payload, Some(staged))
+        self.enqueue(room, MESSAGE, 0, &payload, Some(staged))
     }
 
     /// Seals a file to the staging folder under a fresh key: the staged
@@ -169,7 +172,15 @@ impl Talk {
     /// A sealed attachment of the room opened to a plain file in the
     /// cache (fetched and opened once; later from the cache).
     pub(crate) async fn open_media(&self, room: i64, media: &crate::payload::Media) -> Result<String> {
-        let plain = self.dir.join("cache").join(format!("{room}-{}{}", media.id, extension(&media.mime, &media.name)));
+        let base = format!("{room}-{}", media.id);
+        let cache = self.dir.join("cache");
+        let plain = cache.join(format!("{base}{}", extension(&media.mime, &media.name)));
+        // Whether only the bytes can say what it is; such a file is kept
+        // under the ending they gave when it was first opened.
+        let unnamed = kind::type_of(&media.name, &media.mime, None).is_empty() && !kind::is_page(&media.name, "");
+        if unnamed && let Some(kept) = kept_by_bytes(&cache, &base) {
+            return Ok(kept);
+        }
         if plain.exists() {
             let caf = plain.with_extension("caf");
             if caf.exists() && !self.plays_webm {
@@ -189,6 +200,14 @@ impl Talk {
             let _ = std::fs::remove_file(&plain);
         }
         opened?;
+        if unnamed {
+            let ending = sniffed_ending(&head(&plain));
+            if !ending.is_empty() {
+                let named = cache.join(format!("{base}{ending}"));
+                std::fs::rename(&plain, &named).map_err(|e| Error::Local(e.to_string()))?;
+                return Ok(named.to_string_lossy().into_owned());
+            }
+        }
         if media.mime.starts_with("audio/webm") && !self.plays_webm {
             return voice_playable(&plain.to_string_lossy());
         }
@@ -275,8 +294,38 @@ pub(crate) fn unhex16(s: &str) -> Result<[u8; 16]> {
 /// A file name's extension for the cache (so the platform's viewers know
 /// the type): the name's own, else one from the type. The name is the
 /// sender's: only letters and digits are taken from it, and never the
-/// endings of the core's own files beside this one.
+/// endings of the core's own files beside this one. A page or an SVG
+/// drawing (by its type or its name) ends in `.txt`: the viewers a phone
+/// opens it with then show its text, and neither run a script of it nor
+/// load anything for it.
 fn extension(mime: &str, name: &str) -> String {
+    let own = own_extension(mime, name);
+    if kind::is_page(name, mime) { format!("{own}.txt") } else { own }
+}
+
+/// The ending for a file only its first bytes name ("" when they do not).
+fn sniffed_ending(head: &[u8]) -> String {
+    let mime = kind::by_bytes(head);
+    if mime.is_empty() { String::new() } else { extension(mime, "") }
+}
+
+/// A file opened before and kept under the ending its bytes gave it.
+fn kept_by_bytes(cache: &Path, base: &str) -> Option<String> {
+    let kept = kind::SNIFFED.iter().map(|m| cache.join(format!("{base}{}", extension(m, "")))).find(|p| p.exists())?;
+    Some(kept.to_string_lossy().into_owned())
+}
+
+/// A file's first bytes (none when it cannot be read).
+fn head(path: &Path) -> Vec<u8> {
+    let mut b = Vec::new();
+    if let Ok(f) = std::fs::File::open(path) {
+        let _ = f.take(kind::HEAD as u64).read_to_end(&mut b);
+    }
+    b
+}
+
+/// [`extension`] before a page's `.txt`.
+fn own_extension(mime: &str, name: &str) -> String {
     let plain = |e: &&str| {
         !e.is_empty()
             && e.len() <= 8
@@ -286,21 +335,10 @@ fn extension(mime: &str, name: &str) -> String {
     if let Some(ext) = Path::new(name).extension().and_then(|e| e.to_str()).filter(plain) {
         return format!(".{ext}");
     }
-    let ext = match mime {
-        "image/png" => "png",
-        "image/jpeg" => "jpg",
-        "image/gif" => "gif",
-        "image/webp" => "webp",
-        "image/heic" => "heic",
-        "video/mp4" => "mp4",
-        "video/quicktime" => "mov",
-        "audio/mp4" => "m4a",
-        "audio/webm" => "webm",
-        "audio/ogg" => "ogg",
-        "application/pdf" => "pdf",
-        _ => return String::new(),
-    };
-    format!(".{ext}")
+    match kind::ending_of(&kind::type_of("", mime, None)) {
+        "" => String::new(),
+        ext => format!(".{ext}"),
+    }
 }
 
 /// Seals `src` into `dest`: the header, then each chunk (the last one
@@ -369,7 +407,7 @@ fn read_full(r: &mut impl Read, buf: &mut [u8]) -> std::io::Result<usize> {
 
 #[cfg(test)]
 mod tests {
-    use super::extension;
+    use super::*;
 
     #[test]
     fn a_senders_name_gives_only_a_plain_ending() {
@@ -380,6 +418,30 @@ mod tests {
         for name in ["x.a\\..\\b", "x.p g", "x.sealed", "x.PART", "x.", "..", "", "x.waytoolong"] {
             assert_eq!(extension("application/pdf", name), ".pdf", "{name}");
             assert_eq!(extension("text/x-other", name), "", "{name}");
+        }
+    }
+
+    /// A page or a drawing is kept as text, whichever word says it is one.
+    #[test]
+    fn a_page_is_kept_as_text() {
+        assert_eq!(extension("text/html", "page.html"), ".html.txt");
+        assert_eq!(extension("image/svg+xml", "logo"), ".svg.txt");
+        assert_eq!(extension("application/pdf", "trick.HTML"), ".HTML.txt");
+        assert_eq!(extension("text/html", "photo.png"), ".png.txt");
+        assert_eq!(extension("text/html", ""), ".txt");
+        assert_eq!(sniffed_ending(b"<svg onload='x()'>"), ".svg.txt");
+        assert_eq!(sniffed_ending(b"\x89PNG\r\n\x1a\n"), ".png");
+        assert_eq!(sniffed_ending(b"PK"), "");
+    }
+
+    /// Every kind the bytes can name is found again under its ending.
+    #[test]
+    fn a_file_named_by_its_bytes_is_found_again() {
+        for mime in kind::SNIFFED {
+            let dir = tempfile::tempdir().unwrap();
+            assert_eq!(kept_by_bytes(dir.path(), "1-2"), None);
+            std::fs::write(dir.path().join(format!("1-2{}", extension(mime, ""))), "x").unwrap();
+            assert!(kept_by_bytes(dir.path(), "1-2").is_some(), "{mime}");
         }
     }
 }

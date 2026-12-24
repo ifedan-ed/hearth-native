@@ -57,6 +57,7 @@ pub mod compose;
 pub mod details;
 pub mod events;
 pub mod keys;
+pub(crate) mod kind;
 pub mod links;
 pub mod listening;
 pub mod markdown;
