@@ -47,8 +47,13 @@ Work agreed but not started, newest first.
   (CXEndCallAction, not requested by the app: its log shows start, then
   the system's end). Compare the next live job's logs/call-service.txt
   with app-log.txt, and check on a real iPhone.
-- Talk (web), link previews: the web composer sends no link preview, so
-  links from the web have no card in the apps (the apps make their own).
+- Talk (iPhone), files from the web (branch talk-kinds, 2026-12-24): the
+  screens are written and not compiled; run testFromTheWeb and testChat on
+  a Mac. Look at the drawing opened (Quick Look shows its text) and at the
+  HEIC and AVIF pictures.
+- Talk, a file in a thread: on the iPhone a tap on it (or on a picture)
+  does nothing there; it opens from the chat or Chat details.
+- Talk (Android), a file no app on the phone opens: the tap does nothing.
 
 - Talk calls, reconnect after the network returns (Android live check on
   the x86 emulator, 2026-12-17, airplane mode on 15 s): Reconnecting showed
