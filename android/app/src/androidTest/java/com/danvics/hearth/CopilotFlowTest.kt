@@ -313,7 +313,15 @@ class CopilotFlowTest {
             compose.until("copilot-stop")
             Thread.sleep(2_000)
             compose.onNodeWithTag("copilot-stop").press()
-            compose.waitUntil(20_000) { shown("copilot-go-on") }
+            try {
+                compose.waitUntil(20_000) { shown("copilot-go-on") }
+            } catch (e: androidx.compose.ui.test.ComposeTimeoutException) {
+                // Seen twice (docs/todo.md): kept, to tell a Stop that did
+                // nothing from a Continue that is not shown.
+                Device.shot("failed-copilot-go-on")
+                val seen = listOf("copilot-stop", "copilot-send", "copilot-stopped", "copilot-error", "copilot-jump").filter(::shown)
+                throw AssertionError("no Continue after Stop; shown: $seen; turns at ${turnTops()}", e)
+            }
             // The continuation slow enough to read and flick during it.
             Device.web("POST", "/standin/copilot", """{"delay_ms":150}""")
             compose.onNodeWithTag("copilot-go-on").performClick()

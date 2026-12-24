@@ -65,6 +65,16 @@ class FilesFlowTest {
         }
     }
 
+    /** Back on the web page. A link just taken in can still pause the
+     *  activity for a moment, and the test sees no screen while it is. */
+    private fun closePage(back: String) {
+        compose.waitUntil(WAIT) {
+            runCatching { compose.onAllNodes(hasContentDescription(back)).fetchSemanticsNodes().size == 1 }.getOrDefault(false)
+        }
+        compose.onNode(hasContentDescription(back)).performClick()
+        compose.waitUntilDoesNotExist(hasTestTag("web-page"), WAIT)
+    }
+
     /** The stand-in advertises Spaces to this account. Its signed-in web
      *  screen shows the destination, and Back returns to the Files list. */
     @Test
@@ -77,8 +87,7 @@ class FilesFlowTest {
             compose.webContent(scenario, "/spaces")
             Device.shot("spaces")
             val back = InstrumentationRegistry.getInstrumentation().targetContext.getString(SharedR.string.back)
-            compose.onNode(hasContentDescription(back)).performClick()
-            compose.waitUntilDoesNotExist(hasTestTag("web-page"), WAIT)
+            closePage(back)
             compose.until("places")
             compose.row("Documents")
 
@@ -91,8 +100,7 @@ class FilesFlowTest {
             // (One version of a file is the web's; a plain number is native.)
             follow(scenario, "/files/id/45?version=2")
             follow(scenario, "/files/spaces")
-            compose.onNode(hasContentDescription(back)).performClick()
-            compose.waitUntilDoesNotExist(hasTestTag("web-page"), WAIT)
+            closePage(back)
             compose.until("places")
             compose.row("Documents")
         }
