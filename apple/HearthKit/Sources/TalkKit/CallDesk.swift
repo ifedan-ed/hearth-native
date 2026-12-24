@@ -119,18 +119,20 @@ public final class CallDesk {
             if !busy, held?.callId != push.callId, !over.contains(push.callId) { app.pushed(push) }
         case .answered, .end:
             guard let push else { break }
-            cover()
+            cover(push)
             finished(push.callId)
             app.pushed(push)
         case nil:
             break
         }
-        if !covered { cover() }
+        if !covered { cover(push) }
     }
 
     /// Reports the push against the call held, which shows nothing, or
-    /// with none held as a call that is over at once.
-    private func cover() {
+    /// with none held as a call that is over at once. The Phone app keeps
+    /// that one in Recents too: it goes by its chat, as any call does, so
+    /// it says who it was and calls back there.
+    private func cover(_ push: PushedCall?) {
         guard let system else { return }
         covered = true
         if let held, held.known {
@@ -138,7 +140,12 @@ public final class CallDesk {
             return
         }
         let id = UUID()
-        system.incoming(id, room: 0, name: "Hearth Talk", video: false) { [weak system] _ in system?.ended(id, .elsewhere) }
+        // The chat's own name first: the push names who started the call,
+        // which may be this person, on another device.
+        let chat = push.map { app.callName(roomId: $0.roomId, caller: "") } ?? ""
+        let name = chat.isEmpty ? push?.callerName ?? "" : chat
+        system.incoming(id, room: name.isEmpty ? 0 : push?.roomId ?? 0, name: name.isEmpty ? "Hearth Talk" : name,
+                        video: push?.video ?? false) { [weak system] _ in system?.ended(id, .elsewhere) }
     }
 
     // MARK: Ringing
@@ -148,10 +155,11 @@ public final class CallDesk {
         if let why = held?.stopped { letGo(why) }
         guard !busy, !over.contains(invite.callId) else { app.ringStopped(invite.callId); return }
         let id = UUID()
-        held = Held(id: id, callId: invite.callId, roomId: invite.roomId, title: invite.callerName, video: invite.video,
+        let name = app.callName(roomId: invite.roomId, caller: invite.callerName)
+        held = Held(id: id, callId: invite.callId, roomId: invite.roomId, title: name, video: invite.video,
                     incoming: true, known: true, ringing: true)
         covered = true
-        system.incoming(id, room: invite.roomId, name: invite.callerName, video: invite.video) { [weak self] refused in
+        system.incoming(id, room: invite.roomId, name: name, video: invite.video) { [weak self] refused in
             guard refused != nil, let self, self.held?.id == id else { return }
             self.held = nil
             self.app.ringStopped(invite.callId)

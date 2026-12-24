@@ -15,6 +15,8 @@ import Testing
 final class FakeCallKit: SystemCalls {
     /// The incoming calls shown, by the name on the banner.
     var shown: [String] = []
+    /// The chat each of them calls back to from Recents (0: none).
+    var rooms: [Int64] = []
     /// Every report, shown or refused: iOS wants one for each push.
     var reports = 0
     var has: [UUID] = []
@@ -27,6 +29,7 @@ final class FakeCallKit: SystemCalls {
         guard !has.contains(id) else { refused("callUUIDAlreadyExists"); return }
         has.append(id)
         shown.append(name)
+        rooms.append(room)
         refused(nil)
     }
     var resumed = 0
@@ -194,17 +197,37 @@ struct CallDeskTests {
     @Test func onlyAPushWithNoCallHeldShowsAnything() async throws {
         let phone = Phone()
         phone.push(.end, 39)
-        #expect(phone.kit.shown == ["Hearth Talk"] && phone.kit.has.isEmpty)
+        #expect(phone.kit.shown == ["Ada Okafor"] && phone.kit.rooms == [5] && phone.kit.has.isEmpty)
         phone.push(.ring, 40)
         phone.push(.ring, 40)
         phone.push(.ring, 41, from: "Another")
         phone.desk.pushed(nil)
-        #expect(phone.kit.shown == ["Hearth Talk", "Ada"] && phone.app.incoming?.callId == 40)
+        #expect(phone.kit.shown == ["Ada Okafor", "Ada"] && phone.app.incoming?.callId == 40)
         phone.push(.end, 40)
         #expect(phone.app.incoming == nil && phone.kit.has.isEmpty)
         // A ring its own end overtook.
         phone.push(.ring, 40)
         #expect(phone.app.incoming == nil && phone.kit.has.isEmpty)
+    }
+
+    /// What the Phone app's Recents keeps: a group by the chat's name,
+    /// whoever called; a call this phone never heard ring by its chat; the
+    /// app's own name only for a chat it does not know.
+    @Test func recentsNamesTheChat() async throws {
+        let phone = Phone()
+        phone.desk.pushed(PushedCall(roomId: 1, callId: 50, callerName: "Mum", video: false, state: .ring))
+        #expect(phone.kit.shown == ["Family"] && phone.kit.rooms == [1])
+        phone.desk.pushed(PushedCall(roomId: 1, callId: 50, callerName: "", video: false, state: .end))
+        #expect(phone.kit.shown == ["Family"] && phone.kit.has.isEmpty)
+        phone.desk.pushed(PushedCall(roomId: 2, callId: 51, callerName: "", video: false, state: .answered))
+        #expect(phone.kit.shown.last == "Design team" && phone.kit.rooms.last == 2)
+        // One's own call, answered from another device: still the chat's.
+        phone.desk.pushed(PushedCall(roomId: 5, callId: 53, callerName: "Me", video: false, state: .answered))
+        #expect(phone.kit.shown.last == "Ada Okafor" && phone.kit.rooms.last == 5)
+        phone.desk.pushed(PushedCall(roomId: 999, callId: 54, callerName: "Ben", video: false, state: .end))
+        #expect(phone.kit.shown.last == "Ben" && phone.kit.rooms.last == 999)
+        phone.desk.pushed(PushedCall(roomId: 999, callId: 52, callerName: "", video: false, state: .end))
+        #expect(phone.kit.shown.last == "Hearth Talk" && phone.kit.rooms.last == 0 && phone.kit.has.isEmpty)
     }
 
     /// The live stream stops a ring a moment before the push does: the

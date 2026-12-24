@@ -25,7 +25,7 @@ final class CallCenter: NSObject {
     private let provider: CXProvider?
     private let sound: CallSound?
     private let controller = CXCallController()
-    /// Who each call being started is with, until the system has it.
+    /// Who each call started here is with, until it is over.
     private var names: [UUID: String] = [:]
     nonisolated private static let log = Logger(subsystem: "com.danvics.hearth.talk", category: "calls")
 
@@ -139,13 +139,24 @@ extension CallCenter: SystemCalls {
     }
 
     func connecting(_ id: UUID) {
-        // The name the system shows, beside the handle the chat is known by.
-        let update = CXCallUpdate()
-        update.localizedCallerName = names.removeValue(forKey: id)
-        provider?.reportCall(with: id, updated: update)
+        named(id)
         provider?.reportOutgoingCall(with: id, startedConnectingAt: Date())
     }
-    func connected(_ id: UUID) { provider?.reportOutgoingCall(with: id, connectedAt: Date()) }
+    func connected(_ id: UUID) {
+        provider?.reportOutgoingCall(with: id, connectedAt: Date())
+        named(id)
+    }
+
+    /// The name the system shows for a call started here (its screen,
+    /// Recents), beside the handle the chat is known by. Told as it starts
+    /// and again once it is on: the start's own action carries only the
+    /// handle, and the system may take that for the name.
+    private func named(_ id: UUID) {
+        guard let name = names[id] else { return }
+        let update = CXCallUpdate()
+        update.localizedCallerName = name
+        provider?.reportCall(with: id, updated: update)
+    }
 
     func ended(_ id: UUID, _ why: CallEnd) {
         Self.log.notice("CallKit told call \(id, privacy: .public) is over: \(String(describing: why), privacy: .public)")
@@ -156,6 +167,7 @@ extension CallCenter: SystemCalls {
         case .failed: .failed
         }
         provider?.reportCall(with: id, endedAt: Date(), reason: reason)
+        names[id] = nil
     }
 }
 
@@ -200,6 +212,7 @@ extension CallCenter: CXProviderDelegate {
         Self.log.notice("CallKit end action \(action.callUUID, privacy: .public)")
         nonisolated(unsafe) let action = action
         Task { @MainActor in
+            names[action.callUUID] = nil
             if await desk?.performEnd(action.callUUID) == true { action.fulfill() } else { action.fail() }
         }
     }
