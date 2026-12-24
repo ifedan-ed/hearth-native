@@ -240,6 +240,7 @@ struct CallView: View {
                     .glass(Circle())
                     .accessibilityLabel("Switch camera")
                     .accessibilityIdentifier("call.switch")
+                    if calls?.stage?.effects == true { VideoEffectsButton() }
                     if let own = calls?.stage?.localVideo {
                         own
                             .frame(width: 112, height: 164)

@@ -39,6 +39,8 @@ TARGETS = {
     "talk": (ROOT / "android/talk/src/main/res/drawable", ROOT / "apple/Talk/Assets.xcassets/Icons"),
     # Android's shared library module (sign-in); no Apple folder.
     "shared": (ROOT / "android/shared/src/main/res/drawable", None),
+    # Talk's icons only the iPhone draws, put beside "talk"'s (so after it).
+    "talk_apple": (None, ROOT / "apple/Talk/Assets.xcassets/Icons"),
 }
 
 
@@ -125,20 +127,22 @@ def main() -> None:
     for key, (drawable, iconset) in TARGETS.items():
         # The Apple folder is the script's alone: rebuilt whole, so a name
         # dropped from the list leaves no stale icon behind.
-        if iconset is not None:
+        if iconset is not None and drawable is not None:
             shutil.rmtree(iconset, ignore_errors=True)
             iconset.mkdir(parents=True)
             (iconset / "Contents.json").write_text(json.dumps({"info": {"author": "xcode", "version": 1}, "properties": {"provides-namespace": False}}, indent=2) + "\n")
         for name, fluent in spec[key].items():
             if fluent.startswith("hearth:"):
                 file = fluent.removeprefix("hearth:")
-                android_own(drawable, name, file)
+                if drawable is not None:
+                    android_own(drawable, name, file)
                 if iconset is not None:
                     # Black, as an asset catalogue knows no currentColor.
                     apple(iconset, name, (OWN / f"{file}.svg").read_text().replace("currentColor", "#000"))
                 continue
             data = path_of((icons_dir / f"{fluent}.svg").read_text(), fluent)
-            android(drawable, name, fluent, data, spec["version"])
+            if drawable is not None:
+                android(drawable, name, fluent, data, spec["version"])
             if iconset is not None:
                 apple(iconset, name, f'<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><path d="{data}"/></svg>\n')
         print(f"{key}: {len(spec[key])} icons written")

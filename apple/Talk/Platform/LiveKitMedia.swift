@@ -7,6 +7,7 @@
 // the web open here; a move to a breakout room is a new room with the
 // same key (CallModel.followBreakouts).
 
+import AVFoundation
 import LiveKit
 import Observation
 import os
@@ -22,6 +23,8 @@ protocol CallStage: AnyObject {
     var localVideo: AnyView? { get }
     /// One of the others' cameras, by LiveKit identity (a group call's grid).
     func video(for id: String) -> AnyView?
+    /// The system's video effects can be had on one's own camera (CameraEffects).
+    var effects: Bool { get }
 }
 
 @MainActor
@@ -44,6 +47,7 @@ final class LiveKitMedia: CallMedia, CallStage {
     @ObservationIgnored private var ending = false
     private var remoteTrack: VideoTrack?
     private var localTrack: VideoTrack?
+    private(set) var effects = false
     /// Each other person's camera by identity.
     private var cameras: [String: VideoTrack] = [:]
     @ObservationIgnored private var room: Room?
@@ -270,9 +274,12 @@ final class LiveKitMedia: CallMedia, CallStage {
             }
         }
         do {
-            let publication = try await self.room?.localParticipant.setCamera(enabled: on)
+            let options = await (on ? CameraEffects.options() : nil)
+            guard ready, self.room === room, cameraOn == on else { return }
+            let publication = try await self.room?.localParticipant.setCamera(enabled: on, captureOptions: options)
             guard ready, self.room === room, cameraOn == on else { return }
             localTrack = on ? publication?.track as? VideoTrack : nil
+            effects = CameraEffects.offered(on: localTrack)
         } catch {
             guard ready, self.room === room, cameraOn == on else { return }
             cameraOn = false
@@ -287,7 +294,10 @@ final class LiveKitMedia: CallMedia, CallStage {
 
     func switchCamera() async {
         guard let track = localTrack as? LocalVideoTrack, let capturer = track.capturer as? CameraCapturer else { return }
-        _ = try? await capturer.switchCameraPosition()
+        let other: AVCaptureDevice.Position = capturer.position == .front ? .back : .front
+        _ = try? await capturer.set(options: CameraEffects.options(other))
+        guard localTrack === track else { return }
+        effects = CameraEffects.offered(on: track)
     }
 
     func setKey(_ key: [UInt8], index: UInt32) {

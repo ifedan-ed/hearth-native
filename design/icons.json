@@ -284,5 +284,9 @@
     "ic_eye": "eye_24_regular",
     "ic_eye_off": "eye_off_24_regular",
     "ic_fingerprint": "fingerprint_24_regular"
+  },
+  "_about_talk_apple": "Hearth Talk's icons that only its iPhone app draws.",
+  "talk_apple": {
+    "ic_video_effects": "video_background_effect_24_regular"
   }
 }
