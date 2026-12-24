@@ -8,7 +8,7 @@
 # made for this run (DIR/ca.pem), which check.py puts on the emulator.
 set -euo pipefail
 dir=$1; mkdir -p "$dir" && cd "$dir"
-base=https://raw.githubusercontent.com/ifedan-ed/hearth-server/main/deploy
+base=https://raw.githubusercontent.com/ifedan-ed/hearth/main/deploy
 sudo ip addr add 10.0.2.2/32 dev lo 2>/dev/null || true
 
 mkdir -p postgres secrets data/files data/sync-lineage tls
