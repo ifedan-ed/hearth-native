@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.selectable
@@ -58,6 +59,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -263,7 +265,8 @@ private fun Chat(
     }
     // To the end in a task of its own: a drag that starts meanwhile
     // cancels the scroll, not the watch below.
-    val toEnd = { scope.launch { list.toEnd(model.turns.size) } }
+    val end = rememberChatEnd(list, turns.size)
+    val toEnd = { scope.launch { end() } }
     // While it follows, whatever grew (words, a table or picture drawn, a
     // step opened, the keyboard, a finished turn's actions row) is
     // scrolled to, after its layout, as the web's resize observer does.
@@ -727,10 +730,23 @@ fun CopilotButton(onClick: () -> Unit) {
     }
 }
 
-/** To the chat's very end, the last turn's foot (a long answer is taller
- *  than the screen, and its newest words are at its foot), in one step:
- *  an offset past the end is held at it. Two steps (the turn's top, then
- *  its foot) showed a move up between them, which stopped the following. */
-private suspend fun androidx.compose.foundation.lazy.LazyListState.toEnd(lastIndex: Int) {
-    scrollToItem(lastIndex, Int.MAX_VALUE / 2)
+/**
+ * Scrolls [list] to the chat's very end, the foot of its item [last] (a
+ * long answer is taller than the screen, and its newest words are at its
+ * foot), in one step: an offset past the end is held at it. Two steps (the
+ * turn's top, then its foot) showed a move up between them, which stopped
+ * the following.
+ *
+ * [last] is the one of the composition that filled the list, never the
+ * model's own count read as it scrolls: a turn added since the last frame
+ * is not in the list yet, and a list asked for an item past its end goes
+ * to the TOP of its last one. That was the top of the turn before, a move
+ * up, so the chat stopped following and the question just asked stayed out
+ * of sight. The new turn is scrolled to once it is laid out (the watch on
+ * the list's size, in Chat).
+ */
+@Composable
+internal fun rememberChatEnd(list: LazyListState, last: Int): suspend () -> Unit {
+    val held by rememberUpdatedState(last)
+    return remember(list) { suspend { list.scrollToItem(held, Int.MAX_VALUE / 2) } }
 }
