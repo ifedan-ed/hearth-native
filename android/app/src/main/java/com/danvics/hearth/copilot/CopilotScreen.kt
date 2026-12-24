@@ -261,33 +261,12 @@ private fun Chat(
     // the list is now.
     LaunchedEffect(list) {
         snapshotFlow { Triple(list.place, list.layoutInfo.below(), list.layoutInfo.viewportSize.height) }
-            .collect { (now, below, tall) ->
-                val had = follows
-                follows = rule.follows(follows, now, below, near, tall)
-                // TEMPORARY (copilot-top).
-                if (had != follows) android.util.Log.i("hearth.follow", "follows $had to $follows at=${now.index}/${now.offset} below=$below tall=$tall writing=${model.writing}")
-            }
+            .collect { (now, below, tall) -> follows = rule.follows(follows, now, below, near, tall) }
     }
     // To the end in a task of its own: a drag that starts meanwhile
     // cancels the scroll, not the watch below.
     val end = rememberChatEnd(list, turns.size)
-    // TEMPORARY (copilot-top): each scroll to the end, and whether a turn
-    // the list does not hold yet was there (what sent the chat to its top).
-    val composed = rememberUpdatedState(turns.size)
-    val toEnd = {
-        scope.launch {
-            val want = model.turns.size
-            val held = composed.value
-            val from = list.place
-            end()
-            android.util.Log.i(
-                "hearth.follow",
-                "toEnd model=$want held=$held ${if (want > held) "TURN-NOT-HELD-YET" else "ok"} laid=${list.layoutInfo.totalItemsCount} " +
-                    "from=${from.index}/${from.offset} to=${list.place.index}/${list.place.offset} below=${list.layoutInfo.below()} " +
-                    "follows=$follows writing=${model.writing}",
-            )
-        }
-    }
+    val toEnd = { scope.launch { end() } }
     // While it follows, whatever grew (words, a table or picture drawn, a
     // step opened, the keyboard, a finished turn's actions row) is
     // scrolled to, after its layout, as the web's resize observer does.

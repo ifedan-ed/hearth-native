@@ -542,8 +542,6 @@ instrument_once() {
       device_ready
     fi
   fi
-  # TEMPORARY (copilot-top): kept for the passing repeats too.
-  adb logcat -d -s hearth.follow:I > "$out/follow-$prefix.txt" 2>/dev/null || true
   grep -Eq '^OK \([1-9][0-9]* tests?\)' "$log" || { failed+=("$prefix"); echo "UI tests failed or empty: $prefix" >&2; adb logcat -d > "$out/logcat-$prefix.txt" 2>/dev/null || true; }
 }
 
