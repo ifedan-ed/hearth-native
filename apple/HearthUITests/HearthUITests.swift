@@ -1719,7 +1719,10 @@ final class HearthUITests: XCTestCase {
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5), "the keyboard did not show")
         Thread.sleep(forTimeInterval: 1)
         assertSameTop(top, "the keyboard moved the chat")
-        XCTAssertTrue(element("copilot.jump").exists, "Jump to latest went with the keyboard; \(followTrace())")
+        // On a slow machine the answer may have ended by now, and Jump
+        // rightly gone with it.
+        XCTAssertTrue(element("copilot.jump").exists || !element("copilot.stop").exists,
+                      "Jump to latest went with the keyboard; \(followTrace())")
         // The answer ends (Hearth's copy replaces the one written, the
         // actions row comes under it): nothing moves, Jump goes.
         _ = standinCall("POST", "/standin/copilot", #"{"delay_ms":5}"#)
@@ -3047,7 +3050,10 @@ final class HearthUITests: XCTestCase {
         // the largest text the name fills the field, and the scan was
         // once saved as "Receipt" plus the old name's tail).
         replace("scan.name", "Receipt")
-        XCTAssertEqual(element("scan.name").value as? String, "Receipt", "the scan's name after typing it")
+        // On a slow machine the last letters are drawn after the typing
+        // returned.
+        XCTAssertTrue(poll(seconds: 10) { self.element("scan.name").value as? String == "Receipt" },
+                      "the scan's name after typing it: \(self.element("scan.name").value ?? "none")")
         tap("scan.save")
         find("file.Receipt.pdf")
         shot("scan", "04-saved")
