@@ -1,6 +1,7 @@
 package com.danvics.hearth
 
 import android.net.Uri
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertTextContains
@@ -61,6 +62,23 @@ class FilesActionsTest {
         compose.mark(tag)
         val node = compose.onNodeWithTag(tag, useUnmergedTree = true)
         if (tag.startsWith("new-")) node.performSemanticsAction(SemanticsActions.OnClick) else node.performClick()
+    }
+
+    /** The name box's button, tapped once the box stands still: the
+     *  keyboard comes up as the box opens and moves it, and a tap sent
+     *  meanwhile can land where the button was. */
+    private fun nameOk() {
+        var at = Offset.Unspecified
+        var since = System.currentTimeMillis()
+        compose.waitUntil(WAIT) {
+            val now = compose.onNodeWithTag("name-ok").fetchSemanticsNode().positionOnScreen
+            if (now != at) {
+                at = now
+                since = System.currentTimeMillis()
+            }
+            System.currentTimeMillis() - since > 700
+        }
+        tap("name-ok")
     }
 
     /** New: the round button by the pill on a phone (its sheet), Files'
@@ -160,7 +178,7 @@ class FilesActionsTest {
             val name = compose.onNodeWithTag("name-field")
             name.performTextInput("Agreement")
             name.assertTextContains("Agreement.pdf")
-            tap("name-ok")
+            nameOk()
             compose.row("Agreement.pdf")
 
             // A copy beside the original: the picker opens in the file's
@@ -227,7 +245,7 @@ class FilesActionsTest {
             Device.shot("new-menu")
             tap("new-folder")
             compose.onNodeWithTag("name-field").performTextInput("Receipts")
-            tap("name-ok")
+            nameOk()
             compose.row("Receipts")
 
             // Delete it.

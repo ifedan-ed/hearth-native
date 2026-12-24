@@ -2,6 +2,7 @@ package com.danvics.hearth.talk.meet
 
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 
 /** One line of a meeting's chat. */
@@ -23,6 +24,10 @@ interface MeetingMedia {
     suspend fun setMicrophone(on: Boolean): Boolean
     suspend fun setCamera(on: Boolean): Boolean
     suspend fun leave()
+
+    /** The call was closed from the other side, or its connection was
+     *  given up: no word of a hang-up here. */
+    val lost: SharedFlow<Unit>
 
     /** The chat so far, oldest first. */
     val chat: StateFlow<List<ChatLine>>

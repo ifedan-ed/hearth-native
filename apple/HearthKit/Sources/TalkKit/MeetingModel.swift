@@ -40,6 +40,9 @@ public protocol MeetingMedia: AnyObject {
     func setMicrophone(_ on: Bool) async
     func setCamera(_ on: Bool) async
     func leave() async
+    /// Told when the call was closed from the other side, or its
+    /// connection was given up: never after `leave`.
+    var lost: (@MainActor () async -> Void)? { get set }
     /// The chat so far, oldest first.
     var chat: [MeetChatLine] { get }
     /// Lines not seen while the chat was closed.
@@ -80,6 +83,8 @@ public final class MeetingModel {
     public private(set) var error: String?
     /// Hearth refused this person's End for everyone (403): not offered again.
     public private(set) var endRefused = false
+    /// The call closed without a hang-up here; the meeting may be joined again.
+    public private(set) var callOver = false
 
     @ObservationIgnored private let meeting: any TalkMeetingProtocol
     @ObservationIgnored public let media: any MeetingMedia
@@ -90,6 +95,19 @@ public final class MeetingModel {
         self.meeting = meeting
         self.media = media
         self.every = every
+        media.lost = { [weak self] in await self?.callLost() }
+    }
+
+    /// The call closed from the other side: the meeting is over, or it is
+    /// offered again as before joining.
+    private func callLost() async {
+        guard case .inCall = stage else { return }
+        polling?.cancel()
+        let now = try? await meeting.info()
+        guard case .inCall = stage else { return }
+        if let now { info = now }
+        callOver = true
+        stage = now.map(Self.stage(of:)) ?? .ready
     }
 
     /// Reads the meeting (the screen appeared).
@@ -128,7 +146,9 @@ public final class MeetingModel {
     public func join(video: Bool) async {
         self.video = video
         camera = video
+        microphone = true
         error = nil
+        callOver = false
         await knock()
     }
 

@@ -14,6 +14,15 @@ Work agreed but not started, newest first.
 
 ## Tests
 
+- Android, CopilotFlowTest.selectCopyAndOpenALink (run 51393731184, tablet
+  light, once, 2026-12-23): after the copy key the clipboard kept its old
+  text for 20 s. The other modes and the next full run passed. Unproven.
+- The test machine's emulators have no confirmed internet, so background transfers
+  never start there: FilesActionsTest.itemActions stops at "keep offline"
+  (16 of 16, 2026-12-23). Repeat such tests on GitHub.
+- For the app itself: the same rule (WorkManager's CONNECTED network) may
+  hold back uploads and downloads for a Hearth on a home network that has
+  no internet. Seen only on those emulators; try it on a phone.
 - Android, CopilotFlowTest.followsAfterContinue (run 51327155631, phone
   light, once, 2026-12-23): after Stop, Continue did not show within 20 s.
   The run again passed, and then 12 of 12 (run 51400577927). No picture was

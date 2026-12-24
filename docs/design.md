@@ -91,6 +91,11 @@ Icons on Android nor SF Symbols for Hearth's own things on Apple: one set
 in both apps, so a place looks the same on both. The system's own
 controls (the keyboard, share sheets, pickers) keep theirs.
 
+Calls and meetings in Talk draw Hearth's own line icons (Maintainer,
+2026-12-23: finer, the whiteboard's above all): the web's drawings, in
+design/call-icons, 24 px with lines 1.5 wide, never filled. A control's
+state is its fill and the slash, not a heavier icon.
+
 The web uses Material Design Icons; the apps use Fluent's because they
 stand beside Microsoft's and Google's apps on the same phone, and
 Fluent's outline set is drawn for 24 px on a touch screen. The places'

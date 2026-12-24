@@ -39,7 +39,11 @@ struct MeetingView: View {
             }
         }
         .task { await model.load() }
-        .onChange(of: model.stage) { _, now in if now == .left { close() } }
+        .onChange(of: model.stage) { _, now in
+            if now == .left { close() }
+            // The call closed under its chat or its question.
+            if model.callOver { (chatOpen, ending) = (false, false) }
+        }
         .sheet(isPresented: $chatOpen, onDismiss: { model.media.chatSeen(false) }) {
             MeetingChat(media: model.media)
                 .onAppear { model.media.chatSeen(true) }
@@ -101,6 +105,9 @@ struct MeetingView: View {
                 .buttonStyle(.bordered)
                 .controlSize(.large)
                 .accessibilityIdentifier("meeting.joinAudio")
+            }
+            if model.callOver {
+                Text("Call ended").font(.footnote).foregroundStyle(.secondary).accessibilityIdentifier("meeting.callOver")
             }
             if let error = model.error {
                 Text(error).font(.footnote).foregroundStyle(Color(colours.danger)).multilineTextAlignment(.center)

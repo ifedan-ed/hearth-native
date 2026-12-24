@@ -12,6 +12,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -47,6 +50,8 @@ data class MeetingUi(
     val error: String? = null,
     /** Hearth refused this person's End for everyone (403): not offered again. */
     val endRefused: Boolean = false,
+    /** The call closed without a hang-up here; the meeting may be joined again. */
+    val callOver: Boolean = false,
 )
 
 /**
@@ -63,13 +68,37 @@ class MeetingModel(
     val media: MeetingMedia,
     /** How often the lobby knocks and the waiting list is read again. */
     private val everyMs: Long = 3000,
+    /** Keeps the meeting going while Talk is behind other apps. */
+    private val hold: MeetingHold = MeetingHold {},
 ) : ViewModel() {
     private val state = MutableStateFlow(MeetingUi())
     val ui: StateFlow<MeetingUi> = state.asStateFlow()
     private var polling: Job? = null
+    /** The call was entered, so its room must be let go of at the end. */
+    private var entered = false
 
     init {
         viewModelScope.launch { load() }
+        viewModelScope.launch { state.map(::use).distinctUntilChanged().drop(1).collect(hold::uses) }
+        viewModelScope.launch { media.lost.collect { lost() } }
+    }
+
+    /** What the meeting uses while waiting to be let in and in the call. */
+    private fun use(ui: MeetingUi): MeetingUse? = when (ui.stage) {
+        MeetingStage.Waiting, is MeetingStage.InCall -> MeetingUse(ui.info?.title.orEmpty(), ui.mic, ui.camera)
+        else -> null
+    }
+
+    /** The call closed from the other side: the meeting is over, or it is
+     *  offered again as before joining. */
+    private suspend fun lost() {
+        if (state.value.stage !is MeetingStage.InCall) return
+        polling?.cancel()
+        val info = runCatching { meeting.info() }.getOrNull()
+        if (state.value.stage !is MeetingStage.InCall) return
+        state.update {
+            it.copy(info = info ?: it.info, stage = info?.let(::stageOf) ?: MeetingStage.Ready, chatOpen = false, callOver = true)
+        }
     }
 
     private suspend fun load() {
@@ -104,7 +133,7 @@ class MeetingModel(
 
     /** Join with video or audio only: the call, or the lobby. */
     fun join(video: Boolean) {
-        state.update { it.copy(video = video, camera = video, error = null) }
+        state.update { it.copy(video = video, camera = video, mic = true, error = null, callOver = false) }
         viewModelScope.launch { knock() }
     }
 
@@ -127,6 +156,7 @@ class MeetingModel(
 
     private suspend fun enter(j: MeetingCallState.Joined) {
         polling?.cancel()
+        entered = true
         state.update { it.copy(stage = MeetingStage.InCall(j.callId)) }
         runCatching { media.connect(j.url, j.token, state.value.video) }
             .onSuccess { on -> state.update { it.copy(mic = on.microphone, camera = on.camera) } }
@@ -202,13 +232,15 @@ class MeetingModel(
 
     override fun onCleared() {
         polling?.cancel()
+        hold.uses(null)
         // The screen went without Leave (swiped away, Back): out of the
         // call, which must not keep the microphone. The model's own scope
         // is over here.
-        val call = (state.value.stage as? MeetingStage.InCall)?.callId ?: return
+        if (!entered || state.value.stage == MeetingStage.Left) return
+        val call = (state.value.stage as? MeetingStage.InCall)?.callId
         MainScope().launch {
             media.leave()
-            runCatching { meeting.leave(call) }
+            if (call != null) runCatching { meeting.leave(call) }
         }
     }
 }
