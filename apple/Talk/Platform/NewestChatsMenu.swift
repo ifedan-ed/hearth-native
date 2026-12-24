@@ -8,7 +8,7 @@ import TalkKit
 import UserNotifications
 
 @MainActor
-enum ChatMenu {
+enum NewestChatsMenu {
     private static var chats: [TalkHomeMenu.Entry] = []
 
     /// The newest chats changed; none: signed out.

@@ -67,7 +67,7 @@ struct TalkApp: App {
                         .onChange(of: phase, initial: true) {
                             switch phase {
                             case .active:
-                                ChatMenu.refresh()
+                                NewestChatsMenu.refresh()
                                 Task { await ready.app.cameToFront() }
                             case .background: ready.app.wentBehind()
                             default: break
