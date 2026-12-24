@@ -17,9 +17,6 @@ Work agreed but not started, newest first.
 - HearthKit on Linux, TalkStandinTests.typingShowsBothWays (run
   51474273484 on main, once, 2026-12-24): not signed in 46 ms after the
   password went, no reason kept. The test now says the reason.
-- Android, CopilotFlowTest.followsAfterContinue missed Continue after Stop a
-  second time (run 51452035107, tablet large, 2026-12-24). It keeps a
-  picture and what is shown now; to be explained before a store release.
 - Android, CopilotFlowTest.selectCopyAndOpenALink (run 51393731184, tablet
   light, once, 2026-12-23): after the copy key the clipboard kept its old
   text for 20 s. The other modes and the next full run passed. Unproven.
@@ -29,10 +26,6 @@ Work agreed but not started, newest first.
 - For the app itself: the same rule (WorkManager's CONNECTED network) may
   hold back uploads and downloads for a Hearth on a home network that has
   no internet. Seen only on those emulators; try it on a phone.
-- Android, CopilotFlowTest.followsAfterContinue (run 51327155631, phone
-  light, once, 2026-12-23): after Stop, Continue did not show within 20 s.
-  The run again passed, and then 12 of 12 (run 51400577927). No picture was
-  kept. Unproven: the button stands at the list's end, and was out of view.
 
 ## Talk
 
