@@ -238,6 +238,7 @@ struct SignedInView: View {
                     .environment(app)
                     .environment(\.colours, colours)
             }
+            .modifier(StepsAside(shown: app.reading != nil) { app.readerClosed() })
             #else
             .sheet(item: keptOpen) { open in
                 if let kept { KeptSheet(kept: kept, open: open) }
@@ -249,6 +250,19 @@ struct SignedInView: View {
                 guard case .book(let id) = app.route else { return }
                 app.routeOpened()
                 Task { await BookOpener.openLink(fileId: id, app: app) }
+            }
+            // A note asked for by a shortcut, the widget or the system's
+            // search, once nothing covers the app: to Notes.
+            .onChange(of: app.route, initial: true) {
+                switch app.route {
+                case .newNote(let quick)?:
+                    app.routeOpened()
+                    NoteRequests.shared.ask(quick ? .quick : .new)
+                case .note(let id)?:
+                    app.routeOpened()
+                    NoteRequests.shared.ask(.open(id))
+                default: break
+                }
             }
             // A file's link by number (/files/id/<id>): where it is now.
             .onChange(of: app.route, initial: true) {

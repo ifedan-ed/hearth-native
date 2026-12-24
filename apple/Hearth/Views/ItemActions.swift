@@ -199,6 +199,9 @@ struct ItemPresentations: ViewModifier {
                 TextFileEditor(model: model) { presenter.editingText = nil }
             }
             .quickLookPreview($presenter.previewing)
+            #if os(iOS)
+            .modifier(StepsAside(shown: presenter.previewing != nil) { presenter.previewing = nil })
+            #endif
             .sheet(item: $presenter.renaming) { entry in
                 RenameSheet(entry: entry, name: $presenter.newName, files: files)
             }

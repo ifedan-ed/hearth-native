@@ -2693,7 +2693,11 @@ final class HearthUITests: XCTestCase {
         springboard.buttons["Quick note"].firstMatch.tap()
         XCTAssertTrue(app.wait(for: .runningForeground, timeout: 20), "Quick note did not open Hearth")
         wait("note.text")
+        // The photo opened before has gone: the note is seen, not under it.
+        let seen = expectation(for: NSPredicate(format: "isHittable == true"), evaluatedWith: element("note.text"))
+        let result = XCTWaiter.wait(for: [seen], timeout: 10)
         shot("widget", "04-note")
+        XCTAssertEqual(result, .completed, "the quick note is under the photo opened before it")
         app.terminate()
 
         launch(reset: true)

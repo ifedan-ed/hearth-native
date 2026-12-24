@@ -49,6 +49,11 @@ public enum LinkRoute: Equatable, Sendable {
     /// The picker of files, or of photos and videos, uploading into the
     /// top folder (the Home Screen's menu, HomeMenu).
     case upload(photos: Bool)
+    /// A new note, or a Quick Note (New Note, Quick Note, the widget's
+    /// button).
+    case newNote(quick: Bool)
+    /// A note there is, by id (a result of the system's search).
+    case note(String)
 
     /// The folders a folder route opens, top first: "/a/b" is ["/a", "/a/b"]
     /// (the navigation stack above the top of Files).

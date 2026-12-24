@@ -108,7 +108,7 @@ struct SystemSearchResults: ViewModifier {
     func body(content: Content) -> some View {
         content.onContinueUserActivity(CSSearchableItemActionType) { activity in
             if let note = NoteSpotlight.noteId(of: activity) {
-                NoteRequests.shared.ask(.open(note))
+                app.follow(.note(note))
                 return
             }
             guard let identifier = activity.userInfo?[CSSearchableItemActivityIdentifier] as? String,

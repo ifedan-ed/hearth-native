@@ -2,6 +2,7 @@
 // note (listed by HearthShortcuts).
 
 import AppIntents
+import HearthKit
 
 struct NewNoteIntent: AppIntent {
     static let title: LocalizedStringResource = "New Note"
@@ -9,7 +10,7 @@ struct NewNoteIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult {
-        NoteRequests.shared.ask(.new)
+        SystemSearch.shared?.app.follow(.newNote(quick: false))
         return .result()
     }
 }

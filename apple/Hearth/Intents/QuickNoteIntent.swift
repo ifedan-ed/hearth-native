@@ -3,6 +3,9 @@
 // button is the same one, as Scan Document's is.
 
 import AppIntents
+#if !HEARTH_WIDGET
+import HearthKit
+#endif
 
 struct QuickNoteIntent: AppIntent {
     static let title: LocalizedStringResource = "Quick Note"
@@ -11,7 +14,7 @@ struct QuickNoteIntent: AppIntent {
     @MainActor
     func perform() async throws -> some IntentResult {
         #if !HEARTH_WIDGET
-        NoteRequests.shared.ask(.quick)
+        SystemSearch.shared?.app.follow(.newNote(quick: true))
         #endif
         return .result()
     }

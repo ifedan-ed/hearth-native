@@ -78,6 +78,22 @@ struct AppModelTests {
         #expect(!app.leaveAsked)
     }
 
+    /// A Quick Note asked for by the widget over an open photo: the photo
+    /// is asked to close, and the note comes once it has gone.
+    @Test func aNoteAskedForOverAViewerWaitsForItToGo() throws {
+        let core = FakeCore()
+        core.kept = account(apps: ["files", "notes"])
+        let app = AppModel(core: core, events: CoreEvents().stream, budgets: budgets(), links: links, store: MemoryStore())
+        let photo = UUID()
+        app.screenOver(photo, active: true)
+        app.follow(.newNote(quick: true))
+        #expect(app.route == nil && app.leaveAsked)
+        app.leaveTaken()
+        app.screenOver(photo, active: false)
+        #expect(app.route == .newNote(quick: true))
+        #expect(!app.leaveAsked)
+    }
+
     @Test func aLibraryUsesItsOwnGrantEvenWhenFilesAlreadyKnowsTheId() async throws {
         let core = FakeCore()
         core.kept = account(apps: ["files", "spaces"])
