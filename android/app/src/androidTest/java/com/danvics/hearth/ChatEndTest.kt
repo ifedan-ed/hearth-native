@@ -15,7 +15,7 @@ import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.danvics.hearth.copilot.below
 import com.danvics.hearth.copilot.place
-import com.danvics.hearth.copilot.toEnd
+import com.danvics.hearth.copilot.rememberChatEnd
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -41,7 +41,7 @@ class ChatEndTest {
             // from the next frame on (read inside the list's own block,
             // it would hold them at once).
             val drawn = turns
-            toEnd = { list.toEnd(turns.size) }
+            toEnd = rememberChatEnd(list, drawn.size)
             LazyColumn(state = list) {
                 item(key = "older") {}
                 items(drawn, key = { it }) { BasicText("Turn $it", Modifier.fillMaxWidth().height(4_000.dp)) }
