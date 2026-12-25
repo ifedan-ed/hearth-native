@@ -465,6 +465,22 @@ final class FakeCore: HearthProtocol, @unchecked Sendable {
         captures.append(capture)
         return newNoteId
     }
+    /// The tags, what loading one answers, and the rename's answer.
+    @Locked var noteTags: [NoteTagInfo] = []
+    @Locked var tagAnswer: Result<Void, CoreError> = .success(())
+    @Locked var tagRenamed: Result<NoteTagRenamed, CoreError> = .failure(.Offline)
+    func notesTags() throws -> [NoteTagInfo] { noteTags }
+    func notesLoadTag(tag: String) async throws {
+        calls.append("tag load \(tag)")
+        try tagAnswer.get()
+    }
+    func notesTagJoined(from: String, to: String) throws -> NoteTagInfo? {
+        noteTags.first { $0.tag == to && to != from }
+    }
+    func notesRenameTag(from: String, to: String) async throws -> NoteTagRenamed {
+        calls.append("tag rename \(from) \(to)")
+        return try tagRenamed.get()
+    }
     func notesInbox() throws -> Int64 { inboxSection }
     func notesSendPending() async throws { calls.append("notes send") }
     func notesPin(id: String, on: Bool) throws { calls.append("notes pin \(id) \(on)") }
@@ -666,6 +682,7 @@ extension NotesScope {
         case .all: self = .all
         case .notebook(let id): self = .notebook(id)
         case .section(let id): self = .section(id)
+        case .tag(let tag): self = .tag(tag)
         }
     }
 }
@@ -717,6 +734,18 @@ final class FakeNoteEditor: NoteEditor, @unchecked Sendable {
     override func undo() throws -> NoteSplice? { nil }
     override func redo() throws -> NoteSplice? { nil }
     override func undoCut() {}
+    var pageTags: [String] = []
+    /// The text's change when a tag is taken off, and what sending answers.
+    var tagTaken: NoteSplice?
+    var tagsSent: Result<Void, CoreError> = .success(())
+    override func tags() throws -> [String] { pageTags }
+    override func tagsOffered(typed: String) throws -> [String] { [] }
+    override func addTag(typed: String) throws { pageTags.append(typed) }
+    override func removeTag(tag: String) throws -> NoteSplice? {
+        pageTags.removeAll { $0 == tag }
+        return tagTaken
+    }
+    override func sendTags() async throws { try tagsSent.get() }
     override func takeRemote() -> [NoteSplice] {
         defer { remote = [] }
         return remote

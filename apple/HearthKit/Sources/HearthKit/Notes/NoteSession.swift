@@ -31,6 +31,10 @@ public final class NoteSession {
     /// keeps the person's own steps only, never others' changes.
     public private(set) var canUndo = false
     public private(set) var canRedo = false
+    /// The page's tags: its own list, then those only in its text.
+    public private(set) var tags: [String] = []
+    /// Reads the tags once typing pauses.
+    @ObservationIgnored private var readingTags: Task<Void, Never>?
     /// Changes from elsewhere, for the view to apply where it is (the
     /// caret kept). Set by the view.
     @ObservationIgnored public var applyRemote: (@MainActor ([NoteSplice]) -> Void)?
@@ -57,6 +61,7 @@ public final class NoteSession {
         title = editor.title()
         lines = editor.lines()
         canEdit = editor.canEdit()
+        readTags()
     }
 
     /// The page's work while it is shown: run it in the view's task; it
@@ -106,6 +111,7 @@ public final class NoteSession {
         lines.replaceSubrange(at..<at + remove, with: insert)
         let fix = (try? editor.edit(at: UInt32(at), remove: UInt32(remove), insert: insert)).map { apply($0) }
         steps()
+        readTagsSoon()
         return fix
     }
 
@@ -113,12 +119,12 @@ public final class NoteSession {
     /// to write as it writes others' (changes from elsewhere not yet
     /// taken are handed to the view first).
     public func undo() -> NoteSplice? {
-        step { try self.editor.undo() }
+        step { try? self.editor.undo() }
     }
 
     /// Makes the step last undone again; answers as ``undo()``.
     public func redo() -> NoteSplice? {
-        step { try self.editor.redo() }
+        step { try? self.editor.redo() }
     }
 
     /// The next change is a step of its own (a paste; the caret moved to
@@ -127,12 +133,58 @@ public final class NoteSession {
         editor.undoCut()
     }
 
-    private func step(_ take: () throws -> NoteSplice?) -> NoteSplice? {
+    /// A change the core makes to the page when asked. Answers it for the
+    /// view; changes from elsewhere not yet taken go before it.
+    private func step(_ take: () throws -> NoteSplice?) rethrows -> NoteSplice? {
         let theirs = editor.takeRemote().map { apply($0) }
         if !theirs.isEmpty { applyRemote?(theirs) }
-        let s = (try? take()).flatMap { $0 }.map { apply($0) }
+        let s = try take().map { apply($0) }
         steps()
+        readTags()
         return s
+    }
+
+    // MARK: Tags
+
+    /// The known tags to offer for what is typed, without the page's.
+    public func tagsOffered(for typed: String) -> [String] {
+        (try? editor.tagsOffered(typed: typed)) ?? []
+    }
+
+    /// Puts a tag, as typed, on the page, on the device at once.
+    func add(tag typed: String) throws {
+        try editor.addTag(typed: typed)
+        readTags()
+    }
+
+    /// Takes a tag off the page: from its own list, and out of its text,
+    /// where the word stays (a step for ``undo()``). Answers the text's
+    /// change for the view to write, as ``undo()`` does.
+    public func remove(tag: String) throws -> NoteSplice? {
+        try step { try self.editor.removeTag(tag: tag) }
+    }
+
+    /// Sends the tags put on and taken off (they wait while Hearth is out
+    /// of reach).
+    func sendTags() async throws {
+        defer { readTags() }
+        try await editor.sendTags()
+    }
+
+    /// The page's tags as the core has them now.
+    func readTags() {
+        let read = (try? editor.tags()) ?? tags
+        if read != tags { tags = read }
+    }
+
+    /// The tags read once typing pauses: finding them reads the whole
+    /// text, which a keystroke must not wait for.
+    private func readTagsSoon() {
+        readingTags?.cancel()
+        readingTags = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(400))
+            if !Task.isCancelled { self?.readTags() }
+        }
     }
 
     private func steps() {
@@ -160,6 +212,7 @@ public final class NoteSession {
         let splices = editor.takeRemote().map { apply($0) }
         if !splices.isEmpty { applyRemote?(splices) }
         steps()
+        readTags()
         let t = editor.title()
         if t != title {
             title = t

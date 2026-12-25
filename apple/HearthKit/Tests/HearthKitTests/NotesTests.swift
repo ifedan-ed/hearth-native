@@ -708,6 +708,99 @@ struct NotesFoldersTests {
     }
 }
 
+@MainActor
+struct NotesTagsTests {
+    private func model() -> (NotesModel, FakeCore) {
+        let core = FakeCore()
+        core.noteTags = [NoteTagInfo(tag: "home", count: 2), NoteTagInfo(tag: "work", count: 1)]
+        core.noteRows[.tag("home")] = [noteRow("a", .today), noteRow("b", .previous7)]
+        return (NotesModel(core: core), core)
+    }
+
+    @Test func aTagsPagesAreAListLikeAnyOther() async {
+        let (m, core) = model()
+        #expect(m.tags.map(\.tag) == ["home", "work"])
+        m.show(.tag("home"))
+        await m.listOpened(.tag("home"))
+        #expect(core.calls == ["tag load home", "notes refresh"])
+        #expect(m.count == 2)
+        #expect(m.count(of: .tag("Home")) == 2)
+        #expect(m.title(of: .tag("home")) == "#home")
+        #expect(m.showsSection)
+        #expect(m.section(for: .tag("home")) == nil)
+        #expect(!m.loadingTag)
+    }
+
+    /// Without Hearth the pages last known show with no word; a tag whose
+    /// pages the device does not have says why.
+    @Test func withoutHearthTheKnownPagesStand() async {
+        let (m, core) = model()
+        core.tagAnswer = .failure(.Offline)
+        m.show(.tag("home"))
+        await m.listOpened(.tag("home"))
+        #expect(m.notice == nil)
+        m.show(.tag("work"))
+        await m.listOpened(.tag("work"))
+        #expect(m.notice == "Not connected")
+    }
+
+    @Test func aRenameSaysWhatItTouchesAndItsListFollows() async {
+        let (m, core) = model()
+        #expect(m.renaming("home", to: "house") == "On 2 pages")
+        #expect(m.renaming("home", to: "work") == "On 2 pages. #work is already on 1 page: they become one tag")
+        m.show(.tag("home"))
+        core.tagRenamed = .success(NoteTagRenamed(tag: "house", changed: 1, skipped: 1))
+        core.noteTags = [NoteTagInfo(tag: "house", count: 1)]
+        await m.rename(tag: "home", to: "house")
+        #expect(m.notice == "1 page changed, 1 page kept #home")
+        #expect(m.scope == .tag("house"))
+        #expect(m.tags.map(\.tag) == ["house"])
+        // And back again: the first name is its own once more.
+        core.tagRenamed = .success(NoteTagRenamed(tag: "home", changed: 1, skipped: 0))
+        await m.rename(tag: "house", to: "home")
+        #expect(m.current(.tag("home")) == .tag("home"))
+        #expect(m.current(.tag("house")) == .tag("home"))
+    }
+
+    @Test func aRenameWithoutHearthSaysSo() async {
+        let (m, _) = model()
+        m.show(.tag("home"))
+        await m.rename(tag: "home", to: "house")
+        #expect(m.notice == "Not connected")
+        #expect(m.scope == .tag("home"))
+    }
+
+    @Test func anOpenNotesTagsArePutOnAndTakenOff() async throws {
+        let (m, core) = model()
+        let editor = FakeNoteEditor(id: "a", title: "A", lines: [.make(.paragraph, runs: [.plain("#home stay")])])
+        editor.pageTags = ["home"]
+        core.noteEditors["a"] = editor
+        let note = try m.open("a")
+        #expect(note.tags == ["home"])
+        await m.add(tag: "food", to: note)
+        #expect(note.tags == ["home", "food"])
+        editor.tagTaken = NoteSplice(at: 0, remove: 1, insert: [.make(.paragraph, runs: [.plain("home stay")])])
+        #expect(try note.remove(tag: "home") == editor.tagTaken)
+        #expect(note.lines.map(\.plain) == ["home stay"])
+        #expect(note.tags == ["food"])
+        editor.tagsSent = .failure(.Refused(status: 403, code: "forbidden", message: "You may only read this"))
+        await m.sendTags(of: note)
+        #expect(m.notice == "You may only read this")
+    }
+
+    /// Typing reads the tags once it pauses.
+    @Test(.timeLimit(.minutes(1))) func aTagTypedShowsAfterAPause() async throws {
+        let (m, core) = model()
+        let editor = FakeNoteEditor(id: "a", title: "A", lines: [.make(.paragraph)])
+        core.noteEditors["a"] = editor
+        let note = try m.open("a")
+        editor.pageTags = ["new"]
+        note.replace(0, with: .make(.paragraph, runs: [.plain("#new")]))
+        #expect(note.tags.isEmpty)
+        await observed { note.tags == ["new"] }
+    }
+}
+
 /// A flag an observation's change sets (from any thread).
 final class ChangeSeen: @unchecked Sendable {
     private let lock = NSLock()

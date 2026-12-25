@@ -3,6 +3,7 @@
 // (new, pin, move, delete). Drawn from the device in the first frame;
 // Hearth's answer follows behind (the core's notes_refresh). Notebooks
 // and sections made, renamed, moved and deleted: NotesFolders.swift.
+// Tags: NotesTags.swift.
 
 import Foundation
 import HearthCore
@@ -16,12 +17,15 @@ public enum NotesScope: Hashable, Sendable {
     case notebook(Int64)
     /// A section's pages.
     case section(Int64)
+    /// A tag's pages (without `#`).
+    case tag(String)
 
     var arg: NoteScopeArg {
         switch self {
         case .all: .all
         case .notebook(let id): .notebook(id: id)
         case .section(let id): .section(id: id)
+        case .tag(let tag): .tag(tag: tag)
         }
     }
 }
@@ -45,6 +49,13 @@ public final class NotesModel {
 
     /// The notebooks with their sections.
     public private(set) var books: [NoteBookInfo] = []
+    /// Every tag with its number of pages, by name.
+    public internal(set) var tags: [NoteTagInfo] = []
+    /// A tag's pages are being asked for.
+    public internal(set) var loadingTag = false
+    /// Tags renamed here, by their old name in small letters: a view still
+    /// holding the old one shows the new (``current(_:)``).
+    var renamedTags: [String: String] = [:]
     /// The list shown.
     public private(set) var scope: NotesScope = .all
     /// Its rows, grouped.
@@ -61,7 +72,7 @@ public final class NotesModel {
     public private(set) var query = ""
     public private(set) var found: [NoteRow] = []
     /// A short message about something that could not be done, shown once.
-    public private(set) var notice: String?
+    public internal(set) var notice: String?
     /// Bumped when a pin changes (an open note's menu reads it).
     public private(set) var pinsChanged = 0
     /// The inbox's section (Quick Notes) as the device knows it, read with
@@ -104,6 +115,9 @@ public final class NotesModel {
     /// placeholder to Hearth's id, so a view still holding the placeholder
     /// shows the folder (``current(_:)``).
     @ObservationIgnored var made: [Int64: Int64] = [:]
+    /// Pages made on the device that Hearth has made since, likewise: a
+    /// note come back to by the id it was opened with.
+    @ObservationIgnored private var madePages: [String: String] = [:]
 
     public init(core: any HearthProtocol, format: NoteFormat = NoteFormat(), budgets: Budgets? = nil,
                 now: @escaping () -> Date = Date.init) {
@@ -122,6 +136,7 @@ public final class NotesModel {
             }
         }
         books = (try? core.notesBooks()) ?? []
+        reloadTags()
     }
 
     /// Notes go to the system's search from now on (the app sets it once).
@@ -160,6 +175,7 @@ public final class NotesModel {
     /// shown (at least a page).
     public func reload() {
         counted += 1
+        reloadTags()
         readRows(limit: max(Self.pageSize, UInt32(rows.count)))
     }
 
@@ -263,13 +279,14 @@ public final class NotesModel {
     }
 
     /// The section a new note made in a list goes into: the section
-    /// shown, a notebook's first section, or nil in All Notes (the core
+    /// shown, a notebook's first section, or nil in All Notes and a tag (the core
     /// chooses: the default folder, Notes).
     public func section(for scope: NotesScope) -> Int64? {
         switch current(scope) {
         case .all: nil
         case .notebook(let id): books.first { $0.id == id }?.sections.first?.id
         case .section(let id): id
+        case .tag: nil
         }
     }
 
@@ -289,13 +306,17 @@ public final class NotesModel {
         if kept != scope { scope = kept }
     }
 
-    /// How many pages a notebook or section has (the folders' counts).
+    /// How many pages a notebook, section or tag has (the folders' counts).
     public func count(of scope: NotesScope) -> Int {
         _ = counted
+        if case .tag(let tag) = scope {
+            return Int(tags.first { $0.tag.lowercased() == tag.lowercased() }?.count ?? 0)
+        }
         return Int((try? core.notesCount(scope: scope.arg)) ?? 0)
     }
 
-    /// The shown list's name: "All Notes", a notebook's or a section's.
+    /// The shown list's name: "All Notes", a notebook's, a section's or
+    /// "#tag".
     public func title(of scope: NotesScope) -> String {
         switch current(scope) {
         case .all: return "All Notes"
@@ -303,6 +324,7 @@ public final class NotesModel {
         case .section(let id):
             // A diary goes by its own name: its one section is all of it.
             return diary(of: .section(id))?.name ?? books.lazy.flatMap(\.sections).first { $0.id == id }?.name ?? "Notes"
+        case .tag(let tag): return "#\(tag)"
         }
     }
 
@@ -501,7 +523,7 @@ public final class NotesModel {
     /// changes from elsewhere reach it.
     public func open(_ id: String) throws -> NoteSession {
         let began = ContinuousClock.now
-        let session = try NoteSession(editor: core.notesOpen(id: id), core: core)
+        let session = try NoteSession(editor: core.notesOpen(id: madePages[id] ?? id), core: core)
         open[session.id] = WeakSession(session)
         session.headed(heading(of: session.id))
         session.opened = began
@@ -525,10 +547,12 @@ public final class NotesModel {
             reload()
             reindex()
             for (id, page) in open where page.session?.heading != nil { page.session?.headed(heading(of: id)) }
+            for page in open.values { page.session?.readTags() }
             if !query.isEmpty { search(query) }
         case .pageChanged(let id):
             open[id]?.session?.remoteChanged()
         case .renamed(let from, let to):
+            madePages[from] = to
             if let s = open.removeValue(forKey: from) {
                 open[to] = s
                 s.session?.renamed(to: to)

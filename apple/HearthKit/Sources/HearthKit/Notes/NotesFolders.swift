@@ -34,6 +34,8 @@ public enum FolderEdit: Hashable, Sendable, Identifiable {
     case move(NoteFolder)
     /// Deleting (or leaving a shared notebook): confirmed first.
     case delete(NoteFolder, leave: Bool)
+    /// A new name for a tag (NotesTags.swift).
+    case renameTag(String)
 
     public var id: Self { self }
 
@@ -45,6 +47,7 @@ public enum FolderEdit: Hashable, Sendable, Identifiable {
         case .rename(let f): f.kind == .notebook ? "Rename Notebook" : "Rename Section"
         case .move(let f): "Move \(f.name)"
         case .delete(let f, let leave): leave ? "Leave \(f.name)" : "Delete \(f.name)"
+        case .renameTag(let tag): "Rename #\(tag)"
         }
     }
 }
@@ -78,7 +81,8 @@ public struct FolderPlace: Identifiable, Equatable, Sendable {
 extension NotesModel {
     /// A scope as it stands now: a placeholder Hearth has made since
     /// becomes Hearth's id, and a folder no longer here (deleted, on this
-    /// device or elsewhere) becomes All Notes.
+    /// device or elsewhere) becomes All Notes; a tag renamed here goes by
+    /// its new name.
     public func current(_ scope: NotesScope) -> NotesScope {
         switch scope {
         case .all:
@@ -89,6 +93,8 @@ extension NotesModel {
         case .section(let id):
             let id = made[id] ?? id
             return books.contains { $0.sections.contains { $0.id == id } } ? .section(id) : .all
+        case .tag(let tag):
+            return .tag(renamedTags[tag.lowercased()] ?? tag)
         }
     }
 
