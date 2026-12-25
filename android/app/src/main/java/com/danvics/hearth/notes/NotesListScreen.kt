@@ -74,7 +74,7 @@ import kotlinx.coroutines.flow.first
 private val SPACES = Regex("\\s+")
 
 /** A card's corners (Apple Notes' rounded groups, Hearth's 20 dp cards). */
-private val CARD = 20.dp
+internal val CARD = 20.dp
 
 /**
  * A folder's notes, as Apple Notes lists them: its name large with how
@@ -97,7 +97,6 @@ fun NotesList(
     onFolders: (() -> Unit)?,
     bottom: androidx.compose.ui.unit.Dp,
     account: (@Composable () -> Unit)?,
-    onProblem: (String) -> Unit,
     onNew: (() -> Unit)? = null,
     onCapture: (() -> Unit)? = null,
     leadBeside: Boolean = false,
@@ -147,6 +146,8 @@ fun NotesList(
         if (searching) androidx.activity.compose.BackHandler { model.search(null) }
         if (showsDiary) LaunchedEffect(model.diary.today) { model.nextDay() }
         if (rows.isEmpty() && !showsDiary) {
+            // A tag's pages, still on their way.
+            if (!searching && model.loadingTag != null) return@Column
             EmptyState(R.drawable.ic_app_notes, stringResource(if (searching) R.string.nothing_found else R.string.no_notes))
             return@Column
         }
@@ -186,7 +187,6 @@ fun NotesList(
         )
     }
     moving?.let { row -> MoveSheet(model.books, row.sectionId, onDismiss = { moving = null }) { model.move(row, it) } }
-    LaunchedEffect(model) { model.problem.collect(onProblem) }
 }
 
 /** The fixed groups' names in the app's language. */
@@ -436,8 +436,8 @@ private fun SearchField(model: NotesModel, modifier: Modifier) {
 }
 
 /**
- * The folders (Apple Notes' Folders screen): every note, then each
- * notebook with its sections in a rounded card, each with how many notes
+ * The folders (Apple Notes' Folders screen): every note, the tags
+ * ([TagsList] in the same place), then each notebook with its sections in a rounded card, each with how many notes
  * it holds; New note and Quick Note to pin to the home screen. New
  * notebook in the bar; a long press on a notebook or section opens its
  * actions (NotesFolders.kt). [onBack]: phones' way back to the list (null
@@ -458,6 +458,12 @@ fun FoldersList(
     // phones' first screen marks none, as Apple Notes' folders.
     val scope = if (root) null else model.scope
     val context = LocalContext.current
+    if (model.atTags) {
+        androidx.activity.compose.BackHandler { model.atTags = false }
+        TagsList(model, scope, onPick, onBack = { model.atTags = false })
+        FolderDialogs(model)
+        return
+    }
     Column(Modifier.fillMaxSize().testTag("notes-folders-list")) {
         Column(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = Gutter)) {
             Row(Modifier.fillMaxWidth().height(52.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -477,6 +483,10 @@ fun FoldersList(
                 Column(Modifier.clip(RoundedCornerShape(CARD)).background(hearthColours.fill)) {
                     FolderRow(R.drawable.ic_app_notes, MaterialTheme.colorScheme.primary, stringResource(R.string.all_notes), model.allCount, scope == NoteScopeArg.All, "folder:all") {
                         onPick(NoteScopeArg.All)
+                    }
+                    HorizontalDivider(Modifier.padding(start = 56.dp), color = MaterialTheme.colorScheme.outlineVariant)
+                    FolderRow(R.drawable.ic_task_label, MaterialTheme.colorScheme.primary, stringResource(R.string.tags), model.tags.size, scope is NoteScopeArg.Tag, "folder:tags") {
+                        model.atTags = true
                     }
                 }
             }
@@ -541,9 +551,10 @@ fun FoldersList(
 private fun actionsOf(model: NotesModel, folder: NoteFolder): (() -> Unit)? =
     if (model.actions(folder).none) null else ({ model.editing = FolderEdit.Sheet(folder) })
 
+/** A row of the folders or the tags. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun FolderRow(icon: Int, tint: Color, name: String, count: Int?, on: Boolean, tag: String, onLongClick: (() -> Unit)? = null, onClick: () -> Unit) {
+internal fun FolderRow(icon: Int, tint: Color, name: String, count: Int?, on: Boolean, tag: String, onLongClick: (() -> Unit)? = null, onClick: () -> Unit) {
     Row(
         Modifier
             .fillMaxWidth()

@@ -19,12 +19,15 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.danvics.hearth.R
 import com.danvics.hearth.app.Timings
+import com.danvics.hearth.core.NoteScopeArg
+import com.danvics.hearth.core.NoteTagRenamed
 import com.danvics.hearth.platform.NotesEvents
 import com.danvics.hearth.ui.EmptyState
 
@@ -63,6 +66,10 @@ fun NotesPlace(
         model.watchLists(listsShown)
         onDispose { model.watchLists(false) }
     }
+    // Said over whichever of the screens shows.
+    LaunchedEffect(model) { model.problem.collect(onProblem) }
+    val resources = LocalResources.current
+    LaunchedEffect(model, resources) { model.tagRenamed.collect { (tag, done) -> onProblem(renamedWords(resources, tag, done)) } }
     if (!wide) {
         // As Apple Notes: the folders first; a folder's list over them,
         // with the up arrow and the system's back to return; a note over
@@ -72,11 +79,16 @@ fun NotesPlace(
         LaunchedEffect(model) { model.diaryMade.collect { listed = true } }
         when {
             open != null -> key(model.opened) {
-                NoteEditorScreen(model, events, open, model.fresh == open, onBack = { model.openNote(null) }, onProblem = onProblem)
+                NoteEditorScreen(model, events, open, model.fresh == open, onBack = { model.openNote(null) }, onProblem = onProblem, onTag = { tag ->
+                    model.leaveForTag(tag, listed)
+                    listed = true
+                })
             }
             listed -> {
-                BackHandler { listed = false }
-                NotesList(model, null, onFolders = { listed = false }, bottom = bottom, account = account, onProblem = onProblem, onNew = if (ownNew) ({ model.newNote() }) else null, onCapture = onCapture)
+                // A tag's pages opened from a note go back to it.
+                val back = { listed = model.backToNote() ?: false }
+                BackHandler(onBack = back)
+                NotesList(model, null, onFolders = back, bottom = bottom, account = account, onNew = if (ownNew) ({ model.newNote() }) else null, onCapture = onCapture)
             }
             else -> {
                 // The list's budget runs from the folder's tap (the first
@@ -100,17 +112,25 @@ fun NotesPlace(
                     BackHandler { folders = false }
                     FoldersList(model, onPick = { s -> model.show(s); folders = false }, onBack = { folders = false }, account = null)
                 } else {
-                    NotesList(model, open, onFolders = if (three) null else ({ folders = true }), bottom = 0.dp, account = null, onProblem = onProblem, onNew = { model.newNote() }, onCapture = onCapture, leadBeside = true)
+                    NotesList(model, open, onFolders = if (three) null else ({ folders = true }), bottom = 0.dp, account = null, onNew = { model.newNote() }, onCapture = onCapture, leadBeside = true)
                 }
             }
             VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             Box(Modifier.weight(1f).fillMaxHeight()) {
                 if (open != null) {
-                    key(model.opened) { NoteEditorScreen(model, events, open, model.fresh == open, onBack = null, onProblem = onProblem) }
+                    key(model.opened) { NoteEditorScreen(model, events, open, model.fresh == open, onBack = null, onProblem = onProblem, onTag = { model.show(NoteScopeArg.Tag(it)); folders = false }) }
                 } else {
                     EmptyState(R.drawable.ic_app_notes, stringResource(R.string.no_note_open))
                 }
             }
         }
     }
+}
+
+/** What renaming [tag] came to: the pages changed, and those that keep it
+ *  (the person may only read them). */
+private fun renamedWords(resources: android.content.res.Resources, tag: String, done: NoteTagRenamed): String {
+    val (changed, kept) = done.changed.toInt() to done.skipped.toInt()
+    val words = resources.getQuantityString(R.plurals.pages_changed, changed, changed)
+    return if (kept == 0) words else "$words, " + resources.getQuantityString(R.plurals.pages_kept, kept, kept, tag)
 }

@@ -69,6 +69,12 @@ sealed interface FolderEdit {
 
     /** Deleting (or leaving a shared notebook): confirmed first. */
     data class Delete(val folder: NoteFolder, val leave: Boolean) : FolderEdit
+
+    /** A long press's sheet of a tag's actions (NoteTags.kt). */
+    data class TagSheet(val tag: String) : FolderEdit
+
+    /** A new name for a tag. */
+    data class RenameTag(val tag: String) : FolderEdit
 }
 
 /** What a folder allows (the web's menu: hidden where Hearth refuses). */
@@ -145,8 +151,9 @@ object Folders {
 
     /** [scope] as it stands now: a placeholder Hearth has made since
      *  ([made]: placeholder to Hearth's id) becomes Hearth's id; a folder
-     *  no longer here becomes every note. */
-    fun current(books: List<NoteBookInfo>, scope: NoteScopeArg, made: Map<Long, Long>): NoteScopeArg = when (scope) {
+     *  no longer here becomes every note; a tag renamed since ([renamed]:
+     *  its old name in small letters to the new) goes by its new name. */
+    fun current(books: List<NoteBookInfo>, scope: NoteScopeArg, made: Map<Long, Long>, renamed: Map<String, String>): NoteScopeArg = when (scope) {
         NoteScopeArg.All -> scope
         is NoteScopeArg.Notebook -> {
             val id = made[scope.id] ?: scope.id
@@ -156,6 +163,7 @@ object Folders {
             val id = made[scope.id] ?: scope.id
             if (books.any { nb -> nb.sections.any { it.id == id } }) NoteScopeArg.Section(id) else NoteScopeArg.All
         }
+        is NoteScopeArg.Tag -> renamed[scope.tag.lowercase()]?.let { NoteScopeArg.Tag(it) } ?: scope
     }
 }
 
@@ -189,6 +197,11 @@ fun FolderDialogs(model: NotesModel) {
             },
         )
         is FolderEdit.Move -> PlacesSheet(model, e.folder)
+        is FolderEdit.TagSheet -> TagSheet(e.tag, onDismiss = done, onRename = { model.editing = FolderEdit.RenameTag(e.tag) })
+        is FolderEdit.RenameTag -> RenameTagDialog(model, e.tag, onDismiss = done, onDone = {
+            done()
+            model.renameTag(e.tag, it)
+        })
         is FolderEdit.Delete -> AlertDialog(
             onDismissRequest = done,
             title = { Text(stringResource(if (e.leave) R.string.leave_confirm else R.string.delete_confirm, e.folder.name)) },

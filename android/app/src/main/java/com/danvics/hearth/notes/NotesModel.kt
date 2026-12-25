@@ -13,6 +13,8 @@ import com.danvics.hearth.core.HearthInterface
 import com.danvics.hearth.core.NoteBookInfo
 import com.danvics.hearth.core.NoteRow
 import com.danvics.hearth.core.NoteScopeArg
+import com.danvics.hearth.core.NoteTagInfo
+import com.danvics.hearth.core.NoteTagRenamed
 import com.danvics.hearth.platform.NotesEvents
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -24,7 +26,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * Notes' lists: the folder shown (every note, a notebook or a section),
+ * Notes' lists: the folder shown (every note, a notebook, a section or a
+ * tag's pages),
  * its rows from the device at once (the core's store, synchronous: the
  * first frame has them) and Hearth's answer behind them, the notebooks
  * for the folders screen and the move sheet, a search, and what the
@@ -67,6 +70,17 @@ class NotesModel(
 
     /** Each section's note count, by its id. */
     var sectionCounts by mutableStateOf<Map<Long, Int>>(emptyMap())
+        private set
+
+    /** Every tag with its number of pages, by name, from the device. */
+    var tags by mutableStateOf<List<NoteTagInfo>>(emptyList())
+        private set
+
+    /** The folders' place shows the tags. */
+    var atTags by mutableStateOf(false)
+
+    /** The tag whose pages are being asked of Hearth, or null. */
+    var loadingTag by mutableStateOf<String?>(null)
         private set
 
     /** The search typed (null: not searching). */
@@ -119,10 +133,26 @@ class NotesModel(
      *  follows it). */
     private val made = mutableMapOf<Long, Long>()
 
+    /** Tags renamed here, by their old name in small letters: a list still
+     *  on the old one follows it. */
+    private val renamedTags = mutableMapOf<String, String>()
+
+    /** A note left (on a phone) for a tag's pages: gone back to from them,
+     *  over the list it was opened from ([listed]; else the folders). */
+    private data class Left(val note: String, val scope: NoteScopeArg, val listed: Boolean)
+
+    private val left = ArrayDeque<Left>()
+
     private val problems = MutableSharedFlow<String>(extraBufferCapacity = 4)
 
     /** Refusals and failures, for the snackbar. */
     val problem: SharedFlow<String> = problems.asSharedFlow()
+
+    private val renames = MutableSharedFlow<Pair<String, NoteTagRenamed>>(extraBufferCapacity = 1)
+
+    /** A tag (its old name) was renamed: how many pages changed, for the
+     *  snackbar. */
+    val tagRenamed: SharedFlow<Pair<String, NoteTagRenamed>> = renames.asSharedFlow()
 
     private val diaries = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
 
@@ -146,6 +176,7 @@ class NotesModel(
             events.renamed.collect { (from, to) ->
                 if (open == from) open = to
                 if (fresh == from) fresh = to
+                left.replaceAll { if (it.note == from) it.copy(note = to) else it }
                 reload()
             }
         }
@@ -166,6 +197,7 @@ class NotesModel(
             is NoteScopeArg.Notebook -> books.firstOrNull { it.id == s.id }?.name
             // A diary goes by its own name: its one section is all of it.
             is NoteScopeArg.Section -> Folders.diaryOf(books, s)?.name ?: books.flatMap { it.sections }.firstOrNull { it.id == s.id }?.name
+            is NoteScopeArg.Tag -> "#${s.tag}"
         }
 
     /** The phone shows its folders, no list (Notes' first screen): New
@@ -183,10 +215,16 @@ class NotesModel(
             else -> null
         }
 
-    /** Shows [s]'s notes. */
+    /** Shows [s]'s notes (a tag's are asked of Hearth behind them). */
     fun show(s: NoteScopeArg) {
+        left.clear()
+        list(s)
+    }
+
+    private fun list(s: NoteScopeArg) {
         scope = s
         reload()
+        if (s is NoteScopeArg.Tag) loadTag(s.tag)
     }
 
     private fun readRows(limit: Int) {
@@ -205,8 +243,9 @@ class NotesModel(
         allCount = if (scope == NoteScopeArg.All) count else ended(0) { core.notesCount(NoteScopeArg.All).toInt() }
         books = ended(emptyList()) { core.notesBooks() }
         inbox = ended(0L) { core.notesInbox() }
+        tags = ended(emptyList()) { core.notesTags() }
         // The folder shown may have been made on Hearth or deleted.
-        Folders.current(books, scope, made).takeIf { it != scope }?.let { now ->
+        Folders.current(books, scope, made, renamedTags).takeIf { it != scope }?.let { now ->
             scope = now
             return reload()
         }
@@ -397,6 +436,88 @@ class NotesModel(
                 say(e)
             }
             reload()
+        }
+    }
+
+    // --- Tags ----------------------------------------------------------
+
+    /** Brings [tag]'s pages from Hearth. Without it the pages last known
+     *  stand; that some are missing is said. */
+    private fun loadTag(tag: String) {
+        loadingTag = tag
+        viewModelScope.launch {
+            try {
+                withContext(Dispatchers.IO) { core.notesLoadTag(tag) }
+            } catch (e: CoreException) {
+                if (e !is CoreException.Offline || ended(0) { core.notesCount(NoteScopeArg.Tag(tag)).toInt() } < tagCount(tag)) say(e)
+            }
+            if (loadingTag == tag) loadingTag = null
+            reload()
+        }
+    }
+
+    /** On how many pages [tag] is. */
+    fun tagCount(tag: String): Int = tags.firstOrNull { it.tag.equals(tag, ignoreCase = true) }?.count?.toInt() ?: 0
+
+    /** The tag [tag] would become one with, renamed to [name]. */
+    fun tagJoined(tag: String, name: String): NoteTagInfo? = ended(null) { core.notesTagJoined(tag, name) }
+
+    /** Renames [tag], and those under it, on every page the person may
+     *  change (needs Hearth); a list of it follows. */
+    fun renameTag(tag: String, name: String) {
+        viewModelScope.launch {
+            try {
+                val done = withContext(Dispatchers.IO) { core.notesRenameTag(tag, name) }
+                renamedTags -= done.tag.lowercase()
+                if (!done.tag.equals(tag, ignoreCase = true)) renamedTags[tag.lowercase()] = done.tag
+                // Also when only its letters' case is new.
+                (scope as? NoteScopeArg.Tag)?.let { if (it.tag.equals(tag, ignoreCase = true)) scope = NoteScopeArg.Tag(done.tag) }
+                renames.tryEmit(tag to done)
+            } catch (e: CoreException) {
+                say(e)
+            }
+            reload()
+        }
+    }
+
+    /** From the open note to [tag]'s pages in its place (a phone), which
+     *  [backToNote] leaves again; [listed]: a list lay under the note. */
+    fun leaveForTag(tag: String, listed: Boolean) {
+        open?.let { left.addLast(Left(it, scope, listed)) }
+        openNote(null)
+        list(NoteScopeArg.Tag(tag))
+    }
+
+    /** Back from a tag's pages to the note they were opened from: whether
+     *  a list lies under it, or null when there is none to go back to. */
+    fun backToNote(): Boolean? {
+        val was = left.removeLastOrNull() ?: return null
+        list(Folders.current(books, was.scope, made, renamedTags))
+        openNote(was.note)
+        return was.listed
+    }
+
+    /** Puts a tag, as typed, on the open [page]. */
+    fun addTag(page: PageModel, typed: String) = changeTags(page) { page.addTag(typed) }
+
+    /** Takes [tag] off the open [page]. */
+    fun removeTag(page: PageModel, tag: String) = changeTags(page) { page.removeTag(tag) }
+
+    /** [change] on the device at once, then sent (it waits while Hearth is
+     *  out of reach); one Hearth refuses is undone, and why is said. */
+    private fun changeTags(page: PageModel, change: () -> Unit) {
+        try {
+            change()
+        } catch (e: CoreException) {
+            return say(e)
+        }
+        viewModelScope.launch {
+            try {
+                withContext(Dispatchers.IO) { page.sendTags() }
+            } catch (e: CoreException) {
+                say(e)
+            }
+            page.readTags()
         }
     }
 

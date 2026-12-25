@@ -260,6 +260,28 @@
     <string name="move_to_folder">Move to folder</string>
     <string name="new_notebook">New notebook</string>
     <string name="new_section">New section</string>
+    <string name="tags">Tags</string>
+    <string name="tag">Tag</string>
+    <string name="add_tag">Add tag</string>
+    <string name="no_tags">No tags yet</string>
+    <string name="remove_named">Remove %1$s</string>
+    <string name="rename_named">Rename %1$s</string>
+    <plurals name="on_pages">
+        <item quantity="one">On %1$d page</item>
+        <item quantity="other">On %1$d pages</item>
+    </plurals>
+    <plurals name="tag_joined">
+        <item quantity="one">#%1$s is already on %2$d page: they become one tag</item>
+        <item quantity="other">#%1$s is already on %2$d pages: they become one tag</item>
+    </plurals>
+    <plurals name="pages_changed">
+        <item quantity="one">%1$d page changed</item>
+        <item quantity="other">%1$d pages changed</item>
+    </plurals>
+    <plurals name="pages_kept">
+        <item quantity="one">%1$d page kept #%2$s</item>
+        <item quantity="other">%1$d pages kept #%2$s</item>
+    </plurals>
     <!-- A diary: a notebook with one page a day. -->
     <string name="notebook">Notebook</string>
     <string name="diary">Diary</string>

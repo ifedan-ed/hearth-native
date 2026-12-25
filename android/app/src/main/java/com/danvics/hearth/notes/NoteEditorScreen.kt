@@ -81,6 +81,8 @@ import com.danvics.hearth.files.rememberScanner
 import com.danvics.hearth.platform.NotesEvents
 import com.danvics.hearth.ui.hearthColours
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.filterNotNull
 import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.launch
@@ -93,6 +95,9 @@ private const val TITLE = 0L
 /** How many frames a caret's move waits for its line's field. */
 private const val FOCUS_FRAMES = 10
 
+/** Typing stopped this long: the tags in the text are read again. */
+private const val TAGS_AFTER_MS = 400L
+
 /**
  * An open note, full page (Apple Notes' editor in Material's terms): the
  * title in the title style, then the page's lines, edited in place; back,
@@ -104,10 +109,10 @@ private const val FOCUS_FRAMES = 10
  * moment it opens, started again while the page is open should it end
  * ([runWhileOpen]); leaving closes the page and the run ends after
  * sending and saving what is left. [onBack] is null beside the list on a
- * tablet.
+ * tablet; [onTag] shows a tag's pages.
  */
 @Composable
-fun NoteEditorScreen(notes: NotesModel, events: NotesEvents, id: String, fresh: Boolean, onBack: (() -> Unit)?, onProblem: (String) -> Unit) {
+fun NoteEditorScreen(notes: NotesModel, events: NotesEvents, id: String, fresh: Boolean, onBack: (() -> Unit)?, onProblem: (String) -> Unit, onTag: (String) -> Unit) {
     val core = notes.core
     val editor = remember {
         try {
@@ -136,7 +141,7 @@ fun NoteEditorScreen(notes: NotesModel, events: NotesEvents, id: String, fresh: 
         page.takeRemote()
         events.pageChanged.collect { if (it == editor.id()) page.takeRemote() }
     }
-    Editor(notes, editor, page, events, fresh, onBack, onProblem)
+    Editor(notes, editor, page, events, fresh, onBack, onProblem, onTag)
 }
 
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
@@ -149,6 +154,7 @@ private fun Editor(
     fresh: Boolean,
     onBack: (() -> Unit)?,
     onProblem: (String) -> Unit,
+    onTag: (String) -> Unit,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -166,6 +172,7 @@ private fun Editor(
     var attach by remember { mutableStateOf(false) }
     var more by remember { mutableStateOf(false) }
     var moving by remember { mutableStateOf(false) }
+    var addingTag by remember { mutableStateOf(false) }
     var blockMenu by remember { mutableStateOf<Line?>(null) }
     var drawing by remember { mutableStateOf<String?>(null) }
     // Each numbered item's number, by key. Read through a derived state per
@@ -205,6 +212,14 @@ private fun Editor(
                 }
             }
             page.focus = null
+        }
+    }
+    // The tags in the text, once typing pauses, and what the lists' reading
+    // brought (tags put on elsewhere).
+    LaunchedEffect(page, notes.revision) {
+        snapshotFlow { page.lines.toList() }.collectLatest {
+            delay(TAGS_AFTER_MS)
+            page.readTags()
         }
     }
     // A new note opens with the caret in its title.
@@ -313,8 +328,11 @@ private fun Editor(
                         }
                         .testTag("note-lines"),
                 ) {
+                    // The title and the tags are one item: the lines' places
+                    // in the list count on it.
                     item(key = "title") {
                         if (heading != null) DayHeading(heading, type) else TitleField(title, editor, page, type, titleFocus, onTitle = { notes.titled(editor.id(), it) }, onPaste = { clip, plain -> paste(TITLE, clip, plain) }) { focused = TITLE }
+                        NoteTagBar(page, onTag, onAdd = { addingTag = true }, onRemove = { notes.removeTag(page, it) })
                     }
                     items(page.lines, key = { it.key }, contentType = { if (it.hasText) 0 else it.kind.ordinal + 1 }) { line ->
                         val n by remember(line.key) { derivedStateOf { numbers.value[line.key] ?: 0 } }
@@ -401,6 +419,9 @@ private fun Editor(
             onShare = { shareNote(context, notes.core, row, plainText(heading ?: title.text.toString(), page.lines)) },
             onDelete = { notes.delete(row) },
         )
+    }
+    if (addingTag) {
+        AddTagDialog(page, onDone = { addingTag = false; notes.addTag(page, it) }, onDismiss = { addingTag = false })
     }
     if (moving) {
         val row = rowOf(notes, editor)
