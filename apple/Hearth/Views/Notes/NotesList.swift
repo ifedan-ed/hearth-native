@@ -45,14 +45,14 @@ struct NotesList: View {
             .onChange(of: query) { notes.search(query) }
             .onSubmit(of: .search) { Task { await notes.askHearth(query.trimmingCharacters(in: .whitespaces)) } }
             .toolbar { bar }
-            .overlay { if notes.count == 0 && searching == false && notes.diary(of: scope) == nil { empty } }
-            .refreshable { await notes.refresh() }
+            .overlay { if notes.count == 0 && !searching && !notes.loadingTag && notes.diary(of: scope) == nil { empty } }
+            .refreshable { await notes.listPulled(scope) }
             .onAppear {
                 notes.show(scope)
                 notes.listShown()
             }
             .onDisappear { notes.listHidden() }
-            .task(id: scope) { await notes.refreshIfStale() }
+            .task(id: scope) { await notes.listOpened(scope) }
             .sheet(item: movingItem) { item in
                 MoveNoteSheet(notes: notes) { section in Task { await notes.move(item.id, to: section) } }
                     .environment(\.colours, colours)
@@ -244,8 +244,8 @@ struct NoteRowView: View {
     }
 }
 
-/// The folders: All Notes, then each notebook and its sections, with
-/// how many notes each holds.
+/// The folders: All Notes and Tags, then each notebook and its sections,
+/// with how many notes each holds.
 struct NotesFolders: View {
     let notes: NotesModel
     /// The account's button (Settings) in the bar.
@@ -253,12 +253,15 @@ struct NotesFolders: View {
     /// New note: made in the default folder and opened.
     let compose: () -> Void
     let open: (NotesScope) -> Void
+    /// Shows every tag.
+    let openTags: () -> Void
     @Environment(\.colours) private var colours
 
     var body: some View {
         List {
             Section {
                 folder(.all, "All Notes", icon: "ic_app_notes")
+                NotesFolderRow(name: "Tags", icon: "ic_task_label", count: notes.tags.count, open: openTags)
             }
             ForEach(notes.orderedBooks, id: \.id) { book in
                 if book.diary, book.sections.count == 1, let days = book.sections.first {
@@ -317,12 +320,25 @@ struct NotesFolders: View {
     }
 
     private func folder(_ scope: NotesScope, _ name: String, icon: String) -> some View {
-        Button { open(scope) } label: {
+        NotesFolderRow(name: name, icon: icon, count: notes.count(of: scope)) { open(scope) }
+    }
+}
+
+/// A row of the folders or the tags: its icon, name and count.
+struct NotesFolderRow: View {
+    let name: String
+    let icon: String
+    let count: Int
+    let open: () -> Void
+    @Environment(\.colours) private var colours
+
+    var body: some View {
+        Button(action: open) {
             HStack(spacing: 12) {
                 HearthIcon(name: icon, size: 22).foregroundStyle(Color(colours.accent))
                 Text(name).foregroundStyle(Color(colours.text))
                 Spacer()
-                Text("\(notes.count(of: scope))").foregroundStyle(Color(colours.muted))
+                Text("\(count)").foregroundStyle(Color(colours.muted))
                 HearthIcon(name: "ic_chevron_right", size: 16).foregroundStyle(Color(colours.muted))
             }
             .frame(minHeight: 36)

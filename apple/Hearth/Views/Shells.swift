@@ -195,7 +195,7 @@ enum SidebarItem: Hashable {
     case place(Place)
     case folder(String)
     case app(String)
-    /// Notes: every note, a notebook's or a section's.
+    /// Notes: every note, a notebook's, a section's or a tag's.
     case notes(NotesScope)
     case settings
 }
@@ -296,7 +296,11 @@ struct SplitShell: View {
             .onChange(of: NoteRequests.shared.asked, initial: true) {
                 if NoteRequests.shared.takeShow(), notesScope == nil { select.wrappedValue = .notes(.all) }
             }
-            // A diary just made: shown.
+            // A tag renamed while its pages show: its new name's row.
+            .onChange(of: notesTagNow) {
+                if let now = notesTagNow, now != notesScope { select.wrappedValue = .notes(now) }
+            }
+            // A diary just made, a tag opened from a note: shown.
             .onChange(of: app.notes?.toShow) {
                 guard let scope = app.notes?.toShow else { return }
                 app.notes?.toShow = nil
@@ -316,6 +320,12 @@ struct SplitShell: View {
     /// The Notes folder shown, when Notes is.
     private var notesScope: NotesScope? {
         if case .notes(let scope) = selection { scope } else { nil }
+    }
+
+    /// The tag shown, by the name it has now.
+    private var notesTagNow: NotesScope? {
+        guard case .tag? = notesScope, let scope = notesScope else { return nil }
+        return app.notes?.current(scope)
     }
 
     /// The sidebar's selection, set with the detail's path emptied in the

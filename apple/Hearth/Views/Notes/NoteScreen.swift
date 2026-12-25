@@ -15,9 +15,14 @@ struct NoteScreen: View {
     let notes: NotesModel
     /// A new note: the keyboard comes up in it at once.
     var fresh = false
+    /// Shows a tag's pages.
+    let openTag: (String) -> Void
     /// Leaves the note (after Delete).
     let close: () -> Void
     @State private var controller: NoteEditorController?
+    /// The note was opened before: come back to (from a tag's pages opened
+    /// in it), a new one does not take the keyboard again.
+    @State private var opened = false
     @State private var failed: String?
     @State private var moveShown = false
     @State private var attach: NoteAttachKind?
@@ -47,6 +52,10 @@ struct NoteScreen: View {
                             .frame(minWidth: 720, minHeight: 520)
                     }
                     #endif
+                    .sheet(isPresented: addingTag(controller)) {
+                        AddTagSheet(notes: notes, note: controller.session)
+                            .environment(\.colours, colours)
+                    }
                     .toolbar { bar(controller) }
                     #if os(iOS)
                     .safeAreaInset(edge: .bottom) { FormatBar(controller: controller, attach: $attach) }
@@ -79,6 +88,9 @@ struct NoteScreen: View {
         .onDisappear {
             guard let controller, !presenting(controller) else { return }
             if controller.close() { notes.reload() }
+            // Another screen lies over it (a tag's pages): coming back
+            // opens the note anew.
+            self.controller = nil
         }
     }
 
@@ -87,8 +99,10 @@ struct NoteScreen: View {
         do {
             let session = try notes.open(id)
             let c = NoteEditorController(session: session, colours: colours)
+            c.show(tagBar: NoteTagBar(controller: c, notes: notes, open: openTag))
             controller = c
-            if fresh {
+            defer { opened = true }
+            if fresh && !opened {
                 DispatchQueue.main.async { c.focusTitle() }
             }
             if id == LaunchSettings.testOpenNote, LaunchSettings.testTypes > 0 { typeForBudget(c, LaunchSettings.testTypes) }
@@ -135,7 +149,12 @@ struct NoteScreen: View {
 
     /// Something is shown over the note (it comes back after).
     private func presenting(_ c: NoteEditorController) -> Bool {
-        c.drawing != nil || attach != nil || moveShown
+        c.drawing != nil || c.addingTag || attach != nil || moveShown
+    }
+
+    /// Add tag's sheet is asked for (by the bar under the title).
+    private func addingTag(_ c: NoteEditorController) -> Binding<Bool> {
+        Binding(get: { c.addingTag }, set: { c.addingTag = $0 })
     }
 
     /// The drawing open in the drawing editor.

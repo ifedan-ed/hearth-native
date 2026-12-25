@@ -103,6 +103,10 @@ struct FolderDialogs: ViewModifier {
                 NewNotebookSheet(notes: notes)
                     .environment(\.colours, colours)
             }
+            .sheet(item: renamingTag) { tag in
+                RenameTagSheet(notes: notes, tag: tag.src)
+                    .environment(\.colours, colours)
+            }
             .sheet(item: moving) { folder in
                 MoveFolderSheet(notes: notes, folder: folder)
                     .environment(\.colours, colours)
@@ -147,6 +151,11 @@ struct FolderDialogs: ViewModifier {
     private var deleting: Binding<Bool> {
         Binding(get: { if case .delete = notes.editing { true } else { false } },
                 set: { if !$0 { notes.editing = nil } })
+    }
+
+    private var renamingTag: Binding<DrawingItem?> {
+        Binding(get: { if case .renameTag(let t) = notes.editing { DrawingItem(src: t) } else { nil } },
+                set: { if $0 == nil { notes.editing = nil } })
     }
 
     private var moving: Binding<NoteFolder?> {

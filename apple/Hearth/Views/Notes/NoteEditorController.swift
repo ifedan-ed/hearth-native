@@ -80,27 +80,27 @@ final class NoteTextView: UITextView {
     }
 }
 #else
-/// AppKit exposes the document text as a single text area. The editable
-/// table views laid over its attachment characters need to be reachable
-/// beside it, in document order, without replacing the native text area.
+/// AppKit exposes the document text as a single text area. The tags' bar
+/// and the editable tables laid over it need to be reachable beside it, in
+/// document order, without replacing the native text area.
 final class NoteScrollView: NSScrollView {
-    var tables: [NSView] = [] {
+    var groups: [NSView] = [] {
         didSet {
-            if oldValue != tables { NSAccessibility.post(element: self, notification: .layoutChanged) }
+            if oldValue != groups { NSAccessibility.post(element: self, notification: .layoutChanged) }
         }
     }
 
     override func accessibilityChildren() -> [Any]? {
         let native = super.accessibilityChildren()
-        guard !tables.isEmpty else { return native }
-        return (native ?? []) + tables
+        guard !groups.isEmpty else { return native }
+        return (native ?? []) + groups
     }
 
     override func accessibilityHitTest(_ point: NSPoint) -> Any? {
         if let window {
             let p = window.convertPoint(fromScreen: point)
-            for table in tables.reversed() where table.visibleRect.contains(table.convert(p, from: nil)) {
-                return table.accessibilityHitTest(point)
+            for group in groups.reversed() where group.visibleRect.contains(group.convert(p, from: nil)) {
+                return group.accessibilityHitTest(point)
             }
         }
         return super.accessibilityHitTest(point)
@@ -181,6 +181,10 @@ final class NoteEditorController: NSObject {
     private(set) var caretMarks: NoteMarks = []
     /// A drawing to open in the drawing editor (its line's src).
     var drawing: String?
+    /// Add tag was asked for: its sheet is shown over the note.
+    var addingTag = false
+    /// The tags' bar, laid under the title.
+    @ObservationIgnored private var tagBar: BlockView?
     /// The blocks' views laid over their places, by attachment.
     @ObservationIgnored private var blockViews: [ObjectIdentifier: BlockView] = [:]
     /// A table's cell has the caret (Done shows then too).
@@ -359,6 +363,9 @@ final class NoteEditorController: NSObject {
     func close() -> Bool {
         let dropped = session.close()
         running = nil
+        // Its view holds the editor.
+        tagBar?.view.removeFromSuperview()
+        tagBar = nil
         return dropped
     }
 
@@ -1162,6 +1169,56 @@ final class NoteEditorController: NSObject {
         return para >= 1 ? para - 1 : nil
     }
 
+    // MARK: Tags
+
+    /// Lays the tags' bar under the title.
+    func show(tagBar bar: NoteTagBar) {
+        let root = AnyView(bar.environment(\.colours, colours))
+        #if os(iOS)
+        let host = UIHostingController(rootView: root)
+        // At the note's top it lies near the bar of the screen, whose
+        // height is no part of it.
+        host.safeAreaRegions = []
+        host.view.backgroundColor = .clear
+        tagBar = BlockView(view: host.view, host: host)
+        #else
+        let host = NSHostingView(rootView: root)
+        tagBar = BlockView(view: group(host, label: "Tags", identifier: "note.tags"), host: host)
+        #endif
+        placeBlocks()
+    }
+
+    /// The tags' bar is this high now: the space after the title follows.
+    func makeRoom(forTags height: CGFloat) {
+        guard abs(height - text.tagsHeight) > 0.5 else { return }
+        text.tagsHeight = height
+        applying = true
+        restyleTitle(NSRange(location: 0, length: min(range(ofParagraphAt: 0).length + 1, storage.length)))
+        applying = false
+        placeBlocks()
+    }
+
+    /// Takes a tag off the note; its words in the text stay, and the caret
+    /// where it is.
+    func takeOff(tag: String) throws {
+        guard let s = try session.remove(tag: tag) else { return }
+        write([s])
+        caretMoved()
+        placeBlocks()
+    }
+
+    /// Puts the tags' bar just below the title's last line. It joins the
+    /// text view once that has its width: laid out narrower, it would say
+    /// it is higher than it is.
+    private func placeTagBar(_ lm: NSTextLayoutManager, x: CGFloat, top: CGFloat, width: CGFloat) {
+        guard let bar = tagBar?.view, let f = lm.textLayoutFragment(for: lm.documentRange.location),
+              let last = f.textLineFragments.last else { return }
+        let y = top + f.layoutFragmentFrame.minY + last.typographicBounds.maxY + NoteMetrics.belowTitle
+        let rect = CGRect(x: x, y: y, width: width, height: max(1, text.tagsHeight))
+        if bar.frame != rect { bar.frame = rect }
+        if bar.superview == nil { textView.addSubview(bar) }
+    }
+
     // MARK: Blocks
 
     /// Where a block's attachment character is.
@@ -1192,7 +1249,7 @@ final class NoteEditorController: NSObject {
         let origin = CGPoint(x: textView.textContainerInset.left, y: textView.textContainerInset.top)
         #else
         let origin = textView.textContainerOrigin
-        var tables: [NSView] = []
+        var groups: [NSView] = tagBar.map { text.tagsHeight > 0 ? [$0.view] : [] } ?? []
         #endif
         #if os(iOS)
         let container: NSTextContainer? = textView.textContainer
@@ -1200,6 +1257,9 @@ final class NoteEditorController: NSObject {
         let container = textView.textContainer
         #endif
         let padding = container?.lineFragmentPadding ?? 0
+        if let width = container?.size.width, width > 40 {
+            placeTagBar(lm, x: origin.x + padding, top: origin.y, width: width - padding * 2)
+        }
         var seen = Set<ObjectIdentifier>()
         lm.enumerateTextLayoutFragments(from: lm.documentRange.location, options: []) { f in
             guard let p = f.textElement as? NSTextParagraph, p.attributedString.length > 0,
@@ -1216,7 +1276,7 @@ final class NoteEditorController: NSObject {
             blockViews[id] = block
             if block.view.frame != rect { block.view.frame = rect }
             #if os(macOS)
-            if a.line.kind == .table { tables.append(block.view) }
+            if a.line.kind == .table { groups.append(block.view) }
             #endif
             return true
         }
@@ -1225,7 +1285,7 @@ final class NoteEditorController: NSObject {
             blockViews[id] = nil
         }
         #if os(macOS)
-        scrollView.tables = tables
+        scrollView.groups = groups
         #endif
     }
 
@@ -1240,24 +1300,32 @@ final class NoteEditorController: NSObject {
         #else
         let host = NSHostingView(rootView: root)
         if a.line.kind == .table {
-            // Keep the real SwiftUI controls inside one named AppKit
-            // group. TextKit still positions and clips the whole block.
-            let table = NSView(frame: host.frame)
-            host.frame = table.bounds
-            host.autoresizingMask = [.width, .height]
-            table.addSubview(host)
+            let table = group(host, label: "Table", identifier: "note.block.table")
             textView.addSubview(table)
-            table.setAccessibilityElement(true)
-            table.setAccessibilityRole(.group)
-            table.setAccessibilityParent(scrollView)
-            table.setAccessibilityLabel("Table")
-            table.setAccessibilityIdentifier("note.block.table")
             return BlockView(view: table, host: host)
         }
         textView.addSubview(host)
         return BlockView(view: host, host: host)
         #endif
     }
+
+    #if os(macOS)
+    /// SwiftUI controls laid over the text, inside one named AppKit group
+    /// that is reachable beside it (NoteScrollView.groups). TextKit still
+    /// positions and clips the whole.
+    private func group(_ host: NSView, label: String, identifier: String) -> NSView {
+        let group = NSView(frame: host.frame)
+        host.frame = group.bounds
+        host.autoresizingMask = [.width, .height]
+        group.addSubview(host)
+        group.setAccessibilityElement(true)
+        group.setAccessibilityRole(.group)
+        group.setAccessibilityParent(scrollView)
+        group.setAccessibilityLabel(label)
+        group.setAccessibilityIdentifier(identifier)
+        return group
+    }
+    #endif
 
     /// A drawing was saved: its block reads it again.
     func inkSaved(_ src: String) {

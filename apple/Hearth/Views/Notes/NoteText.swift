@@ -95,6 +95,8 @@ final class RunInfo: NSObject {
 
 /// The measures of the page (points; the type follows Dynamic Type).
 enum NoteMetrics {
+    /// The space after the title, and after the tags under it.
+    static let belowTitle: CGFloat = 6
     /// The step of one list level.
     static let listStep: CGFloat = 28
     /// A checklist's circle.
@@ -114,6 +116,9 @@ struct NoteText {
     let text: PlatformColor
     let muted: PlatformColor
     let accent: PlatformColor
+    /// The height of the tags' bar, which stands in the space after the
+    /// title (0: none).
+    var tagsHeight: CGFloat = 0
     /// Draws the blocks (pictures, drawings, tables) the paragraphs hold.
     weak var host: NoteBlockHost?
 
@@ -193,7 +198,7 @@ struct NoteText {
     /// app as a new note's first letter was typed).
     func titleAttributes() -> [NSAttributedString.Key: Any] {
         let p = NSMutableParagraphStyle()
-        p.paragraphSpacing = 6
+        p.paragraphSpacing = NoteMetrics.belowTitle + (tagsHeight > 0 ? tagsHeight + NoteMetrics.belowTitle : 0)
         return [
             .font: Self.titleFont, .foregroundColor: text, .paragraphStyle: p, .noteLine: TitleBox(),
             .noteMarks: 0,

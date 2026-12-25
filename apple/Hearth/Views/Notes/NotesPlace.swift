@@ -14,6 +14,8 @@ import SwiftUI
 enum NotesRoute: Hashable {
     /// A folder's list.
     case list(NotesScope)
+    /// Every tag.
+    case tags
     case note(String, fresh: Bool)
 }
 
@@ -26,9 +28,8 @@ struct NotesPhone: View {
 
     var body: some View {
         NavigationStack(path: $path) {
-            NotesFolders(notes: notes, account: account, compose: { make(quick: false) }) { scope in
-                path.append(.list(scope))
-            }
+            NotesFolders(notes: notes, account: account, compose: { make(quick: false) },
+                         open: { path.append(.list($0)) }, openTags: { path.append(.tags) })
             .navigationDestination(for: NotesRoute.self) { route in
                 switch route {
                 case .list(let scope):
@@ -39,8 +40,12 @@ struct NotesPhone: View {
                         path.append(.note(id, fresh: fresh))
                     }
                     .id(shown)
+                case .tags:
+                    NotesTags(notes: notes) { path.append(.list(.tag($0))) }
                 case .note(let id, let fresh):
-                    NoteScreen(id: id, notes: notes, fresh: fresh) { path.removeLast() }
+                    NoteScreen(id: id, notes: notes, fresh: fresh, openTag: { path.append(.list(.tag($0))) }) {
+                        path.removeLast()
+                    }
                 }
             }
         }
@@ -96,7 +101,7 @@ struct NotesSplit: View {
             Divider()
             Group {
                 if let open {
-                    NoteScreen(id: open, notes: notes, fresh: fresh) { self.open = nil }
+                    NoteScreen(id: open, notes: notes, fresh: fresh, openTag: { notes.toShow = .tag($0) }) { self.open = nil }
                         .id(open)
                 } else {
                     VStack(spacing: 12) {
@@ -128,8 +133,8 @@ struct NotesSplit: View {
 }
 
 /// The sidebar's Notes on iPad and the Mac: Notes (every note; New
-/// Notebook in its context menu), then each notebook and its sections,
-/// with their counts and their changes in context menus.
+/// Notebook in its context menu) and Tags, then each notebook and its
+/// sections, with their counts and their changes in context menus.
 struct NotesSidebarItems<Tag: Hashable>: View {
     let notes: NotesModel
     let name: String
@@ -146,6 +151,7 @@ struct NotesSidebarItems<Tag: Hashable>: View {
                 }
             }
             .accessibilityIdentifier("nav.notes")
+        NotesSidebarTags(notes: notes, tag: tag)
         ForEach(notes.orderedBooks, id: \.id) { book in
             if book.diary, book.sections.count == 1, let days = book.sections.first {
                 Label { Text(book.name) } icon: { Image("ic_app_calendar") }

@@ -986,6 +986,74 @@ final class HearthUITests: XCTestCase {
         #endif
     }
 
+    /// Tags: an open note's under its title (put on, taken off, one tapped
+    /// for its pages), every tag with its count, one renamed on every page.
+    func testNotesTags() throws {
+        try requireStandin()
+        continueAfterFailure = true
+        launch(reset: true)
+        signIn("demo", "demo")
+        wait("home")
+        toNotes()
+        find("note.row.Recipes")
+        element("note.row.Recipes").tap()
+        wait("note.tag.food")
+        wait("note.tag.home")
+        shot("notes-tags", "01-note")
+
+        tap("note.tag.add")
+        wait("note.tag.field")
+        XCTAssertTrue(element("note.tag.offer.travel/lisbon").waitForExistence(timeout: 10), "a known tag is not offered")
+        shot("notes-tags", "02-add")
+        type("note.tag.field", "autumn")
+        tap("note.tag.save")
+        wait("note.tag.autumn")
+        XCTAssertTrue(poll(seconds: 30) { self.pageTags("Recipes").contains("autumn") }, "the tag is not on Hearth")
+        tap("note.tag.remove.autumn")
+        XCTAssertTrue(poll { !self.element("note.tag.autumn").exists }, "the tag is still on the note")
+        XCTAssertTrue(poll(seconds: 30) { !self.pageTags("Recipes").contains("autumn") }, "the tag is still on Hearth")
+        shot("notes-tags", "03-taken-off")
+
+        // Its pages: this note and the other one tagged so.
+        tap("note.tag.home")
+        find("note.row.Gift ideas")
+        XCTAssertTrue(element("note.row.Recipes").exists, "the tag's own note is not among its pages")
+        shot("notes-tags", "04-pages")
+
+        #if os(iOS)
+        // Every tag, and one renamed.
+        let row: String
+        if split {
+            sidebar("nav.notes.tags")
+            row = "nav.notes.tag.home"
+        } else {
+            // The list, the note, All Notes, the folders.
+            for _ in 0..<3 { app.navigationBars.buttons.element(boundBy: 0).tap() }
+            wait("notes.folders")
+            revealBelowBar("notes.folder.Tags")
+            tap("notes.folder.Tags")
+            row = "notes.folder.#home"
+        }
+        wait(row)
+        shot("notes-tags", "05-tags")
+        element(row).press(forDuration: 1.2)
+        tap("tag.rename")
+        wait("tag.name")
+        XCTAssertTrue(shownText("tag.pages").contains("2 pages"), "the pages it is on are not said")
+        shot("notes-tags", "06-rename")
+        replace("tag.name", "house")
+        tap("tag.name.save")
+        wait(row.replacingOccurrences(of: "home", with: "house"))
+        XCTAssertTrue(poll(seconds: 30) { self.pageTags("Recipes") == ["food", "house"] }, "the tag is not renamed on Hearth")
+        shot("notes-tags", "07-renamed")
+        #endif
+    }
+
+    /// The tags Hearth has on the page titled `title`, by name.
+    private func pageTags(_ title: String) -> [String] {
+        (notePage(title)["tags"] as? [String] ?? []).sorted()
+    }
+
     /// Notes' list against Hearth (iPhone): idle, it asks Hearth nothing
     /// more; a folder opened again soon after is drawn from the device; a
     /// note made in a folder is in that folder at once and on Hearth; a
