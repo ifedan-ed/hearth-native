@@ -895,6 +895,90 @@ async fn a_chat_is_deleted() {
     assert!(!listed(&talk, group));
 }
 
+/// Delete for me: anyone's message goes from every device of the
+/// person's, over the live stream and, for one that was closed, as it
+/// opens again; replies and pins too; and the others keep it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_message_is_deleted_for_me_everywhere() {
+    let s = standin();
+    let (dir, dir2) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let h = hearth(&s.1, dir.path(), Arc::new(Mem::default()));
+    let h2 = hearth(&s.1, dir2.path(), Arc::new(Mem::default()));
+    for h in [&h, &h2] {
+        let SignInStep::SignedIn { .. } = h.sign_in("demo".into(), "demo".into()).await.unwrap() else { panic!() };
+    }
+    let talk = h.clone().talk(Arc::new(Told::default())).unwrap();
+    let other = h2.clone().talk(Arc::new(Told::default())).unwrap();
+    for t in [&talk, &other] {
+        assert_eq!(t.open().await.unwrap(), TalkKeyState::Ready);
+        t.start();
+    }
+    let room = talk.rooms().unwrap().into_iter().find(|r| r.name == "Ben Okafor").unwrap().id;
+    for t in [&talk, &other] {
+        t.sync_room(room).await.unwrap();
+    }
+    let holds = |t: &Arc<Talk>, key: &str| t.messages(room, None, 50).unwrap().iter().any(|m| m.key == key);
+    let page = talk.messages(room, None, 50).unwrap();
+    let first = page[0].clone();
+    let last = page.last().unwrap().clone();
+
+    // Two replies on the first message, one deleted for me: the other
+    // stays, and the root counts one.
+    for words in ["One", "Two"] {
+        talk.send_thread_reply(room, first.key.clone(), words.into()).unwrap();
+    }
+    until("both replies numbered", || {
+        let t = talk.thread(room, first.key.clone()).unwrap();
+        t.len() == 3 && t.iter().all(|m| m.status != TalkStatus::Sending)
+    })
+    .await;
+    other.sync_thread(room, first.key.clone()).await.unwrap();
+    let one = talk.thread(room, first.key.clone()).unwrap()[1].key.clone();
+    talk.delete(room, one, false).unwrap();
+    assert_eq!(talk.messages(room, None, 50).unwrap()[0].replies, 1, "at once");
+    for t in [&talk, &other] {
+        until("one reply left", || {
+            t.thread(room, first.key.clone()).unwrap().len() == 2 && t.messages(room, None, 50).unwrap()[0].replies == 1
+        })
+        .await;
+        t.sync_thread(room, first.key.clone()).await.unwrap();
+        assert_eq!(t.thread(room, first.key.clone()).unwrap().len(), 2);
+        assert_eq!(t.messages(room, None, 50).unwrap()[0].replies, 1);
+    }
+
+    // The newest message, on the other device live; the list's line is the
+    // one before it.
+    talk.delete(room, last.key.clone(), false).unwrap();
+    assert!(!holds(&talk, &last.key));
+    until("gone from the other device", || !holds(&other, &last.key)).await;
+    other.sync_room(room).await.unwrap();
+    assert!(!holds(&other, &last.key));
+
+    // The first, Ben's and pinned, with the other device closed: it hears
+    // of it from the list. Its thread goes with it.
+    talk.set_message_pinned(room, first.key.clone(), true).await.unwrap();
+    until("the pin on the other device", || other.pins(room).unwrap().len() == 1).await;
+    other.stop();
+    talk.delete(room, first.key.clone(), false).unwrap();
+    assert!(!holds(&talk, &first.key) && talk.pins(room).unwrap().is_empty());
+    assert!(talk.thread(room, first.key.clone()).unwrap().is_empty());
+    let dir3 = tempfile::tempdir().unwrap();
+    let h3 = hearth(&s.1, dir3.path(), Arc::new(Mem::default()));
+    let SignInStep::SignedIn { .. } = h3.sign_in("demo".into(), "demo".into()).await.unwrap() else { panic!() };
+    let fresh = h3.clone().talk(Arc::new(Told::default())).unwrap();
+    assert_eq!(fresh.open().await.unwrap(), TalkKeyState::Ready);
+    let start = Instant::now();
+    while holds(&other, &first.key) {
+        assert!(start.elapsed() < Duration::from_secs(10), "still on the device that was closed");
+        other.sync_rooms().await.unwrap();
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert!(other.pins(room).unwrap().is_empty());
+    // A new sign-in never sees it.
+    fresh.sync_room(room).await.unwrap();
+    assert!(!holds(&fresh, &first.key) && !holds(&fresh, &last.key));
+}
+
 /// A meeting by its link: the token read from the link; demo signed in
 /// comes straight in and organises; a guest types a name, waits in the
 /// lobby (the knock), sees the organiser let them in, and joins; a guest

@@ -36,7 +36,7 @@ use hearth_crypt::stream::{Header, StreamKey};
 use hearth_crypt::talk::{self, Keyring, kind};
 use serde_json::{Value, json};
 use sha2::Digest;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::mpsc::Sender;
 use tiny_http::Method;
 
@@ -102,9 +102,17 @@ struct Room {
     owner: i64,
     /// Who deleted the chat for themselves, and up to which message.
     cleared: HashMap<i64, i64>,
+    /// The messages each person removed for themselves (Delete for me).
+    removed: HashMap<i64, BTreeSet<i64>>,
 }
 
 impl Room {
+    /// `user` has the message still: they removed neither it, nor what it
+    /// names (an edit's or a reaction's message, a reply's root).
+    fn has(&self, user: i64, m: &Msg) -> bool {
+        self.removed.get(&user).is_none_or(|gone| !gone.contains(&m.seq) && !gone.contains(&m.reference))
+    }
+
     /// The last message `user` deleted with the chat (0: none).
     fn cleared(&self, user: i64) -> i64 {
         self.cleared.get(&user).copied().unwrap_or(0)
@@ -345,6 +353,7 @@ impl Talk {
             picture: 0,
             owner: creator,
             cleared: HashMap::new(),
+            removed: HashMap::new(),
         });
         let g = self.person_mut(creator).ring.new_generation(id as u64, 1).expect("generation");
         let mut wraps = HashMap::new();
@@ -394,6 +403,13 @@ impl Talk {
     fn replies(r: &Room, root: i64) -> i64 {
         let deleted = |seq: i64| r.messages.iter().any(|d| d.kind == kind::DELETE && d.reference == seq);
         r.messages.iter().filter(|m| m.kind == kind::MESSAGE && m.reference == root && !deleted(m.seq)).count() as i64
+    }
+
+    /// [Self::replies] without those `user` removed for themselves.
+    fn replies_for(r: &Room, root: i64, user: i64) -> i64 {
+        let deleted = |seq: i64| r.messages.iter().any(|d| d.kind == kind::DELETE && d.reference == seq);
+        let left = |m: &&Msg| m.kind == kind::MESSAGE && m.reference == root && !deleted(m.seq) && r.has(user, m);
+        r.messages.iter().filter(left).count() as i64
     }
 
     /// A send's event: a reply carries its thread's count and who is in
@@ -481,15 +497,16 @@ impl Talk {
 
     fn room_view(&self, r: &Room, user: i64) -> Value {
         let from = r.cleared(user);
-        let lines: Vec<&Msg> =
-            r.messages.iter().filter(|m| m.seq > from && m.kind == kind::MESSAGE && m.reference == 0).collect();
-        let read = r.reads.get(&user).copied().unwrap_or(0);
-        let unread = lines.iter().filter(|m| m.seq > read && m.sender != user).count();
-        let last = r
+        let lines: Vec<&Msg> = r
             .messages
             .iter()
-            .rev()
-            .find(|m| m.seq > from && (m.kind == kind::MESSAGE || m.kind == kind::NOTICE) && m.reference == 0);
+            .filter(|m| m.seq > from && m.kind == kind::MESSAGE && m.reference == 0 && r.has(user, m))
+            .collect();
+        let read = r.reads.get(&user).copied().unwrap_or(0);
+        let unread = lines.iter().filter(|m| m.seq > read && m.sender != user).count();
+        let last = r.messages.iter().rev().find(|m| {
+            m.seq > from && (m.kind == kind::MESSAGE || m.kind == kind::NOTICE) && m.reference == 0 && r.has(user, m)
+        });
         let peer = (r.kind == "direct").then(|| r.members.iter().copied().find(|m| *m != user)).flatten();
         json!({
             "id": r.id, "kind": r.kind, "name": r.name, "gen": r.generation, "rotate": r.rotate,
@@ -504,6 +521,7 @@ impl Talk {
             "scheduled": self.scheduled.iter().filter(|s| s.user == user && s.room == r.id).count(),
             "scheduledStale": self.scheduled.iter().filter(|s| s.user == user && s.room == r.id && s.stale).count(),
             "threadUnread": 0, "waiting": false, "cleared": from,
+            "removed": r.removed.get(&user).map_or(0, BTreeSet::len),
         })
     }
 
@@ -622,6 +640,7 @@ impl Talk {
                     picture: 0,
                     owner: user,
                     cleared: HashMap::new(),
+                    removed: HashMap::new(),
                 });
                 self.publish(&all, json!({"t": "room", "room": id}));
                 ok(json!({"id": id}))
@@ -649,7 +668,8 @@ impl Talk {
                 let limit: usize = q("limit").and_then(|v| v.parse().ok()).unwrap_or(50);
                 let r = self.rooms.iter().find(|r| r.id == room)?;
                 let after = after.max(r.cleared(user));
-                let mut page: Vec<&Msg> = r.messages.iter().filter(|m| m.seq < before && m.seq > after).collect();
+                let mut page: Vec<&Msg> =
+                    r.messages.iter().filter(|m| m.seq < before && m.seq > after && r.has(user, m)).collect();
                 let more = page.len() > limit;
                 // Newest first unless reading forward from `after`.
                 page = if q("after").is_some() {
@@ -664,7 +684,7 @@ impl Talk {
                     .filter(|m| m.kind != kind::MESSAGE || m.reference == 0)
                     .map(|m| {
                         let mut v = Self::message_json(room, m);
-                        let replies = Self::replies(r, m.seq);
+                        let replies = Self::replies_for(r, m.seq, user);
                         if m.kind == kind::MESSAGE && replies > 0 {
                             v["thread"] = json!({"replies": replies, "lastAt": m.at, "unread": 0});
                         }
@@ -811,7 +831,7 @@ impl Talk {
                     .rev()
                     .filter(|(seq, ..)| !deleted(*seq))
                     .filter_map(|(seq, by, at)| {
-                        let m = r.messages.iter().find(|m| m.seq == *seq)?;
+                        let m = r.messages.iter().find(|m| m.seq == *seq && r.has(user, m))?;
                         Some((
                             json!({"seq": seq, "by": by, "at": at, "message": Self::message_json(room, m)}),
                             m.sender,
@@ -860,12 +880,53 @@ impl Talk {
                     .messages
                     .iter()
                     .filter(|m| m.seq == root || replies.contains(&m.seq) || replies.contains(&m.reference))
+                    .filter(|m| r.has(user, m))
                     .collect();
                 let senders: HashSet<i64> = page.iter().map(|m| m.sender).filter(|s| *s > 0).collect();
                 let signers: Vec<Value> = senders.iter().map(|s| self.signer(*s)).collect();
                 let messages: Vec<Value> = page.iter().map(|m| Self::message_json(room, m)).collect();
                 ok(json!({"messages": messages, "signers": signers, "more": false,
                           "replies": Self::replies(r, root), "unread": 0, "in": true}))
+            }
+            // Delete for me: the person's own set, told to their devices.
+            (Method::Get, ["rooms", room, "removed"]) => {
+                let r = self.room(room.parse().ok()?)?;
+                ok(json!({"seqs": r.removed.get(&user).cloned().unwrap_or_default()}))
+            }
+            (Method::Post, ["rooms", room, "removed"]) => {
+                let room: i64 = room.parse().ok()?;
+                let seqs: Vec<i64> = body["seqs"].as_array()?.iter().filter_map(Value::as_i64).collect();
+                if seqs.is_empty() || seqs.len() > 500 {
+                    return Some((422, json!({"status": 422, "code": "validation", "message": "1 to 500"}), None));
+                }
+                let r = self.room(room)?;
+                let mut fresh: BTreeMap<i64, Vec<i64>> = BTreeMap::new();
+                for m in r
+                    .messages
+                    .iter()
+                    .filter(|m| seqs.contains(&m.seq) && matches!(m.kind, kind::MESSAGE | kind::NOTICE))
+                {
+                    if r.removed.entry(user).or_default().insert(m.seq) {
+                        fresh.entry(m.reference).or_default().push(m.seq);
+                    }
+                }
+                let total = r.removed.get(&user).map_or(0, BTreeSet::len);
+                let r = self.rooms.iter().find(|r| r.id == room)?;
+                let events: Vec<Value> = fresh
+                    .into_iter()
+                    .map(|(root, seqs)| {
+                        let mut ev = json!({"t": "removed", "room": room, "seqs": seqs, "n": total});
+                        if root > 0 {
+                            ev["root"] = json!(root);
+                            ev["replies"] = json!(Self::replies_for(r, root, user));
+                        }
+                        ev
+                    })
+                    .collect();
+                for ev in events {
+                    self.publish(&[user], ev);
+                }
+                ok(json!({"removed": total}))
             }
             (Method::Put, ["rooms", _room, "threads", _root, "read"]) => Some((204, Value::Null, None)),
             // Delete chat: for oneself, or a group for everyone by its owner.

@@ -154,6 +154,8 @@ talk-media-page
 talk-copilot-draft sse
 talk-remove-member
 talk-delete-chat
+talk-remove-messages
+talk-removed-messages
 talk-pins
 talk-pin
 talk-unpin

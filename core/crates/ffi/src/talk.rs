@@ -1212,7 +1212,8 @@ impl Talk {
         self.check(self.inner.react(room_id, &key, &emoji))
     }
 
-    /// Deletes for everyone (one's own) or for me.
+    /// Deletes for everyone (one's own) or for me (anyone's, on all the
+    /// person's devices).
     pub fn delete(&self, room_id: i64, key: String, for_everyone: bool) -> Result<(), CoreError> {
         self.check(self.inner.delete(room_id, &key, for_everyone))
     }

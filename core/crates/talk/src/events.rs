@@ -57,6 +57,9 @@ pub(crate) struct Live {
     /// Local time before requesting the last list applied to the store.
     /// A notification posted since can be ahead of that list.
     pub(crate) list_requested_ms: i64,
+    /// Rooms whose removed messages Hearth refused, until the stream is
+    /// opened again.
+    pub(crate) removal_refused: HashSet<i64>,
     /// Member requests currently collecting newer read events.
     pub(crate) member_fetches: HashMap<i64, crate::sync::MemberFetch>,
 }
@@ -105,6 +108,10 @@ pub(crate) struct TalkEvent {
     /// With a reply's deletion, and `thread_read`: the thread's root.
     #[serde(default)]
     pub(crate) root: i64,
+    /// With `removed`: the messages the person just deleted for
+    /// themselves, on any device (`n`: how many of the room's in all).
+    #[serde(default)]
+    pub(crate) seqs: Vec<i64>,
 }
 
 /// Whether a call event ends its ring on this person's devices: the call
@@ -166,6 +173,7 @@ impl Talk {
                         wait = RETRY;
                         match ev.kind.as_str() {
                             "hello" => {
+                                self.lock_live().removal_refused.clear();
                                 let _ = self.sync_rooms().await;
                                 self.observer.stream_resumed();
                                 self.current_call_keys().await;
@@ -356,6 +364,20 @@ impl Talk {
                 self.rt.spawn(async move {
                     let _ = me.sync_pins(room).await;
                 });
+            }
+            // Deleted for me, on any of the person's devices, this one's
+            // own come back. The list has the exact unread count and the
+            // room's last message.
+            "removed" => {
+                self.store.remove_talk_messages(ev.room, &ev.seqs, self.me, true)?;
+                self.store.talk_removed_sent(ev.room, &ev.seqs, ev.n.unwrap_or(0))?;
+                if ev.root > 0 {
+                    self.thread_moved(ev.room, ev.root, ev.replies, false)?;
+                    self.spawn_thread_count(ev.room, ev.root);
+                }
+                self.observer.room_changed(ev.room);
+                self.observer.rooms_changed();
+                self.spawn_sync(None);
             }
             // The person read a thread on another device.
             "thread_read" if ev.root > 0 => {

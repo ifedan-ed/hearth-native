@@ -42,7 +42,12 @@ impl Talk {
     /// Reads a thread from Hearth (its root, replies and what names them)
     /// into the store, keeps its count and tells the app.
     pub async fn sync_thread(&self, room: i64, root_key: &str) -> Result<()> {
-        let root = self.store.talk_message_by_client(room, root_key)?.ok_or(Error::Missing("the thread"))?.seq;
+        let root = self.store.talk_message_by_client(room, root_key)?.ok_or(Error::Missing("the thread"))?;
+        // Deleted for me: Hearth has no such thread for the person.
+        if root.hidden {
+            return Ok(());
+        }
+        let root = root.seq;
         let mut after: Option<i64> = None;
         loop {
             let page = self.api.talk_thread(room, root, after, Some(THREAD_PAGE)).await?;
@@ -52,6 +57,10 @@ impl Talk {
             self.store.put_talk_messages(&rows)?;
             self.store.put_talk_threads(room, &[TalkThreadRow { root, replies: page.replies, unread: page.unread }])?;
             if !page.more || rows.is_empty() {
+                // Hearth counts every reply ever written here; the root
+                // shows those that are left, all of them held by now.
+                let replies = self.replies_left(room, root)?;
+                self.store.put_talk_threads(room, &[TalkThreadRow { root, replies, unread: page.unread }])?;
                 break;
             }
         }
@@ -87,6 +96,42 @@ impl Talk {
             .filter(|o| o.kind == kind::MESSAGE as i64 && o.reference == root)
             .map(|o| self.waiting_view(o, ctx))
             .collect())
+    }
+
+    /// The replies held of a thread that are not deleted, for everyone or
+    /// for me.
+    fn replies_left(&self, room: i64, root: i64) -> Result<i64> {
+        let held: Vec<_> =
+            self.store.talk_thread_lines(room, root)?.into_iter().filter(|m| m.reference == root).collect();
+        let seqs: Vec<i64> = held.iter().map(|m| m.seq).collect();
+        let named = self.store.talk_refs(room, &seqs)?;
+        let deleted = |m: &hearth_core_store::TalkMessageRow| {
+            named.iter().any(|d| d.kind == kind::DELETE as i64 && d.reference == m.seq && d.sender == m.sender)
+        };
+        Ok(held.iter().filter(|m| !deleted(m)).count() as i64)
+    }
+
+    /// Asks Hearth for a thread's unread count, when it had any, after
+    /// some of its replies were deleted for me: which of them were unread
+    /// only Hearth knows.
+    pub(crate) fn spawn_thread_count(self: &Arc<Self>, room: i64, root: i64) {
+        let unread = self.store.talk_threads(room).is_ok_and(|all| all.iter().any(|t| t.root == root && t.unread > 0));
+        if !unread {
+            return;
+        }
+        let me = self.clone();
+        self.rt.spawn(async move {
+            // Past the thread's end: its unread count alone (the replies
+            // left came with the event).
+            let after = me.store.talk_max_seq(room).unwrap_or(0).max(root);
+            if let Ok(page) = me.api.talk_thread(room, root, Some(after), Some(1)).await
+                && let Ok(all) = me.store.talk_threads(room)
+                && let Some(t) = all.into_iter().find(|t| t.root == root)
+                && me.store.put_talk_threads(room, &[TalkThreadRow { unread: page.unread, ..t }]).is_ok()
+            {
+                me.observer.room_changed(room);
+            }
+        });
     }
 
     /// A reply arrived or one was deleted: the thread's count as Hearth

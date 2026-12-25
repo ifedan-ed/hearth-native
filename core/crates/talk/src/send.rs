@@ -52,6 +52,9 @@ const SEALS: usize = 3;
 const RESEND: Duration = if cfg!(test) { Duration::from_millis(20) } else { Duration::from_secs(2) };
 const RESEND_MAX: Duration = Duration::from_secs(60);
 
+/// The most messages one call removes (Hearth takes no more).
+const REMOVE_AT_ONCE: usize = 500;
+
 /// What posting one send came to.
 enum Posted {
     /// Numbered by Hearth.
@@ -148,6 +151,48 @@ impl Talk {
     /// waits to be tried again.
     pub async fn flush(&self) -> bool {
         let _one = self.flushing.lock().await;
+        // Each goes whatever became of the other: a server that fails at
+        // one still gets the other.
+        let sends = self.flush_sends().await;
+        let removals = self.flush_removed().await;
+        sends || removals
+    }
+
+    /// Tells Hearth of the messages deleted for me, several in one call.
+    /// True when some wait to be tried again. Those a server refuses (an
+    /// older one has no such call) stay hidden on this device, and are
+    /// tried again once the stream is back.
+    async fn flush_removed(&self) -> bool {
+        let Ok(waiting) = self.store.talk_removed_waiting() else { return false };
+        for (room, seqs) in waiting {
+            if self.lock_live().removal_refused.contains(&room) {
+                continue;
+            }
+            for some in seqs.chunks(REMOVE_AT_ONCE) {
+                let body = types::TalkRemoveInputBody { seqs: some.to_vec() };
+                match self.api.talk_remove_messages(room, &body).await {
+                    Ok(got) => {
+                        let _ = self.store.talk_removed_sent(room, some, got.removed);
+                    }
+                    Err(e @ (ApiError::SignedOut | ApiError::Wiped)) => {
+                        self.observer.session_ended(e == ApiError::Wiped);
+                        return false;
+                    }
+                    Err(ApiError::Api { status, .. })
+                        if (400..500).contains(&status) && !matches!(status, 408 | 425 | 429) =>
+                    {
+                        self.lock_live().removal_refused.insert(room);
+                        break;
+                    }
+                    Err(_) => return true,
+                }
+            }
+        }
+        false
+    }
+
+    /// The outbox's part of [Self::flush].
+    async fn flush_sends(&self) -> bool {
         let Ok(waiting) = self.store.talk_outbox(None) else { return false };
         for row in waiting.into_iter().filter(|o| o.failed.is_none()) {
             match self.post(&row).await {
@@ -411,18 +456,22 @@ impl Talk {
 
     /// Deletes a message, which leaves the chat at once and without a
     /// mark: for everyone (one's own, kind 3), or for me
-    /// (hidden on this device only). A send not numbered yet is dropped.
+    /// (anyone's, on all the person's devices; told to Hearth as soon as
+    /// it can be reached). A send not numbered yet is dropped.
     pub fn delete(self: &Arc<Self>, room: i64, key: &str, for_everyone: bool) -> Result<()> {
         if self.store.talk_outbox_one(key)?.is_some() {
             return self.discard(room, key);
         }
-        let seq = self.numbered(room, key)?;
+        // One from the pins or a media list may be older than the pages held.
+        let seq = self.message(room, key)?.ok_or(Error::Missing("the message"))?.seq;
         if for_everyone {
             let p = Payload { v: Some(1), ..Default::default() };
             self.enqueue(room, kind::DELETE, seq, &p, None).map(|_| ())
         } else {
-            self.store.hide_talk_message(room, seq)?;
+            self.store.remove_talk_messages(room, &[seq], self.me, false)?;
             self.observer.room_changed(room);
+            self.observer.rooms_changed();
+            self.spawn_flush();
             Ok(())
         }
     }

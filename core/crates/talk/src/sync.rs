@@ -127,7 +127,33 @@ impl Talk {
                 self.observer.room_changed(room);
             }
         }
+        self.take_removed(&list.rooms).await?;
         self.answer_requests(&list.requests).await;
+        Ok(())
+    }
+
+    /// The messages deleted for me on other devices while this one was not
+    /// listening: where the list's count is not the one held, the room's
+    /// whole set is read. A room whose set cannot be read now keeps its
+    /// old count, so the next list tries it again.
+    async fn take_removed(&self, rooms: &[types::TalkRoomView]) -> Result<()> {
+        let held = self.store.talk_removed_totals()?;
+        for r in rooms {
+            let total = r.removed.unwrap_or(0);
+            if held.get(&r.id).copied().unwrap_or(0) == total {
+                continue;
+            }
+            let seqs = match total {
+                0 => Vec::new(),
+                _ => match self.api.talk_removed_messages(r.id).await {
+                    Ok(all) => all.seqs,
+                    Err(_) => continue,
+                },
+            };
+            self.store.put_talk_removed(r.id, &seqs, total)?;
+            self.observer.room_changed(r.id);
+            self.observer.rooms_changed();
+        }
         Ok(())
     }
 

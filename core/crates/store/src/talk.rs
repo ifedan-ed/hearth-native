@@ -109,7 +109,7 @@ pub struct TalkMessageRow {
     pub client: String,
     /// The sealed message.
     pub body: Vec<u8>,
-    /// Deleted for me on this device.
+    /// Deleted for me.
     pub hidden: bool,
 }
 
@@ -315,7 +315,7 @@ impl Store {
                 seen.execute([r.id])?;
             }
         }
-        for table in ["talk_messages", "talk_members", "talk_outbox", "talk_pins", "talk_threads"] {
+        for table in ["talk_messages", "talk_members", "talk_outbox", "talk_pins", "talk_threads", "talk_removed"] {
             tx.execute(&format!("DELETE FROM {table} WHERE room NOT IN (SELECT id FROM talk_seen)"), [])?;
         }
         tx.execute("DELETE FROM talk_rooms WHERE id NOT IN (SELECT id FROM talk_seen)", [])?;
@@ -421,10 +421,11 @@ impl Store {
         if let Some(n) = n
             && conn.execute(
                 "UPDATE talk_rooms SET read_seq = ?2, \
-                 unread = CASE WHEN last_seq <= ?2 THEN 0 ELSE max(0, msgs - ?3) END, \
+                 unread = CASE WHEN last_seq <= ?2 THEN 0 ELSE max(0, msgs - ?3 - (SELECT count(*) FROM talk_messages \
+                     WHERE room = ?1 AND seq > ?2 AND kind = 1 AND ref = 0 AND sender <> ?4 AND hidden = 1)) END, \
                  msgs = CASE WHEN last_seq <= ?2 THEN ?3 ELSE msgs END \
                  WHERE id = ?1 AND read_seq <= ?2 AND (last_seq <= ?2 OR msgs IS NOT NULL)",
-                params![room, seq, n],
+                params![room, seq, n, me],
             )? > 0
         {
             return Ok(false);
@@ -435,7 +436,7 @@ impl Store {
         }
         let known: i64 = conn.query_row(
             "SELECT count(*) FROM talk_messages WHERE room = ?1 AND seq > ?2 \
-             AND seq <= (SELECT last_seq FROM talk_rooms WHERE id = ?1) AND kind = 1 AND ref = 0 AND sender <> ?3",
+             AND seq <= (SELECT last_seq FROM talk_rooms WHERE id = ?1) AND kind = 1 AND ref = 0 AND sender <> ?3 AND hidden = 0",
             params![room, seq, me],
             |r| r.get(0),
         )?;
@@ -449,9 +450,9 @@ impl Store {
              msgs = CASE WHEN ?2 > last_seq THEN NULL ELSE msgs END, \
              unread = CASE WHEN last_seq <= ?2 OR unread = 0 THEN 0 ELSE max(0, min( \
                  unread - (SELECT count(*) FROM talk_messages WHERE room = ?1 \
-                     AND seq > talk_rooms.read_seq AND seq <= ?2 AND kind = 1 AND ref = 0 AND sender <> ?3), \
+                     AND seq > talk_rooms.read_seq AND seq <= ?2 AND kind = 1 AND ref = 0 AND sender <> ?3 AND hidden = 0), \
                  last_seq - ?2 - (SELECT count(*) FROM talk_messages WHERE room = ?1 \
-                     AND seq > ?2 AND seq <= talk_rooms.last_seq AND (kind <> 1 OR ref <> 0 OR sender = ?3)) \
+                     AND seq > ?2 AND seq <= talk_rooms.last_seq AND (kind <> 1 OR ref <> 0 OR sender = ?3 OR hidden = 1)) \
              )) END WHERE id = ?1 AND (read_seq < ?2 OR (read_seq = ?2 AND last_seq = ?2 AND unread > 0)) RETURNING unread",
                 params![room, seq, me],
                 |r| r.get(0),
@@ -584,8 +585,9 @@ impl Store {
         let tx = conn.transaction()?;
         {
             let mut st = tx.prepare_cached(
-                "INSERT OR IGNORE INTO talk_messages (room, seq, sender, kind, ref, gen, at, client, body) \
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+                "INSERT OR IGNORE INTO talk_messages (room, seq, sender, kind, ref, gen, at, client, body, hidden) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, \
+                     EXISTS (SELECT 1 FROM talk_removed WHERE room = ?1 AND seq = ?2))",
             )?;
             for m in rows {
                 st.execute(params![
@@ -803,9 +805,113 @@ impl Store {
         Ok(gone > 0)
     }
 
-    /// Deleted for me on this device.
-    pub fn hide_talk_message(&self, room: i64, seq: i64) -> Result<(), Error> {
-        self.conn().execute("UPDATE talk_messages SET hidden = 1 WHERE room = ?1 AND seq = ?2", [room, seq])?;
+    /// Deleted for me: the messages leave the chat, its unread count, pins
+    /// and threads. `sent`: Hearth said so (another device's, or this
+    /// one's come back); otherwise they wait to be told to it, and a
+    /// reply's thread counts one less until Hearth gives its count.
+    pub fn remove_talk_messages(&self, room: i64, seqs: &[i64], me: i64, sent: bool) -> Result<(), Error> {
+        let mut conn = self.conn();
+        let tx = conn.transaction()?;
+        for seq in seqs {
+            let known: bool = tx.query_row(
+                "SELECT EXISTS (SELECT 1 FROM talk_removed WHERE room = ?1 AND seq = ?2)",
+                [room, *seq],
+                |r| r.get(0),
+            )?;
+            tx.execute(
+                "INSERT INTO talk_removed (room, seq, sent) VALUES (?1, ?2, ?3) \
+                 ON CONFLICT (room, seq) DO UPDATE SET sent = max(sent, excluded.sent)",
+                params![room, seq, sent],
+            )?;
+            if known {
+                continue;
+            }
+            tx.execute(
+                "UPDATE talk_rooms SET unread = max(0, unread - 1) WHERE id = ?1 AND read_seq < ?2 AND EXISTS \
+                 (SELECT 1 FROM talk_messages WHERE room = ?1 AND seq = ?2 AND kind = 1 AND ref = 0 AND sender <> ?3)",
+                params![room, seq, me],
+            )?;
+            if !sent {
+                tx.execute(
+                    "UPDATE talk_threads SET replies = replies - 1, unread = min(unread, replies - 1) \
+                     WHERE room = ?1 AND root = (SELECT ref FROM talk_messages \
+                         WHERE room = ?1 AND seq = ?2 AND kind = 1 AND ref > 0)",
+                    [room, *seq],
+                )?;
+            }
+            tx.execute("UPDATE talk_messages SET hidden = 1 WHERE room = ?1 AND seq = ?2", [room, *seq])?;
+            tx.execute("DELETE FROM talk_pins WHERE room = ?1 AND seq = ?2", [room, *seq])?;
+            tx.execute("DELETE FROM talk_threads WHERE room = ?1 AND (root = ?2 OR replies <= 0)", [room, *seq])?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// The removed messages Hearth has not been told of, by room.
+    pub fn talk_removed_waiting(&self) -> Result<Vec<(i64, Vec<i64>)>, Error> {
+        let conn = self.conn();
+        let mut st = conn.prepare_cached("SELECT room, seq FROM talk_removed WHERE sent = 0 ORDER BY room, seq")?;
+        let mut out: Vec<(i64, Vec<i64>)> = Vec::new();
+        for row in st.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?)))? {
+            let (room, seq) = row?;
+            match out.last_mut().filter(|(r, _)| *r == room) {
+                Some((_, seqs)) => seqs.push(seq),
+                None => out.push((room, vec![seq])),
+            }
+        }
+        Ok(out)
+    }
+
+    /// Hearth took `seqs` as removed and says `total` are in all. The
+    /// total is kept only when this device has as many: otherwise it
+    /// missed some, and the next list tells it so.
+    pub fn talk_removed_sent(&self, room: i64, seqs: &[i64], total: i64) -> Result<(), Error> {
+        let mut conn = self.conn();
+        let tx = conn.transaction()?;
+        for seq in seqs {
+            tx.execute("UPDATE talk_removed SET sent = 1 WHERE room = ?1 AND seq = ?2", [room, *seq])?;
+        }
+        tx.execute(
+            "UPDATE talk_rooms SET removed = ?2 WHERE id = ?1 \
+             AND ?2 = (SELECT count(*) FROM talk_removed WHERE room = ?1 AND sent = 1)",
+            [room, total],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// How many removed messages this device has taken in, by room.
+    pub fn talk_removed_totals(&self) -> Result<std::collections::HashMap<i64, i64>, Error> {
+        let conn = self.conn();
+        let mut st = conn.prepare_cached("SELECT id, removed FROM talk_rooms")?;
+        let rows = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<Result<_, _>>()?;
+        Ok(rows)
+    }
+
+    /// Replaces a room's removed messages with Hearth's whole set (those
+    /// still waiting to be told stay), counted as `total`.
+    pub fn put_talk_removed(&self, room: i64, seqs: &[i64], total: i64) -> Result<(), Error> {
+        let mut conn = self.conn();
+        let tx = conn.transaction()?;
+        tx.execute("DELETE FROM talk_removed WHERE room = ?1 AND sent = 1", [room])?;
+        for seq in seqs {
+            tx.execute("INSERT OR REPLACE INTO talk_removed (room, seq, sent) VALUES (?1, ?2, 1)", [room, *seq])?;
+        }
+        tx.execute(
+            "UPDATE talk_messages SET hidden = NOT hidden WHERE room = ?1 AND hidden <> \
+             EXISTS (SELECT 1 FROM talk_removed g WHERE g.room = ?1 AND g.seq = talk_messages.seq)",
+            [room],
+        )?;
+        for (table, seq) in [("talk_pins", "seq"), ("talk_threads", "root")] {
+            tx.execute(
+                &format!(
+                    "DELETE FROM {table} WHERE room = ?1 AND {seq} IN (SELECT g.seq FROM talk_removed g WHERE g.room = ?1)"
+                ),
+                [room],
+            )?;
+        }
+        tx.execute("UPDATE talk_rooms SET removed = ?2 WHERE id = ?1", [room, total])?;
+        tx.commit()?;
         Ok(())
     }
 
@@ -900,7 +1006,7 @@ impl Store {
         self.conn().execute_batch(
             "DELETE FROM talk_rooms; DELETE FROM talk_members; DELETE FROM talk_people; DELETE FROM talk_messages; \
              DELETE FROM talk_room_keys; DELETE FROM talk_signers; DELETE FROM talk_outbox; \
-             DELETE FROM talk_pins; DELETE FROM talk_threads; DELETE FROM settings WHERE name LIKE 'talk.%';",
+             DELETE FROM talk_pins; DELETE FROM talk_threads; DELETE FROM talk_removed; DELETE FROM settings WHERE name LIKE 'talk.%';",
         )?;
         Ok(())
     }
