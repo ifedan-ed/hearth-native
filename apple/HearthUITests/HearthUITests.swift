@@ -762,7 +762,9 @@ final class HearthUITests: XCTestCase {
     /// on iPad.
     private func newNotebook() {
         if split {
-            element("nav.notes").press(forDuration: 1.2)
+            // Held at its place: at the largest text sizes the name finds
+            // the row's icon, which XCTest calls not hittable.
+            element("nav.notes").coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(forDuration: 1.2)
             app.buttons["New Notebook"].firstMatch.tap()
         } else {
             if !element("notes.folders").exists { toFolders() }
@@ -2755,6 +2757,9 @@ final class HearthUITests: XCTestCase {
             icon.press(forDuration: 1.5)
             let own = NSPredicate(format: "label IN {'Edit Home Screen', 'Remove App', 'Delete App'}")
             if springboard.buttons.matching(own).firstMatch.waitForExistence(timeout: 5) { return }
+            // The icon behind something: the menu is up, its rows still
+            // on their way on a slow Mac.
+            if !icon.isHittable && springboard.buttons.matching(own).firstMatch.waitForExistence(timeout: 20) { return }
         }
         XCTFail("no menu came up over Hearth's icon")
     }

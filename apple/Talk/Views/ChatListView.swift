@@ -110,6 +110,11 @@ struct ChatListView: View {
 /// count on the photo's shoulder. The photos grow with the text size up to
 /// 1.4 times; when three no longer fit (the accessibility sizes) the row
 /// scrolls sideways.
+///
+/// Each is a menu button (tap opens the chat, touch and hold its menu), not
+/// a button with a context menu: the pins share one row of the list, and a
+/// List opens a row's first context menu wherever the row is held, so every
+/// pin showed, muted and left the first one's chat.
 struct PinnedRow: View {
     let rows: [ChatRow]
     let list: ChatListModel
@@ -134,7 +139,9 @@ struct PinnedRow: View {
     /// The pins: spread evenly, or `width` each in the scrolling row.
     private func pins(width: CGFloat?) -> some View {
         ForEach(rows) { row in
-            Button { open(row.id) } label: {
+            Menu {
+                ChatMenu(chat: row.chat, list: list, leaving: $leaving, deleting: $deleting)
+            } label: {
                 VStack(spacing: 8) {
                     ChatAvatar(chat: row.chat, size: size)
                         .overlay(alignment: .topTrailing) {
@@ -151,10 +158,14 @@ struct PinnedRow: View {
                 .frame(width: width)
                 .frame(maxWidth: width == nil ? .infinity : nil)
                 .contentShape(Rectangle())
+            } primaryAction: {
+                open(row.id)
             }
+            .menuStyle(.button)
+            .menuIndicator(.hidden)
+            .menuOrder(.fixed)
             .buttonStyle(.plain)
             .accessibilityIdentifier("pinned.\(row.shortName)")
-            .contextMenu { ChatMenu(chat: row.chat, list: list, leaving: $leaving, deleting: $deleting) }
         }
     }
 }

@@ -444,8 +444,9 @@ final class TalkUITests: XCTestCase {
         app.buttons["Delete"].firstMatch.tap()
         let forMe = app.buttons["Delete for me"].firstMatch
         XCTAssertTrue(forMe.waitForExistence(timeout: 5), "deleting a chat did not ask")
-        XCTAssertFalse(app.buttons["Delete for everyone"].firstMatch.exists, "a direct chat is offered for everyone")
         shot("hold", "11-chat-delete-asks")
+        XCTAssertTrue(labelled("Delete Grace Bello?").exists, "the chat asked about is not the one held")
+        XCTAssertFalse(app.buttons["Delete for everyone"].firstMatch.exists, "a direct chat is offered for everyone")
         forMe.tap()
         XCTAssertTrue(element("pinned.Grace").waitForNonExistence(timeout: 5), "the deleted chat is still listed")
     }
@@ -925,7 +926,7 @@ final class TalkUITests: XCTestCase {
         type("signin.login", "demo")
         type("signin.password", "demo")
         tap("signin.submit")
-        wait("chat.Ben Okafor", timeout: 30)
+        showChat("chat.Ben Okafor")
         tap("chat.Ben Okafor")
         wait("composer.field")
         tap("chat.video")
@@ -1297,7 +1298,7 @@ final class TalkUITests: XCTestCase {
         shot("handoff", "02-allow")
         allow.tap()
         XCTAssertTrue(app.wait(for: .runningForeground, timeout: 20), "back in Talk")
-        wait("chat.Ben Okafor", timeout: 30)
+        showChat("chat.Ben Okafor")
         shot("handoff", "03-signed-in")
 
         // Hearth signs out: Talk's session ends with it.
@@ -1493,6 +1494,15 @@ final class TalkUITests: XCTestCase {
         }
         if !reachable { shot("failed", "reveal") }
         XCTAssertTrue(reachable, "\(e) is reachable", file: file, line: line)
+    }
+
+    /// Waits for the signed-in list, then scrolls to the chat `id`: the
+    /// stand-in keeps the chats earlier tests made, and at the largest text
+    /// sizes two of them fill the screen.
+    private func showChat(_ id: String, file: StaticString = #filePath, line: UInt = #line) {
+        let rows = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'chat.' AND NOT identifier IN {'chat.newGroup', 'chat.kind'}"))
+        XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 30), "no chats are listed", file: file, line: line)
+        reveal(element(id), in: app, file: file, line: line)
     }
 
     /// XCTest's wait polls after a second, even for a visible control.
