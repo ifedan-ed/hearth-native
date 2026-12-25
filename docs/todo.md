@@ -230,6 +230,17 @@ at its test in apple/HearthUITests/HearthUITests.swift). From runs
   the paragraph above was told as the place: a book left and opened again
   on an iPad may go back a little each time. Aa is a card there that a
   swipe down leaves open, so the tap on Close only closed the card.
+  The rest of that run's iPad jobs (dark and light at the largest text):
+  the same tests, and testCopilotEditKeepsDraft ("The original question's
+  Edit is covered"); testCopilotFollowsAfterContinue once in light
+  (copilot.jump); no result, out of time, for testNotesPaste, testLibrary,
+  testCopyAndTrash and testCaptureAndScan.
+- iPhone, the same run (51545245575): each mode passed all but one or two.
+  Out of time, a different test each time: testCaptureAndScan (light),
+  testStalledUploadRecovers (light, largest text), testOffice (dark,
+  largest text). testCopilotDrawingOpens once (dark, largest text): the
+  system's viewer still said Loading when the test tapped Done, and stayed
+  open; the test could wait for the picture and tap Done again.
 
 - GitHub's phone emulator job loses adb at a mode switch (2026-12-05):
   run 47506822655 (build 16 candidate 5d0dbbe5) attempts 1 and 2 passed
