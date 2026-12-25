@@ -69,6 +69,12 @@
     <string name="task_open">Not done</string>
     <string name="forward">Forward</string>
     <string name="delete">Delete</string>
+    <string name="delete_message">Delete message?</string>
+    <plurals name="delete_messages">
+        <item quantity="one">Delete %1$d message?</item>
+        <item quantity="other">Delete %1$d messages?</item>
+    </plurals>
+    <string name="delete_chat">Delete %1$s?</string>
     <string name="delete_for_me">Delete for me</string>
     <string name="delete_for_everyone">Delete for everyone</string>
     <string name="retry">Retry</string>

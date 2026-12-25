@@ -61,6 +61,7 @@ import com.danvics.hearth.talk.model.Kind
 import com.danvics.hearth.talk.model.Room
 import com.danvics.hearth.talk.model.RoomKind
 import com.danvics.hearth.talk.model.Status
+import com.danvics.hearth.talk.chat.DeleteDialog
 import com.danvics.hearth.talk.chat.SheetRow
 import com.danvics.hearth.talk.ui.Avatar
 import com.danvics.hearth.talk.ui.Badge
@@ -92,6 +93,7 @@ fun ChatListScreen(
     val ui by model.ui.collectAsState()
     var holding by remember { mutableStateOf<Room?>(null) }
     var leaving by remember { mutableStateOf<Room?>(null) }
+    var deleting by remember { mutableStateOf<Room?>(null) }
     // The screen itself takes the focus the window hands out when the app
     // starts. Without it the first thing that can be focused got it: the
     // search field, so Talk opened with the keyboard up over its list, the
@@ -140,7 +142,17 @@ fun ChatListScreen(
             onMute = { model.toggleMute(room); holding = null },
             onRead = { model.markRead(room); holding = null },
             onLeave = { leaving = room; holding = null },
+            onDelete = { deleting = room; holding = null },
         )
+    }
+    deleting?.let { room ->
+        val context = androidx.compose.ui.platform.LocalContext.current
+        DeleteDialog(
+            stringResource(R.string.delete_chat, room.name), everyone = room.owner, onDismiss = { deleting = null },
+        ) { all ->
+            deleting = null
+            model.deleteChat(room, all) { why -> android.widget.Toast.makeText(context, why, android.widget.Toast.LENGTH_LONG).show() }
+        }
     }
     leaving?.let { room ->
         androidx.compose.material3.AlertDialog(
@@ -159,10 +171,10 @@ fun ChatListScreen(
 }
 
 /** A held chat's sheet: Pin or Unpin, Mute or Unmute, Read (when unread),
- *  and Leave for a group. */
+ *  Leave for a group, and Delete chat. */
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
-private fun RoomSheet(room: Room, onDismiss: () -> Unit, onPin: () -> Unit, onMute: () -> Unit, onRead: () -> Unit, onLeave: () -> Unit) {
+private fun RoomSheet(room: Room, onDismiss: () -> Unit, onPin: () -> Unit, onMute: () -> Unit, onRead: () -> Unit, onLeave: () -> Unit, onDelete: () -> Unit) {
     val c = talkColours
     androidx.compose.material3.ModalBottomSheet(onDismissRequest = onDismiss, containerColor = c.low) {
         Column(Modifier.fillMaxWidth().padding(bottom = 16.dp).testTag("room-actions")) {
@@ -176,6 +188,7 @@ private fun RoomSheet(room: Room, onDismiss: () -> Unit, onPin: () -> Unit, onMu
             if (room.kind == com.danvics.hearth.talk.model.RoomKind.Group) {
                 SheetRow(R.drawable.ic_logout, R.string.leave, "room-leave", danger = true, onClick = onLeave)
             }
+            SheetRow(R.drawable.ic_delete, R.string.delete, "room-delete", danger = true, onClick = onDelete)
         }
     }
 }

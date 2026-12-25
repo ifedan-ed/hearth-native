@@ -88,6 +88,17 @@ public final class DetailsModel {
         }
     }
 
+    /// Deletes the chat; true when it is gone.
+    public func delete(forEveryone: Bool) async -> Bool {
+        do {
+            try await talk.deleteChat(roomId: roomId, forEveryone: forEveryone)
+            return true
+        } catch {
+            self.error = CoreErrors.message(error)
+            return false
+        }
+    }
+
     private func run(_ work: @escaping () async throws -> Void) async {
         do {
             try await work()

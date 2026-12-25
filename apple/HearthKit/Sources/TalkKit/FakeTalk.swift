@@ -176,12 +176,8 @@ public final class FakeTalk: TalkService, @unchecked Sendable {
     }
 
     public func delete(roomId: Int64, key: String, forEveryone: Bool) throws {
-        if forEveryone {
-            change(roomId, key) { $0.with(reactions: [], body: .deleted) }
-        } else {
-            lock.withLock { log[roomId]?.removeAll { $0.key == key } }
-            events.yield(.roomChanged(roomId))
-        }
+        lock.withLock { log[roomId]?.removeAll { $0.key == key } }
+        events.yield(.roomChanged(roomId))
     }
 
     public func retry(roomId: Int64, key: String) throws {
@@ -341,6 +337,15 @@ public final class FakeTalk: TalkService, @unchecked Sendable {
     public func leave(roomId: Int64) async throws {
         try lock.withLock {
             guard chats[roomId]?.kind == .group else { throw FakeTalkError.unsupported }
+            chats[roomId] = nil
+            log[roomId] = nil
+        }
+        events.yield(.roomsChanged)
+    }
+
+    public func deleteChat(roomId: Int64, forEveryone: Bool) async throws {
+        try lock.withLock {
+            guard !forEveryone || chats[roomId]?.owner == true else { throw FakeTalkError.unsupported }
             chats[roomId] = nil
             log[roomId] = nil
         }

@@ -60,6 +60,8 @@ pub struct TalkRoomRow {
     pub scheduled: i64,
     /// One of them waits to be sealed again (the keys moved on).
     pub scheduled_stale: bool,
+    /// The person owns the group.
+    pub owner: bool,
 }
 
 /// One member of a room.
@@ -160,7 +162,7 @@ pub struct TalkOutboxRow {
 }
 
 const ROOM_COLS: &str = "id, kind, name, gen, rotate, favourite, muted, unread, read_seq, last_seq, last_at, peer, \
-    peer_read, picture, members, call, joinable, standard, copilot, scheduled, scheduled_stale, msgs";
+    peer_read, picture, members, call, joinable, standard, copilot, scheduled, scheduled_stale, msgs, owner";
 
 fn room_of(r: &rusqlite::Row<'_>) -> rusqlite::Result<TalkRoomRow> {
     Ok(TalkRoomRow {
@@ -186,6 +188,7 @@ fn room_of(r: &rusqlite::Row<'_>) -> rusqlite::Result<TalkRoomRow> {
         scheduled: r.get(19)?,
         scheduled_stale: r.get(20)?,
         msgs: r.get(21)?,
+        owner: r.get(22)?,
     })
 }
 
@@ -234,15 +237,16 @@ impl Store {
         {
             let mut up = tx.prepare_cached(
                 "INSERT INTO talk_rooms (id, kind, name, gen, rotate, favourite, unread, read_seq, last_seq, last_at, \
-                 peer, peer_read, picture, members, call, joinable, standard, muted, copilot, scheduled, scheduled_stale, msgs) \
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22) \
+                 peer, peer_read, picture, members, call, joinable, standard, muted, copilot, scheduled, scheduled_stale, msgs, owner) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23) \
                  ON CONFLICT (id) DO UPDATE SET kind = excluded.kind, name = excluded.name, gen = excluded.gen, \
                  rotate = excluded.rotate, favourite = excluded.favourite, unread = excluded.unread, \
                  read_seq = excluded.read_seq, last_seq = excluded.last_seq, last_at = max(last_at, excluded.last_at), \
                  peer = excluded.peer, peer_read = max(peer_read, excluded.peer_read), picture = excluded.picture, \
                  members = excluded.members, call = excluded.call, joinable = excluded.joinable, \
                  standard = excluded.standard, muted = excluded.muted, copilot = excluded.copilot, \
-                 scheduled = excluded.scheduled, scheduled_stale = excluded.scheduled_stale, msgs = excluded.msgs",
+                 scheduled = excluded.scheduled, scheduled_stale = excluded.scheduled_stale, msgs = excluded.msgs, \
+                 owner = excluded.owner",
             )?;
             let mut seen = tx.prepare_cached("INSERT OR IGNORE INTO talk_seen (id) VALUES (?1)")?;
             let mut ahead = tx.prepare_cached(
@@ -302,7 +306,8 @@ impl Store {
                     r.copilot,
                     r.scheduled,
                     r.scheduled_stale,
-                    msgs
+                    msgs,
+                    r.owner
                 ])?;
                 if confirmed > read {
                     Self::apply_talk_read(&tx, r.id, confirmed, me)?;
@@ -323,15 +328,16 @@ impl Store {
     pub fn put_talk_room(&self, r: &TalkRoomRow) -> Result<(), Error> {
         self.conn().execute(
             "INSERT INTO talk_rooms (id, kind, name, gen, rotate, favourite, unread, read_seq, last_seq, last_at, \
-             peer, peer_read, picture, members, call, joinable, standard, muted, copilot, scheduled, scheduled_stale, msgs) \
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22) \
+             peer, peer_read, picture, members, call, joinable, standard, muted, copilot, scheduled, scheduled_stale, msgs, owner) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23) \
              ON CONFLICT (id) DO UPDATE SET kind = excluded.kind, name = excluded.name, gen = excluded.gen, \
              rotate = excluded.rotate, favourite = excluded.favourite, unread = excluded.unread, \
              read_seq = excluded.read_seq, last_seq = excluded.last_seq, last_at = excluded.last_at, \
              peer = excluded.peer, peer_read = excluded.peer_read, picture = excluded.picture, \
              members = excluded.members, call = excluded.call, joinable = excluded.joinable, \
              standard = excluded.standard, muted = excluded.muted, copilot = excluded.copilot, \
-                 scheduled = excluded.scheduled, scheduled_stale = excluded.scheduled_stale, msgs = excluded.msgs",
+                 scheduled = excluded.scheduled, scheduled_stale = excluded.scheduled_stale, msgs = excluded.msgs, \
+                 owner = excluded.owner",
             params![
                 r.id,
                 r.kind,
@@ -354,7 +360,8 @@ impl Store {
                 r.copilot,
                 r.scheduled,
                 r.scheduled_stale,
-                r.msgs
+                r.msgs,
+                r.owner
             ],
         )?;
         Ok(())
@@ -781,6 +788,19 @@ impl Store {
             })?
             .collect::<Result<_, _>>()?;
         Ok(rows)
+    }
+
+    /// A chat the person deleted came back with a new message: what is
+    /// held of it up to `through` goes (its messages, and the threads and
+    /// pins on them). True when there was any.
+    pub fn clear_talk_room(&self, room: i64, through: i64) -> Result<bool, Error> {
+        let mut conn = self.conn();
+        let tx = conn.transaction()?;
+        let gone = tx.execute("DELETE FROM talk_messages WHERE room = ?1 AND seq <= ?2", [room, through])?;
+        tx.execute("DELETE FROM talk_threads WHERE room = ?1 AND root <= ?2", [room, through])?;
+        tx.execute("DELETE FROM talk_pins WHERE room = ?1 AND seq <= ?2", [room, through])?;
+        tx.commit()?;
+        Ok(gone > 0)
     }
 
     /// Deleted for me on this device.

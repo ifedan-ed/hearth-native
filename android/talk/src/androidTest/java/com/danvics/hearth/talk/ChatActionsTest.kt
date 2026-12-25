@@ -2,6 +2,7 @@ package com.danvics.hearth.talk
 
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
@@ -11,6 +12,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
@@ -53,7 +55,7 @@ class ChatActionsTest {
             compose.untilStill("messages")
             compose.onNode(hasText("Pin me")).performTouchInput { longClick() }
             compose.until("action-pin")
-            for (tag in listOf("action-reply", "action-thread", "action-copy", "action-edit", "action-forward", "action-select", "action-delete-all")) {
+            for (tag in listOf("action-reply", "action-thread", "action-copy", "action-edit", "action-forward", "action-select", "action-delete")) {
                 compose.until(tag)
             }
             Shots.shot("chat-held")
@@ -111,6 +113,31 @@ class ChatActionsTest {
             compose.onNode(hasText("Pinned words") and !hasTestTag("pinned-bar")).performTouchInput { swipeRight() }
             compose.until("reply-bar")
             Shots.shot("chat-swiped-reply")
+
+            // Delete asks once, for one message and for those chosen; a
+            // deleted one leaves no line.
+            compose.untilStill("messages")
+            compose.onNode(hasText("Pinned words") and !hasTestTag("pinned-bar") and !hasTestTag("reply-bar") and !hasAnyAncestor(hasTestTag("reply-bar")))
+                .performTouchInput { longClick() }
+            compose.until("action-delete")
+            compose.onNodeWithTag("action-delete").performScrollTo().performClick()
+            compose.until("delete-everyone")
+            compose.until("delete-me")
+            Shots.shot("chat-delete-asks")
+            compose.onNodeWithTag("delete-cancel").performClick()
+            compose.waitUntilDoesNotExist(hasTestTag("delete-me"), 5_000)
+            compose.untilStill("messages")
+            compose.onNode(hasText("Pinned words") and !hasTestTag("pinned-bar") and !hasAnyAncestor(hasTestTag("reply-bar")))
+                .performTouchInput { longClick() }
+            compose.until("action-select")
+            compose.onNodeWithTag("action-select").performScrollTo().performClick()
+            compose.until("selection")
+            compose.onNodeWithTag("selection-delete").performClick()
+            compose.until("delete-everyone")
+            Shots.shot("chat-delete-chosen-asks")
+            compose.onNodeWithTag("delete-everyone").performClick()
+            compose.waitUntilDoesNotExist(hasTestTag("selection"), 5_000)
+            compose.waitUntilDoesNotExist(hasText("Deleted"), 5_000)
         } }
     }
 

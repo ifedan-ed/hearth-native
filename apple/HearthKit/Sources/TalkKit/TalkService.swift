@@ -72,6 +72,9 @@ public protocol TalkService: AnyObject, Sendable {
     func attachment(roomId: Int64, key: String) async throws -> URL
     /// Leaves a group (a direct chat or Note to self cannot be left).
     func leave(roomId: Int64) async throws
+    /// Deletes a chat with its history: from all the person's devices, or
+    /// (a group's owner) for everyone in it.
+    func deleteChat(roomId: Int64, forEveryone: Bool) async throws
 
     // MARK: The composer's picker (sealed like any message in an Encrypted chat)
 

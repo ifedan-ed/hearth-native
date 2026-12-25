@@ -53,6 +53,7 @@ struct ThreadView: View {
                 }
             }
             .task { await model.opened() }
+            .onChange(of: model.gone, initial: true) { _, gone in if gone { dismiss() } }
         }
     }
 

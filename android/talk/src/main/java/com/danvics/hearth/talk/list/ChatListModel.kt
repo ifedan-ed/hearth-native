@@ -87,6 +87,14 @@ class ChatListModel(
         viewModelScope.launch { runCatching { talk.leave(room.id) } }
     }
 
+    /** Deletes a chat; [refused] is given Hearth's reason when it is not
+     *  (a call going on in it). */
+    fun deleteChat(room: Room, forEveryone: Boolean, refused: (String) -> Unit) {
+        viewModelScope.launch {
+            runCatching { talk.deleteChat(room.id, forEveryone) }.onFailure { e -> refused(e.message.orEmpty()) }
+        }
+    }
+
     /** Reads the store again (the core said something changed). */
     fun reload() {
         // A server list can settle an old notification even when the

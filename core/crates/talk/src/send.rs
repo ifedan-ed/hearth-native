@@ -409,7 +409,8 @@ impl Talk {
         self.enqueue(room, kind::REACTION, seq, &p, None).map(|_| ())
     }
 
-    /// Deletes a message: for everyone (one's own, kind 3), or for me
+    /// Deletes a message, which leaves the chat at once and without a
+    /// mark: for everyone (one's own, kind 3), or for me
     /// (hidden on this device only). A send not numbered yet is dropped.
     pub fn delete(self: &Arc<Self>, room: i64, key: &str, for_everyone: bool) -> Result<()> {
         if self.store.talk_outbox_one(key)?.is_some() {
@@ -519,6 +520,15 @@ impl Talk {
     /// room goes from the list once Hearth's list comes back without it.
     pub async fn leave(&self, room: i64) -> Result<()> {
         self.api.talk_remove_member(room, self.me).await?;
+        self.sync_rooms().await
+    }
+
+    /// Deletes a chat with its history: for the person alone (gone from
+    /// all their devices; the others keep it), or a group for everyone in
+    /// it, by its owner. It goes from here once Hearth's list comes back
+    /// without it.
+    pub async fn delete_chat(&self, room: i64, for_everyone: bool) -> Result<()> {
+        self.api.talk_delete_chat(room, if for_everyone { "everyone" } else { "me" }).await?;
         self.sync_rooms().await
     }
 

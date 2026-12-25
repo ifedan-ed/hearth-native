@@ -145,11 +145,8 @@ class SampleTalk(
 
     override fun delete(roomId: Long, key: String, forEveryone: Boolean) {
         val list = messages[roomId] ?: return
-        if (forEveryone) change(roomId, key) { it.copy(body = Body.Deleted, reactions = emptyList(), replyTo = null) }
-        else {
-            list.removeAll { it.key == key }
-            refreshPreview(roomId)
-        }
+        list.removeAll { it.key == key }
+        refreshPreview(roomId)
     }
 
     override fun retry(roomId: Long, key: String) = change(roomId, key) { it.copy(status = Status.Sent) }
@@ -304,6 +301,13 @@ class SampleTalk(
     override suspend fun draftReply(roomId: Long, key: String) = "Sounds good, see you then."
     override suspend fun leave(roomId: Long) {
         if (rooms[roomId]?.kind != RoomKind.Group) error("Only a group can be left")
+        rooms.remove(roomId)
+        messages.remove(roomId)
+        flow.tryEmit(TalkEvent.RoomsChanged)
+    }
+
+    override suspend fun deleteChat(roomId: Long, forEveryone: Boolean) {
+        if (forEveryone && rooms[roomId]?.owner != true) error("Only the chat's owner can do that")
         rooms.remove(roomId)
         messages.remove(roomId)
         flow.tryEmit(TalkEvent.RoomsChanged)

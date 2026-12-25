@@ -616,7 +616,7 @@ fn a_chat_folds_reactions_edits_deletions_and_ticks() {
     f.store.set_talk_peer_read(1, 2).unwrap();
 
     let page = f.talk.messages(1, None, 50).unwrap();
-    assert_eq!(page.iter().map(|m| m.seq).collect::<Vec<_>>(), [1, 2, 8], "lines only, oldest first");
+    assert_eq!(page.iter().map(|m| m.seq).collect::<Vec<_>>(), [1, 2], "lines only, oldest first, no deleted one");
     let mine = &page[1];
     assert!(mine.own && mine.edited);
     assert_eq!(mine.body, Body::Text { text: "Yes, at half past one".into() });
@@ -625,13 +625,15 @@ fn a_chat_folds_reactions_edits_deletions_and_ticks() {
     assert_eq!((mine.reactions[0].count, mine.reactions[0].mine), (1, false), "the person's reaction was taken back");
     assert_eq!(mine.status, Status::Read, "Ben read to 2");
     assert_eq!(mine.sender_name, "Demo Person");
-    assert_eq!(page[2].body, Body::Deleted);
+    assert_eq!(f.talk.message(1, &rows[7].client).unwrap().unwrap().body, Body::Deleted);
+    // A page is filled past the deleted ones: a short page means the start.
+    assert_eq!(f.talk.messages(1, None, 1).unwrap().iter().map(|m| m.seq).collect::<Vec<_>>(), [2]);
     assert_eq!(page[0].sender_name, "Ben Okafor");
 
-    // The list's line is the newest, and the room is Ben's by name.
+    // The list's line is the newest shown, and the room is Ben's by name.
     let rooms = f.talk.rooms().unwrap();
     assert_eq!(rooms[0].name, "Ben Okafor");
-    assert_eq!(rooms[0].last.as_ref().unwrap().text, "Deleted");
+    assert_eq!(rooms[0].last.as_ref().unwrap().text, "Yes, at half past one");
     assert!(rooms[0].online);
 
     // A message of a generation this device has no key of waits for it, and

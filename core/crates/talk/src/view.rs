@@ -118,6 +118,8 @@ pub struct Room {
     pub copilot: bool,
     /// The person's messages to send later in the room.
     pub scheduled: u32,
+    /// The person owns the group, and may delete it for everyone.
+    pub owner: bool,
     /// A direct chat whose other person has a second direct chat with one,
     /// of the other kind (Hearth keeps one Standard and one Encrypted per
     /// pair): the list then marks the Encrypted one too, as the web does,
@@ -327,6 +329,7 @@ impl Talk {
             standard: r.standard,
             copilot: r.copilot,
             scheduled: r.scheduled.max(0) as u32,
+            owner: kind == RoomKind::Group && r.owner,
             twin: kind == RoomKind::Direct && twins.contains(&r.peer),
         })
     }
@@ -365,9 +368,23 @@ impl Talk {
     /// reads every room's last line with one set of names, rather than
     /// reading everyone's names again for each room.
     fn page(&self, room: i64, before_seq: Option<i64>, limit: u32, ctx: &PageContext) -> Result<Vec<Message>> {
-        let mut rows = self.store.talk_lines(room, before_seq, limit)?;
-        rows.reverse();
-        let mut out = self.rows_view(room, &rows, ctx)?;
+        // A deleted message leaves no line, so a page of rows can show
+        // fewer than asked: older rows are read until it is full, or the
+        // app would take a short page for the chat's beginning.
+        let going = self.deletes_waiting(room)?;
+        let mut out: Vec<Message> = Vec::new();
+        let mut before = before_seq;
+        loop {
+            let want = limit - out.len() as u32;
+            let mut rows = self.store.talk_lines(room, before, want)?;
+            rows.reverse();
+            let shown = self.shown(self.rows_view(room, &rows, ctx)?, &going);
+            out.splice(0..0, shown);
+            match rows.first() {
+                Some(oldest) if rows.len() == want as usize && out.len() < limit as usize => before = Some(oldest.seq),
+                _ => break,
+            }
+        }
         if before_seq.is_none() {
             // The chat's own sends; a thread's replies wait in the thread.
             let waiting: Vec<_> = self
@@ -385,7 +402,26 @@ impl Talk {
         Ok(out)
     }
 
-    /// One message by its key, as the page would show it.
+    /// The messages whose deletion for everyone still waits to be sent:
+    /// they leave the chat at once. One Hearth refused is back.
+    pub(crate) fn deletes_waiting(&self, room: i64) -> Result<HashSet<i64>> {
+        Ok(self
+            .store
+            .talk_outbox(Some(room))?
+            .into_iter()
+            .filter(|o| o.kind == kind::DELETE as i64 && o.failed.is_none())
+            .map(|o| o.reference)
+            .collect())
+    }
+
+    /// `messages` without the deleted ones and those in `going`.
+    pub(crate) fn shown(&self, mut messages: Vec<Message>, going: &HashSet<i64>) -> Vec<Message> {
+        messages.retain(|m| m.body != Body::Deleted && !going.contains(&m.seq));
+        messages
+    }
+
+    /// One message by its key, as the page would show it; a deleted one
+    /// still answers here, as Deleted.
     pub fn message(&self, room: i64, key: &str) -> Result<Option<Message>> {
         if let Some(o) = self.store.talk_outbox_one(key)? {
             let ctx = self.page_context(room)?;

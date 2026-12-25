@@ -100,6 +100,23 @@ struct Room {
     picture: i64,
     /// The chat's owner (who may take people out).
     owner: i64,
+    /// Who deleted the chat for themselves, and up to which message.
+    cleared: HashMap<i64, i64>,
+}
+
+impl Room {
+    /// The last message `user` deleted with the chat (0: none).
+    fn cleared(&self, user: i64) -> i64 {
+        self.cleared.get(&user).copied().unwrap_or(0)
+    }
+
+    /// The chat is in `user`'s list: a member's, unless they deleted it
+    /// and nothing has been written since.
+    fn listed(&self, user: i64) -> bool {
+        let from = self.cleared(user);
+        self.members.contains(&user)
+            && (from == 0 || self.messages.iter().any(|m| m.seq > from && m.kind == kind::MESSAGE && m.reference == 0))
+    }
 }
 
 /// A Standard room's message starts with this (Hearth's plain.go).
@@ -327,6 +344,7 @@ impl Talk {
             muted: HashSet::new(),
             picture: 0,
             owner: creator,
+            cleared: HashMap::new(),
         });
         let g = self.person_mut(creator).ring.new_generation(id as u64, 1).expect("generation");
         let mut wraps = HashMap::new();
@@ -462,11 +480,16 @@ impl Talk {
     }
 
     fn room_view(&self, r: &Room, user: i64) -> Value {
-        let lines: Vec<&Msg> = r.messages.iter().filter(|m| m.kind == kind::MESSAGE && m.reference == 0).collect();
+        let from = r.cleared(user);
+        let lines: Vec<&Msg> =
+            r.messages.iter().filter(|m| m.seq > from && m.kind == kind::MESSAGE && m.reference == 0).collect();
         let read = r.reads.get(&user).copied().unwrap_or(0);
         let unread = lines.iter().filter(|m| m.seq > read && m.sender != user).count();
-        let last =
-            r.messages.iter().rev().find(|m| (m.kind == kind::MESSAGE || m.kind == kind::NOTICE) && m.reference == 0);
+        let last = r
+            .messages
+            .iter()
+            .rev()
+            .find(|m| m.seq > from && (m.kind == kind::MESSAGE || m.kind == kind::NOTICE) && m.reference == 0);
         let peer = (r.kind == "direct").then(|| r.members.iter().copied().find(|m| *m != user)).flatten();
         json!({
             "id": r.id, "kind": r.kind, "name": r.name, "gen": r.generation, "rotate": r.rotate,
@@ -480,7 +503,7 @@ impl Talk {
             "copilot": r.standard, "standard": r.standard, "muted": r.muted.contains(&user),
             "scheduled": self.scheduled.iter().filter(|s| s.user == user && s.room == r.id).count(),
             "scheduledStale": self.scheduled.iter().filter(|s| s.user == user && s.room == r.id && s.stale).count(),
-            "threadUnread": 0, "waiting": false,
+            "threadUnread": 0, "waiting": false, "cleared": from,
         })
     }
 
@@ -545,7 +568,7 @@ impl Talk {
                     }
                 }
                 let rooms: Vec<Value> =
-                    self.rooms.iter().filter(|r| r.members.contains(&user)).map(|r| self.room_view(r, user)).collect();
+                    self.rooms.iter().filter(|r| r.listed(user)).map(|r| self.room_view(r, user)).collect();
                 let signers: Vec<Value> = self.people.iter().map(|p| self.signer(p.id)).collect();
                 ok(
                     json!({"rooms": rooms, "keys": keys, "keysTo": keys_to, "requests": [], "signers": signers, "calls": true,
@@ -598,6 +621,7 @@ impl Talk {
                     muted: HashSet::new(),
                     picture: 0,
                     owner: user,
+                    cleared: HashMap::new(),
                 });
                 self.publish(&all, json!({"t": "room", "room": id}));
                 ok(json!({"id": id}))
@@ -624,6 +648,7 @@ impl Talk {
                 let after: i64 = q("after").and_then(|v| v.parse().ok()).unwrap_or(0);
                 let limit: usize = q("limit").and_then(|v| v.parse().ok()).unwrap_or(50);
                 let r = self.rooms.iter().find(|r| r.id == room)?;
+                let after = after.max(r.cleared(user));
                 let mut page: Vec<&Msg> = r.messages.iter().filter(|m| m.seq < before && m.seq > after).collect();
                 let more = page.len() > limit;
                 // Newest first unless reading forward from `after`.
@@ -843,6 +868,31 @@ impl Talk {
                           "replies": Self::replies(r, root), "unread": 0, "in": true}))
             }
             (Method::Put, ["rooms", _room, "threads", _root, "read"]) => Some((204, Value::Null, None)),
+            // Delete chat: for oneself, or a group for everyone by its owner.
+            (Method::Delete, ["rooms", room]) => {
+                let room: i64 = room.parse().ok()?;
+                let r = self.room(room)?;
+                if q("for").as_deref() == Some("everyone") {
+                    if r.kind != "group" || r.owner != user {
+                        return Some((
+                            403,
+                            json!({"status": 403, "code": "talk_not_allowed", "message": "Only the chat's owner can do that"}),
+                            None,
+                        ));
+                    }
+                    let told = r.members.clone();
+                    self.rooms.retain(|r| r.id != room);
+                    self.scheduled.retain(|s| s.room != room);
+                    self.publish(&told, json!({"t": "room", "room": room}));
+                } else {
+                    let last = r.messages.last().map(|m| m.seq).unwrap_or(0);
+                    r.cleared.insert(user, last);
+                    r.reads.insert(user, last);
+                    self.scheduled.retain(|s| s.room != room || s.user != user);
+                    self.publish(&[user], json!({"t": "room", "room": room}));
+                }
+                Some((204, Value::Null, None))
+            }
             (Method::Delete, ["rooms", room, "members", who]) => {
                 let (room, who): (i64, i64) = (room.parse().ok()?, who.parse().ok()?);
                 let r = self.room(room)?;

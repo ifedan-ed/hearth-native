@@ -22,6 +22,8 @@ struct DetailsView: View {
     @State private var adding = false
     /// Leave waits to be confirmed, as it does from the list and on the web.
     @State private var leaving = false
+    /// Delete chat waits to be confirmed too.
+    @State private var deleting = false
     @State private var preview: URL?
 
     var body: some View {
@@ -113,6 +115,15 @@ struct DetailsView: View {
                                 .accessibilityIdentifier("details.leave.confirm")
                             }
                     }
+                    Button("Delete", role: .destructive) { deleting = true }
+                        .accessibilityIdentifier("details.delete")
+                        .confirmationDialog("Delete \(chat.name)?", isPresented: $deleting, titleVisibility: .visible) {
+                            if chat.owner {
+                                Button("Delete for everyone", role: .destructive) { delete(forEveryone: true) }
+                            }
+                            Button("Delete for me", role: .destructive) { delete(forEveryone: false) }
+                                .accessibilityIdentifier("details.delete.me")
+                        }
                 }
             }
             .navigationTitle("Chat details")
@@ -132,6 +143,11 @@ struct DetailsView: View {
             .sheet(isPresented: $adding) { AddPeopleSheet(model: model) }
             .quickLookPreview($preview)
         }
+    }
+
+    /// Deletes the chat; it and its details close.
+    private func delete(forEveryone: Bool) {
+        Task { if await model.delete(forEveryone: forEveryone) { dismiss(); left() } }
     }
 }
 

@@ -146,6 +146,9 @@ interface TalkService {
     suspend fun setMuted(roomId: Long, on: Boolean)
     /** Leaves a group (a direct chat or Note to self cannot be left). */
     suspend fun leave(roomId: Long)
+    /** Deletes a chat with its history: from all the person's devices, or
+     *  (a group's owner) for everyone in it. */
+    suspend fun deleteChat(roomId: Long, forEveryone: Boolean)
 
     // People.
     suspend fun people(query: String): List<Person>

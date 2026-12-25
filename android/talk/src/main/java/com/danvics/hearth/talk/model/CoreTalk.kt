@@ -155,6 +155,7 @@ class CoreTalk private constructor(private val talk: TalkInterface, private val 
     override suspend fun sendLaterNow(roomId: Long, id: Long) = talk.sendLaterNow(roomId, id)
     override suspend fun deleteLater(roomId: Long, id: Long) = talk.deleteLater(roomId, id)
     override suspend fun leave(roomId: Long) = talk.leave(roomId)
+    override suspend fun deleteChat(roomId: Long, forEveryone: Boolean) = talk.deleteChat(roomId, forEveryone)
 
     override suspend fun people(query: String) = talk.people(query).map { it.app() }
     override suspend fun savedMessages() = talk.savedMessages()
@@ -268,7 +269,7 @@ private fun TalkPreview.app() = Preview(senderName, own, kind.app(), text, durat
 private fun TalkRoom.app() = Room(
     id, when (kind) { TalkRoomKind.DIRECT -> RoomKind.Direct; TalkRoomKind.GROUP -> RoomKind.Group; TalkRoomKind.OWN -> RoomKind.Own },
     name, picture, peer?.app(), last?.app(), lastAtMs, unread.toInt(), pinned, muted, typing, online, call?.app(), members.toInt(),
-    standard, copilot, scheduled.toInt(), twin,
+    standard, copilot, scheduled.toInt(), owner, twin,
 )
 
 private fun TalkLater.app() = Later(id, atMs, stale, text, thread)

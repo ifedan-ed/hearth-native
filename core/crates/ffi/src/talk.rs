@@ -224,6 +224,8 @@ pub struct TalkRoom {
     /// The person's messages to send later in the room (the send menu
     /// then offers them).
     pub scheduled: u32,
+    /// The person owns the group, and may delete it for everyone.
+    pub owner: bool,
     /// A direct chat whose person has another direct chat with one, of
     /// the other kind: the list marks the Encrypted one too (a closed
     /// lock), as the web does.
@@ -261,6 +263,7 @@ impl From<core_talk::Room> for TalkRoom {
             standard: r.standard,
             copilot: r.copilot,
             scheduled: r.scheduled,
+            owner: r.owner,
             twin: r.twin,
         }
     }
@@ -1347,6 +1350,12 @@ impl Talk {
     /// Leaves a group (not a direct chat or Note to self).
     pub async fn leave(&self, room_id: i64) -> Result<(), CoreError> {
         self.check(self.inner.leave(room_id).await)
+    }
+
+    /// Deletes a chat with its history, for oneself or (a group's owner)
+    /// for everyone in it.
+    pub async fn delete_chat(&self, room_id: i64, for_everyone: bool) -> Result<(), CoreError> {
+        self.check(self.inner.delete_chat(room_id, for_everyone).await)
     }
 
     /// A chat's pinned messages from the device, the newest pin first.

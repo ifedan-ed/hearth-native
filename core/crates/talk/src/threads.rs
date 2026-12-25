@@ -24,7 +24,11 @@ impl Talk {
         let root = self.store.talk_message_by_client(room, root_key)?.ok_or(Error::Missing("the thread"))?;
         let ctx = self.page_context(room)?;
         let rows = self.store.talk_thread_lines(room, root.seq)?;
-        let mut out = self.rows_view(room, &rows, &ctx)?;
+        let mut out = self.shown(self.rows_view(room, &rows, &ctx)?, &self.deletes_waiting(room)?);
+        // Its own message deleted: the thread is gone, and its screen closes.
+        if out.first().is_none_or(|m| m.seq != root.seq) {
+            return Ok(Vec::new());
+        }
         // A reply shows no thread of its own (Hearth has threads one level
         // deep): only the root keeps its count.
         for m in out.iter_mut().skip(1) {

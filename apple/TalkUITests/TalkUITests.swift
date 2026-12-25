@@ -413,6 +413,19 @@ final class TalkUITests: XCTestCase {
         shot("hold", "07-editing")
         press("composer.edit.cancel")
 
+        // Delete asks once; deleted for everyone, the message is gone and
+        // leaves no line.
+        lowerKeyboard()
+        inView(element("message.a8")).press(forDuration: 1.2)
+        menuButton("Delete").tap()
+        let everyone = app.buttons["Delete for everyone"].firstMatch
+        XCTAssertTrue(everyone.waitForExistence(timeout: 5), "Delete did not ask")
+        XCTAssertTrue(app.buttons["Delete for me"].firstMatch.exists, "Delete for me is not offered")
+        shot("hold", "09-delete-asks")
+        everyone.tap()
+        XCTAssertTrue(element("message.a8").waitForNonExistence(timeout: 5), "the deleted message is still there")
+        shot("hold", "10-deleted")
+
         // A chat held in the list.
         lowerKeyboard()
         app.navigationBars.buttons.element(boundBy: 0).tap()
@@ -424,6 +437,17 @@ final class TalkUITests: XCTestCase {
         shot("hold", "08-chat-menu")
         app.buttons["Pin"].firstMatch.tap()
         wait("pinned.Grace")
+
+        // Deleted from the list, once confirmed.
+        element("pinned.Grace").press(forDuration: 1.2)
+        XCTAssertTrue(app.buttons["Delete"].firstMatch.waitForExistence(timeout: 5), "Delete is not in the chat's menu")
+        app.buttons["Delete"].firstMatch.tap()
+        let forMe = app.buttons["Delete for me"].firstMatch
+        XCTAssertTrue(forMe.waitForExistence(timeout: 5), "deleting a chat did not ask")
+        XCTAssertFalse(app.buttons["Delete for everyone"].firstMatch.exists, "a direct chat is offered for everyone")
+        shot("hold", "11-chat-delete-asks")
+        forMe.tap()
+        XCTAssertTrue(element("pinned.Grace").waitForNonExistence(timeout: 5), "the deleted chat is still listed")
     }
 
     /// A chat's details (Mute, the members, the media) and Find in chat.

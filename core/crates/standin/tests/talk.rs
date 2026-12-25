@@ -815,7 +815,10 @@ async fn pins_threads_and_leaving() {
     let mine = page.iter().find(|m| m.own).unwrap().clone();
     talk.set_message_pinned(room, mine.key.clone(), true).await.unwrap();
     talk.delete(room, mine.key.clone(), true).unwrap();
+    // It leaves the chat at once, before Hearth has the deletion.
+    assert!(talk.messages(room, None, 50).unwrap().iter().all(|m| m.key != mine.key));
     until("the deleted message's pin gone", || talk.pins(room).unwrap().is_empty()).await;
+    assert!(talk.messages(room, None, 50).unwrap().iter().all(|m| m.key != mine.key && m.body != TalkBody::Deleted));
 
     // A thread: the reply shows in it, not in the chat; the root counts it.
     let reply = talk.send_thread_reply(room, first.key.clone(), "About Saturday".into()).unwrap();
@@ -840,6 +843,56 @@ async fn pins_threads_and_leaving() {
     let group = talk.rooms().unwrap().into_iter().find(|r| r.name == "Weekend trip").unwrap().id;
     talk.leave(group).await.unwrap();
     assert!(talk.rooms().unwrap().iter().all(|r| r.id != group));
+}
+
+/// Deleting a chat: for oneself it goes from every device of the person's
+/// and comes back empty with the next message; a group's owner deletes it
+/// for everyone; a direct chat cannot be deleted for everyone.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_chat_is_deleted() {
+    let s = standin();
+    let (dir, dir2) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let h = hearth(&s.1, dir.path(), Arc::new(Mem::default()));
+    let h2 = hearth(&s.1, dir2.path(), Arc::new(Mem::default()));
+    for h in [&h, &h2] {
+        let SignInStep::SignedIn { .. } = h.sign_in("demo".into(), "demo".into()).await.unwrap() else { panic!() };
+    }
+    let talk = h.clone().talk(Arc::new(Told::default())).unwrap();
+    let other = h2.clone().talk(Arc::new(Told::default())).unwrap();
+    for t in [&talk, &other] {
+        assert_eq!(t.open().await.unwrap(), TalkKeyState::Ready);
+        t.start();
+    }
+    let room = talk.rooms().unwrap().into_iter().find(|r| r.name == "Ben Okafor").unwrap();
+    assert!(!room.owner, "a direct chat has no owner");
+    let room = room.id;
+    for t in [&talk, &other] {
+        t.sync_room(room).await.unwrap();
+        assert!(t.messages(room, None, 50).unwrap().len() > 1);
+    }
+    let listed = |t: &Arc<Talk>, id: i64| t.rooms().unwrap().iter().any(|r| r.id == id);
+
+    assert!(talk.delete_chat(room, true).await.is_err(), "for everyone is a group's");
+    assert!(listed(&talk, room));
+    talk.delete_chat(room, false).await.unwrap();
+    assert!(!listed(&talk, room));
+    until("the other device's list without it", || !listed(&other, room)).await;
+
+    // Ben writes: the chat is back, with nothing from before in it.
+    post(&s.1, "/standin/talk/ring", &format!("{{\"room\":{room}}}"));
+    post(&s.1, "/standin/talk/pack-sticker", &format!("{{\"room\":{room}}}"));
+    for t in [&talk, &other] {
+        until("the chat back", || listed(t, room)).await;
+        t.sync_room(room).await.unwrap();
+        let page = t.messages(room, None, 50).unwrap();
+        assert!(!page.is_empty() && page.iter().all(|m| text(m) != "Hi! Are you coming on Saturday?"));
+    }
+
+    // One's own group, deleted for everyone in it.
+    let group = talk.create_group("Book club".into(), vec![4], false).await.unwrap();
+    assert!(talk.rooms().unwrap().into_iter().find(|r| r.id == group).unwrap().owner);
+    talk.delete_chat(group, true).await.unwrap();
+    assert!(!listed(&talk, group));
 }
 
 /// A meeting by its link: the token read from the link; demo signed in

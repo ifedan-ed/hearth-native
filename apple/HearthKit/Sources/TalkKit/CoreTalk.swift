@@ -219,6 +219,9 @@ public final class CoreTalk: TalkService, @unchecked Sendable {
         URL(fileURLWithPath: try await talk.attachment(roomId: roomId, key: key))
     }
     public func leave(roomId: Int64) async throws { try await talk.leave(roomId: roomId) }
+    public func deleteChat(roomId: Int64, forEveryone: Bool) async throws {
+        try await talk.deleteChat(roomId: roomId, forEveryone: forEveryone)
+    }
 
     // MARK: Pins and threads
 
@@ -352,7 +355,7 @@ public final class CoreTalk: TalkService, @unchecked Sendable {
         return Chat(id: r.id, kind: roomKind, name: r.name, picture: r.picture, peer: r.peer.map(person), last: last,
                     lastAtMs: r.lastAtMs, unread: r.unread, pinned: r.pinned, muted: r.muted, typing: r.typing,
                     online: r.online, call: call, members: r.members, standard: r.standard, copilot: r.copilot,
-                    scheduled: r.scheduled, twin: r.twin)
+                    scheduled: r.scheduled, owner: r.owner, twin: r.twin)
     }
 
     static func media(_ m: TalkMedia) -> Media {

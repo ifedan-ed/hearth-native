@@ -58,8 +58,9 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-/** A thread's state: its root first, then the replies, and the field. */
-data class ThreadUi(val items: List<ChatItem> = emptyList(), val draft: String = "")
+/** A thread's state: its root first, then the replies, and the field.
+ *  [gone]: its own message was deleted, and the thread with it. */
+data class ThreadUi(val items: List<ChatItem> = emptyList(), val draft: String = "", val gone: Boolean = false)
 
 /**
  * One message's thread (the web's thread panel): its root and replies from
@@ -105,7 +106,7 @@ class ThreadModel(
     private fun reload() {
         val messages = talk.thread(roomId, rootKey)
         val group = talk.room(roomId)?.kind == com.danvics.hearth.talk.model.RoomKind.Group
-        state.update { it.copy(items = ChatModel.fold(messages, times, group)) }
+        state.update { it.copy(items = ChatModel.fold(messages, times, group), gone = messages.isEmpty()) }
     }
 }
 
@@ -123,6 +124,7 @@ fun ThreadScreen(
     val c = talkColours
     val list = rememberLazyListState()
     BackHandler(onBack = onClose)
+    LaunchedEffect(ui.gone) { if (ui.gone) onClose() }
     LaunchedEffect(ui.items.size) { if (ui.items.isNotEmpty()) list.scrollToItem(ui.items.size - 1) }
     Column(Modifier.fillMaxSize().background(c.ground).statusBarsPadding().navigationBarsPadding().imePadding().testTag("thread")) {
         Row(Modifier.fillMaxWidth().height(64.dp).background(c.header).padding(start = 4.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {

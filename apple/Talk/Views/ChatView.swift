@@ -179,14 +179,15 @@ struct ChatView: View {
                         .presentationDragIndicator(.visible)
                 }
             }
-            .confirmationDialog("Delete", isPresented: $deletingSelected) {
+            .confirmationDialog(chat.selectedMessages.count == 1 ? "Delete message?" : "Delete \(chat.selectedMessages.count) messages?",
+                                isPresented: $deletingSelected, titleVisibility: .visible) {
                 if chat.selectedMessages.allSatisfy(\.canDeleteForEveryone) {
                     Button("Delete for everyone", role: .destructive) { chat.deleteSelected(forEveryone: true) }
                 }
                 Button("Delete for me", role: .destructive) { chat.deleteSelected(forEveryone: false) }
             }
-            .confirmationDialog("Delete", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
-                                presenting: deleting) { message in
+            .confirmationDialog("Delete message?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
+                                titleVisibility: .visible, presenting: deleting) { message in
                 if message.canDeleteForEveryone {
                     Button("Delete for everyone", role: .destructive) { chat.delete(message, forEveryone: true) }
                 }

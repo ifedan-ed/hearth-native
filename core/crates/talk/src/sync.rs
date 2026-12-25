@@ -109,6 +109,14 @@ impl Talk {
             self.store.set_talk_online(p.user, p.online)?;
         }
         self.store.put_talk_rooms(&rows, self.me)?;
+        // A chat the person deleted, on any device, that a new message
+        // brought back: what is still held from before goes.
+        for (room, through) in list.rooms.iter().filter_map(|r| Some((r.id, r.cleared.filter(|c| *c > 0)?))) {
+            if self.store.clear_talk_room(room, through)? {
+                self.lock_opened().retain(|(r, seq), _| *r != room || *seq > through);
+                self.observer.room_changed(room);
+            }
+        }
         self.store.put_talk_messages(&lasts)?;
         self.lock_live().list_requested_ms = since.requested_ms;
         self.observer.rooms_changed();
@@ -279,6 +287,7 @@ fn room_row(r: &types::TalkRoomView) -> TalkRoomRow {
         copilot: r.copilot,
         scheduled: r.scheduled,
         scheduled_stale: r.scheduled_stale > 0,
+        owner: r.role == "owner",
     }
 }
 

@@ -81,6 +81,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0016_bell.sql"),
     include_str!("../migrations/0017_talk_message_totals.sql"),
     include_str!("../migrations/0018_notes_diary.sql"),
+    include_str!("../migrations/0019_talk_owner.sql"),
 ];
 
 /// A store error: SQLite's, said plainly.

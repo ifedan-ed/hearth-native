@@ -168,11 +168,14 @@ class ChatModelTest {
         assertEquals(listOf("👍"), bubbles(m).first().message.reactions.filter { it.mine }.map { it.emoji })
         m.react(bubbles(m).first().message, "👍")
         assertTrue(bubbles(m).first().message.reactions.none { it.mine })
-        m.delete(bubbles(m).first().message, forEveryone = true)
-        assertEquals(Body.Deleted, bubbles(m).first().message.body)
-        val count = bubbles(m).size
-        m.delete(bubbles(m).first().message, forEveryone = false)
-        assertEquals(count - 1, bubbles(m).size)
+        // Neither way of deleting leaves a line behind.
+        for (everyone in listOf(true, false)) {
+            val gone = bubbles(m).first().message
+            val count = bubbles(m).size
+            m.delete(gone, forEveryone = everyone)
+            assertEquals(count - 1, bubbles(m).size)
+            assertTrue(bubbles(m).none { it.message.key == gone.key || it.message.body == Body.Deleted })
+        }
     }
 
     /** The budgets (docs/plans/talk-core.md, 8): a chat's 50 newest folded

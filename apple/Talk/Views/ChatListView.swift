@@ -15,11 +15,21 @@ struct ChatListView: View {
     @Environment(\.colours) private var colours
     /// The group whose Leave waits to be confirmed.
     @State private var leaving: Chat?
+    /// The chat whose Delete waits to be confirmed.
+    @State private var deleting: Chat?
+
+    /// Deletes the chat, which closes when it is the one open.
+    private func delete(_ chat: Chat, forEveryone: Bool) {
+        Task {
+            await list.delete(chat, forEveryone: forEveryone)
+            if selection == chat.id && list.notDeleted == nil { selection = nil }
+        }
+    }
 
     var body: some View {
         List(selection: $selection) {
             if !list.pinned.isEmpty {
-                PinnedRow(rows: list.pinned, list: list, leaving: $leaving) { selection = $0 }
+                PinnedRow(rows: list.pinned, list: list, leaving: $leaving, deleting: $deleting) { selection = $0 }
                     .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 12, trailing: 16))
                     .listRowSeparator(.hidden)
                     .listRowBackground(Color.clear)
@@ -53,7 +63,7 @@ struct ChatListView: View {
                     // container would name each of its parts instead).
                     .accessibilityElement(children: .combine)
                     .accessibilityIdentifier(Self.identifier(row.chat))
-                    .contextMenu { ChatMenu(chat: row.chat, list: list, leaving: $leaving) }
+                    .contextMenu { ChatMenu(chat: row.chat, list: list, leaving: $leaving, deleting: $deleting) }
             }
         }
         .confirmationDialog(leaving.map { "Leave \($0.name)?" } ?? "", isPresented: Binding(get: { leaving != nil }, set: { if !$0 { leaving = nil } }),
@@ -61,6 +71,16 @@ struct ChatListView: View {
             Button("Leave", role: .destructive) { Task { await list.leave(chat) } }
                 .accessibilityIdentifier("chat.leave.confirm")
         }
+        .confirmationDialog(deleting.map { "Delete \($0.name)?" } ?? "", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
+                            titleVisibility: .visible, presenting: deleting) { chat in
+            if chat.owner {
+                Button("Delete for everyone", role: .destructive) { delete(chat, forEveryone: true) }
+                    .accessibilityIdentifier("chat.delete.everyone")
+            }
+            Button("Delete for me", role: .destructive) { delete(chat, forEveryone: false) }
+                .accessibilityIdentifier("chat.delete.me")
+        }
+        .alert(list.notDeleted ?? "", isPresented: Binding(get: { list.notDeleted != nil }, set: { if !$0 { list.notDeleted = nil } })) {}
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
         .background(TalkTheme.page)
@@ -94,6 +114,7 @@ struct PinnedRow: View {
     let rows: [ChatRow]
     let list: ChatListModel
     @Binding var leaving: Chat?
+    @Binding var deleting: Chat?
     let open: (Int64) -> Void
     @ScaledMetric(relativeTo: .body) private var scaled: CGFloat = 84
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -133,7 +154,7 @@ struct PinnedRow: View {
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("pinned.\(row.shortName)")
-            .contextMenu { ChatMenu(chat: row.chat, list: list, leaving: $leaving) }
+            .contextMenu { ChatMenu(chat: row.chat, list: list, leaving: $leaving, deleting: $deleting) }
         }
     }
 }
@@ -282,6 +303,7 @@ struct ChatMenu: View {
     let chat: Chat
     let list: ChatListModel
     @Binding var leaving: Chat?
+    @Binding var deleting: Chat?
 
     var body: some View {
         Button { Task { await list.togglePinned(chat) } } label: {
@@ -296,5 +318,6 @@ struct ChatMenu: View {
         if chat.kind == .group {
             Button(role: .destructive) { leaving = chat } label: { Label("Leave", image: "ic_logout") }
         }
+        Button(role: .destructive) { deleting = chat } label: { Label("Delete", image: "ic_delete") }
     }
 }

@@ -45,6 +45,9 @@ public final class ChatListModel {
     /// The last action's error, in the core's words.
     public private(set) var error: String?
 
+    /// Why a chat was not deleted, until it is read.
+    public var notDeleted: String?
+
     @ObservationIgnored private let talk: any TalkService
     @ObservationIgnored private let time: ChatTime
     @ObservationIgnored private let now: () -> Date
@@ -99,6 +102,17 @@ public final class ChatListModel {
     /// Leaves a group (touch and hold's Leave); the list loses it.
     public func leave(_ chat: Chat) async {
         await run { try await self.talk.leave(roomId: chat.id) }
+    }
+
+    /// Deletes a chat for the person, or for everyone in the group they
+    /// own; Hearth's refusal (a call going on in it) is shown.
+    public func delete(_ chat: Chat, forEveryone: Bool) async {
+        do {
+            try await talk.deleteChat(roomId: chat.id, forEveryone: forEveryone)
+        } catch {
+            notDeleted = CoreErrors.message(error)
+        }
+        reload()
     }
 
     /// The list's More menu: every chat read.

@@ -110,7 +110,7 @@ struct ChatModelTests {
         #expect(chat.replyingTo == nil)
     }
 
-    @Test func reactingTogglesAndDeletingForEveryoneLeavesAMark() {
+    @Test func reactingTogglesAndDeletingLeavesNoMark() {
         let chat = ChatModel(talk: samples(), roomId: 5, time: talkTime, now: { talkNow })
         let message = { (key: String) -> ChatMessage in
             chat.items.compactMap { if case .message(let m) = $0, m.message.key == key { m.message } else { nil } }[0]
@@ -120,9 +120,30 @@ struct ChatModelTests {
         chat.react(message("a4"), "❤️")
         #expect(message("a4").reactions == [Reaction(emoji: "❤️", count: 1, mine: false)])
         chat.delete(message("a8"), forEveryone: true)
-        #expect(message("a8").body == .deleted)
+        #expect(!chat.items.contains { $0.id == "a8" })
         chat.delete(message("a7"), forEveryone: false)
         #expect(!chat.items.contains { $0.id == "a7" })
+    }
+
+    @Test func aDeletedChatLeavesTheListAndADirectOneIsNotDeletedForEveryone() async throws {
+        let list = ChatListModel(talk: samples(), time: talkTime, now: { talkNow })
+        let chat = try #require((list.pinned + list.rows).first { $0.chat.kind == .direct }?.chat)
+        await list.delete(chat, forEveryone: true)
+        #expect(list.notDeleted != nil && (list.pinned + list.rows).contains { $0.id == chat.id })
+        list.notDeleted = nil
+        await list.delete(chat, forEveryone: false)
+        #expect(list.notDeleted == nil && !(list.pinned + list.rows).contains { $0.id == chat.id })
+    }
+
+    @Test func aThreadEndsWithItsMessage() throws {
+        let talk = samples()
+        let chat = ChatModel(talk: talk, roomId: 5, time: talkTime, now: { talkNow })
+        guard case .message(let root) = chat.items.last else { Issue.record("no message"); return }
+        let thread = ThreadModel(talk: talk, roomId: 5, rootKey: root.message.key, time: talkTime, now: { talkNow })
+        #expect(!thread.gone)
+        try talk.delete(roomId: 5, key: root.message.key, forEveryone: true)
+        thread.reload()
+        #expect(thread.gone)
     }
 
     /// Touch and hold's actions beyond the old menu (Maintainer, 2026-12-08):

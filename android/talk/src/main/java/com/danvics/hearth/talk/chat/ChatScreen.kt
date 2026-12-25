@@ -152,6 +152,8 @@ fun ChatScreen(
     var laterCustom by remember { mutableStateOf(false) }
     var laterList by remember { mutableStateOf(false) }
     var forwarding by remember { mutableStateOf<Message?>(null) }
+    var deleting by remember { mutableStateOf<Message?>(null) }
+    var deletingSelected by remember { mutableStateOf(false) }
     // The picker sheet over the composer, at a tab and with words.
     var picking by remember { mutableStateOf<PickerModel?>(null) }
     // A note playing stops when the chat goes.
@@ -256,7 +258,7 @@ fun ChatScreen(
                     onClose = model::endSelect,
                     onCopy = { clipboard.setText(AnnotatedString(model.selectedText())); model.endSelect() },
                     onForward = { forwardingSelected = true },
-                    onDelete = { model.deleteSelected(forEveryone = model.selectedMessages().all { it.canDeleteForEveryone }) },
+                    onDelete = { deletingSelected = true },
                 )
             } else if (ui.finding != null) {
                 FindBar(ui.finding.orEmpty(), model::find)
@@ -369,9 +371,25 @@ fun ChatScreen(
                 onDraft = if (ui.room?.standard == true && ui.room?.copilot == true && !m.own && m.body is Body.Text) {
                     { model.draft(m); acting = null }
                 } else null,
-                onDelete = { everyone -> model.delete(m, everyone); acting = null },
+                onDelete = { deleting = m; acting = null },
                 onTranscribe = if (model.canTranscribe(m)) ({ model.transcribeLater(m); acting = null }) else null,
             )
+        }
+    }
+    deleting?.let { m ->
+        DeleteDialog(stringResource(R.string.delete_message), m.canDeleteForEveryone, onDismiss = { deleting = null }) { all ->
+            deleting = null
+            model.delete(m, all)
+        }
+    }
+    if (deletingSelected) {
+        val chosen = model.selectedMessages()
+        DeleteDialog(
+            pluralStringResource(R.plurals.delete_messages, chosen.size, chosen.size), chosen.all { it.canDeleteForEveryone },
+            onDismiss = { deletingSelected = false },
+        ) { all ->
+            deletingSelected = false
+            model.deleteSelected(all)
         }
     }
     forwarding?.let { m ->
@@ -643,7 +661,7 @@ private const val SHEET_LINKS = 3
 private fun ActionsSheet(
     m: Message, links: List<Link>, onOpenLink: (Link) -> Unit, onCopyLink: (Link) -> Unit, onShareLink: (Link) -> Unit,
     inThread: Boolean, onReact: (String) -> Unit, onReply: () -> Unit, onThread: () -> Unit, onCopy: () -> Unit,
-    onEdit: () -> Unit, onPin: () -> Unit, onForward: () -> Unit, onSelect: () -> Unit, onDelete: (Boolean) -> Unit,
+    onEdit: () -> Unit, onPin: () -> Unit, onForward: () -> Unit, onSelect: () -> Unit, onDelete: () -> Unit,
     onDraft: (() -> Unit)? = null,
     onTranscribe: (() -> Unit)? = null,
 ) {
@@ -682,11 +700,38 @@ private fun ActionsSheet(
         }
         SheetRow(R.drawable.ic_forward, R.string.forward, "action-forward", onClick = onForward)
         if (!inThread) SheetRow(R.drawable.ic_select, R.string.select, "action-select", onClick = onSelect)
-        SheetRow(R.drawable.ic_delete, R.string.delete_for_me, "action-delete", danger = true) { onDelete(false) }
-        if (m.canDeleteForEveryone && m.body !is Body.Deleted) {
-            SheetRow(R.drawable.ic_delete, R.string.delete_for_everyone, "action-delete-all", danger = true) { onDelete(true) }
-        }
+        SheetRow(R.drawable.ic_delete, R.string.delete, "action-delete", danger = true, onClick = onDelete)
     }
+}
+
+/**
+ * Every delete's one question (messages, the chosen ones, a chat): for
+ * everyone, where that may be ([everyone]), or for me. [onDelete] is told
+ * which.
+ */
+@Composable
+fun DeleteDialog(title: String, everyone: Boolean, onDismiss: () -> Unit, onDelete: (Boolean) -> Unit) {
+    val danger = MaterialTheme.colorScheme.error
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        // One below the other: the words do not fit side by side.
+        confirmButton = {
+            Column(horizontalAlignment = Alignment.End) {
+                if (everyone) {
+                    androidx.compose.material3.TextButton(onClick = { onDelete(true) }, modifier = Modifier.testTag("delete-everyone")) {
+                        Text(stringResource(R.string.delete_for_everyone), color = danger)
+                    }
+                }
+                androidx.compose.material3.TextButton(onClick = { onDelete(false) }, modifier = Modifier.testTag("delete-me")) {
+                    Text(stringResource(R.string.delete_for_me), color = danger)
+                }
+                androidx.compose.material3.TextButton(onClick = onDismiss, modifier = Modifier.testTag("delete-cancel")) {
+                    Text(stringResource(R.string.cancel))
+                }
+            }
+        },
+    )
 }
 
 /** One 52 dp row of a sheet (docs/design.md, Sheets). */

@@ -147,6 +147,10 @@ class DetailsModel(private val talk: TalkService, val roomId: Long) : ViewModel(
     fun leave(done: () -> Unit) {
         viewModelScope.launch { attempt { talk.leave(roomId); done() } }
     }
+
+    fun deleteChat(forEveryone: Boolean, done: () -> Unit) {
+        viewModelScope.launch { attempt { talk.deleteChat(roomId, forEveryone); done() } }
+    }
 }
 
 @Composable
@@ -161,12 +165,19 @@ fun DetailsScreen(
     val scope = rememberCoroutineScope()
     var adding by remember { mutableStateOf(false) }
     var leaving by remember { mutableStateOf(false) }
+    var deleting by remember { mutableStateOf(false) }
     BackHandler(onBack = onClose)
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         uri?.let { Media.copy(context, it) }?.let { f -> model.setPicture(f.path, f.mime) }
     }
     val me = model.me
     val me0 = ui.members.firstOrNull { it.userId == me }
+    if (deleting) {
+        DeleteDialog(stringResource(R.string.delete_chat, room.name), everyone = room.owner, onDismiss = { deleting = false }) { all ->
+            deleting = false
+            model.deleteChat(all, onLeft)
+        }
+    }
     if (leaving) {
         androidx.compose.material3.AlertDialog(
             onDismissRequest = { leaving = false },
@@ -269,6 +280,11 @@ fun DetailsScreen(
                 TextButton(onClick = { leaving = true }, modifier = Modifier.padding(16.dp).testTag("details-leave")) {
                     Text(stringResource(R.string.leave), color = MaterialTheme.colorScheme.error)
                 }
+            }
+        }
+        item {
+            TextButton(onClick = { deleting = true }, modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 16.dp).testTag("details-delete")) {
+                Text(stringResource(R.string.delete), color = MaterialTheme.colorScheme.error)
             }
         }
     }
