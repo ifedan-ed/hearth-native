@@ -44,7 +44,7 @@ final class HearthUITests: XCTestCase {
     /// frame, Settings, connect, sign out.
     func testDemo() throws {
         // Its last step ended past the usual 4 minutes on a slow runner.
-        executionTimeAllowance = 420
+        executionTimeAllowance = 600
         try requireStandin()
         launch(reset: true)
         wait("signin.login")
@@ -1634,7 +1634,7 @@ final class HearthUITests: XCTestCase {
         continueAfterFailure = true
         // The lane's most (GitHub's Macs took 232 s of its usual 240 at
         // the largest text size).
-        executionTimeAllowance = 300
+        executionTimeAllowance = 480
         let text = openLongAnswer()
         let link = app.links["Documents folder"].firstMatch
         XCTAssertTrue(link.waitForExistence(timeout: 10), "the answer's link is not a link")
@@ -2980,6 +2980,8 @@ final class HearthUITests: XCTestCase {
     /// swipe; two pages scanned, two more added, one turned, cropped and
     /// one deleted, saved as one PDF into Documents.
     func testCaptureAndScan() throws {
+        // Five minutes and more on a slow Mac.
+        executionTimeAllowance = 600
         try requireStandin()
         #if os(macOS)
         throw XCTSkip("Quick capture's camera and Scan are iPhone and iPad's")
@@ -3086,6 +3088,8 @@ final class HearthUITests: XCTestCase {
     /// "Name (2)". ui-tests.sh puts pictures of its
     /// own in the simulator's Photos.
     func testShareOnePhotoToFiles() throws {
+        // Past the usual 4 minutes on a slow Mac's iPad.
+        executionTimeAllowance = 480
         try requireStandin()
         #if os(macOS)
         throw XCTSkip("the share extension is iPhone and iPad's")
@@ -3111,6 +3115,8 @@ final class HearthUITests: XCTestCase {
 
     /// Five photos into Documents, picked in the sheet: five files.
     func testShareFivePhotosToAFolder() throws {
+        // Past the usual 4 minutes on a slow Mac's iPad.
+        executionTimeAllowance = 480
         try requireStandin()
         #if os(macOS)
         throw XCTSkip("the share extension is iPhone and iPad's")
@@ -3122,6 +3128,8 @@ final class HearthUITests: XCTestCase {
     /// Two photos into a Note with words: two pictures in the sheet (one
     /// each, never one twice) and both on the page on Hearth.
     func testShareTwoPhotosToANote() throws {
+        // Past the usual 4 minutes on a slow Mac's iPad.
+        executionTimeAllowance = 480
         try requireStandin()
         #if os(macOS)
         throw XCTSkip("the share extension is iPhone and iPad's")
@@ -3666,6 +3674,8 @@ final class HearthUITests: XCTestCase {
         shot("sharing", "01-empty")
         tap("sharing.createlink")
         wait("sharing.link")
+        // Below the link's rows in iPad's sheet at the largest text.
+        reveal("sharing.find")
         type("sharing.find", "ada")
         wait("sharing.found.Ada Lovelace")
         shot("sharing", "02-found")
@@ -4860,7 +4870,9 @@ final class HearthUITests: XCTestCase {
         // A long press, as Files' rows: the menu with the item's picture.
         find("file.\(name)")
         scrollTo(onScreen("file.\(name)"))
-        onScreen("file.\(name)").press(forDuration: 1.0)
+        // Long enough that a slow Mac does not take it for a tap (which
+        // opened the file).
+        onScreen("file.\(name)").press(forDuration: 1.5)
         #endif
     }
 
@@ -5069,9 +5081,11 @@ final class HearthUITests: XCTestCase {
     /// Settings, scrolled to its Contacts and Calendar row.
     private func openContactsSetup() {
         openSettings()
-        // At the largest text sizes the row exists only once scrolled to.
-        find("settings.contacts")
+        // The row exists only once scrolled to: revealed first, by swipes
+        // in the middle, where iPad's sheet is (find's are at the right
+        // edge, beside it).
         reveal("settings.contacts")
+        find("settings.contacts")
     }
 
     /// The system-apps flow: iOS simulators, once a device (light, default
