@@ -4,13 +4,15 @@
 //! reached), the open pages' sessions, and the files a page points at
 //! (pictures, attachments, drawings). Notebooks and sections made,
 //! renamed, moved and deleted are in [`folders`], a diary's days in
-//! [`days`].
+//! [`days`], every tag with its pages in [`tags`].
 
 mod days;
 mod folders;
+mod tags;
 
 pub use days::DAYS_SECTION;
 pub use folders::{FIRST_SECTION, Folder, clean_name};
+pub use tags::TagRenamed;
 
 use crate::diary::split_day;
 use crate::doc::Node;
@@ -68,10 +70,17 @@ pub struct Notes {
 }
 
 /// A queued page change's argument.
-#[derive(serde::Serialize, serde::Deserialize)]
-struct Change {
+#[derive(Debug, Default, serde::Serialize, serde::Deserialize)]
+pub(crate) struct Change {
+    /// Moved into this section.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    section: Option<i64>,
+    pub(crate) section: Option<i64>,
+    /// A tag put on the page's own list.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) add_tag: Option<String>,
+    /// A tag taken off it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) remove_tag: Option<String>,
 }
 
 /// What one pass over the queue did.
@@ -170,8 +179,8 @@ impl Notes {
     }
 
     /// Brings everything up to date with Hearth: queued changes, unsaved
-    /// pages and drawings first, then the notebooks and every section's
-    /// pages.
+    /// pages and drawings first, then the notebooks, every section's pages
+    /// and the tags.
     pub async fn refresh(&self, api: &Client) -> Result<(), Error> {
         self.send_pending(api).await?;
         let sections = self.load_tree(api).await?;
@@ -193,7 +202,7 @@ impl Notes {
             }
             self.sink.list_changed();
         }
-        Ok(())
+        self.load_tags(api).await
     }
 
     /// Hearth's notebooks and sections into the store, the lists told
@@ -388,8 +397,13 @@ impl Notes {
         match o.kind.as_str() {
             "delete" => api.notes_page_delete(&o.page).await?,
             "change" => {
-                let c: Change = serde_json::from_str(&o.arg).unwrap_or(Change { section: None });
-                let change = types::NotePageChange { section_id: c.section, ..Default::default() };
+                let c: Change = serde_json::from_str(&o.arg).unwrap_or_default();
+                let change = types::NotePageChange {
+                    section_id: c.section,
+                    add_tag: c.add_tag,
+                    remove_tag: c.remove_tag,
+                    ..Default::default()
+                };
                 api.notes_page_change(&o.page, &change).await?;
             }
             _ => {}
@@ -521,7 +535,8 @@ impl Notes {
         match api.notes_page_change(id, &change).await {
             Ok(_) => Ok(()),
             Err(ApiError::Offline) => {
-                let arg = serde_json::to_string(&Change { section: Some(section) }).unwrap_or_default();
+                let arg =
+                    serde_json::to_string(&Change { section: Some(section), ..Change::default() }).unwrap_or_default();
                 self.store.push_note_out(id, "change", &arg)?;
                 Ok(())
             }

@@ -16,7 +16,10 @@
 //!   - sync: the notebooks and pages, lists, search, pages made, moved,
 //!     deleted and pinned, files of a page, the inbox; notebooks and
 //!     sections made, renamed, moved and deleted (sync/folders.rs); a
-//!     diary's days (sync/days.rs);
+//!     diary's days (sync/days.rs); every tag with its pages, a tag
+//!     renamed (sync/tags.rs);
+//!   - tags: what is a tag in a page's text, a page's own tags put on and
+//!     taken off;
 //!   - diary: which day a diary page's title names;
 //!   - capture: Quick capture's pages (words, links, pictures, a
 //!     recording), made at once and completed once Hearth has them;
@@ -39,13 +42,14 @@ pub mod merge;
 pub mod paste;
 pub mod session;
 pub mod sync;
+pub mod tags;
 pub mod ycodec;
 
 pub use capture::Capture;
 pub use session::PageSession;
 pub use sync::{
-    DAYS_SECTION, FIRST_SECTION, Folder, INBOX_PENDING, Notes, QUICK_SECTION, clean_name, default_folder_of,
-    resolve_src,
+    DAYS_SECTION, FIRST_SECTION, Folder, INBOX_PENDING, Notes, QUICK_SECTION, TagRenamed, clean_name,
+    default_folder_of, resolve_src,
 };
 
 use hearth_core_api::{Error as ApiError, types};
@@ -93,6 +97,9 @@ pub enum Error {
     /// A section was to be made in a diary (Hearth's words).
     #[error("A diary holds only its days")]
     IntoDiary,
+    /// Words that can be no tag (Hearth's words).
+    #[error("A tag has letters, digits, - _ and /, and is not a number alone")]
+    BadTag,
     /// Anything else (a broken state).
     #[error("{0}")]
     Internal(String),

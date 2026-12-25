@@ -16,7 +16,7 @@ use crate::doc::Node;
 use crate::history::History;
 use crate::merge::merge3;
 use crate::ycodec::YPage;
-use crate::{Error, NotesSink, b64, from_api_doc, millis, passing, snippet_of, to_api_doc};
+use crate::{Error, NotesSink, b64, from_api_doc, millis, passing, snippet_of, tags, to_api_doc};
 use hearth_core_api::{Client, Error as ApiError, Heard, Subscription, types};
 use hearth_core_store::{NoteBody, NotePageRow, Store};
 use std::collections::BTreeSet;
@@ -365,6 +365,56 @@ impl PageSession {
         Ok(())
     }
 
+    /// The page's tags: its own list, then those only in its text.
+    pub fn tags(&self) -> Result<Vec<String>, Error> {
+        let g = self.lock();
+        Ok(tags::of_page(self.store.note_tags(&g.id)?, &g.doc))
+    }
+
+    /// The known tags to offer for what is typed, without the page's.
+    pub fn tags_offered(&self, typed: &str) -> Result<Vec<String>, Error> {
+        Ok(tags::offered(self.store.note_tag_list()?, &self.tags()?, typed))
+    }
+
+    /// Puts a tag, as typed, on the page's own list: on the device at once,
+    /// to Hearth by [`crate::Notes::send_tags`]. One the page has already
+    /// changes nothing.
+    pub fn add_tag(&self, typed: &str) -> Result<(), Error> {
+        let tag = tags::clean(typed)?;
+        if !self.can_edit() {
+            return Err(Error::ReadOnly);
+        }
+        if self.tags()?.iter().any(|t| tags::same(t, &tag)) {
+            return Ok(());
+        }
+        tags::put_on(&self.store, &self.id(), &tag)?;
+        self.sink.list_changed();
+        Ok(())
+    }
+
+    /// Takes a tag off the page: from its own list (as
+    /// [`PageSession::add_tag`]) and from its text, where the `#` goes and
+    /// the word stays, a step of its own for Undo. Answers the change to
+    /// the text, for the editor to apply as it applies others'.
+    pub fn remove_tag(&self, tag: &str) -> Result<Option<Splice>, Error> {
+        if !self.can_edit() {
+            return Err(Error::ReadOnly);
+        }
+        if !self.tags()?.iter().any(|t| tags::same(t, tag)) {
+            return Ok(None);
+        }
+        let before = self.blocks();
+        if let Some(s) = tags::unhash(&before, tag) {
+            self.undo_cut();
+            self.change(s.at, s.remove, s.insert, true)?;
+            self.undo_cut();
+        }
+        let change = blocks::diff(&before, &self.blocks());
+        tags::take_off(&self.store, &self.id(), tag)?;
+        self.sink.list_changed();
+        Ok((!change.is_empty()).then_some(change))
+    }
+
     /// Renames the page (the editor's first line).
     pub fn set_title(&self, title: &str) {
         let mut g = self.lock();
@@ -686,6 +736,9 @@ impl PageSession {
         })?;
         self.sink.page_renamed(&local, &p.id);
         self.persist()?;
+        // The tags put on it before Hearth had it. What fails is no reason
+        // to stop here: it waits on, or was refused and taken back.
+        let _ = tags::send(&self.store, api, &p.id).await;
         Ok(())
     }
 
@@ -734,6 +787,9 @@ impl PageSession {
     /// Hearth's state is new).
     async fn sync(&self, api: &Client) -> Result<(), Error> {
         let id = self.id();
+        // The tags put on and taken off while Hearth was out of reach;
+        // what fails is no reason to stop, as in `create`.
+        let _ = tags::send(&self.store, api, &id).await;
         let p = api.notes_page(&id).await?;
         let server_doc = from_api_doc(&p.doc);
         // Hearth's live state with the updates after it, or none.
@@ -747,6 +803,7 @@ impl PageSession {
         // In memory, at once; the state Hearth must be given first (no
         // live state yet) is answered.
         let (init, old_blocks) = self.take_sync(&p, theirs, &server_doc)?;
+        tags::keep(&self.store, &id, &p.tags)?;
         if let Some(seed) = init {
             let body = types::NYInitInputBody { etag: p.etag.clone(), state: b64::encode(&seed) };
             match api.notes_page_ystate(&id, &body).await {

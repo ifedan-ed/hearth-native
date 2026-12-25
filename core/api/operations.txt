@@ -121,6 +121,8 @@ notes-page-updates
 notes-page-join
 notes-page-leave
 notes-search
+notes-tags
+notes-tag-rename
 notes-paste
 # Talk (crates/talk; docs/plans/talk-core.md). The person's keys: the
 # sealed copy, the passkeys' wraps, making the first keys, others' keys
