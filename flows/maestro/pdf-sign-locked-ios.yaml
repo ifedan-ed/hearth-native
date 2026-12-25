@@ -21,6 +21,18 @@ name: Locked form signed in its field (iPhone)
 # The URL keyboard's Continue submits Server via the same action as the
 # form row. Keep the keyboard in place while the form is settling.
 - pressKey: Enter
+# On a Mac under load the key once closed the keyboard and went no
+# further (run 51706797016): then the form's own row.
+- runFlow:
+    when:
+      visible:
+        id: signin.server.continue
+      notVisible:
+        id: signin.login
+    commands:
+      - tapOn:
+          id: signin.server.continue
+          optional: true
 - extendedWaitUntil:
     visible:
       id: signin.login
