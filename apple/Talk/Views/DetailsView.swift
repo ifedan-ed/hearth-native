@@ -115,7 +115,7 @@ struct DetailsView: View {
                                 .accessibilityIdentifier("details.leave.confirm")
                             }
                     }
-                    Button("Delete", role: .destructive) { deleting = true }
+                    Button("Delete chat", role: .destructive) { deleting = true }
                         .accessibilityIdentifier("details.delete")
                         .confirmationDialog("Delete \(chat.name)?", isPresented: $deleting, titleVisibility: .visible) {
                             if chat.owner {

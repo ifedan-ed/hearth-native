@@ -284,7 +284,7 @@ fun DetailsScreen(
         }
         item {
             TextButton(onClick = { deleting = true }, modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 16.dp).testTag("details-delete")) {
-                Text(stringResource(R.string.delete), color = MaterialTheme.colorScheme.error)
+                Text(stringResource(R.string.delete_chat_action), color = MaterialTheme.colorScheme.error)
             }
         }
     }
