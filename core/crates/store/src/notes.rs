@@ -4,6 +4,8 @@
 //! hearth-core-notes decides what goes in; this module only keeps it.
 
 use super::{Error, Store};
+use crate::note_tags::key;
+use rusqlite::types::Value;
 use rusqlite::{OptionalExtension, params};
 
 /// A notebook.
@@ -153,7 +155,7 @@ fn page_of(r: &rusqlite::Row<'_>) -> rusqlite::Result<NotePageRow> {
 }
 
 /// Which pages a list shows.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum NoteScope {
     /// Every page of every notebook.
     All,
@@ -161,7 +163,12 @@ pub enum NoteScope {
     Book(i64),
     /// A section's.
     Section(i64),
+    /// A tag's, as last read from Hearth (note_tags.rs).
+    Tag(String),
 }
+
+/// The pages of the tag whose key is the first argument.
+const OF_TAG: &str = "p.id IN (SELECT id FROM note_tag_pages WHERE key = ?1)";
 
 impl Store {
     /// Replaces the notebooks and sections with Hearth's list (pages of
@@ -255,9 +262,10 @@ impl Store {
     pub fn note_list(&self, scope: NoteScope, limit: i64, offset: i64) -> Result<Vec<NoteListed>, Error> {
         let conn = self.conn();
         let (filter, arg) = match scope {
-            NoteScope::All => ("1 = ?1", 1),
-            NoteScope::Book(b) => ("s.book = ?1", b),
-            NoteScope::Section(s) => ("p.section = ?1", s),
+            NoteScope::All => ("1 = ?1", Value::from(1)),
+            NoteScope::Book(b) => ("s.book = ?1", Value::from(b)),
+            NoteScope::Section(s) => ("p.section = ?1", Value::from(s)),
+            NoteScope::Tag(t) => (OF_TAG, Value::from(key(&t))),
         };
         // Pinned pages are few: read first, then the rest by the index.
         let sql = format!(
@@ -350,14 +358,19 @@ impl Store {
                 params![b],
                 |r| r.get(0),
             )?,
+            NoteScope::Tag(t) => {
+                conn.query_row(&format!("SELECT count(*) FROM note_pages p WHERE {OF_TAG}"), params![key(&t)], |r| {
+                    r.get(0)
+                })?
+            }
         })
     }
 
-    /// Removes a page from the device (its row, body, pin and words).
+    /// Removes a page from the device (its row, body, pin, words and tags).
     pub fn remove_note_page(&self, id: &str) -> Result<(), Error> {
         let mut conn = self.conn();
         let tx = conn.transaction()?;
-        for t in ["note_pages", "note_bodies", "note_pins", "note_words"] {
+        for t in ["note_pages", "note_bodies", "note_pins", "note_words", "note_tags", "note_tag_pages"] {
             tx.execute(&format!("DELETE FROM {t} WHERE id = ?1"), params![id])?;
         }
         tx.commit()?;
@@ -370,7 +383,7 @@ impl Store {
     pub fn rename_note_page(&self, from: &str, to: &str) -> Result<(), Error> {
         let mut conn = self.conn();
         let tx = conn.transaction()?;
-        for t in ["note_pages", "note_bodies", "note_pins"] {
+        for t in ["note_pages", "note_bodies", "note_pins", "note_tags", "note_tag_pages"] {
             tx.execute(&format!("UPDATE OR IGNORE {t} SET id = ?2 WHERE id = ?1"), params![from, to])?;
             tx.execute(&format!("DELETE FROM {t} WHERE id = ?1"), params![from])?;
         }
@@ -537,12 +550,12 @@ impl Store {
     }
 
     /// Removes the pages of the given sections from the device, with
-    /// their bodies, pins and words (the sections were deleted).
+    /// their bodies, pins, words and tags (the sections were deleted).
     pub fn remove_note_pages_in(&self, sections: &[i64]) -> Result<(), Error> {
         let mut conn = self.conn();
         let tx = conn.transaction()?;
         for s in sections {
-            for t in ["note_bodies", "note_pins", "note_words"] {
+            for t in ["note_bodies", "note_pins", "note_words", "note_tags", "note_tag_pages"] {
                 tx.execute(
                     &format!("DELETE FROM {t} WHERE id IN (SELECT id FROM note_pages WHERE section = ?1)"),
                     params![s],

@@ -38,6 +38,7 @@ mod copilot;
 mod dav;
 mod entries;
 mod lists;
+mod note_tags;
 mod notes;
 mod pending;
 mod reader;
@@ -53,6 +54,7 @@ pub use copilot::CopilotChatRow;
 pub use dav::{DavItem, DavSaved, DavState};
 pub use entries::{Changes, Listing};
 pub use lists::ListRow;
+pub use note_tags::NoteTag;
 pub use notes::{NoteBody, NoteBook, NoteListed, NoteMonth, NoteOut, NotePageRow, NoteScope, NoteSection};
 pub use pending::{Pending, PendingOp};
 pub use reader::{ReaderItem, ReaderPlace, ReaderShelf};
@@ -83,6 +85,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0018_notes_diary.sql"),
     include_str!("../migrations/0019_talk_owner.sql"),
     include_str!("../migrations/0020_talk_removed.sql"),
+    include_str!("../migrations/0021_notes_tags.sql"),
 ];
 
 /// A store error: SQLite's, said plainly.
