@@ -1622,7 +1622,7 @@ emulator_() {
       adb install -r -t "$apks/androidTest/debug/app-debug-androidTest.apk" >/dev/null
       for m in light dark large; do
         mode $m
-        instrument "${d%%:*}-$m" -e class com.danvics.hearth.NotesFlowTest,com.danvics.hearth.NotesFolderTest,com.danvics.hearth.DiaryFlowTest
+        instrument "${d%%:*}-$m" -e class com.danvics.hearth.NotesFlowTest,com.danvics.hearth.NotesFolderTest,com.danvics.hearth.DiaryFlowTest,com.danvics.hearth.NotesTagsTest
       done
       [ "${d%%:*}" = phone ] && notes_speed
       pull_shots

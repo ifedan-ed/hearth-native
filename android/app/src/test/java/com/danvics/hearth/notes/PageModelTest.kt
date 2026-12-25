@@ -265,4 +265,25 @@ class PageModelTest {
         p.typeAtEnd(p.lines.last().key, "!")
         assertTrue(!p.canRedo)
     }
+
+    /** A tag of the note's own goes from its list; one in the text leaves
+     *  its word, and undo brings its # back. */
+    @Test
+    fun tagsArePutOnAndTakenOff() = page { p ->
+        val k = p.lines.single().key
+        p.typeAtEnd(k, "Buy #milk today")
+        p.readTags()
+        p.addTag("#Food")
+        assertEquals(listOf("Food", "milk"), p.tags)
+        assertTrue("home" in p.tagsOffered("") && "Food" !in p.tagsOffered(""))
+        p.removeTag("milk")
+        assertEquals("Buy milk today", p.lines.single().styled.text)
+        assertEquals(listOf("Food"), p.tags)
+        p.undo()
+        p.readTags()
+        assertEquals("Buy #milk today", p.lines.single().styled.text)
+        assertEquals(listOf("Food", "milk"), p.tags)
+        p.removeTag("Food")
+        assertEquals(listOf("milk"), p.tags)
+    }
 }

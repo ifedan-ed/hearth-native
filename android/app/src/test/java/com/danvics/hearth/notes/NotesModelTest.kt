@@ -120,6 +120,42 @@ class NotesModelTest {
         }
     }
 
+    /** Every tag with its count; a tag's pages; from an open note to them
+     *  and back; one renamed on every page, its list following. */
+    @Test
+    fun tagsTheirPagesAndANewName() = runBlocking {
+        StandIn().use { s ->
+            val events = NotesEvents()
+            val core = testCore(s.origin, tmp.root)
+            core.notesObserve(events)
+            core.signIn("demo", "demo")
+            val m = onMain { NotesModel(core, events) }
+            until { onMain { m.tags.size == 3 && m.count == 7 } }
+            assertEquals(listOf("food" to 1, "home" to 2, "travel/lisbon" to 1), onMain { m.tags.map { it.tag to it.count.toInt() } })
+
+            onMain {
+                m.show(NoteScopeArg.Section(4102))
+                m.openNote("p-recipes")
+                m.leaveForTag("home", listed = true)
+            }
+            until { onMain { m.count == 2 && m.loadingTag == null } }
+            assertEquals(setOf("p-gift", "p-recipes"), onMain { m.rows.map { it.id }.toSet() })
+            assertEquals("#home", onMain { m.scopeName })
+            assertEquals(true, onMain { m.backToNote() })
+            assertEquals("p-recipes" to NoteScopeArg.Section(4102), onMain { m.open to m.scope })
+            assertEquals(null, onMain { m.backToNote() })
+
+            onMain { m.show(NoteScopeArg.Tag("home")) }
+            assertEquals(1, onMain { m.tagJoined("home", "food") }?.count?.toInt())
+            val said = async(Dispatchers.Main) { m.tagRenamed.first() }
+            onMain { m.renameTag("home", "house") }
+            val (from, done) = withTimeout(15_000) { said.await() }
+            assertEquals("home" to 2, from to done.changed.toInt())
+            until { onMain { m.tags.map { it.tag } == listOf("food", "house", "travel/lisbon") } }
+            assertEquals(NoteScopeArg.Tag("house") to 2, onMain { m.scope to m.count })
+        }
+    }
+
     @Test
     fun pagingTravelWhileTheSwipeIsReachingTheStore() = runBlocking {
         StandIn().use { s ->
