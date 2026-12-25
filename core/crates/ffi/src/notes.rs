@@ -9,7 +9,7 @@ use hearth_core_notes::blocks::Kind;
 use hearth_core_notes::lines::{self, Cell, Line, Run};
 use hearth_core_notes::list::{self, Group, Stamp};
 use hearth_core_notes::{self as notes, PageSession};
-use hearth_core_store::{NoteListed, NotePageRow, NoteScope};
+use hearth_core_store::{NoteListed, NotePageRow, NoteScope, NoteTag};
 use std::collections::HashSet;
 use std::sync::Arc;
 
@@ -76,6 +76,9 @@ impl From<notes::Error> for CoreError {
             e @ notes::Error::IntoDiary => {
                 CoreError::Refused { status: 400, code: "into_diary".into(), message: e.to_string() }
             }
+            e @ notes::Error::BadTag => {
+                CoreError::Refused { status: 400, code: "bad_tag".into(), message: e.to_string() }
+            }
             notes::Error::Internal(m) => CoreError::Internal { message: m },
         }
     }
@@ -139,7 +142,7 @@ impl From<NoteFolderKind> for notes::Folder {
 }
 
 /// Which pages a list shows.
-#[derive(Debug, Clone, Copy, uniffi::Enum)]
+#[derive(Debug, Clone, uniffi::Enum)]
 pub enum NoteScopeArg {
     /// Every page.
     All,
@@ -153,6 +156,11 @@ pub enum NoteScopeArg {
         /// Its id.
         id: i64,
     },
+    /// A tag's (`notes_load_tag` brings them).
+    Tag {
+        /// The tag, without `#`.
+        tag: String,
+    },
 }
 
 impl From<NoteScopeArg> for NoteScope {
@@ -161,8 +169,33 @@ impl From<NoteScopeArg> for NoteScope {
             NoteScopeArg::All => NoteScope::All,
             NoteScopeArg::Notebook { id } => NoteScope::Book(id),
             NoteScopeArg::Section { id } => NoteScope::Section(id),
+            NoteScopeArg::Tag { tag } => NoteScope::Tag(tag),
         }
     }
+}
+
+/// A tag and how many pages have it.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct NoteTagInfo {
+    /// The tag, without `#`.
+    pub tag: String,
+    /// The pages that have it, or one under it.
+    pub count: u32,
+}
+
+fn tag_out(t: NoteTag) -> NoteTagInfo {
+    NoteTagInfo { tag: t.tag, count: t.count as u32 }
+}
+
+/// What renaming a tag did.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct NoteTagRenamed {
+    /// The new name as Hearth wrote it.
+    pub tag: String,
+    /// The pages changed.
+    pub changed: u32,
+    /// The pages that keep the old name (the person may only read them).
+    pub skipped: u32,
 }
 
 /// The group a row is listed under.
@@ -795,6 +828,37 @@ impl NoteEditor {
         self.session.set_title(&title)
     }
 
+    /// The page's tags: its own list, then those only in its text.
+    pub fn tags(&self) -> Result<Vec<String>, CoreError> {
+        Ok(self.session.tags()?)
+    }
+
+    /// The known tags to offer for what is typed, without the page's.
+    pub fn tags_offered(&self, typed: String) -> Result<Vec<String>, CoreError> {
+        Ok(self.session.tags_offered(&typed)?)
+    }
+
+    /// Puts a tag, as typed, on the page: on the device at once; call
+    /// `send_tags` after.
+    pub fn add_tag(&self, typed: String) -> Result<(), CoreError> {
+        Ok(self.session.add_tag(&typed)?)
+    }
+
+    /// Takes a tag off the page: from its own list, and from its text,
+    /// where the word stays without its `#` (a step for `undo`). Answers
+    /// the text's change, to apply as `undo`'s; call `send_tags` after.
+    pub fn remove_tag(&self, tag: String) -> Result<Option<NoteSplice>, CoreError> {
+        Ok(self.session.remove_tag(&tag)?.map(splice_out))
+    }
+
+    /// Sends the tags put on or taken off. Hearth out of reach: they wait,
+    /// and no error. One refused is taken back, and the error answered.
+    pub async fn send_tags(&self) -> Result<(), CoreError> {
+        let n = self.hearth.notes()?;
+        let r = n.send_tags(self.hearth.session.api(), &self.session.id()).await;
+        self.hearth.signed_out_check(r)
+    }
+
     /// The changes made elsewhere since the last call.
     pub fn take_remote(&self) -> Vec<NoteSplice> {
         self.session.take_remote().into_iter().map(splice_out).collect()
@@ -1108,6 +1172,33 @@ impl Hearth {
         let n = self.notes()?;
         let r = n.delete_folder(self.session.api(), kind.into(), id).await;
         self.signed_out_check(r)
+    }
+
+    /// Every tag with its number of pages, by name, as last known here.
+    pub fn notes_tags(&self) -> Result<Vec<NoteTagInfo>, CoreError> {
+        Ok(self.notes()?.tags()?.into_iter().map(tag_out).collect())
+    }
+
+    /// Brings a tag's pages from Hearth, for `NoteScopeArg::Tag`'s list.
+    pub async fn notes_load_tag(&self, tag: String) -> Result<(), CoreError> {
+        let n = self.notes()?;
+        let r = n.load_tag(self.session.api(), &tag).await;
+        self.signed_out_check(r)
+    }
+
+    /// The other tag that `to`, as typed, already names: renaming `from`
+    /// to it makes the two one.
+    pub fn notes_tag_joined(&self, from: String, to: String) -> Result<Option<NoteTagInfo>, CoreError> {
+        Ok(self.notes()?.tag_joined(&from, &to)?.map(tag_out))
+    }
+
+    /// Renames a tag, and those under it, on every page the person may
+    /// change. Needs Hearth.
+    pub async fn notes_rename_tag(&self, from: String, to: String) -> Result<NoteTagRenamed, CoreError> {
+        let n = self.notes()?;
+        let r = n.rename_tag(self.session.api(), &from, &to).await;
+        let r = self.signed_out_check(r)?;
+        Ok(NoteTagRenamed { tag: r.tag, changed: r.changed as u32, skipped: r.skipped as u32 })
     }
 
     /// Pins or unpins a page on this device.

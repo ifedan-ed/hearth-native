@@ -8,6 +8,8 @@
 //! that many pages for the list budget; `POST /standin/notes/diary` adds a
 //! diary (shared to read only when asked), and `POST
 //! /standin/notes/refuse-day` `{"day", "status"}` has a day refused.
+//! Tags are read, put on, taken off and renamed as Hearth does it, by the
+//! core's own rule of what a tag is.
 //!
 //! Like Hearth, the stand-in does not read the updates it relays; it only
 //! makes its own web edit with the core's Yjs mapping. The pages' times
@@ -17,6 +19,7 @@
 use super::{Answer, json_answer};
 use hearth_core_notes::diary::split_day;
 use hearth_core_notes::doc::Node;
+use hearth_core_notes::tags;
 use hearth_core_notes::ycodec::YPage;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -57,6 +60,26 @@ struct Page {
     yseq: i64,
     updates: Vec<(i64, Vec<u8>)>,
     last: i64,
+    /// The page's own list of tags.
+    own: Vec<String>,
+}
+
+impl Page {
+    /// Its tags: its own list, then those only in its text.
+    fn tags(&self) -> Vec<String> {
+        let mut out = self.own.clone();
+        for t in tags::in_doc(&serde_json::from_value(self.doc.clone()).unwrap_or_default()) {
+            if !out.iter().any(|o| tags::same(o, &t)) {
+                out.push(t);
+            }
+        }
+        out
+    }
+
+    /// Whether it has the tag or one under it.
+    fn is_tagged(&self, tag: &str) -> bool {
+        self.tags().iter().any(|t| tags::under(t, tag).is_some())
+    }
 }
 
 /// The stand-in's Notes.
@@ -200,9 +223,16 @@ impl Notes {
             ),
         ];
         for (id, section, title, updated, d) in pages {
+            let own: &[&str] = match id {
+                "p-weekend" => &["travel/lisbon"],
+                "p-gift" => &["home"],
+                "p-recipes" => &["food", "home"],
+                _ => &[],
+            };
             n.pages.insert(
                 id.into(),
                 Page {
+                    own: own.iter().map(|t| t.to_string()).collect(),
                     section,
                     title: title.into(),
                     doc: d,
@@ -286,7 +316,8 @@ impl Notes {
         let mut v = json!({
             "id": id, "title": p.title, "fileId": 0, "path": self.path_of(p), "notebook": book, "section": section,
             "canEdit": self.section(p.section).is_none_or(|(b, _)| !b.read_only), "created": rfc3339(p.created), "updated": rfc3339(p.updated),
-            "etag": format!("\"v{}\"", p.version), "doc": p.doc, "yseq": p.yseq, "backlinks": [], "placements": []
+            "etag": format!("\"v{}\"", p.version), "doc": p.doc, "yseq": p.yseq, "backlinks": [], "placements": [],
+            "tags": p.own
         });
         if let Some(s) = &p.ystate {
             v["ystate"] = Value::String(b64(s));
@@ -546,24 +577,9 @@ impl Notes {
                 let id: i64 = id.parse().unwrap_or(0);
                 self.day(id, day)
             }
-            (Method::Get, ["search"]) => {
-                let needle = q.get("q").map(|s| s.to_lowercase()).unwrap_or_default();
-                let hits: Vec<Value> = self
-                    .pages
-                    .iter()
-                    .filter(|(_, p)| {
-                        !needle.is_empty()
-                            && (p.title.to_lowercase().contains(&needle)
-                                || plain(&p.doc).to_lowercase().contains(&needle))
-                    })
-                    .map(|(k, p)| {
-                        let (b, s) =
-                            self.section(p.section).map(|(b, s)| (b.name.clone(), s.name.clone())).unwrap_or_default();
-                        json!({"id": k, "title": p.title, "notebook": b, "section": s})
-                    })
-                    .collect();
-                json_answer(200, &json!({"pages": hits}))
-            }
+            (Method::Get, ["search"]) => self.search(&q),
+            (Method::Get, ["tags"]) => self.tag_list(),
+            (Method::Post, ["tags", "rename"]) => self.rename_tag(&body),
             (_, ["pages", id, more @ ..]) => self.page_route(m, id, more, &q, &body, raw, token),
             _ => err(404, "not_found", "Not here"),
         })
@@ -612,7 +628,23 @@ impl Notes {
                 json_answer(200, &json!({"etag": etag, "updated": updated, "written": written}))
             }
             (Method::Patch, []) => {
+                let read_only = self.section(self.pages[&id].section).is_some_and(|(b, _)| b.read_only);
+                if read_only {
+                    return err(403, "forbidden", "You may only read this");
+                }
+                let added = match body["addTag"].as_str().filter(|t| !t.is_empty()).map(tags::clean) {
+                    Some(Err(_)) => return bad_tag(),
+                    added => added.and_then(Result::ok),
+                };
                 let p = self.pages.get_mut(&id).expect("checked");
+                if let Some(t) = body["removeTag"].as_str() {
+                    p.own.retain(|o| !tags::same(o, t));
+                }
+                if let Some(t) = added
+                    && !p.own.iter().any(|o| tags::same(o, &t))
+                {
+                    p.own.push(t);
+                }
                 if let Some(t) = body["title"].as_str().filter(|t| !t.is_empty()) {
                     p.title = t.into();
                 }
@@ -685,6 +717,87 @@ impl Notes {
         }
     }
 
+    /// A search: `tag:name` for the pages of a tag and those under it, else
+    /// words. `limit` pages from `cursor` (here the place in the order).
+    fn search(&self, q: &HashMap<String, String>) -> Answer {
+        let asked = q.get("q").map(|s| s.to_lowercase()).unwrap_or_default();
+        let hit = |p: &Page| match asked.strip_prefix("tag:") {
+            Some(tag) => p.is_tagged(tag),
+            None => {
+                !asked.is_empty()
+                    && (p.title.to_lowercase().contains(&asked) || plain(&p.doc).to_lowercase().contains(&asked))
+            }
+        };
+        let number = |key: &str| q.get(key).and_then(|n| n.parse::<usize>().ok());
+        let (at, limit) = (number("cursor").unwrap_or(0), number("limit").unwrap_or(20));
+        let hits: Vec<Value> = self
+            .pages
+            .iter()
+            .filter(|(_, p)| hit(p))
+            .map(|(k, p)| {
+                let (b, s) = self.section(p.section).map(|(b, s)| (b.name.clone(), s.name.clone())).unwrap_or_default();
+                json!({"id": k, "title": p.title, "notebook": b, "section": s})
+            })
+            .collect();
+        let mut v = json!({"pages": hits.iter().skip(at).take(limit).collect::<Vec<_>>()});
+        if at + limit < hits.len() {
+            v["next"] = json!((at + limit).to_string());
+        }
+        json_answer(200, &v)
+    }
+
+    /// Every tag by name with its pages; one that others are under counts
+    /// theirs too.
+    fn tag_list(&self) -> Answer {
+        let mut names: BTreeMap<String, String> = BTreeMap::new();
+        for t in self.pages.values().flat_map(Page::tags) {
+            names.entry(t.to_lowercase()).or_insert(t);
+        }
+        let list: Vec<Value> = names
+            .values()
+            .map(|t| json!({"tag": t, "count": self.pages.values().filter(|p| p.is_tagged(t)).count()}))
+            .collect();
+        json_answer(200, &json!({"tags": list}))
+    }
+
+    /// `{"from", "to"}`: a tag and those under it named anew on every page
+    /// that may be changed. A page whose text changed is opened again by
+    /// its editors, as after a change of its file.
+    fn rename_tag(&mut self, body: &Value) -> Answer {
+        let from = body["from"].as_str().unwrap_or("").to_string();
+        let Ok(to) = tags::clean(body["to"].as_str().unwrap_or("")) else { return bad_tag() };
+        let tagged: Vec<String> =
+            self.pages.iter().filter(|(_, p)| p.is_tagged(&from)).map(|(k, _)| k.clone()).collect();
+        let (mut changed, mut skipped) = (0, 0);
+        for id in tagged {
+            if self.section(self.pages[&id].section).is_some_and(|(b, _)| b.read_only) {
+                skipped += 1;
+                continue;
+            }
+            let p = self.pages.get_mut(&id).expect("listed");
+            changed += 1;
+            for t in std::mem::take(&mut p.own) {
+                let t = tags::under(&t, &from).map_or_else(|| t.clone(), |rest| format!("{to}{rest}"));
+                if !p.own.iter().any(|o| tags::same(o, &t)) {
+                    p.own.push(t);
+                }
+            }
+            p.version += 1;
+            let mut text = serde_json::from_value::<Node>(p.doc.clone()).unwrap_or_default();
+            if rename_in(&mut text, &from, &to) {
+                p.doc = serde_json::to_value(&text).unwrap_or(Value::Null);
+                (p.ystate, p.yseq, p.last) = (None, 0, 0);
+                p.updates.clear();
+                self.tell(&id, "", "notes.reset", json!({"page": id}));
+            }
+        }
+        match (changed, skipped) {
+            (0, 0) => err(404, "not_found", "Not found"),
+            (0, _) => err(403, "forbidden", "You may only read this"),
+            _ => json_answer(200, &json!({"tag": to, "changed": changed, "skipped": skipped})),
+        }
+    }
+
     /// Adds an event stream of a session (main.rs writes it out): what
     /// is told to the pages it has joined goes to `tx`.
     pub(crate) fn add_stream(&mut self, token: &str, tx: Sender<String>) {
@@ -714,6 +827,7 @@ impl Notes {
             yseq: 0,
             updates: Vec::new(),
             last: 0,
+            own: Vec::new(),
         };
         self.pages.insert(id.clone(), page);
         id
@@ -820,6 +934,7 @@ impl Notes {
                     yseq: 0,
                     updates: Vec::new(),
                     last: 0,
+                    own: Vec::new(),
                 },
             );
         }
@@ -871,6 +986,25 @@ fn folder_name(body: &Value) -> Option<String> {
 /// Hearth's answer to a name already taken.
 fn exists() -> Answer {
     err(409, "exists", "Something with this name is already there")
+}
+
+/// Hearth's answer to words that can be no tag.
+fn bad_tag() -> Answer {
+    err(400, "bad_tag", "A tag has letters, digits, - _ and /, and is not a number alone")
+}
+
+/// The tag `from`, and those under it, named `to` in a document's text
+/// (the stand-in's pages have none in code). Answers whether it was there.
+fn rename_in(n: &mut Node, from: &str, to: &str) -> bool {
+    let text = n.text.clone().unwrap_or_default();
+    let mut changed = false;
+    for (at, t) in tags::in_text(&text).collect::<Vec<_>>().into_iter().rev() {
+        if let (Some(rest), Some(now)) = (tags::under(t, from), n.text.as_mut()) {
+            now.replace_range(at + 1..at + 1 + t.len(), &format!("{to}{rest}"));
+            changed = true;
+        }
+    }
+    n.content.iter_mut().fold(changed, |found, c| rename_in(c, from, to) || found)
 }
 
 /// Hearth's answer with no body.

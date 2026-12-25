@@ -3,8 +3,9 @@
 //! page, another person's edit arriving live, two devices typing in the
 //! same line at once, edits made offline, a new note, drawings,
 //! notebooks and sections made, renamed, moved and deleted (online and
-//! offline, with a note made in a section Hearth has not made yet); and the
-//! core's budgets (a list from the device, opening a page, a keystroke).
+//! offline, with a note made in a section Hearth has not made yet); tags;
+//! and the core's budgets (a list from the device, opening a page, a
+//! keystroke).
 
 use hearth_core::*;
 use std::collections::HashMap;
@@ -163,6 +164,17 @@ async fn post(origin: &str, path: &str, body: &str) {
     assert!(r.status().is_success(), "{path}: {}", r.status());
 }
 
+/// A page as the device keeps it, read as a new process would.
+fn kept_page(dir: &std::path::Path, id: &str) -> hearth_core_store::NoteBody {
+    let file = std::fs::read_dir(dir)
+        .unwrap()
+        .flatten()
+        .map(|f| f.path())
+        .find(|f| f.extension().is_some_and(|x| x == "sqlite"))
+        .expect("the account's store");
+    hearth_core_store::Store::open(&file).unwrap().note_body(id).unwrap().expect("the page's body")
+}
+
 /// Waits for a page's run to end after close (it sends and saves what is
 /// left first), failing the test rather than hanging.
 async fn finish(run: tokio::task::JoinHandle<Result<(), CoreError>>) {
@@ -312,16 +324,7 @@ async fn typing_goes_on_through_a_lost_network() {
     e.edit(4, 0, vec![para("Typed after the blip")]).unwrap();
     // Kept on the device without the page being closed: what a new
     // process (the app killed here) opens.
-    let kept = || {
-        let file = std::fs::read_dir(dir.path())
-            .unwrap()
-            .flatten()
-            .map(|f| f.path())
-            .find(|f| f.extension().is_some_and(|x| x == "sqlite"))
-            .expect("the account's store");
-        let store = hearth_core_store::Store::open(&file).unwrap();
-        store.note_body("p-books").unwrap().expect("the page's body").dirty
-    };
+    let kept = || kept_page(dir.path(), "p-books").dirty;
     until("the edit kept on the device", kept).await;
     // Hearth is back: the same run sends it, nothing closed or reopened.
     post(&s.1, "/standin/network", r#"{"up":true}"#).await;
@@ -1058,4 +1061,140 @@ async fn a_diary_made_offline_on_two_devices_is_one() {
         assert_eq!(h.notes_books().unwrap().iter().filter(|b| b.diary).count(), 1);
         assert_eq!(month(h, book(h, "Diary").1[0], "2026-12"), ["2026-12-24", "2026-12-23"]);
     }
+}
+
+fn tags(h: &Hearth) -> Vec<(String, u32)> {
+    h.notes_tags().unwrap().into_iter().map(|t| (t.tag, t.count)).collect()
+}
+
+/// The titles of a tag's pages as the device lists them.
+fn tagged(h: &Hearth, tag: &str) -> Vec<String> {
+    let rows = h.notes_list(NoteScopeArg::Tag { tag: tag.into() }, 200, 0, now(), 0).unwrap();
+    rows.into_iter().map(|r| r.title).collect()
+}
+
+/// Every tag with its count and its pages, one put on and taken off, one
+/// in the text taken out and brought back by Undo; the other device sees
+/// it.
+#[tokio::test(flavor = "multi_thread")]
+async fn tags_are_listed_put_on_and_taken_off() {
+    let s = standin();
+    let dir = tempfile::tempdir().unwrap();
+    let (h, _) = device(&s.1, dir.path(), false).await;
+    let pairs = |l: &[(&str, u32)]| l.iter().map(|(t, n)| (t.to_string(), *n)).collect::<Vec<_>>();
+    assert_eq!(tags(&h), pairs(&[("food", 1), ("home", 2), ("travel/lisbon", 1)]));
+    h.notes_load_tag("Home".into()).await.unwrap();
+    assert_eq!(tagged(&h, "home"), ["Gift ideas", "Recipes"]);
+    assert_eq!(h.notes_count(NoteScopeArg::Tag { tag: "home".into() }).unwrap(), 2);
+
+    let (e, run) = open(&h, "p-books");
+    until("sync", || plain(&e.lines()).len() == 3).await;
+    assert!(e.tags().unwrap().is_empty());
+    assert_eq!(e.tags_offered("#ho".into()).unwrap(), ["home"]);
+    e.add_tag(" #Home ".into()).unwrap();
+    e.add_tag("home".into()).unwrap();
+    assert_eq!(e.tags().unwrap(), ["Home"]);
+    assert_eq!(tagged(&h, "home").len(), 3);
+    assert!(!e.tags_offered(String::new()).unwrap().contains(&"home".to_string()));
+    e.send_tags().await.unwrap();
+    let bad = e.add_tag("2026".into()).unwrap_err();
+    assert!(matches!(bad, CoreError::Refused { status: 400, ref code, .. } if code == "bad_tag"), "{bad:?}");
+
+    // The text's tag beside the list's; taken off, its word stays.
+    e.edit(3, 0, vec![para("Lent to Ben #lent, #home too")]).unwrap();
+    assert_eq!(e.tags().unwrap(), ["Home", "lent"]);
+    let change = e.remove_tag("home".into()).unwrap().expect("the text changed");
+    assert_eq!((change.at, change.remove), (3, 1));
+    assert_eq!(plain(&e.lines())[3], "Lent to Ben #lent, home too");
+    assert_eq!(e.tags().unwrap(), ["lent"]);
+    assert_eq!(tagged(&h, "home").len(), 2);
+    e.send_tags().await.unwrap();
+    e.undo().unwrap().expect("a step of its own");
+    assert_eq!(plain(&e.lines())[3], "Lent to Ben #lent, #home too");
+    assert_eq!(e.tags().unwrap(), ["lent", "home"]);
+    e.close();
+    finish(run).await;
+
+    let (other, _) = device(&s.1, tempfile::tempdir().unwrap().path(), false).await;
+    assert_eq!(tags(&other), pairs(&[("food", 1), ("home", 3), ("lent", 1), ("travel/lisbon", 1)]));
+}
+
+/// Tags changed without a network wait on the device and go to Hearth
+/// later, those of a note made meanwhile too; the last known list shows.
+#[tokio::test(flavor = "multi_thread")]
+async fn tags_changed_offline_are_sent_later() {
+    let s = standin();
+    let dir = tempfile::tempdir().unwrap();
+    let (h, _) = device(&s.1, dir.path(), false).await;
+    let (e, run) = open(&h, "p-recipes");
+    until("sync", || e.tags().unwrap().len() == 2).await;
+    post(&s.1, "/standin/network", r#"{"up":false}"#).await;
+    e.remove_tag("food".into()).unwrap();
+    e.add_tag("dinner".into()).unwrap();
+    e.send_tags().await.unwrap();
+    assert_eq!(e.tags().unwrap(), ["home", "dinner"]);
+    assert_eq!(tags(&h).iter().map(|t| t.0.as_str()).collect::<Vec<_>>(), ["dinner", "home", "travel/lisbon"]);
+    let refused = h.notes_rename_tag("home".into(), "house".into()).await.unwrap_err();
+    assert!(matches!(refused, CoreError::Offline), "{refused:?}");
+    e.close();
+    finish(run).await;
+
+    let id = h.notes_new(Some(4101), false).await.unwrap();
+    let (made, run) = open(&h, &id);
+    made.set_title("Made offline".into());
+    made.add_tag("dinner".into()).unwrap();
+    made.send_tags().await.unwrap();
+    made.close();
+    finish(run).await;
+
+    post(&s.1, "/standin/network", r#"{"up":true}"#).await;
+    h.notes_refresh().await.unwrap();
+    let (other, _) = device(&s.1, tempfile::tempdir().unwrap().path(), false).await;
+    other.notes_load_tag("dinner".into()).await.unwrap();
+    assert_eq!(tagged(&other, "dinner"), ["Made offline", "Recipes"]);
+    assert!(!tags(&other).iter().any(|t| t.0 == "food"));
+}
+
+/// A tag renamed is renamed on every page, in the text of an open one too;
+/// a name in use joins the two; Hearth's refusals in its words.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_tag_is_renamed_everywhere() {
+    let s = standin();
+    let dir = tempfile::tempdir().unwrap();
+    let (h, _) = device(&s.1, dir.path(), false).await;
+    let (e, run) = open(&h, "p-gift");
+    until("sync", || e.tags().unwrap() == ["home"]).await;
+    e.edit(1, 0, vec![para("Wrapping paper #home/shop")]).unwrap();
+    until("the save", || {
+        let kept = kept_page(dir.path(), "p-gift");
+        !kept.dirty && kept.base_doc.contains("shop")
+    })
+    .await;
+    assert!(h.notes_tag_joined("home".into(), "Home".into()).unwrap().is_none());
+    assert_eq!(h.notes_tag_joined("home".into(), " food".into()).unwrap().unwrap().count, 1);
+    let r = h.notes_rename_tag("home".into(), "food".into()).await.unwrap();
+    assert_eq!((r.tag.as_str(), r.changed, r.skipped), ("food", 2, 0));
+    assert_eq!(tagged(&h, "food"), ["Gift ideas", "Recipes"]);
+    assert!(tagged(&h, "home").is_empty());
+    until("the open page", || e.tags().unwrap() == ["food", "food/shop"]).await;
+    until("its text", || plain(&e.lines())[1] == "Wrapping paper #food/shop").await;
+    e.close();
+    finish(run).await;
+
+    let gone = h.notes_rename_tag("nowhere".into(), "x".into()).await.unwrap_err();
+    assert!(matches!(gone, CoreError::Refused { status: 404, .. }), "{gone:?}");
+}
+
+/// More pages than one answer of Hearth's holds are all listed.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_tag_with_many_pages_is_read_whole() {
+    let s = standin();
+    let c = reqwest::Client::new();
+    let pages: Vec<[String; 2]> = (0..120).map(|i| [format!("Log {i}"), "Kept #log".into()]).collect();
+    let body = serde_json::json!({"name": "Logs", "pages": pages}).to_string();
+    let made = c.post(format!("{}/standin/notes/diary", s.1)).body(body).send().await.unwrap();
+    assert!(made.status().is_success());
+    let (h, _) = device(&s.1, tempfile::tempdir().unwrap().path(), false).await;
+    h.notes_load_tag("log".into()).await.unwrap();
+    assert_eq!(h.notes_count(NoteScopeArg::Tag { tag: "log".into() }).unwrap(), 120);
 }
