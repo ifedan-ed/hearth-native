@@ -134,9 +134,8 @@ class LiveCallPair {
         fun decline(i: CallInvite) = runBlocking { talk.declineCall(i.roomId, i.callId) }
         fun callAsync(room: Long) = scope.async { talk.startCall(room, false).also { enter(it) } }
         fun company(): Int = engine?.people?.value?.size ?: 0
-        /** Whether the app's camera is seen there, and what has arrived so far. */
+        /** Whether the app's camera is seen there. */
         fun sees(): Boolean = engine?.remoteVideo?.value ?: false
-        fun received(): Long = runBlocking { engine?.receivedBytes() ?: 0L }
         fun callId(): Long? = at?.callId
 
         fun hangUp() = runBlocking {
@@ -324,8 +323,8 @@ class LiveCallPair {
      * The video Google Play's declaration of Talk's foreground service names:
      * a video call that goes on, microphone and camera, behind another app,
      * with its notification, and ends as the person hangs up. Recorded on the
-     * device from the chat on (/sdcard/Movies/talk-film.mp4); that the other
-     * end goes on receiving meanwhile is asserted.
+     * device from the chat on (/sdcard/Movies/talk-film.mp4); that Android
+     * leaves Talk the camera meanwhile is asserted.
      */
     @Test
     fun film() {
@@ -364,7 +363,6 @@ class LiveCallPair {
             waitFor("the other end sees the camera", 30_000) { other.sees() }
             pause(6_000)
 
-            val before = other.received()
             device.pressHome()
             Thread.sleep(6_000)
             Shots.shot("film-home")
@@ -372,9 +370,11 @@ class LiveCallPair {
             Thread.sleep(6_000)
             Shots.shot("film-shade")
             assertTrue("the camera stopped behind another app", other.sees())
-            val after = other.received()
-            note("behind another app the other end received ${after - before} bytes")
-            assertTrue("little arrived behind another app: ${after - before}", after - before > 100_000)
+            // Not by what the other end receives: it draws no picture, and
+            // LiveKit sends none that nobody looks at.
+            val held = shell("dumpsys media.camera").substringAfter("Active Camera Clients").substringBefore("Allowed user IDs")
+            note("camera behind another app: ${held.trim().take(300)}")
+            assertTrue("Android took the camera behind another app", ctx.packageName in held)
 
             shell("cmd statusbar collapse")
             Thread.sleep(1_000)
