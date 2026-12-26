@@ -393,10 +393,11 @@ final class HearthUITests: XCTestCase {
     /// the stand-in at its second poll.
     private func connectForSync() {
         // Settings holds more than a screen (offline files, an update):
-        // the row is found by scrolling to it.
+        // the row is found by swipes in the middle, where iPad's sheet is
+        // (find's are at the right edge, beside it).
+        reveal("sync.connect")
         find("sync.connect")
         shot("demo", "07-settings")
-        reveal("sync.connect")
         tap("sync.connect")
         // The browser sheet shows the stand-in's page (it does not load);
         // the grant is decided by polling and the sheet goes once it is.
@@ -2828,6 +2829,15 @@ final class HearthUITests: XCTestCase {
             // The icon behind something: the menu is up, its rows still
             // on their way on a slow Mac.
             if !icon.isHittable && springboard.buttons.matching(own).firstMatch.waitForExistence(timeout: 20) { return }
+            // Covered and no row known: what is up is kept in a picture,
+            // and Home clears it, as the icon cannot be held through it
+            // (iPad, run 51789379136).
+            if !icon.isHittable {
+                shot("held", "covered")
+                print("over the icon: \(springboard.buttons.allElementsBoundByIndex.map(\.label))")
+                XCUIDevice.shared.press(.home)
+                Thread.sleep(forTimeInterval: 2)
+            }
         }
         XCTFail("no menu came up over Hearth's icon")
     }
@@ -3259,10 +3269,12 @@ final class HearthUITests: XCTestCase {
         let sheetRow = safari.descendants(matching: .any)
             .matching(NSPredicate(format: "label IN {'Messages', 'Mail', 'Notes', 'Reminders', 'Freeform'}")).firstMatch
         for attempt in 1...3 where !sheetRow.exists {
-            systemButton(safari, ["Close", "Dismiss"], timeout: 3)
+            // On an iPad "Close" is the page's own tab's: it went, and the
+            // tab left from another test was shared (run 51789379136).
+            if UIDevice.current.userInterfaceIdiom == .phone { systemButton(safari, ["Close", "Dismiss"], timeout: 3) }
             if !systemButton(safari, ["Share"], timeout: 5) {
                 systemButton(safari, ["More", "Page Menu"], timeout: 10)
-                systemButton(safari, ["Close", "Dismiss"], timeout: 2)
+                if UIDevice.current.userInterfaceIdiom == .phone { systemButton(safari, ["Close", "Dismiss"], timeout: 2) }
                 systemButton(safari, ["Share"], timeout: 10)
             }
             if !sheetRow.waitForExistence(timeout: 5) { shot("share", "no-sheet-\(attempt)-safari") }
@@ -3450,7 +3462,7 @@ final class HearthUITests: XCTestCase {
                 pictures.allElementsBoundByIndex.last?.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
             }
         } else {
-            XCTAssertTrue(systemButton(photos, ["Select"], timeout: 10), "no Select in Photos")
+            selectInPhotos(photos)
             // In Select the grid's pictures are not reported hittable: the
             // newest on screen (by place: last row last) are tapped at
             // their middles.
@@ -3467,6 +3479,16 @@ final class HearthUITests: XCTestCase {
         if !target.exists { shot("share", "failed-no-target-\(count)") }
         XCTAssertTrue(target.exists, "the share sheet offers no Hearth")
         target.tap()
+    }
+
+    /// Photos' Select. On an iPad's first visit it is there and not
+    /// reported hittable (run 51789379136): touched at its middle then.
+    private func selectInPhotos(_ photos: XCUIApplication) {
+        if systemButton(photos, ["Select"], timeout: 10) { return }
+        shot("share", "select-not-hittable")
+        let select = photos.buttons["Select"].firstMatch
+        XCTAssertTrue(select.exists, "no Select in Photos")
+        select.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
     }
 
     /// Opens Photos and shares its film (ui-tests.sh's) and its newest
@@ -3486,7 +3508,7 @@ final class HearthUITests: XCTestCase {
         let films = photos.images.matching(NSPredicate(format: "label BEGINSWITH[c] 'Video' OR label CONTAINS[c] 'video,'"))
         if !films.firstMatch.waitForExistence(timeout: 20) { shot("share", "failed-no-video") }
         XCTAssertTrue(films.firstMatch.exists, "Photos shows no film")
-        XCTAssertTrue(systemButton(photos, ["Select"], timeout: 10), "no Select in Photos")
+        selectInPhotos(photos)
         let screen = photos.frame
         let onScreen = { (q: XCUIElementQuery) in
             q.allElementsBoundByIndex.filter { !$0.frame.isEmpty && screen.contains(CGPoint(x: $0.frame.midX, y: $0.frame.midY)) }

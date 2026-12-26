@@ -21,6 +21,14 @@ Work agreed but not started, newest first.
 
 ## Tests
 
+- iPad, run 51789379136 on main (Hearth 1.6.8, Talk 0.2.9), 2026-12-26:
+  testDemo, testShareALinkToANote, testShareAVideoAndAPhotoToFiles and
+  testHeldIcon failed by the tests' own taps (mended, not run yet).
+  testLibrary: the book's place, known. testCopilotDrawingOpens,
+  testCopilotEditKeepsDraft and testDiary at the largest text: open. The
+  Mac: testBell, testSystemActions as below, and testCopilotHistory ("no
+  folder name field"). No Mac was free for the xxxl modes of iPhone light
+  and dark and iPad light, nor for Talk on the iPad.
 - Apple, full (iphone light-xxxl), run 51480484762 on main (Hearth 1.6.6),
   2026-12-24: testDemo's "settings.version" was not found while reading it.
 - Apple, talk (ipad), same run: one to three tests in each of the four
