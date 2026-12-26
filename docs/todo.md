@@ -55,6 +55,10 @@ Work agreed but not started, newest first.
 
 ## Talk
 
+- A direct chat with someone who has no display name is listed as "?" with
+  no name: sync.rs takes display_name alone (rooms and members), where
+  details.rs falls back to the username (seen live, 26 December 2026).
+
 - Talk calls, someone taken out of a call (review of next-apps,
   2026-12-22): every phone still in it makes the next call key, where the
   web lets one device do it. Phones take call keys as they arrive, the web
