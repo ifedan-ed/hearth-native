@@ -25,6 +25,13 @@ struct NoteTagBar: View {
         .fixedSize(horizontal: false, vertical: true)
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { controller.makeRoom(forTags: $0) }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        // The bar takes the whole width: a touch beside the tags is one in
+        // the note, and puts the caret there.
+        .background {
+            Color.clear.contentShape(Rectangle())
+                .onTapGesture { controller.focusBelowTitle() }
+                .accessibilityHidden(true)
+        }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("note.tags")
     }

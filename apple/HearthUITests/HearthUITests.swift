@@ -997,6 +997,7 @@ final class HearthUITests: XCTestCase {
         wait("home")
         toNotes()
         find("note.row.Recipes")
+        liftAboveTabs("note.row.Recipes")
         element("note.row.Recipes").tap()
         wait("note.tag.food")
         wait("note.tag.home")
@@ -2821,10 +2822,11 @@ final class HearthUITests: XCTestCase {
         XCTAssertTrue(icon.isHittable, "Hearth's icon is not on the Home Screen")
         // The simulator now and then takes the hold and shows nothing: held
         // again only while no menu at all is up (the system's own row is in
-        // every one), so a menu without Hearth's rows still fails.
+        // every one: an iPad's is Options), so a menu without Hearth's rows
+        // still fails.
         for _ in 0..<3 {
             icon.press(forDuration: 1.5)
-            let own = NSPredicate(format: "label IN {'Edit Home Screen', 'Remove App', 'Delete App'}")
+            let own = NSPredicate(format: "label IN {'Edit Home Screen', 'Remove App', 'Delete App', 'Options'}")
             if springboard.buttons.matching(own).firstMatch.waitForExistence(timeout: 5) { return }
             // The icon behind something: the menu is up, its rows still
             // on their way on a slow Mac.
@@ -3484,6 +3486,12 @@ final class HearthUITests: XCTestCase {
     /// Photos' Select. On an iPad's first visit it is there and not
     /// reported hittable (run 51789379136): touched at its middle then.
     private func selectInPhotos(_ photos: XCUIApplication) {
+        // On a first visit Photos asks to send notifications, over it all.
+        let refuse = NSPredicate(format: "label IN {'Don\u{2019}t Allow', \"Don't Allow\"}")
+        for asking in [springboard, photos] {
+            let no = asking.buttons.matching(refuse).firstMatch
+            if no.waitForExistence(timeout: 2) { no.tap() }
+        }
         if systemButton(photos, ["Select"], timeout: 10) { return }
         shot("share", "select-not-hittable")
         let select = photos.buttons["Select"].firstMatch
@@ -4668,7 +4676,9 @@ final class HearthUITests: XCTestCase {
         let e = element(id)
         for _ in 0..<6 where !e.waitForExistence(timeout: 3) {
             #if os(iOS)
-            scrollPlaceUp()
+            // Beside the open note on an iPad, the notes' list is the
+            // middle column.
+            scrollPlaceUp(column: id.hasPrefix("note.row.") ? 0.43 : 0.85)
             #endif
         }
         if !e.exists {
@@ -4684,15 +4694,29 @@ final class HearthUITests: XCTestCase {
     /// row of covers (a sideways list) or by the sidebar, and at the
     /// largest text size the place's list did not move (run 47681165196:
     /// library.row.*, file.* never appeared).
-    private func scrollPlaceUp() {
+    private func scrollPlaceUp(column: CGFloat = 0.85) {
         guard UIDevice.current.userInterfaceIdiom == .pad else { app.swipeUp(); return }
         let f = app.frame
         let origin = app.coordinate(withNormalizedOffset: .zero)
-        let from = origin.withOffset(CGVector(dx: f.width * 0.85, dy: f.height * 0.75))
-        let to = origin.withOffset(CGVector(dx: f.width * 0.85, dy: f.height * 0.3))
+        let from = origin.withOffset(CGVector(dx: f.width * column, dy: f.height * 0.75))
+        let to = origin.withOffset(CGVector(dx: f.width * column, dy: f.height * 0.3))
         from.press(forDuration: 0.05, thenDragTo: to)
     }
     #endif
+
+    /// Scrolls a list's row out from behind the tab bar (iPhone): there it
+    /// exists, and a tap on it reaches the bar.
+    private func liftAboveTabs(_ id: String) {
+        #if os(iOS)
+        let bar = app.tabBars.firstMatch
+        guard !split, bar.exists else { return }
+        let e = element(id)
+        for _ in 0..<4 where e.exists && e.frame.midY > bar.frame.minY {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6))
+                .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4)))
+        }
+        #endif
+    }
 
     /// Scrolls until the element can be touched (at the largest text sizes
     /// rows and sidebar places lie below the fold, or above it).

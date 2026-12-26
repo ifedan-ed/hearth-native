@@ -389,6 +389,15 @@ final class NoteEditorController: NSObject {
         selectedRange = NSRange(location: storage.length, length: 0)
     }
 
+    /// Starts editing at the start of the text below the title (the title's
+    /// end in a note of only a title).
+    func focusBelowTitle() {
+        guard session.canEdit else { return }
+        focusEnd()
+        let title = range(ofParagraphAt: 0)
+        selectedRange = NSRange(location: min(title.location + title.length + 1, storage.length), length: 0)
+    }
+
     /// Starts editing in the title (a new, empty note).
     func focusTitle() {
         guard session.canEdit else { return }
