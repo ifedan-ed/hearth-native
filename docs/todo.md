@@ -21,9 +21,14 @@ Work agreed but not started, newest first.
 
 ## Tests
 
+- testHeldIcon, run 51899895659, 2026-12-26: Upload files tapped in the menu
+  did not open Hearth on iPhone dark-xxxl and iPad light-default; iPhone
+  light-default and iPad dark-xxxl passed. The Home Screen never came to rest
+  in the simulator (a minute's wait at every step).
 - iPad, run 51789379136 on main (Hearth 1.6.8, Talk 0.2.9), 2026-12-26:
-  testDemo, testShareALinkToANote, testShareAVideoAndAPhotoToFiles and
-  testHeldIcon failed by the tests' own taps (mended, not run yet).
+  testDemo, testShareALinkToANote and testHeldIcon failed by the tests' own
+  taps (mended). testShareAVideoAndAPhotoToFiles: open, on an iPad Photos
+  names no tile "Photo" (run 51899895659).
   testLibrary: the book's place, known. testCopilotDrawingOpens,
   testCopilotEditKeepsDraft and testDiary at the largest text: open. The
   Mac: testBell, testSystemActions as below, and testCopilotHistory ("no

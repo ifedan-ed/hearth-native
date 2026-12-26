@@ -27,8 +27,8 @@ extra["hearthPublicHost"] = hearthPublicHost
 // The version. versionCode stays above the Expo builds' (their last
 // Android build was 1, appVersionSource remote) so this APK installs over
 // them under the same key (D8).
-val hearthVersion = "1.6.8"
-val hearthBuild = 35
+val hearthVersion = "1.6.9"
+val hearthBuild = 36
 
 // The core, its bindings and the host library come from the shared module.
 evaluationDependsOn(":shared")
