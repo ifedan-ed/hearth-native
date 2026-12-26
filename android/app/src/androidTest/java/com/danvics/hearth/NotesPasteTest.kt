@@ -75,12 +75,15 @@ class NotesPasteTest {
         compose.onNodeWithTag("note-lines").performScrollToNode(hasText(words, substring = true))
     }.isSuccess
 
+    /** What the last look at the pasted line's place read, for a failure's words. */
+    private var measured = ""
+
     private fun waitFor(name: String, ok: () -> Boolean) {
         try {
             compose.waitUntil(WAIT) { ok() }
         } catch (e: androidx.compose.ui.test.ComposeTimeoutException) {
             Device.shot("failed-$name")
-            throw AssertionError("$name: lines ${lineTexts()}", e)
+            throw AssertionError("$name: lines ${lineTexts()} $measured", e)
         }
     }
 
@@ -164,16 +167,24 @@ class NotesPasteTest {
                     keyboard = androidx.core.view.ViewCompat.getRootWindowInsets(activity.window.decorView)
                         ?.isVisible(androidx.core.view.WindowInsetsCompat.Type.ime()) == true
                 }
+                measured = "keyboard $keyboard"
                 if (!keyboard) return false
                 val field = compose.onAllNodes(tagStarts("field:") and hasText("from the web"))
                     .fetchSemanticsNodes().singleOrNull() ?: return false
                 val lines = compose.onNodeWithTag("note-lines").fetchSemanticsNode().boundsInRoot
                 val panel = compose.onAllNodes(hasTestTag(tools)).fetchSemanticsNodes()
                     .singleOrNull()?.boundsInRoot ?: return false
-                return field.config.getOrElseNullable(SemanticsProperties.Focused) { null } == true &&
+                // Its drawn part, whole when as high as the field. (Its
+                // positionInRoot was 27 px below where it is drawn once
+                // the tags' bar was on the page; its row's and this were
+                // right.)
+                val place = field.boundsInRoot
+                val focused = field.config.getOrElseNullable(SemanticsProperties.Focused) { null }
+                measured = "keyboard $keyboard, focused $focused, line ${place.top}..${place.bottom} of ${field.size.height}, page ${lines.top}..${lines.bottom}, tools ${panel.top} + ${panel.height}"
+                return focused == true &&
                     panel.height > 0 && lines.bottom <= panel.top + 1f &&
-                    field.size.height > 0 && field.positionInRoot.y >= lines.top - 1f &&
-                    field.positionInRoot.y + field.size.height <= lines.bottom + 1f
+                    field.size.height > 0 && place.height >= field.size.height - 1f &&
+                    place.top >= lines.top - 1f && place.bottom <= lines.bottom + 1f
             }
             waitFor("html") { lineVisible("format-bar") }
             Device.shot("paste-html")
