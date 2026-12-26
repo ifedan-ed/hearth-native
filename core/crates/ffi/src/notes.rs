@@ -854,8 +854,7 @@ impl NoteEditor {
     /// Sends the tags put on or taken off. Hearth out of reach: they wait,
     /// and no error. One refused is taken back, and the error answered.
     pub async fn send_tags(&self) -> Result<(), CoreError> {
-        let n = self.hearth.notes()?;
-        let r = n.send_tags(self.hearth.session.api(), &self.session.id()).await;
+        let r = self.session.send_tags(self.hearth.session.api()).await;
         self.hearth.signed_out_check(r)
     }
 

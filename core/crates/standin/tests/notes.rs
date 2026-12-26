@@ -1136,6 +1136,16 @@ async fn tags_changed_offline_are_sent_later() {
     assert_eq!(tags(&h).iter().map(|t| t.0.as_str()).collect::<Vec<_>>(), ["dinner", "home", "travel/lisbon"]);
     let refused = h.notes_rename_tag("home".into(), "house".into()).await.unwrap_err();
     assert!(matches!(refused, CoreError::Offline), "{refused:?}");
+    // The open note sends them itself once Hearth is back.
+    post(&s.1, "/standin/network", r#"{"up":true}"#).await;
+    let dir2 = tempfile::tempdir().unwrap();
+    let (other, _) = device(&s.1, dir2.path(), false).await;
+    let started = Instant::now();
+    while other.notes_load_tag("dinner".into()).await.is_err() || tagged(&other, "dinner") != ["Recipes"] {
+        assert!(started.elapsed() < Duration::from_secs(20), "the open note never sent its tags");
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+    post(&s.1, "/standin/network", r#"{"up":false}"#).await;
     e.close();
     finish(run).await;
 
@@ -1149,8 +1159,8 @@ async fn tags_changed_offline_are_sent_later() {
 
     post(&s.1, "/standin/network", r#"{"up":true}"#).await;
     h.notes_refresh().await.unwrap();
-    let (other, _) = device(&s.1, tempfile::tempdir().unwrap().path(), false).await;
     other.notes_load_tag("dinner".into()).await.unwrap();
+    other.notes_refresh().await.unwrap();
     assert_eq!(tagged(&other, "dinner"), ["Made offline", "Recipes"]);
     assert!(!tags(&other).iter().any(|t| t.0 == "food"));
 }

@@ -377,7 +377,7 @@ impl PageSession {
     }
 
     /// Puts a tag, as typed, on the page's own list: on the device at once,
-    /// to Hearth by [`crate::Notes::send_tags`]. One the page has already
+    /// to Hearth by [`PageSession::send_tags`]. One the page has already
     /// changes nothing.
     pub fn add_tag(&self, typed: &str) -> Result<(), Error> {
         let tag = tags::clean(typed)?;
@@ -413,6 +413,22 @@ impl PageSession {
         tags::take_off(&self.store, &self.id(), tag)?;
         self.sink.list_changed();
         Ok((!change.is_empty()).then_some(change))
+    }
+
+    /// Sends the tags put on and taken off (the app calls it after each,
+    /// not waiting for it). Hearth out of reach: they wait, and the open
+    /// page's run tries again. One refused is taken back, and the error
+    /// answered.
+    pub async fn send_tags(&self, api: &Client) -> Result<(), Error> {
+        let sent = tags::send(&self.store, api, &self.id()).await;
+        self.sink.list_changed();
+        match sent {
+            Err(e) if passing(&e) => {
+                self.edited.notify_one();
+                Ok(())
+            }
+            sent => sent,
+        }
     }
 
     /// Renames the page (the editor's first line).
@@ -639,6 +655,14 @@ impl PageSession {
         if self.lock().unsent {
             self.push(api).await?;
         }
+        // Tags still waiting: put on before Hearth had the page, or while
+        // it was out of reach. One refused is taken back already and no
+        // reason to stop.
+        if let Err(e) = tags::send(&self.store, api, &self.id()).await
+            && passing(&e)
+        {
+            return Err(e);
+        }
         let due = {
             let g = self.lock();
             closing || g.last_edit.elapsed() >= SAVE_AFTER
@@ -736,9 +760,6 @@ impl PageSession {
         })?;
         self.sink.page_renamed(&local, &p.id);
         self.persist()?;
-        // The tags put on it before Hearth had it. What fails is no reason
-        // to stop here: it waits on, or was refused and taken back.
-        let _ = tags::send(&self.store, api, &p.id).await;
         Ok(())
     }
 
@@ -787,9 +808,6 @@ impl PageSession {
     /// Hearth's state is new).
     async fn sync(&self, api: &Client) -> Result<(), Error> {
         let id = self.id();
-        // The tags put on and taken off while Hearth was out of reach;
-        // what fails is no reason to stop, as in `create`.
-        let _ = tags::send(&self.store, api, &id).await;
         let p = api.notes_page(&id).await?;
         let server_doc = from_api_doc(&p.doc);
         // Hearth's live state with the updates after it, or none.

@@ -4,7 +4,7 @@
 
 use super::Notes;
 use crate::Error;
-use crate::tags::{clean, same, send, under};
+use crate::tags::{clean, same, under};
 use hearth_core_api::{Client, Error as ApiError, types};
 use hearth_core_store::NoteTag;
 
@@ -111,14 +111,5 @@ impl Notes {
             }
         }
         Ok(self.store.set_note_tags(page, &own)?)
-    }
-
-    /// Sends the tags put on or taken off a page (the app calls it after
-    /// each, not waiting for it). Hearth out of reach: they wait in the
-    /// outbox. One refused is taken back, and the error answered.
-    pub async fn send_tags(&self, api: &Client, page: &str) -> Result<(), Error> {
-        let sent = send(&self.store, api, page).await;
-        self.sink.list_changed();
-        sent
     }
 }

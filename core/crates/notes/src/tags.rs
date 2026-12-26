@@ -209,9 +209,10 @@ pub(crate) fn keep(store: &Store, page: &str, hearths: &[String]) -> Result<(), 
     Ok(())
 }
 
-/// Sends a page's waiting tag changes. A page not on Hearth yet, or Hearth
-/// out of reach: they wait on. One Hearth refuses is taken back here and
-/// answered as Hearth's error.
+/// Sends a page's waiting tag changes. A page not on Hearth yet: they wait
+/// on; so they do with Hearth out of reach, whose passing error is
+/// answered. One Hearth refuses is taken back here and answered as
+/// Hearth's error.
 pub(crate) async fn send(store: &Store, api: &Client, page: &str) -> Result<(), Error> {
     if page.starts_with("local-") {
         return Ok(());
@@ -227,8 +228,12 @@ pub(crate) async fn send(store: &Store, api: &Client, page: &str) -> Result<(), 
                 store.remove_note_out(n)?;
                 keep(store, page, &p.tags)?;
             }
-            Err(e) if passing(&e) => return Ok(()),
-            Err(e @ Error::Api(ApiError::SignedOut | ApiError::Wiped | ApiError::UpdateRequired)) => return Err(e),
+            Err(e)
+                if passing(&e)
+                    || matches!(e, Error::Api(ApiError::SignedOut | ApiError::Wiped | ApiError::UpdateRequired)) =>
+            {
+                return Err(e);
+            }
             Err(e) => {
                 store.remove_note_out(n)?;
                 if let Some(t) = &c.add_tag {
