@@ -1977,10 +1977,8 @@ live_talk_pair() {
   rm -f "$secret"
   mode light
   local origin=$HN_LIVE_ORIGIN use_runner=$talk_runner pair=com.danvics.hearth.talk.LiveCallPair
-  instrument live-pair-asked -e permissions asked -e class $pair#calls
-  instrument live-pair-closed -e permissions asked -e class $pair#withTalkClosed
-  talk_refuse
-  instrument live-pair-refused -e permissions refused -e class $pair#calls
+  instrument live-film -e class $pair#film
+  mkdir -p "$out"; adb pull /sdcard/Movies/talk-film.mp4 "$out/talk-film.mp4" || true
   adb shell rm -f /data/local/tmp/hearth-live
   pull_shots
   [ -n "${HN_ATTACHED:-}" ] || halt

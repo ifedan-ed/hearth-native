@@ -134,6 +134,9 @@ class LiveCallPair {
         fun decline(i: CallInvite) = runBlocking { talk.declineCall(i.roomId, i.callId) }
         fun callAsync(room: Long) = scope.async { talk.startCall(room, false).also { enter(it) } }
         fun company(): Int = engine?.people?.value?.size ?: 0
+        /** Whether the app's camera is seen there, and what has arrived so far. */
+        fun sees(): Boolean = engine?.remoteVideo?.value ?: false
+        fun received(): Long = runBlocking { engine?.receivedBytes() ?: 0L }
         fun callId(): Long? = at?.callId
 
         fun hangUp() = runBlocking {
@@ -314,6 +317,76 @@ class LiveCallPair {
             waitFor("the other end hears it is over", 5_000) { theirs.callId in other.over }
             other.leave()
             closed()
+        }
+    }
+
+    /**
+     * The video Google Play's declaration of Talk's foreground service names:
+     * a video call that goes on, microphone and camera, behind another app,
+     * with its notification, and ends as the person hangs up. Recorded on the
+     * device from the chat on (/sdcard/Movies/talk-film.mp4); that the other
+     * end goes on receiving meanwhile is asserted.
+     */
+    @Test
+    fun film() {
+        val (user, pass, userB, passB) = shell("cat /data/local/tmp/hearth-live").lines()
+        for (p in listOf("RECORD_AUDIO", "CAMERA", "POST_NOTIFICATIONS")) shell("pm grant ${ctx.packageName} android.permission.$p")
+        ServerChoice.choose(ctx, Shots.origin)
+        ActivityScenario.launch<TalkActivity>(Intent(ctx, TalkActivity::class.java))
+        Shots.guard("film") {
+            compose.waitUntil(60_000) { compose.onAllNodes(hasTestTag("login") or hasTestTag("new-chat-button")).fetchSemanticsNodes().isNotEmpty() }
+            if (compose.onAllNodesWithTag("login").fetchSemanticsNodes().isNotEmpty()) {
+                compose.onNodeWithTag("login").performTextInput(user)
+                compose.onNodeWithTag("password").performTextInput(pass)
+                compose.onNodeWithTag("password").performImeAction()
+                compose.waitUntilAtLeastOneExists(hasTestTag("new-chat-button"), 90_000)
+            }
+            other = Other(userB, passB)
+            val room = other.chat(user)
+            pause(10_000)
+            other.say(room, "Hello, are you free for a video call?")
+            compose.waitUntilAtLeastOneExists(hasTestTag("row:${other.name}"), 60_000)
+            compose.onNodeWithTag("row:${other.name}").performClick()
+            compose.until("video-call")
+            Allowing.clear(device)
+            pause(3_000)
+
+            shell("mkdir -p /sdcard/Movies")
+            val film = Thread { shell("screenrecord --time-limit 75 --bit-rate 3000000 /sdcard/Movies/talk-film.mp4") }
+            film.start()
+            pause(3_000)
+            compose.onNodeWithTag("video-call").performClick()
+            runCatching { compose.until("call") }
+            waitFor("it rings there") { other.rang.size == 1 }
+            other.answer(other.rang[0])
+            waitFor("the app's call is live", 30_000) { live() }
+            compose.until("self-view")
+            waitFor("the other end sees the camera", 30_000) { other.sees() }
+            pause(6_000)
+
+            val before = other.received()
+            device.pressHome()
+            Thread.sleep(6_000)
+            Shots.shot("film-home")
+            device.openNotification()
+            Thread.sleep(6_000)
+            Shots.shot("film-shade")
+            assertTrue("the camera stopped behind another app", other.sees())
+            val after = other.received()
+            note("behind another app the other end received ${after - before} bytes")
+            assertTrue("little arrived behind another app: ${after - before}", after - before > 100_000)
+
+            shell("cmd statusbar collapse")
+            Thread.sleep(1_000)
+            ctx.startActivity(ctx.packageManager.getLaunchIntentForPackage(ctx.packageName)!!.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            waitFor("the call is back", 15_000) { onCall() && live() }
+            pause(5_000)
+            Shots.shot("film-back")
+            compose.onNodeWithTag("call-end").performClick()
+            waitFor("the call's screen closed", 10_000) { !onCall() }
+            other.leave()
+            pause(3_000)
+            film.join(90_000)
         }
     }
 
