@@ -200,7 +200,7 @@ struct FilesModelTests {
     /// and only the one deleted goes.
     @Test func anItemMayHaveSeveralLinks() async {
         let core = FakeCore()
-        core.shares = [core.share(21, "link", .view), core.share(22, "link", .edit, "For Ada"), core.share(23, "user", .view, "Ben")]
+        core.shares = [share(21, "link", .view), share(22, "link", .edit, "For Ada"), share(23, "user", .view, "Ben")]
         let m = FilesModel(core: core, budgets: budgets()).sharing(entry("/a.txt"))
         await m.load()
         #expect(m.links.map(\.id) == [21, 22])
