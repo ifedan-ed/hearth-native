@@ -172,7 +172,8 @@ private struct LinkRows: View {
     @ViewBuilder var body: some View {
         if let url = URL(string: link.url), !link.url.isEmpty {
             ShareLink(item: url) {
-                Label(link.url, systemImage: "link").lineLimit(1)
+                // Cut in the middle: the last letters tell links apart.
+                Label(link.url, systemImage: "link").lineLimit(1).truncationMode(.middle)
             }
             .accessibilityIdentifier(id("sharing.link"))
         }

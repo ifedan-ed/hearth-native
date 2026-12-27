@@ -109,8 +109,11 @@ fun SharingScreen(model: SharingModel, onClose: () -> Unit) {
             items(links.size) { i ->
                 val s = links[i]
                 ShareRow(
-                    title = s.withName.ifEmpty { stringResource(R.string.links) },
+                    title = s.withName.ifEmpty { stringResource(R.string.link) },
                     sub = listOfNotNull(
+                        // The address's last letters tell links without a
+                        // label apart.
+                        s.url.takeIf { it.isNotEmpty() }?.let { "…" + it.takeLast(6) },
                         if (s.hasPassword) stringResource(R.string.link_password) else null,
                         // The day in UTC, which is what Hearth ends it with
                         // (and what Link options shows).
