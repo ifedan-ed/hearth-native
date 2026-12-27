@@ -136,8 +136,17 @@ async fn everything_true_opens() {
         let thread = a.thread(room, first).unwrap();
         assert!(thread.iter().any(|m| matches!(&m.body, TalkBody::Text { text } if text == "In the thread")));
 
-        a.send_file(room, file.display().to_string(), "text/plain".into(), "note.txt".into(), 0, 0, String::new(), None)
-            .unwrap();
+        a.send_file(
+            room,
+            file.display().to_string(),
+            "text/plain".into(),
+            "note.txt".into(),
+            0,
+            0,
+            String::new(),
+            None,
+        )
+        .unwrap();
         let sent = || page(&b, room).into_iter().find(|m| matches!(m.body, TalkBody::File { .. }));
         until("the file read", || sent().is_some()).await;
         let got = b.attachment(room, sent().unwrap().key).await.unwrap();
