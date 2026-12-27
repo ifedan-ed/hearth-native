@@ -11,5 +11,6 @@ Chats
 Calls
 - Voice and video calls with the people in a chat.
 - Incoming calls ring like a phone call, also when the app is closed.
+- A call you are in goes on when you open another app or turn the screen off. Its notification shows who you are talking to, with Hang up.
 
 The app talks only to your Hearth server. It has no ads, no tracking and no analytics.
