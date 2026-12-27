@@ -65,6 +65,10 @@ too):
   for it first.
 - Not in the apps, and the manual does not say so: a link's download limit,
   Hide download, its label, Send link by mail.
+- iPhone: on GitHub's simulators the first long press of a fresh app can
+  stop the app for 7 to 16 seconds, and then opens the folder in place of
+  its menu (27 December 2026). The menu's code waits for nothing; the cause
+  is not proven. Try the first long press after a restart on a real iPhone.
 
 ## Talk
 

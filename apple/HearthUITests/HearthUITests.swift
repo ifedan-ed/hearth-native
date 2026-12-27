@@ -5027,9 +5027,23 @@ final class HearthUITests: XCTestCase {
         find("file.\(name)")
         scrollTo(onScreen("file.\(name)"))
         // Long enough that a slow Mac does not take it for a tap (which
-        // opened the file; at 1.5 seconds a folder still opened, twice in
-        // one run).
-        onScreen("file.\(name)").press(forDuration: 3)
+        // opened the file).
+        let began = Date()
+        onScreen("file.\(name)").press(forDuration: 1.5)
+        // On the runners' simulators the first long press of a fresh app
+        // sometimes stops the whole app for 7 to 16 seconds; the finger is
+        // up again by then, and the folder opens (seen in the recordings of
+        // runs 52059432001 and 52070265506; a press of 3 seconds did not
+        // help). Pressed once more after such a stop only (a press takes
+        // under 3 seconds otherwise), so a menu that does not come for
+        // another reason still fails.
+        let took = Date().timeIntervalSince(began)
+        if took > 6, app.navigationBars[name].exists {
+            print("the app stood still for \(Int(took)) s in a long press on \(name); pressed again")
+            goBack(from: name)
+            find("file.\(name)")
+            onScreen("file.\(name)").press(forDuration: 1.5)
+        }
         #endif
     }
 
