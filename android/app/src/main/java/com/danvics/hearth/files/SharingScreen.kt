@@ -224,7 +224,7 @@ private fun ShareRow(
     var open by remember { mutableStateOf(false) }
     ListItem(
         headlineContent = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-        supportingContent = sub?.takeIf { it.isNotEmpty() }?.let { { Text(it, maxLines = 2) } },
+        supportingContent = sub?.takeIf { it.isNotEmpty() }?.let { { Text(it) } }, // whole at the largest text size too
         leadingContent = { Icon(painterResource(icon), null) },
         trailingContent = {
             Row(verticalAlignment = Alignment.CenterVertically) {
