@@ -188,6 +188,10 @@ struct FilesModelTests {
         #expect(m.people[0].role == .edit)
         await m.setExpiry(m.links[0], Date(timeIntervalSince1970: 1_795_861_805))
         #expect(core.calls.last == "link - 2026-11-28")
+        // The day's last second, as Hearth keeps an end: the same day,
+        // whatever the device's zone.
+        await m.setExpiry(m.links[0], Date(timeIntervalSince1970: 1_795_910_399))
+        #expect(core.calls.last == "link - 2026-11-28")
         await m.stop(m.links[0])
         #expect(m.links.isEmpty)
     }

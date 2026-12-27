@@ -163,6 +163,7 @@ private struct LinkRows: View {
     let index: Int
     /// The password being typed for this link alone.
     @State private var password = ""
+    @State private var confirmDelete = false
 
     /// A row's name for the UI tests: the first link's plain, the others'
     /// with their place ("sharing.link.role.1").
@@ -210,8 +211,15 @@ private struct LinkRows: View {
                 get: { Date(timeIntervalSince1970: Double(link.expiresMs) / 1000) },
                 set: { d in Task { await model.setExpiry(link, d) } }),
                 in: Date()..., displayedComponents: .date)
+                .environment(\.timeZone, SharingModel.endZone)
         }
-        Button("Delete link", role: .destructive) { Task { await model.stop(link) } }
+        // Asked once, as on the web: whoever has the address loses it, and
+        // a new link has another.
+        Button("Delete link", role: .destructive) { confirmDelete = true }
             .accessibilityIdentifier(id("sharing.link.delete"))
+            .confirmationDialog("Delete this link? It stops working at once.", isPresented: $confirmDelete, titleVisibility: .visible) {
+                Button("Delete link", role: .destructive) { Task { await model.stop(link) } }
+                    .accessibilityIdentifier("sharing.link.delete.confirm")
+            }
     }
 }

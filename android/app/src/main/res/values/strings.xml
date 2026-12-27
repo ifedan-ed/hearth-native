@@ -105,6 +105,7 @@
     <string name="remove_password">Remove password</string>
     <string name="stop_sharing">Stop sharing</string>
     <string name="delete_link">Delete link</string>
+    <string name="delete_link_confirm">Delete this link? It stops working at once.</string>
     <string name="kind_group">Group</string>
     <string name="kind_team">Team</string>
     <string name="kind_guest">Guest</string>

@@ -108,11 +108,17 @@ public final class SharingModel {
         }
     }
 
+    /// The zone of an end date: Hearth ends a link with the chosen day in
+    /// UTC (23:59:59), so the day is read and written there. In the
+    /// device's own zone, east of UTC, it was shown as the day after.
+    public static let endZone = TimeZone(identifier: "UTC") ?? .gmt
+
     /// `YYYY-MM-DD`, as Hearth takes an end date.
     static let day: DateFormatter = {
         let f = DateFormatter()
         f.calendar = Calendar(identifier: .gregorian)
         f.locale = Locale(identifier: "en_US_POSIX")
+        f.timeZone = endZone
         f.dateFormat = "yyyy-MM-dd"
         return f
     }()
