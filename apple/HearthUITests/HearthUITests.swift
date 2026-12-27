@@ -3823,6 +3823,48 @@ final class HearthUITests: XCTestCase {
         find("sharing.person.Ada Lovelace")
         reveal("sharing.person.Ada Lovelace")
         shot("sharing", "03-shared")
+        #if os(iOS)
+        // A touch on the words "May share on" does not open the role's
+        // menu (it did while both were one row); the switch turns on.
+        reveal("sharing.reshare.Ada Lovelace")
+        let onward = app.switches["sharing.reshare.Ada Lovelace"].firstMatch
+        onward.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.5)).tap()
+        XCTAssertFalse(app.buttons["Can edit"].firstMatch.waitForExistence(timeout: 2), "May share on opened the role's menu")
+        if onward.value as? String != "1" {
+            onward.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
+        }
+        XCTAssertTrue(poll(seconds: 10) { onward.value as? String == "1" }, "May share on did not turn on")
+        shot("sharing", "03a-may-share-on")
+        #endif
+        tap("sharing.done")
+        files()
+    }
+
+    /// Two links to one item: both listed with their own rows; deleting
+    /// the second leaves the first.
+    func testSeveralLinks() throws {
+        try requireStandin()
+        launch(reset: true)
+        signIn("demo", "demo")
+        files()
+        openMenu("Documents")
+        choose("action.share", "Share")
+        wait("sharing.createlink")
+        tap("sharing.createlink")
+        wait("sharing.link")
+        reveal("sharing.createlink")
+        tap("sharing.createlink")
+        reveal("sharing.link.role.1")
+        shot("sharing", "04-two-links")
+        reveal("sharing.link.delete.1")
+        tap("sharing.link.delete.1")
+        XCTAssertTrue(app.buttons["sharing.link.delete.confirm"].firstMatch.waitForExistence(timeout: 10), "deleting a link asks nothing")
+        shot("sharing", "04a-delete-asked", query: false)
+        alertAction(app, "sharing.link.delete.confirm").tap()
+        let second = element("sharing.link.delete.1")
+        XCTAssertTrue(poll(seconds: 10) { !second.exists }, "the second link is still listed")
+        reveal("sharing.createlink")
+        shot("sharing", "05-one-left")
         tap("sharing.done")
         files()
     }
@@ -4987,6 +5029,20 @@ final class HearthUITests: XCTestCase {
         // Long enough that a slow Mac does not take it for a tap (which
         // opened the file).
         onScreen("file.\(name)").press(forDuration: 1.5)
+        // On the runners' simulators the app is sometimes busy for 1.5 to 16
+        // seconds as the first long press of a fresh app begins: it hears of
+        // the finger only as it lifts, takes that for a tap and opens the
+        // folder (the recordings of runs 52059432001, 52070265506 and
+        // 52081644413; a press of 3 seconds did not help). Pressed once
+        // more then, and said in the log, so that it can be counted; a menu
+        // that does not come the second time, or with no folder opened,
+        // fails (docs/todo.md, "Sharing in the apps").
+        if app.navigationBars[name].waitForExistence(timeout: 1) {
+            print("NOTE: a long press on \(name) opened it; pressed again")
+            goBack(from: name)
+            find("file.\(name)")
+            onScreen("file.\(name)").press(forDuration: 1.5)
+        }
         #endif
     }
 

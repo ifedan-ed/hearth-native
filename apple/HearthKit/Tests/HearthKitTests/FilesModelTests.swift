@@ -188,8 +188,27 @@ struct FilesModelTests {
         #expect(m.people[0].role == .edit)
         await m.setExpiry(m.links[0], Date(timeIntervalSince1970: 1_795_861_805))
         #expect(core.calls.last == "link - 2026-11-28")
+        // The day's last second, as Hearth keeps an end: the same day,
+        // whatever the device's zone.
+        await m.setExpiry(m.links[0], Date(timeIntervalSince1970: 1_795_910_399))
+        #expect(core.calls.last == "link - 2026-11-28")
         await m.stop(m.links[0])
         #expect(m.links.isEmpty)
+    }
+
+    /// Several links to one item: all listed, a new one added beside them,
+    /// and only the one deleted goes.
+    @Test func anItemMayHaveSeveralLinks() async {
+        let core = FakeCore()
+        core.shares = [share(21, "link", .view), share(22, "link", .edit, "For Ada"), share(23, "user", .view, "Ben")]
+        let m = FilesModel(core: core, budgets: budgets()).sharing(entry("/a.txt"))
+        await m.load()
+        #expect(m.links.map(\.id) == [21, 22])
+        #expect(SharingModel.heading(m.links[1]) == "For Ada")
+        await m.makeLink()
+        #expect(m.links.map(\.id) == [21, 22, 9])
+        await m.stop(m.links[0])
+        #expect(m.links.map(\.id) == [22, 9] && m.people.map(\.withName) == ["Ben"])
     }
 }
 

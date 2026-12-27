@@ -1,6 +1,6 @@
-// Sharing one file or folder: its link (role, password, end date), the
-// people it is shared with (role, may share on), adding someone, and a
-// copy sent through the system's share sheet.
+// Sharing one file or folder: its links (each with its role, password and
+// end date), the people it is shared with (role, may share on), adding
+// someone, and a copy sent through the system's share sheet.
 
 import HearthCore
 import HearthKit
@@ -14,7 +14,6 @@ struct SharingView: View {
     @Environment(\.colours) private var colours
     @State private var find = ""
     @State private var newRole = ShareRole.view
-    @State private var password = ""
     @State private var copy: URL?
     @State private var fetching = false
 
@@ -37,7 +36,12 @@ struct SharingView: View {
 
     private var form: some View {
         Form {
-            Section("Link") { linkSection }
+            // Each link in a section of its own: its address, what it
+            // allows, its password and its end belong together.
+            ForEach(Array(model.links.enumerated()), id: \.element.id) { i, link in
+                Section(SharingModel.heading(link)) { LinkRows(model: model, link: link, index: i) }
+            }
+            Section { createLink }
             Section("People") { peopleSection }
             if !model.entry.isDir {
                 Section { sendCopy }
@@ -63,67 +67,25 @@ struct SharingView: View {
         .task { await model.load() }
     }
 
-    @ViewBuilder private var linkSection: some View {
-        if let link = model.links.first {
-            if let url = URL(string: link.url), !link.url.isEmpty {
-                ShareLink(item: url) {
-                    Label(link.url, systemImage: "link").lineLimit(1)
-                }
-                .accessibilityIdentifier("sharing.link")
-            }
-            Picker("Access", selection: Binding(get: { link.role }, set: { r in Task { await model.setRole(link, r) } })) {
-                ForEach(model.linkRoles, id: \.self) { Text(SharingModel.name($0)).tag($0) }
-            }
-            .accessibilityIdentifier("sharing.link.role")
-            HStack {
-                // A link's password is no credential of the person's: they
-                // make it up here to pass on with the link, so it is typed
-                // in sight (as the Android app has it) in a
-                // plain field. As a secure field it made the whole form a
-                // sign-in to the system, which then offered the saved
-                // Passwords over Add people below.
-                TextField(link.hasPassword ? "Password set" : "Password", text: $password)
-                    .autocorrectionDisabled()
-                    #if os(iOS)
-                    .textInputAutocapitalization(.never)
-                    .keyboardType(.asciiCapable)
-                    #endif
-                    .accessibilityIdentifier("sharing.password")
-                Button(password.isEmpty && link.hasPassword ? "Remove" : "Set") {
-                    let p = password
-                    password = ""
-                    Task { await model.setPassword(link, p) }
-                }
-                .disabled(password.isEmpty && !link.hasPassword)
-                .accessibilityIdentifier("sharing.password.set")
-            }
-            Toggle("End date", isOn: Binding(
-                get: { link.expiresMs > 0 },
-                set: { on in Task { await model.setExpiry(link, on ? Date().addingTimeInterval(7 * 86_400) : nil) } }))
-                .accessibilityIdentifier("sharing.expires")
-            if link.expiresMs > 0 {
-                DatePicker("Ends", selection: Binding(
-                    get: { Date(timeIntervalSince1970: Double(link.expiresMs) / 1000) },
-                    set: { d in Task { await model.setExpiry(link, d) } }),
-                    in: Date()..., displayedComponents: .date)
-            }
-            Button("Delete link", role: .destructive) { Task { await model.stop(link) } }
-                .accessibilityIdentifier("sharing.link.delete")
-        } else {
-            Button("Create link", systemImage: "link.badge.plus") { Task { await model.makeLink() } }
-                .disabled(!model.entry.mayShare)
-                .accessibilityIdentifier("sharing.createlink")
-        }
+    /// A new link, beside those there are: each has its own address and
+    /// starts as Can view, as on the web and Android.
+    private var createLink: some View {
+        Button("Create link", systemImage: "link.badge.plus") { Task { await model.makeLink() } }
+            .disabled(!model.entry.mayShare || model.busy)
+            .accessibilityIdentifier("sharing.createlink")
     }
 
     @ViewBuilder private var peopleSection: some View {
         ForEach(model.people, id: \.id) { s in
-            VStack(alignment: .leading) {
+            // Two rows: with both controls in one, a touch on the words
+            // "May share on" opened the role's menu.
+            Group {
                 Picker(s.withName, selection: Binding(get: { s.role }, set: { r in Task { await model.setRole(s, r) } })) {
                     ForEach(model.personRoles + (s.role == .custom ? [.custom] : []), id: \.self) {
                         Text(SharingModel.name($0)).tag($0)
                     }
                 }
+                .listRowSeparator(.hidden, edges: .bottom)
                 .accessibilityIdentifier("sharing.person.\(s.withName)")
                 Toggle("May share on", isOn: Binding(get: { s.reshare }, set: { on in Task { await model.setReshare(s, on) } }))
                     .font(.footnote)
@@ -192,5 +154,81 @@ struct SharingView: View {
             .disabled(fetching)
             .accessibilityIdentifier("sharing.sendcopy")
         }
+    }
+}
+
+/// One link's rows: its address to pass on, its role, password, end date
+/// and Delete.
+private struct LinkRows: View {
+    let model: SharingModel
+    let link: ShareEntry
+    /// Its place among the item's links, from 0.
+    let index: Int
+    /// The password being typed for this link alone.
+    @State private var password = ""
+    @State private var confirmDelete = false
+    /// The password's field has the keyboard.
+    @FocusState private var typing: Bool
+
+    /// A row's name for the UI tests: the first link's plain, the others'
+    /// with their place ("sharing.link.role.1").
+    private func id(_ name: String) -> String { index == 0 ? name : "\(name).\(index)" }
+
+    @ViewBuilder var body: some View {
+        if let url = URL(string: link.url), !link.url.isEmpty {
+            ShareLink(item: url) {
+                // Cut in the middle: the last letters tell links apart.
+                Label(link.url, systemImage: "link").lineLimit(1).truncationMode(.middle)
+            }
+            .accessibilityIdentifier(id("sharing.link"))
+        }
+        Picker("Access", selection: Binding(get: { link.role }, set: { r in Task { await model.setRole(link, r) } })) {
+            ForEach(model.linkRoles, id: \.self) { Text(SharingModel.name($0)).tag($0) }
+        }
+        .accessibilityIdentifier(id("sharing.link.role"))
+        HStack {
+            // A link's password is no credential of the person's: they
+            // make it up here to pass on with the link, so it is typed
+            // in sight (as the Android app has it) in a
+            // plain field. As a secure field it made the whole form a
+            // sign-in to the system, which then offered the saved
+            // Passwords over Add people below.
+            TextField(link.hasPassword ? "Password set" : "Password", text: $password)
+                .focused($typing)
+                .autocorrectionDisabled()
+                #if os(iOS)
+                .textInputAutocapitalization(.never)
+                .keyboardType(.asciiCapable)
+                #endif
+                .accessibilityIdentifier(id("sharing.password"))
+            Button(password.isEmpty && link.hasPassword ? "Remove" : "Set") {
+                let p = password
+                password = ""
+                // The keyboard goes: on a phone it covered Add people.
+                typing = false
+                Task { await model.setPassword(link, p) }
+            }
+            .disabled(password.isEmpty && !link.hasPassword)
+            .accessibilityIdentifier(id("sharing.password.set"))
+        }
+        Toggle("End date", isOn: Binding(
+            get: { link.expiresMs > 0 },
+            set: { on in Task { await model.setExpiry(link, on ? Date().addingTimeInterval(7 * 86_400) : nil) } }))
+            .accessibilityIdentifier(id("sharing.expires"))
+        if link.expiresMs > 0 {
+            DatePicker("Ends", selection: Binding(
+                get: { Date(timeIntervalSince1970: Double(link.expiresMs) / 1000) },
+                set: { d in Task { await model.setExpiry(link, d) } }),
+                in: Date()..., displayedComponents: .date)
+                .environment(\.timeZone, SharingModel.endZone)
+        }
+        // Asked once, as on the web: whoever has the address loses it, and
+        // a new link has another.
+        Button("Delete link", role: .destructive) { confirmDelete = true }
+            .accessibilityIdentifier(id("sharing.link.delete"))
+            .confirmationDialog("Delete this link? It stops working at once.", isPresented: $confirmDelete, titleVisibility: .visible) {
+                Button("Delete link", role: .destructive) { Task { await model.stop(link) } }
+                    .accessibilityIdentifier("sharing.link.delete.confirm")
+            }
     }
 }

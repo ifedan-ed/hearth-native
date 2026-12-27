@@ -228,6 +228,17 @@ class FilesActionsTest {
             Device.shot("link-options")
             compose.onNodeWithTag("link-end").performTextReplacement("2027-01-31")
             tap("link-options-ok")
+            // A second link beside it, deleted again (asked once): the
+            // first stays.
+            tap("create-link")
+            compose.until("link-1")
+            tap("link-1-menu")
+            tap("delete-link")
+            compose.until("delete-link-ok")
+            Device.shot("delete-link")
+            tap("delete-link-ok")
+            compose.waitUntilDoesNotExist(hasTestTag("link-1"), WAIT)
+            compose.until("link-0")
             tap("sharing-close")
             compose.row("Agreement.pdf")
 

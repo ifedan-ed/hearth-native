@@ -105,6 +105,7 @@
     <string name="remove_password">Remove password</string>
     <string name="stop_sharing">Stop sharing</string>
     <string name="delete_link">Delete link</string>
+    <string name="delete_link_confirm">Delete this link? It stops working at once.</string>
     <string name="kind_group">Group</string>
     <string name="kind_team">Team</string>
     <string name="kind_guest">Guest</string>
@@ -114,6 +115,12 @@
     <string name="transfers">Transfers</string>
     <string name="uploading">Uploading</string>
     <string name="downloading">Downloading</string>
+    <!-- The transfers' notification: "Uploading · 42%". -->
+    <string name="transfer_percent">%1$s · %2$d%%</string>
+    <plurals name="files_n">
+        <item quantity="one">%1$d file</item>
+        <item quantity="other">%1$d files</item>
+    </plurals>
     <string name="waiting">Waiting</string>
     <string name="done">Done</string>
     <string name="failed">Failed</string>

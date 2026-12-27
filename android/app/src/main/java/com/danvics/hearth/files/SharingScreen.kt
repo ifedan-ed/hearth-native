@@ -47,6 +47,7 @@ import com.danvics.hearth.R
 import com.danvics.hearth.core.RecipientKind
 import com.danvics.hearth.core.ShareEntry
 import com.danvics.hearth.core.ShareRole
+import com.danvics.hearth.ui.tagsAsIds
 import java.time.Instant
 import java.time.ZoneOffset
 
@@ -79,6 +80,7 @@ fun SharingScreen(model: SharingModel, onClose: () -> Unit) {
     var query by remember { mutableStateOf("") }
     var newRole by remember { mutableStateOf(ShareRole.VIEW) }
     var options by remember { mutableStateOf<ShareEntry?>(null) }
+    var deleting by remember { mutableStateOf<ShareEntry?>(null) }
     Scaffold(
         topBar = {
             TopAppBar(
@@ -108,10 +110,15 @@ fun SharingScreen(model: SharingModel, onClose: () -> Unit) {
             items(links.size) { i ->
                 val s = links[i]
                 ShareRow(
-                    title = s.withName.ifEmpty { stringResource(R.string.links) },
+                    title = s.withName.ifEmpty { stringResource(R.string.link) },
                     sub = listOfNotNull(
+                        // The address's last letters tell links without a
+                        // label apart.
+                        s.url.takeIf { it.isNotEmpty() }?.let { "…" + it.takeLast(6) },
                         if (s.hasPassword) stringResource(R.string.link_password) else null,
-                        if (s.expiresMs > 0) EntryText.date(s.expiresMs) else null,
+                        // The day in UTC, which is what Hearth ends it with
+                        // (and what Link options shows).
+                        if (s.expiresMs > 0) EntryText.date(s.expiresMs, zone = ZoneOffset.UTC) else null,
                         stringResource(R.string.downloads_n, s.downloads),
                     ).joinToString(" · "),
                     icon = R.drawable.ic_link,
@@ -122,7 +129,7 @@ fun SharingScreen(model: SharingModel, onClose: () -> Unit) {
                 ) { close ->
                     DropdownMenuItem(text = { Text(stringResource(R.string.copy_link)) }, onClick = { close(); copy(context, s.url) }, modifier = Modifier.testTag("copy-link"))
                     DropdownMenuItem(text = { Text(stringResource(R.string.link_password) + " · " + stringResource(R.string.link_expires)) }, onClick = { close(); options = s }, modifier = Modifier.testTag("link-options"))
-                    DropdownMenuItem(text = { Text(stringResource(R.string.delete_link)) }, onClick = { close(); model.unshare(s) }, modifier = Modifier.testTag("delete-link"))
+                    DropdownMenuItem(text = { Text(stringResource(R.string.delete_link)) }, onClick = { close(); deleting = s }, modifier = Modifier.testTag("delete-link"))
                 }
             }
             item {
@@ -182,6 +189,23 @@ fun SharingScreen(model: SharingModel, onClose: () -> Unit) {
             }
         }
     }
+    // Asked once, as on the web: whoever has the address loses it, and a
+    // new link has another.
+    deleting?.let { s ->
+        AlertDialog(
+            onDismissRequest = { deleting = null },
+            // A dialog is a window of its own: its tags are ids for the
+            // live walk only when it says so itself.
+            modifier = Modifier.tagsAsIds(),
+            title = { Text(stringResource(R.string.delete_link_confirm)) },
+            confirmButton = {
+                TextButton(onClick = { deleting = null; model.unshare(s) }, modifier = Modifier.testTag("delete-link-ok")) {
+                    Text(stringResource(R.string.delete_link), color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = { TextButton(onClick = { deleting = null }) { Text(stringResource(SharedR.string.cancel)) } },
+        )
+    }
     options?.let { s -> LinkOptions(s, onDone = { pw, end -> model.setLinkOptions(s, pw, end); options = null }, onDismiss = { options = null }) }
 }
 
@@ -200,7 +224,7 @@ private fun ShareRow(
     var open by remember { mutableStateOf(false) }
     ListItem(
         headlineContent = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-        supportingContent = sub?.takeIf { it.isNotEmpty() }?.let { { Text(it, maxLines = 1) } },
+        supportingContent = sub?.takeIf { it.isNotEmpty() }?.let { { Text(it) } }, // whole at the largest text size too
         leadingContent = { Icon(painterResource(icon), null) },
         trailingContent = {
             Row(verticalAlignment = Alignment.CenterVertically) {

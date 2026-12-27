@@ -53,6 +53,25 @@ Work agreed but not started, newest first.
   hold back uploads and downloads for a Hearth on a home network that has
   no internet. Seen only on those emulators; try it on a phone.
 
+## Sharing in the apps
+
+Found by the sharing walks of 27 December 2026 (Android; look at the iPhone
+too):
+
+- In a folder one may only view, New offers everything; New folder is then
+  refused. Offer only what the folder allows.
+- Where links must have a password (the sharing policy), the apps make a
+  link without asking for one, so from the code it can only be refused. Ask
+  for it first.
+- Not in the apps, and the manual does not say so: a link's download limit,
+  Hide download, its label, Send link by mail.
+- iPhone: on GitHub's simulators the app can be busy for 1.5 to 16 seconds as
+  the first long press of a fresh app begins, and then opens the folder in
+  place of its menu (27 December 2026). The menu's code waits for nothing;
+  the cause is not proven. The UI tests press again and print "NOTE: a long
+  press on" in their log. Try the first long press after a restart on a real
+  iPhone; if it is slow there too, look for what holds up the main thread.
+
 ## Talk
 
 - Talk calls, someone taken out of a call (review of next-apps,
