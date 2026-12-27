@@ -1451,11 +1451,12 @@ device_tests() {
         curl -fsSL https://github.com/Genymobile/scrcpy/releases/download/v5.2/scrcpy-linux-x86_64-v5.2.tar.gz | tar -xz -C .work/scrcpy --strip-components=1
         for f in upload aloud; do
           adb shell settings put global window_animation_scale 1; adb shell svc power stayon true
-          ADB=$(command -v adb) .work/scrcpy/scrcpy --no-window --no-control --max-size 1280 --max-fps 30 --video-bit-rate 4M \
+          ADB=$(command -v adb) .work/scrcpy/scrcpy --no-window --no-playback --no-control --max-size 1280 --max-fps 30 --video-bit-rate 4M \
             --audio-source=output --audio-codec=aac --record "$out/film/$f.mp4" > "$out/film/$f-scrcpy.txt" 2>&1 & local rec=$!
-          sleep 6
+          for _ in $(seq 60); do grep -q "Recording started" "$out/film/$f-scrcpy.txt" && break; sleep 0.25; done
+          adb shell date +%s%3N > "$out/film/$f-start.txt"; sleep 3
           instrument "film-$f" -e class "$HN_CLASS#$f"
-          kill -INT $rec; wait $rec || true
+          kill -INT $rec || true; wait $rec || true
           adb logcat -d -s FILM:I > "$out/film/$f-captions.txt"; adb logcat -d | grep -iE "tts|TextToSpeech" | tail -60 > "$out/film/$f-tts.txt" || true
           cat "$out/film/$f-scrcpy.txt"; ls -la "$out/film"
         done

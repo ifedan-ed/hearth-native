@@ -44,12 +44,10 @@ class FilmTest {
         Device.signedOut()
         Device.resetStandin()
         Device.readShell("pm grant ${ctx.packageName} android.permission.POST_NOTIFICATIONS")
-        for (f in listOf("Holiday film.mp4", "School play.mp4")) {
+        for (f in listOf("Holiday_film.mp4", "School_play.mp4")) {
             val made = java.io.File(ctx.getExternalFilesDir(null), f).apply { outputStream().use { o -> val b = ByteArray(1 shl 20); repeat(240) { o.write(b) } } }
-            // mv through the shell's own quoting: executeShellCommand has none.
             Device.readShell("mkdir -p /sdcard/Download")
-            val dest = f.replace(' ', '_')
-            Device.readShell("cp ${made.path.replace(" ", "?")} /sdcard/Download/$dest")
+            Device.readShell("cp ${made.path} /sdcard/Download/$f")
             made.delete()
         }
         Device.readShell("content call --uri content://media --method scan_volume --arg external_primary")
@@ -72,7 +70,9 @@ class FilmTest {
             device.wait(Until.findObject(By.text("Downloads")), 5_000)?.click()
             hold(1_500)
         }
-        device.wait(Until.findObject(By.textContains(name)), 10_000).click()
+        val row = device.wait(Until.findObject(By.textContains(name)), 10_000)
+        if (row == null) { Device.screencap("film-picker"); error("$name is not in the picker; Download has " + Device.readShell("ls -la /sdcard/Download")) }
+        row.click()
         hold(500)
         // A single tap may only mark it: the picker's own Select then.
         device.findObject(By.text(Pattern.compile("select|open", Pattern.CASE_INSENSITIVE)))?.click()
