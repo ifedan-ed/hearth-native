@@ -5027,8 +5027,9 @@ final class HearthUITests: XCTestCase {
         find("file.\(name)")
         scrollTo(onScreen("file.\(name)"))
         // Long enough that a slow Mac does not take it for a tap (which
-        // opened the file).
-        onScreen("file.\(name)").press(forDuration: 1.5)
+        // opened the file; at 1.5 seconds a folder still opened, twice in
+        // one run).
+        onScreen("file.\(name)").press(forDuration: 3)
         #endif
     }
 
