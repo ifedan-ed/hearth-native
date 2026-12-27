@@ -5028,18 +5028,17 @@ final class HearthUITests: XCTestCase {
         scrollTo(onScreen("file.\(name)"))
         // Long enough that a slow Mac does not take it for a tap (which
         // opened the file).
-        let began = Date()
         onScreen("file.\(name)").press(forDuration: 1.5)
-        // On the runners' simulators the first long press of a fresh app
-        // sometimes stops the whole app for 7 to 16 seconds; the finger is
-        // up again by then, and the folder opens (seen in the recordings of
-        // runs 52059432001 and 52070265506; a press of 3 seconds did not
-        // help). Pressed once more after such a stop only (a press takes
-        // under 3 seconds otherwise), so a menu that does not come for
-        // another reason still fails.
-        let took = Date().timeIntervalSince(began)
-        if took > 6, app.navigationBars[name].exists {
-            print("the app stood still for \(Int(took)) s in a long press on \(name); pressed again")
+        // On the runners' simulators the app is sometimes busy for 1.5 to 16
+        // seconds as the first long press of a fresh app begins: it hears of
+        // the finger only as it lifts, takes that for a tap and opens the
+        // folder (the recordings of runs 52059432001, 52070265506 and
+        // 52081644413; a press of 3 seconds did not help). Pressed once
+        // more then, and said in the log, so that it can be counted; a menu
+        // that does not come the second time, or with no folder opened,
+        // fails (docs/todo.md, "Sharing in the apps").
+        if app.navigationBars[name].waitForExistence(timeout: 1) {
+            print("NOTE: a long press on \(name) opened it; pressed again")
             goBack(from: name)
             find("file.\(name)")
             onScreen("file.\(name)").press(forDuration: 1.5)
