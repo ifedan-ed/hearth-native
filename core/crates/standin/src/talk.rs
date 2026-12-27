@@ -1489,7 +1489,10 @@ impl Talk {
         let room = self.add_room("group", NAME, vec![DEMO, BEN], BEN);
         let r = self.room(room).expect("just added");
         r.standard = true;
+        // Without keys, as Hearth's Standard rooms: a phone takes a room it
+        // holds keys for as Encrypted.
         r.generation = 0;
+        r.gens.clear();
         let jpeg: &[u8] = include_bytes!("../testdata/picture.jpg");
         let png = crate::png::picture(400, 210, [240, 180, 80], [90, 60, 140]);
         let say = |t: &mut Talk, payload: Value| {
