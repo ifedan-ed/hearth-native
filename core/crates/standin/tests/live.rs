@@ -203,8 +203,9 @@ async fn a_folder_made_elsewhere_shows_in_the_folder_on_screen() {
     web(&s.1, reqwest::Method::POST, "/api/v1/files/folder", r#"{"path":"/Not shown"}"#).await;
     tokio::time::sleep(Duration::from_secs(1)).await;
     assert!(!names(&h, "/").contains(&"Not shown".to_string()), "a folder off screen was read");
-    // Contacts and calendars: the openings so far were told too.
-    assert!(*pim.0.lock().unwrap() >= 1);
+    // Contacts and calendars: the openings so far were told too (once the
+    // connection has been quiet for a moment, so on a busy machine later).
+    until("contacts and calendars told", async || *pim.0.lock().unwrap() >= 1).await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
