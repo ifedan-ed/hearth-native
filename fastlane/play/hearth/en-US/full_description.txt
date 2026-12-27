@@ -4,6 +4,7 @@ Files
 - Browse your folders, with thumbnails, favourites, recent files and what others shared with you.
 - Search by name on the phone as you type, then on Hearth.
 - Upload photos and videos, take them with the camera, or scan paper into a PDF.
+- Uploads and downloads you start go on after you leave the app. A notification names the file and shows how far it is, and Cancel there stops it.
 - Keep files and folders on the phone to use them without a connection.
 - Share with people and groups, or by link with a password and an end date.
 - Rename, move, delete and favourite, also offline; the changes are sent when you are back online.
@@ -13,6 +14,7 @@ Documents and notes
 - Open and edit documents, spreadsheets and presentations in Hearth Office.
 - Open PDFs.
 - Your notes and your library from Hearth.
+- Read aloud: the books in your library are spoken, also with the screen off or another app open. Pause and move on from the notification or the lock screen.
 
 Contacts and Calendar
 - Sync your Hearth contacts, calendars and tasks with the phone's own Contacts and Calendar.
