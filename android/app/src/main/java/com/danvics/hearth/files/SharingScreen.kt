@@ -47,6 +47,7 @@ import com.danvics.hearth.R
 import com.danvics.hearth.core.RecipientKind
 import com.danvics.hearth.core.ShareEntry
 import com.danvics.hearth.core.ShareRole
+import com.danvics.hearth.ui.tagsAsIds
 import java.time.Instant
 import java.time.ZoneOffset
 
@@ -193,6 +194,9 @@ fun SharingScreen(model: SharingModel, onClose: () -> Unit) {
     deleting?.let { s ->
         AlertDialog(
             onDismissRequest = { deleting = null },
+            // A dialog is a window of its own: its tags are ids for the
+            // live walk only when it says so itself.
+            modifier = Modifier.tagsAsIds(),
             title = { Text(stringResource(R.string.delete_link_confirm)) },
             confirmButton = {
                 TextButton(onClick = { deleting = null; model.unshare(s) }, modifier = Modifier.testTag("delete-link-ok")) {
@@ -220,7 +224,7 @@ private fun ShareRow(
     var open by remember { mutableStateOf(false) }
     ListItem(
         headlineContent = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-        supportingContent = sub?.takeIf { it.isNotEmpty() }?.let { { Text(it, maxLines = 1) } },
+        supportingContent = sub?.takeIf { it.isNotEmpty() }?.let { { Text(it, maxLines = 2) } },
         leadingContent = { Icon(painterResource(icon), null) },
         trailingContent = {
             Row(verticalAlignment = Alignment.CenterVertically) {
