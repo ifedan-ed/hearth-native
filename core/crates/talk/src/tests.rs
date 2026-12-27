@@ -1397,9 +1397,14 @@ mod reading {
         f.store.put_talk_rooms(std::slice::from_ref(&row), ME).unwrap();
         assert!(!f.talk.room(1).unwrap().unwrap().standard);
         check(&f, 20);
-        let sealed = f
-            .rt
-            .block_on(f.talk.seal_for(1, kind::MESSAGE, 0, [3; 16], &crate::payload::Payload { v: Some(1), ..Default::default() }))
+        let sealed =
+            f.rt.block_on(f.talk.seal_for(
+                1,
+                kind::MESSAGE,
+                0,
+                [3; 16],
+                &crate::payload::Payload { v: Some(1), ..Default::default() },
+            ))
             .unwrap();
         assert!(!crate::plain::is_plain(&sealed.body));
     }

@@ -86,13 +86,7 @@ impl Talk {
                 let (client, payload) = self.open_own(room, thread, &body);
                 let text = payload.as_ref().and_then(|p| p.text.clone()).unwrap_or_default();
                 Held {
-                    later: Later {
-                        id: x.id,
-                        at_ms: crate::ms(&x.at),
-                        stale: x.stale,
-                        text,
-                        thread,
-                    },
+                    later: Later { id: x.id, at_ms: crate::ms(&x.at), stale: x.stale, text, thread },
                     client,
                     payload,
                 }
