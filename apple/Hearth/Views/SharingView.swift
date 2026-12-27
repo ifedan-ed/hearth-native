@@ -77,12 +77,15 @@ struct SharingView: View {
 
     @ViewBuilder private var peopleSection: some View {
         ForEach(model.people, id: \.id) { s in
-            VStack(alignment: .leading) {
+            // Two rows: with both controls in one, a touch on the words
+            // "May share on" opened the role's menu.
+            Group {
                 Picker(s.withName, selection: Binding(get: { s.role }, set: { r in Task { await model.setRole(s, r) } })) {
                     ForEach(model.personRoles + (s.role == .custom ? [.custom] : []), id: \.self) {
                         Text(SharingModel.name($0)).tag($0)
                     }
                 }
+                .listRowSeparator(.hidden, edges: .bottom)
                 .accessibilityIdentifier("sharing.person.\(s.withName)")
                 Toggle("May share on", isOn: Binding(get: { s.reshare }, set: { on in Task { await model.setReshare(s, on) } }))
                     .font(.footnote)
@@ -164,6 +167,8 @@ private struct LinkRows: View {
     /// The password being typed for this link alone.
     @State private var password = ""
     @State private var confirmDelete = false
+    /// The password's field has the keyboard.
+    @FocusState private var typing: Bool
 
     /// A row's name for the UI tests: the first link's plain, the others'
     /// with their place ("sharing.link.role.1").
@@ -189,6 +194,7 @@ private struct LinkRows: View {
             // sign-in to the system, which then offered the saved
             // Passwords over Add people below.
             TextField(link.hasPassword ? "Password set" : "Password", text: $password)
+                .focused($typing)
                 .autocorrectionDisabled()
                 #if os(iOS)
                 .textInputAutocapitalization(.never)
@@ -198,6 +204,8 @@ private struct LinkRows: View {
             Button(password.isEmpty && link.hasPassword ? "Remove" : "Set") {
                 let p = password
                 password = ""
+                // The keyboard goes: on a phone it covered Add people.
+                typing = false
                 Task { await model.setPassword(link, p) }
             }
             .disabled(password.isEmpty && !link.hasPassword)

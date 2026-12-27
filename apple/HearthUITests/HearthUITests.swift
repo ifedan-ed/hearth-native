@@ -3823,6 +3823,19 @@ final class HearthUITests: XCTestCase {
         find("sharing.person.Ada Lovelace")
         reveal("sharing.person.Ada Lovelace")
         shot("sharing", "03-shared")
+        #if os(iOS)
+        // A touch on the words "May share on" does not open the role's
+        // menu (it did while both were one row); the switch turns on.
+        reveal("sharing.reshare.Ada Lovelace")
+        let onward = app.switches["sharing.reshare.Ada Lovelace"].firstMatch
+        onward.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.5)).tap()
+        XCTAssertFalse(app.buttons["Can edit"].firstMatch.waitForExistence(timeout: 2), "May share on opened the role's menu")
+        if onward.value as? String != "1" {
+            onward.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
+        }
+        XCTAssertTrue(poll(seconds: 10) { onward.value as? String == "1" }, "May share on did not turn on")
+        shot("sharing", "03a-may-share-on")
+        #endif
         tap("sharing.done")
         files()
     }
