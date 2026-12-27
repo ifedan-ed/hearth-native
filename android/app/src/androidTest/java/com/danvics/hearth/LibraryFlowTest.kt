@@ -271,6 +271,10 @@ class LibraryFlowTest {
             // there by Hearth's answer (the kept copy forgot a place once
             // it was sent: a second move in every reopen).
             val before = reader()
+            // The keys are the book's again: a Back pressed while the
+            // sheet's window is still being taken away goes to that
+            // window and is lost.
+            waitFor("book-focused") { before?.hasWindowFocus() == true }
             Device.readShell("input keyevent 4")
             waitFor("closed") { reader() == null }
             compose.until("library")
