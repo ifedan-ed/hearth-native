@@ -728,7 +728,8 @@ impl Store {
 
     // ------------------------------------------------------------ pins
 
-    /// Replaces a room's pins with Hearth's list.
+    /// Replaces a room's pins with Hearth's list, without the messages
+    /// deleted for me meanwhile (the list may have been asked for before).
     pub fn put_talk_pins(&self, room: i64, pins: &[TalkPinRow]) -> Result<(), Error> {
         let mut conn = self.conn();
         let tx = conn.transaction()?;
@@ -736,7 +737,8 @@ impl Store {
         {
             let mut st = tx.prepare_cached(
                 "INSERT OR REPLACE INTO talk_pins (room, seq, pinned_by, pinned_at, sender, kind, ref, gen, at, client, body) \
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+                 SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11 \
+                 WHERE NOT EXISTS (SELECT 1 FROM talk_removed WHERE room = ?1 AND seq = ?2)",
             )?;
             for p in pins {
                 let m = &p.message;

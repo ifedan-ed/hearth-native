@@ -105,8 +105,14 @@ fn what_an_older_version_hid_waits_to_be_told_and_removals_keep_the_counts() {
     // One not held yet stays away when a page brings it.
     let mut late = store.talk_message(1, 3).unwrap().unwrap();
     (late.seq, late.client) = (7, "c7".into());
-    store.put_talk_messages(&[late]).unwrap();
+    store.put_talk_messages(&[late.clone()]).unwrap();
     assert_eq!(lines(), [3, 1]);
+
+    // A pin list asked for before the deletion does not bring it back.
+    let kept = store.talk_message(1, 3).unwrap().unwrap();
+    let pin = |message| crate::TalkPinRow { pinned_by: 9, pinned_at: 100, message };
+    store.put_talk_pins(1, &[pin(late), pin(kept)]).unwrap();
+    assert_eq!(store.talk_pins(1).unwrap().iter().map(|p| p.message.seq).collect::<Vec<_>>(), [3]);
 }
 
 #[test]
