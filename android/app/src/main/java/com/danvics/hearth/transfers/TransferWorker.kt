@@ -1,21 +1,27 @@
 package com.danvics.hearth.transfers
 
-import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.util.Log
-import androidx.core.app.NotificationCompat
 import androidx.work.CoroutineWorker
 import androidx.work.ForegroundInfo
 import androidx.work.WorkerParameters
-import com.danvics.hearth.R
+import com.danvics.hearth.app.CoreServices
 import com.danvics.hearth.app.HearthApplication
 import com.danvics.hearth.core.CoreException
 import com.danvics.hearth.core.TransferInfo
 import com.danvics.hearth.core.TransferState
 import com.danvics.hearth.platform.Diagnostics
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
+import kotlinx.coroutines.launch
 
 /**
  * Sends the core's transfers in rounds of [BUDGET_MS] until none is due.
@@ -30,8 +36,8 @@ import com.danvics.hearth.platform.Diagnostics
  * refusal ended the work, and the upload stood still until the app was
  * started anew. A refusal now leaves the work what it was, a job with the
  * time Android gives one, and each later round asks again (the app may be
- * back in front). Android shows a short service's notification only after
- * ten seconds, so a small transfer shows none.
+ * back in front). The notification (TransferNotice) names the file, says how
+ * far it is and has Cancel; an upload's shows at once.
  */
 class TransferWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
@@ -41,7 +47,7 @@ class TransferWorker(context: Context, params: WorkerParameters) : CoroutineWork
             // (A list that cannot be read asks, as every round did before.)
             if (runCatching { needsForeground(services.hearth.transfers()) }.getOrDefault(true)) foregroundIfAllowed()
             val run = try {
-                services.hearth.runTransfers(BUDGET_MS.toULong(), null)
+                telling(services) { services.hearth.runTransfers(BUDGET_MS.toULong(), null) }
             } catch (e: CoreException.SignedOut) {
                 return Result.success()
             } catch (e: CoreException) {
@@ -69,7 +75,7 @@ class TransferWorker(context: Context, params: WorkerParameters) : CoroutineWork
     private suspend fun foregroundIfAllowed() {
         if (foreground) return
         try {
-            setForeground(getForegroundInfo())
+            setForeground(foreground(applicationContext, notice()))
             foreground = true
         } catch (e: IllegalStateException) {
             // ForegroundServiceStartNotAllowedException (API 31) is one.
@@ -78,7 +84,39 @@ class TransferWorker(context: Context, params: WorkerParameters) : CoroutineWork
         }
     }
 
-    override suspend fun getForegroundInfo(): ForegroundInfo = foreground(applicationContext)
+    /** The transfers this run has met: what its notification counts. */
+    private val seen = mutableSetOf<Long>()
+
+    /** What the notification says now; null when nothing is left. */
+    private fun notice(): TransferNotice? {
+        val services = (applicationContext as HearthApplication).current() ?: return null
+        val all = runCatching { services.hearth.transfers() }.getOrNull() ?: return null
+        return TransferNotice.of(all, seen, services.events.progress.value)
+    }
+
+    /** Runs [round] with the notification kept up to date, once a second
+     *  at most (Android drops updates that come faster). */
+    private suspend fun <T> telling(services: CoreServices, round: suspend () -> T): T = coroutineScope {
+        val news = launch(Dispatchers.Default) {
+            val nm = applicationContext.getSystemService(NotificationManager::class.java)
+            var shown: TransferNotice? = null
+            merge(services.events.progress.map { }, services.events.transfersChanged).conflate().collect {
+                val now = notice()
+                if (foreground && now != null && now != shown) {
+                    nm.notify(ID, TransferNotice.build(applicationContext, now))
+                    shown = now
+                }
+                delay(1_000)
+            }
+        }
+        try {
+            round()
+        } finally {
+            news.cancelAndJoin()
+        }
+    }
+
+    override suspend fun getForegroundInfo(): ForegroundInfo = foreground(applicationContext, notice())
 
     companion object {
         private const val TAG = "hearth.transfers"
@@ -95,19 +133,11 @@ class TransferWorker(context: Context, params: WorkerParameters) : CoroutineWork
         fun needsForeground(transfers: List<TransferInfo>): Boolean = transfers.any { it.state == TransferState.QUEUED }
         /** One round's time: well inside an expedited job's first minutes. */
         const val BUDGET_MS = 20_000L
-        private const val CHANNEL = "transfers"
         private const val ID = 4201
 
         /** The transfers' notification, as a data-sync foreground service. */
-        fun foreground(context: Context): ForegroundInfo {
-            val nm = context.getSystemService(NotificationManager::class.java)
-            nm.createNotificationChannel(NotificationChannel(CHANNEL, context.getString(R.string.transfers), NotificationManager.IMPORTANCE_LOW))
-            val n = NotificationCompat.Builder(context, CHANNEL)
-                .setSmallIcon(R.drawable.ic_sync)
-                .setContentTitle(context.getString(R.string.transfers))
-                .setOngoing(true)
-                .setProgress(0, 0, true)
-                .build()
+        fun foreground(context: Context, notice: TransferNotice?): ForegroundInfo {
+            val n = TransferNotice.build(context, notice)
             return if (Build.VERSION.SDK_INT >= 29) ForegroundInfo(ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC) else ForegroundInfo(ID, n)
         }
     }
@@ -135,5 +165,5 @@ class CatchUpWorker(context: Context, params: WorkerParameters) : CoroutineWorke
         }
     }
 
-    override suspend fun getForegroundInfo(): ForegroundInfo = TransferWorker.foreground(applicationContext)
+    override suspend fun getForegroundInfo(): ForegroundInfo = TransferWorker.foreground(applicationContext, null)
 }

@@ -290,6 +290,8 @@
         </service>
         <!-- One swiped off the shade is read in Hearth. -->
         <receiver android:name=".push.DismissedReceiver" android:exported="false" />
+        <!-- Cancel on the transfers' notification. -->
+        <receiver android:name=".transfers.CancelTransfersReceiver" android:exported="false" />
         <meta-data android:name="com.google.firebase.messaging.default_notification_channel_id" android:value="notifications" />
         <meta-data android:name="com.google.firebase.messaging.default_notification_icon" android:resource="@drawable/ic_notifications" />
     </application>
