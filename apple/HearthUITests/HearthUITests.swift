@@ -3827,6 +3827,32 @@ final class HearthUITests: XCTestCase {
         files()
     }
 
+    /// Two links to one item: both listed with their own rows; deleting
+    /// the second leaves the first.
+    func testSeveralLinks() throws {
+        try requireStandin()
+        launch(reset: true)
+        signIn("demo", "demo")
+        files()
+        openMenu("Documents")
+        choose("action.share", "Share")
+        wait("sharing.createlink")
+        tap("sharing.createlink")
+        wait("sharing.link")
+        reveal("sharing.createlink")
+        tap("sharing.createlink")
+        reveal("sharing.link.role.1")
+        shot("sharing", "04-two-links")
+        reveal("sharing.link.delete.1")
+        tap("sharing.link.delete.1")
+        let second = element("sharing.link.delete.1")
+        XCTAssertTrue(poll(seconds: 10) { !second.exists }, "the second link is still listed")
+        reveal("sharing.createlink")
+        shot("sharing", "05-one-left")
+        tap("sharing.done")
+        files()
+    }
+
     /// Hearth not reachable at start: signed in, the cache shown, "Offline".
     func testOffline() throws {
         try requireStandin()

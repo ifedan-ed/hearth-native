@@ -1,4 +1,4 @@
-// The sharing screen: one item's link and people, with Hearth's roles.
+// The sharing screen: one item's links and people, with Hearth's roles.
 
 import Foundation
 import HearthCore
@@ -22,7 +22,7 @@ public final class SharingModel {
         self.entry = entry
     }
 
-    /// The link (public, or sent by mail), if there is one.
+    /// The links (public, or sent by mail); an item may have several.
     public var links: [ShareEntry] { shares.filter { $0.kind == "link" || $0.kind == "email" } }
     /// People, groups and teams.
     public var people: [ShareEntry] { shares.filter { $0.kind != "link" && $0.kind != "email" } }
@@ -46,6 +46,10 @@ public final class SharingModel {
     public func makeLink(_ role: ShareRole = .view) async {
         await work { self.shares.append(try await self.core.shareLink(path: self.entry.path, role: role)) }
     }
+
+    /// What stands over a link's rows: its label or the address it was
+    /// mailed to, else "Link".
+    public static func heading(_ link: ShareEntry) -> String { link.withName.isEmpty ? "Link" : link.withName }
 
     /// The text typed in the people field: whom it finds (after a pause).
     public func find(_ text: String) {

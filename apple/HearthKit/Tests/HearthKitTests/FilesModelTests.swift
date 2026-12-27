@@ -191,6 +191,21 @@ struct FilesModelTests {
         await m.stop(m.links[0])
         #expect(m.links.isEmpty)
     }
+
+    /// Several links to one item: all listed, a new one added beside them,
+    /// and only the one deleted goes.
+    @Test func anItemMayHaveSeveralLinks() async {
+        let core = FakeCore()
+        core.shares = [core.share(21, "link", .view), core.share(22, "link", .edit, "For Ada"), core.share(23, "user", .view, "Ben")]
+        let m = FilesModel(core: core, budgets: budgets()).sharing(entry("/a.txt"))
+        await m.load()
+        #expect(m.links.map(\.id) == [21, 22])
+        #expect(SharingModel.heading(m.links[1]) == "For Ada")
+        await m.makeLink()
+        #expect(m.links.map(\.id) == [21, 22, 9])
+        await m.stop(m.links[0])
+        #expect(m.links.map(\.id) == [22, 9] && m.people.map(\.withName) == ["Ben"])
+    }
 }
 
 /// A sender that records the steps it was given; `waiting` are its
