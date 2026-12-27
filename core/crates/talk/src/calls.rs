@@ -59,7 +59,8 @@ pub struct CallJoin {
 
 impl Talk {
     /// Keeps a call key found in an opened notice.
-    pub(crate) fn remember_call_key(&self, room: i64, seq: i64, key: &str, p: &Payload) {
+    pub(crate) fn remember_call_key(&self, m: &TalkMessageRow, key: &str, p: &Payload) {
+        let (room, seq) = (m.room, m.seq);
         let notice = p.notice.as_deref();
         if notice != Some("call") && notice != Some("callkey") {
             return;
@@ -69,8 +70,10 @@ impl Talk {
         let n = if notice == Some("call") { 0 } else { p.n.unwrap_or(0) };
         let mut live = self.lock_live();
         live.call_keys.insert((room, seq), (raw, n));
-        // The next key of a call this device is in: handed to LiveKit.
-        let joined = live.joined.iter().find(|(_, (r, _, _))| *r == room).map(|(id, _)| *id);
+        // The next key of a call this device is in: handed to LiveKit. It
+        // names the call's first notice; an earlier call's is not for it.
+        let joined =
+            live.joined.iter().find(|(_, (r, start, _))| *r == room && *start == m.reference).map(|(id, _)| *id);
         if notice == Some("callkey")
             && let Some(id) = joined
         {

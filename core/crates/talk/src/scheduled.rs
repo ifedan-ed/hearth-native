@@ -82,7 +82,8 @@ impl Talk {
             .iter()
             .map(|x| {
                 let body = unb64(&x.message.body).unwrap_or_default();
-                let (client, payload) = self.open_own(&body);
+                let thread = x.message.r#ref.unwrap_or(0);
+                let (client, payload) = self.open_own(room, thread, &body);
                 let text = payload.as_ref().and_then(|p| p.text.clone()).unwrap_or_default();
                 Held {
                     later: Later {
@@ -90,7 +91,7 @@ impl Talk {
                         at_ms: crate::ms(&x.at),
                         stale: x.stale,
                         text,
-                        thread: x.message.r#ref.unwrap_or(0),
+                        thread,
                     },
                     client,
                     payload,
@@ -100,17 +101,30 @@ impl Talk {
     }
 
     /// Opens one of the person's own sealed (or Standard) messages: its
-    /// client id and payload (None when it does not open).
-    fn open_own(&self, body: &[u8]) -> ([u8; 16], Option<Payload>) {
+    /// client id and payload (None when it does not open, or is not the
+    /// person's own written message for this room and thread: sealing it
+    /// again would sign it anew).
+    pub(crate) fn open_own(&self, room: i64, thread: i64, body: &[u8]) -> ([u8; 16], Option<Payload>) {
+        let none = ([0; 16], None);
         if crate::plain::is_plain(body) {
             return match crate::plain::open(body) {
-                Ok(p) => (p.client, serde_json::from_slice(p.payload).ok()),
-                Err(_) => ([0; 16], None),
+                Ok(p)
+                    if self.is_standard(room)
+                        && (p.room, p.sender, p.kind, p.reference) == (room, self.me, kind::MESSAGE, thread) =>
+                {
+                    (p.client, serde_json::from_slice(p.payload).ok())
+                }
+                _ => none,
             };
         }
         match self.with_ring(|r| Ok(r.open(body)?)) {
-            Ok((head, p)) => (head.client, serde_json::from_slice(&p).ok()),
-            Err(_) => ([0; 16], None),
+            Ok((h, p))
+                if (h.room, h.sender, h.kind, h.reference)
+                    == (room as u64, self.me as u64, kind::MESSAGE, thread as u64) =>
+            {
+                (h.client, serde_json::from_slice(&p).ok())
+            }
+            _ => none,
         }
     }
 

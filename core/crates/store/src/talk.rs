@@ -230,6 +230,10 @@ impl Store {
 
     /// Replaces the rooms with Hearth's list (each person's mute included:
     /// Hearth keeps it); rooms no longer listed go with their messages.
+    ///
+    /// A room's kind never changes, so it is not taken anew from each list
+    /// (Hearth's docs/talk-format.md, "A room's kind on the device"): one
+    /// first seen as Encrypted, or whose keys are held, stays Encrypted.
     pub fn put_talk_rooms(&self, rooms: &[TalkRoomRow], me: i64) -> Result<(), Error> {
         let mut conn = self.conn();
         let tx = conn.transaction()?;
@@ -238,13 +242,13 @@ impl Store {
             let mut up = tx.prepare_cached(
                 "INSERT INTO talk_rooms (id, kind, name, gen, rotate, favourite, unread, read_seq, last_seq, last_at, \
                  peer, peer_read, picture, members, call, joinable, standard, muted, copilot, scheduled, scheduled_stale, msgs, owner) \
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17 AND NOT EXISTS (SELECT 1 FROM talk_room_keys WHERE room = ?1), ?18, ?19, ?20, ?21, ?22, ?23) \
                  ON CONFLICT (id) DO UPDATE SET kind = excluded.kind, name = excluded.name, gen = excluded.gen, \
                  rotate = excluded.rotate, favourite = excluded.favourite, unread = excluded.unread, \
                  read_seq = excluded.read_seq, last_seq = excluded.last_seq, last_at = max(last_at, excluded.last_at), \
                  peer = excluded.peer, peer_read = max(peer_read, excluded.peer_read), picture = excluded.picture, \
                  members = excluded.members, call = excluded.call, joinable = excluded.joinable, \
-                 standard = excluded.standard, muted = excluded.muted, copilot = excluded.copilot, \
+                 muted = excluded.muted, copilot = excluded.copilot, \
                  scheduled = excluded.scheduled, scheduled_stale = excluded.scheduled_stale, msgs = excluded.msgs, \
                  owner = excluded.owner",
             )?;
@@ -329,13 +333,13 @@ impl Store {
         self.conn().execute(
             "INSERT INTO talk_rooms (id, kind, name, gen, rotate, favourite, unread, read_seq, last_seq, last_at, \
              peer, peer_read, picture, members, call, joinable, standard, muted, copilot, scheduled, scheduled_stale, msgs, owner) \
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17 AND NOT EXISTS (SELECT 1 FROM talk_room_keys WHERE room = ?1), ?18, ?19, ?20, ?21, ?22, ?23) \
              ON CONFLICT (id) DO UPDATE SET kind = excluded.kind, name = excluded.name, gen = excluded.gen, \
              rotate = excluded.rotate, favourite = excluded.favourite, unread = excluded.unread, \
              read_seq = excluded.read_seq, last_seq = excluded.last_seq, last_at = excluded.last_at, \
              peer = excluded.peer, peer_read = excluded.peer_read, picture = excluded.picture, \
              members = excluded.members, call = excluded.call, joinable = excluded.joinable, \
-             standard = excluded.standard, muted = excluded.muted, copilot = excluded.copilot, \
+             muted = excluded.muted, copilot = excluded.copilot, \
                  scheduled = excluded.scheduled, scheduled_stale = excluded.scheduled_stale, msgs = excluded.msgs, \
                  owner = excluded.owner",
             params![
@@ -917,9 +921,11 @@ impl Store {
 
     // ------------------------------------------------------------ room keys
 
-    /// Keeps a room key generation, sealed.
+    /// Keeps a room key generation, sealed. A room with keys is Encrypted.
     pub fn put_talk_room_key(&self, room: i64, generation: i64, sealed: &[u8]) -> Result<(), Error> {
-        self.conn().execute(
+        let conn = self.conn();
+        conn.execute("UPDATE talk_rooms SET standard = 0 WHERE id = ?1 AND standard", [room])?;
+        conn.execute(
             "INSERT OR REPLACE INTO talk_room_keys (room, gen, sealed) VALUES (?1, ?2, ?3)",
             params![room, generation, sealed],
         )?;

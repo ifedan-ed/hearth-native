@@ -53,7 +53,9 @@ impl Observer for Told {
     fn ring_stopped(&self, room: i64, call: i64) {
         self.0.lock().unwrap().push(format!("ring stopped {room} {call}"));
     }
-    fn call_key(&self, _: i64, _: Vec<u8>, _: u32) {}
+    fn call_key(&self, call: i64, key: Vec<u8>, n: u32) {
+        self.0.lock().unwrap().push(format!("key {call} {} {n}", key[0]));
+    }
     fn key_state(&self, _: KeyState) {}
     fn session_ended(&self, _: bool) {}
 }
@@ -1323,4 +1325,152 @@ fn the_live_stream_stops_a_ring() {
     assert!(call(json!([BEN]), false, ME), "declined on another device");
     assert!(!call(json!([BEN]), false, 5), "someone else declined");
     assert!(call(json!([]), true, 0), "over");
+}
+
+/// A room's kind and a message's place are what this device knows, not
+/// what a list or a row says anew.
+mod reading {
+    use super::*;
+
+    /// A row as Hearth hands over a Standard room's message.
+    fn plain(room: i64, seq: i64, sender: i64, k: u8, reference: i64, payload: Value) -> TalkMessageRow {
+        let client: [u8; 16] = rand::random();
+        let body = crate::plain::build(k, room, sender, reference, client, payload.to_string().as_bytes()).unwrap();
+        TalkMessageRow {
+            room,
+            seq,
+            sender,
+            kind: k as i64,
+            reference,
+            generation: 0,
+            at: 1_000 + seq,
+            client: crate::hex(&client),
+            body,
+            hidden: false,
+        }
+    }
+
+    /// The body of the message at `seq` as the chat shows it.
+    fn shown(f: &Fixture, room: i64, seq: i64) -> Body {
+        f.talk.messages(room, None, 50).unwrap().into_iter().find(|m| m.seq == seq).unwrap().body
+    }
+
+    /// Calls' keys handed to LiveKit so far.
+    fn keys_told(f: &Fixture) -> Vec<String> {
+        f.told.0.lock().unwrap().iter().filter(|t| t.starts_with("key ")).cloned().collect()
+    }
+
+    #[test]
+    fn an_encrypted_room_opens_sealed_messages_alone() {
+        let mut f = Fixture::new();
+        f.room(1, "direct", "");
+        f.talk.lock_live().joined.insert(9, (1, 1, 0));
+        let words = json!({"v": 1, "text": "Hello", "bot": "webhook", "botName": "CI"});
+        let next = json!({"v": 1, "notice": "callkey", "n": 1, "key": b64(&[7; 32])});
+        let first = json!({"v": 1, "notice": "call", "key": b64(&[8; 32])});
+        let check = |f: &Fixture, from: i64| {
+            let rows = [
+                plain(1, from, BEN, kind::MESSAGE, 0, words.clone()),
+                plain(1, from + 1, BEN, kind::NOTICE, 1, next.clone()),
+                plain(1, from + 2, BEN, kind::NOTICE, 0, first.clone()),
+            ];
+            for r in &rows {
+                f.talk.take_event(message_event(r, None)).unwrap();
+                assert!(f.talk.open_row(r).payload.is_none());
+            }
+            assert_eq!(shown(f, 1, from), Body::Unreadable);
+            assert!(f.talk.lock_live().call_keys.is_empty());
+            assert!(keys_told(f).is_empty());
+        };
+        check(&f, 2);
+        // Called Standard by a later list, it stays what it was: neither
+        // read nor written unsealed.
+        let mut row = f.store.talk_room(1).unwrap().unwrap();
+        row.standard = true;
+        f.store.put_talk_room(&row).unwrap();
+        assert!(!f.talk.room(1).unwrap().unwrap().standard);
+        f.store.put_talk_rooms(std::slice::from_ref(&row), ME).unwrap();
+        assert!(!f.talk.room(1).unwrap().unwrap().standard);
+        check(&f, 10);
+        // Gone from the list and back: the keys held say what it is.
+        f.store.put_talk_rooms(&[], ME).unwrap();
+        f.store.put_talk_rooms(std::slice::from_ref(&row), ME).unwrap();
+        assert!(!f.talk.room(1).unwrap().unwrap().standard);
+        check(&f, 20);
+        let sealed = f
+            .rt
+            .block_on(f.talk.seal_for(1, kind::MESSAGE, 0, [3; 16], &crate::payload::Payload { v: Some(1), ..Default::default() }))
+            .unwrap();
+        assert!(!crate::plain::is_plain(&sealed.body));
+    }
+
+    #[test]
+    fn a_standard_rooms_message_names_its_room() {
+        let f = Fixture::new();
+        let row = TalkRoomRow { id: 3, kind: "group".into(), standard: true, ..TalkRoomRow::default() };
+        f.store.put_talk_room(&row).unwrap();
+        let hello = json!({"v": 1, "text": "Hello"});
+        let mut other = plain(4, 2, BEN, kind::MESSAGE, 0, hello.clone());
+        other.room = 3;
+        f.store.put_talk_messages(&[plain(3, 1, BEN, kind::MESSAGE, 0, hello), other]).unwrap();
+        assert_eq!(shown(&f, 3, 1), Body::Text { text: "Hello".into() });
+        assert_eq!(shown(&f, 3, 2), Body::Unreadable);
+        // Keys that come for a room make it Encrypted.
+        f.store.put_talk_room_key(3, 1, b"sealed").unwrap();
+        assert!(!f.store.talk_room(3).unwrap().unwrap().standard);
+    }
+
+    #[test]
+    fn a_sealed_message_opens_only_as_its_header_says() {
+        let mut f = Fixture::new();
+        f.room(1, "group", "Trip");
+        f.room(2, "group", "Work");
+        let good = f.message(1, 5, BEN, kind::MESSAGE, 3, json!({"v": 1, "text": "Yes"}));
+        assert!(f.talk.open_row(&good).payload.is_some());
+        let not = |what: &str, row: TalkMessageRow| {
+            assert!(f.talk.open_row(&row).payload.is_none(), "{what}, opened before");
+            let unseen = TalkMessageRow { seq: 50, ..row };
+            assert!(f.talk.open_row(&unseen).payload.is_none(), "{what}, not opened before");
+        };
+        not("another room", TalkMessageRow { room: 2, ..good.clone() });
+        not("another sender", TalkMessageRow { sender: ME, ..good.clone() });
+        not("no member", TalkMessageRow { sender: 0, ..good.clone() });
+        not("another reference", TalkMessageRow { reference: 0, ..good.clone() });
+        not("another kind", TalkMessageRow { kind: kind::EDIT as i64, ..good.clone() });
+        not("another generation", TalkMessageRow { generation: 2, ..good.clone() });
+        // Another message under a seq already opened is read for itself.
+        let second = f.message(1, 5, ME, kind::MESSAGE, 0, json!({"v": 1, "text": "No"}));
+        let read = f.talk.open_row(&second);
+        assert_eq!(read.payload.as_ref().unwrap().text.as_deref(), Some("No"));
+    }
+
+    #[test]
+    fn a_calls_next_key_names_that_call() {
+        let mut f = Fixture::new();
+        f.room(1, "group", "Trip");
+        f.talk.lock_live().joined.insert(9, (1, 6, 0));
+        let key = |b: u8| json!({"v": 1, "notice": "callkey", "n": 1, "key": b64(&[b; 32])});
+        f.talk.open_row(&f.message(1, 7, BEN, kind::NOTICE, 2, key(7)));
+        assert!(keys_told(&f).is_empty(), "an earlier call's key");
+        f.talk.open_row(&f.message(1, 8, BEN, kind::NOTICE, 6, key(8)));
+        assert_eq!(keys_told(&f), ["key 9 8 1"]);
+    }
+
+    #[test]
+    fn a_message_for_later_is_the_persons_own_for_that_chat() {
+        let mut f = Fixture::new();
+        f.room(1, "group", "Trip");
+        f.room(2, "group", "Work");
+        let words = json!({"v": 1, "text": "Later"});
+        let mine = f.message(1, 0, ME, kind::MESSAGE, 4, words.clone());
+        let opens = |room: i64, thread: i64, body: &[u8]| f.talk.open_own(room, thread, body).1.is_some();
+        assert!(opens(1, 4, &mine.body));
+        assert!(!opens(2, 4, &mine.body), "another chat's");
+        assert!(!opens(1, 0, &mine.body), "another thread's");
+        assert!(!opens(1, 0, &f.message(1, 0, BEN, kind::MESSAGE, 0, words.clone()).body), "someone else's");
+        assert!(!opens(1, 0, &plain(1, 0, ME, kind::MESSAGE, 0, words.clone()).body), "unsealed");
+        let row = TalkRoomRow { id: 3, kind: "group".into(), standard: true, ..TalkRoomRow::default() };
+        f.store.put_talk_room(&row).unwrap();
+        assert!(opens(3, 0, &plain(3, 0, ME, kind::MESSAGE, 0, words).body), "a Standard room's");
+    }
 }

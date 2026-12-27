@@ -156,6 +156,9 @@ pub trait Observer: Send + Sync {
 #[derive(Debug, Clone)]
 pub(crate) struct Opened {
     pub(crate) payload: Option<payload::Payload>,
+    /// The header of the bytes it was opened from: kept in memory by room
+    /// and seq, it stands only for those same bytes.
+    pub(crate) head: Vec<u8>,
 }
 
 /// Talk for one signed-in account. Made by the app's core object once per

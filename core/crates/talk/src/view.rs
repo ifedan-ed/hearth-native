@@ -7,7 +7,7 @@
 use crate::payload::{Body, Kind, Payload};
 use crate::{Opened, Result, Talk};
 use hearth_core_store::{TalkMessageRow, TalkOutboxRow, TalkRoomRow};
-use hearth_crypt::talk::kind;
+use hearth_crypt::talk::{HEAD_LEN, Head, kind};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
@@ -201,26 +201,22 @@ pub struct Message {
 impl Talk {
     /// Opens a numbered message (once per process; then from memory).
     pub(crate) fn open_row(&self, m: &TalkMessageRow) -> Arc<Opened> {
-        if let Some(o) = self.lock_opened().get(&(m.room, m.seq)) {
+        let head = m.body.get(..HEAD_LEN).unwrap_or_default();
+        let fits = names_row(m);
+        if fits
+            && let Some(o) = self.lock_opened().get(&(m.room, m.seq))
+            && o.head == head
+        {
             return o.clone();
         }
-        // The magic says how: a Standard room's message is read as it is
-        // (no keys), a sealed one is verified and opened with the ring.
-        let payload = if crate::plain::is_plain(&m.body) {
-            crate::plain::open(&m.body).ok().and_then(|p| serde_json::from_slice(p.payload).ok())
-        } else {
-            self.with_ring(|r| Ok(r.open(&m.body)?))
-                .ok()
-                .or_else(|| self.lock_making().get(&m.room).and_then(|r| r.open(&m.body).ok()))
-                .and_then(|(_, p)| serde_json::from_slice(&p).ok())
-        };
-        let mut opened = Opened { payload };
+        let payload = if fits { self.read_body(m) } else { None };
+        let mut opened = Opened { payload, head: head.to_vec() };
         // A call's key leaves the payload here: it is only ever handed to
         // LiveKit (calls.rs), never drawn or kept beside the message.
         if let Some(p) = opened.payload.as_mut()
             && let Some(key) = p.key.take()
         {
-            self.remember_call_key(m.room, m.seq, &key, p);
+            self.remember_call_key(m, &key, p);
         }
         let opened = Arc::new(opened);
         // A message can come before the room's key (the first in a new
@@ -235,6 +231,30 @@ impl Talk {
         }
         self.lock_opened().insert((m.room, m.seq), opened.clone());
         opened
+    }
+
+    /// A message's payload, or None when it does not open here. The magic
+    /// says how it is written: a Standard room's message is read as it is
+    /// (no keys), and only in a room this device knows as Standard; a
+    /// sealed one is verified and opened with the ring.
+    fn read_body(&self, m: &TalkMessageRow) -> Option<Payload> {
+        if crate::plain::is_plain(&m.body) {
+            if !self.is_standard(m.room) {
+                return None;
+            }
+            return serde_json::from_slice(crate::plain::open(&m.body).ok()?.payload).ok();
+        }
+        let (_, p) = self
+            .with_ring(|r| Ok(r.open(&m.body)?))
+            .ok()
+            .or_else(|| self.lock_making().get(&m.room).and_then(|r| r.open(&m.body).ok()))?;
+        serde_json::from_slice(&p).ok()
+    }
+
+    /// The room is a Standard one, as this device learned it at first
+    /// sight (the store keeps that; see its put_talk_rooms).
+    pub(crate) fn is_standard(&self, room: i64) -> bool {
+        self.store.talk_room(room).ok().flatten().is_some_and(|r| r.standard)
     }
 
     /// The room's key this message is sealed with has not come yet. A
@@ -601,6 +621,23 @@ impl Talk {
             forwarded_from: p.as_ref().and_then(|p| p.fwd.as_ref()).map(|f| f.from.clone()),
         }
     }
+}
+
+/// Whether a message's own header says what its row says. A sealed
+/// message's header is its sender's word, under their signature: room,
+/// sender, generation, kind and reference must all be the row's. A
+/// Standard room's has no signature, and names its room.
+pub(crate) fn names_row(m: &TalkMessageRow) -> bool {
+    if crate::plain::is_plain(&m.body) {
+        return m.body.get(6..14).is_some_and(|b| b == m.room.to_be_bytes());
+    }
+    Head::parse(&m.body).is_ok_and(|h| {
+        h.room == m.room as u64
+            && h.sender == m.sender as u64
+            && i64::from(h.generation) == m.generation
+            && i64::from(h.kind) == m.kind
+            && h.reference == m.reference as u64
+    })
 }
 
 /// Who wrote a message, when that is not simply a member: a bot (the
