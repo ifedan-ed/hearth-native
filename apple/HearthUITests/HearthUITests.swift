@@ -3869,6 +3869,16 @@ final class HearthUITests: XCTestCase {
         files()
     }
 
+    /// What ends typing in a sheet's field: Return puts an iPhone's
+    /// keyboard away; on the Mac it presses the sheet's Done.
+    private var fieldEnd: String {
+        #if os(macOS)
+        ""
+        #else
+        "\n"
+        #endif
+    }
+
     /// The organisation asks a password of every link: it is typed before
     /// Create link, and the link made has it.
     func testLinkNeedsPassword() throws {
@@ -3882,7 +3892,7 @@ final class HearthUITests: XCTestCase {
         wait("sharing.newpassword")
         XCTAssertFalse(app.buttons["sharing.createlink"].firstMatch.isEnabled, "a link without its password is offered")
         shot("sharing", "06-password-asked")
-        type("sharing.newpassword", "harbour\n")
+        type("sharing.newpassword", "harbour" + fieldEnd)
         reveal("sharing.createlink")
         tap("sharing.createlink")
         wait("sharing.link")
@@ -3908,8 +3918,10 @@ final class HearthUITests: XCTestCase {
         reveal("sharing.link.more")
         tap("sharing.link.more")
         find("sharing.link.hide")
-        type("sharing.link.limit", "5\n")
-        type("sharing.link.label", "Printer\n")
+        type("sharing.link.limit", "5" + fieldEnd)
+        type("sharing.link.label", "Printer" + fieldEnd)
+        // The label is saved as its field is left.
+        element("sharing.link.mailto").tap()
         let mine = { String(decoding: self.standinCall("GET", "/api/v1/shares/mine"), as: UTF8.self) }
         XCTAssertTrue(poll(seconds: 15) { mine().contains(#""downloadLimit":5"#) && mine().contains(#""label":"Printer""#) }, "not kept: \(mine())")
         shot("sharing", "08-link-options")
