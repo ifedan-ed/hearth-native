@@ -72,7 +72,8 @@ jobs:
           sleep 15
           # Its screens, by the number the simulator gives each.
           xcrun simctl io "$udid" enumerate > .work/duo/displays.txt 2>&1 || true
-          xcrun simctl io "$udid" screenshot .work/duo/start.png
+          # The outer screen is 1, the inner one 3.
+          for d in 1 3; do xcrun simctl io "$udid" screenshot --display=$d ".work/duo/start-$d.png" || true; done
           xcrun simctl help io > .work/duo/help.txt 2>&1 || true
       - if: always()
         uses: actions/upload-artifact@v4
