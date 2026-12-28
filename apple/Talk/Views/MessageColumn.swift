@@ -60,6 +60,8 @@ struct MessageColumn<Row: View, Epoch: Equatable>: UIViewRepresentable {
     /// A line to keep in view (the voice note playing): scrolled to when
     /// it changes and is not fully shown.
     var reveal: String? = nil
+    /// Where the column was scrolled to, for the app's other frame.
+    let place: ColumnPlace
     /// A row, with everything it reads from the environment given to it
     /// (a cell's content does not inherit the chat's environment).
     @ViewBuilder let row: (ChatItem) -> Row
@@ -90,6 +92,7 @@ struct MessageColumn<Row: View, Epoch: Equatable>: UIViewRepresentable {
         coordinator.row = row
         coordinator.hasOlder = hasOlder
         coordinator.loadOlder = loadOlder
+        coordinator.place = place
         coordinator.showing = reading ? showing : nil
         if !reading { showing(nil) }
         // A little air between the newest message and the composer.
@@ -110,6 +113,7 @@ struct MessageColumn<Row: View, Epoch: Equatable>: UIViewRepresentable {
         var hasOlder = false
         var loadOlder: () -> Void = {}
         var showing: (@MainActor (Int64?) -> Void)?
+        var place: ColumnPlace?
         /// The lines shown, by id, and their order: what the collection
         /// view is told it holds.
         private var byId: [String: ChatItem] = [:]
@@ -154,6 +158,11 @@ struct MessageColumn<Row: View, Epoch: Equatable>: UIViewRepresentable {
                 self?.askForOlder()
                 self?.reportVisible()
             }
+            view.lineAt = { [weak self] path in
+                guard let self, path.item < self.order.count else { return nil }
+                return self.order[path.item]
+            }
+            view.pathOf = { [weak self] id in self?.order.firstIndex(of: id).map { IndexPath(item: $0, section: 0) } }
             view.widthChanged = { [weak self] width in self?.remeasure(width: width) }
         }
 
@@ -214,6 +223,7 @@ struct MessageColumn<Row: View, Epoch: Equatable>: UIViewRepresentable {
         /// The column's width changed: every line is measured again.
         private func remeasure(width: CGFloat) {
             guard width != measuredWidth else { return }
+            view?.keep()
             measuredWidth = width
             heights.removeAll()
             giveHeights()
@@ -232,19 +242,22 @@ struct MessageColumn<Row: View, Epoch: Equatable>: UIViewRepresentable {
             self.epoch = epoch
             // What changed is measured again; with a new epoch, everything.
             if redraw {
+                view.keep()
                 heights.removeAll()
             } else {
                 for (id, item) in byId where was[id].map({ $0 != item }) ?? false { heights[id] = nil }
             }
             if ids != order {
                 if order.isEmpty || view.window == nil {
+                    // Scrolled up in the app's other frame: there again.
+                    if order.isEmpty, let held = place?.held, seen.contains(held.id) { view.start(at: held) }
                     order = ids
                     giveHeights()
                     view.reloadData()
                     return
                 }
                 // Scrolled up: the first line on screen stays where it is.
-                let held = view.atFoot ? nil : view.held { $0.item < order.count ? order[$0.item] : nil }
+                let held = view.atFoot ? nil : view.held(view.lineAt)
                 let changes = ids.difference(from: order)
                 UIView.performWithoutAnimation {
                     view.performBatchUpdates {
@@ -311,6 +324,13 @@ struct MessageColumn<Row: View, Epoch: Equatable>: UIViewRepresentable {
             FrameMeter.scrolled()
         }
 
+        /// The scrolling came to rest: where, for the app's other frame.
+        private func rested() {
+            guard let view else { return }
+            view.atFoot = view.footDistance < 24
+            place?.held = view.atFoot ? nil : view.held(view.lineAt)
+        }
+
         func scrollViewWillBeginDragging(_ scroll: UIScrollView) {
             askedAt = -1
             showing?(nil)
@@ -318,13 +338,13 @@ struct MessageColumn<Row: View, Epoch: Equatable>: UIViewRepresentable {
 
         func scrollViewDidEndDragging(_ scroll: UIScrollView, willDecelerate: Bool) {
             if !willDecelerate {
-                view?.atFoot = (view?.footDistance ?? 0) < 24
+                rested()
                 reportVisible()
             }
         }
 
         func scrollViewDidEndDecelerating(_ scroll: UIScrollView) {
-            view?.atFoot = (view?.footDistance ?? 0) < 24
+            rested()
             reportVisible()
         }
     }
@@ -421,6 +441,25 @@ final class ColumnView: UICollectionView {
     /// again).
     var widthChanged: (CGFloat) -> Void = { _ in }
     private var width: CGFloat = 0
+    /// The line at a place, and a line's place now (the coordinator's).
+    var lineAt: (IndexPath) -> String? = { _ in nil }
+    var pathOf: (String) -> IndexPath? = { _ in nil }
+    /// The line to be put back where it was after the next layout: every
+    /// row's height changes with the width.
+    private var kept: Held?
+
+    /// Scrolled up, the first line on screen stays where it is through the
+    /// rows' measuring anew.
+    func keep() {
+        guard !atFoot, kept == nil else { return }
+        kept = held(lineAt)
+    }
+
+    /// Starts scrolled up, at `held`.
+    func start(at held: Held) {
+        atFoot = false
+        kept = held
+    }
 
     /// How far the foot of the content is below the foot of the room.
     var footDistance: CGFloat {
@@ -439,6 +478,10 @@ final class ColumnView: UICollectionView {
         if abs(contentInset.top - inset.top) > 0.5 || abs(contentInset.bottom - inset.bottom) > 0.5 {
             contentInset = inset
             verticalScrollIndicatorInsets = UIEdgeInsets(top: room.top, left: 0, bottom: room.bottom, right: 0)
+        }
+        if let held = kept, bounds.height > 0, contentSize.height > 0 {
+            kept = nil
+            if !atFoot, let path = pathOf(held.id) { put(held, at: path) }
         }
         if atFoot, !isTracking, !isDecelerating {
             let foot = max(-contentInset.top, contentSize.height + contentInset.bottom - bounds.height)

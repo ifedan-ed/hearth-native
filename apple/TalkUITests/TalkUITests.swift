@@ -11,6 +11,7 @@
 //   HN_TEXT            default or xxxl (the largest accessibility size)
 
 import UIKit
+import notify
 import XCTest
 
 @MainActor
@@ -705,6 +706,47 @@ final class TalkUITests: XCTestCase {
         let words = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'transcript.'")).firstMatch
         XCTAssertTrue(words.waitForExistence(timeout: 10), "the words under the bubble")
         shot("voice", "02-transcript")
+    }
+
+    /// Opened and closed (TestTurn), a chat goes on: the message half
+    /// written with its keyboard, a voice note being recorded, a sheet over
+    /// it, and how far it is scrolled. On iPad: an iPhone's simulator has
+    /// no room for the wide frame.
+    func testTurnKeepsTheChat() throws {
+        try XCTSkipUnless(device == "ipad")
+        func turn() {
+            notify_post("com.danvics.hearth.test.turn")
+            Thread.sleep(forTimeInterval: 2)
+        }
+        openAda(turns: true)
+        compose("Half a ")
+        turn()
+        shot("turn", "01-narrow")
+        XCTAssertTrue(eventually(timeout: 5) { hasKeyboardFocus(element("composer.field")) }, "the keyboard went")
+        app.typeText("message")
+        turn()
+        XCTAssertEqual(element("composer.field").value as? String, "Half a message")
+        element("composer.field").typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 14))
+        lowerKeyboard()
+
+        let mic = element("composer.mic")
+        XCTAssertTrue(mic.waitForExistence(timeout: 10))
+        let start = mic.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        start.press(forDuration: 0.8, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -160)), withVelocity: .slow, thenHoldForDuration: 0.6)
+        wait("composer.locked")
+        turn()
+        XCTAssertTrue(element("composer.locked").exists, "the voice note went")
+        shot("turn", "02-voice")
+        turn()
+        tap("composer.discard")
+        XCTAssertTrue(element("composer.locked").waitForNonExistence(timeout: 5))
+
+        finger(element("chat.title"))
+        wait("details.mute")
+        shot("turn", "03-details")
+        turn()
+        XCTAssertTrue(element("details.mute").exists, "the sheet went")
+        shot("turn", "04-details-narrow")
     }
 
     /// Voice notes back to back play one after another (Grace's two): the
@@ -1406,8 +1448,8 @@ final class TalkUITests: XCTestCase {
     // MARK: Helpers
 
     /// Signed in (the stand-in's demo) on the sample chats, Ada's chat open.
-    private func openAda(trouble: String? = nil) {
-        launch(reset: true, trouble: trouble)
+    private func openAda(trouble: String? = nil, turns: Bool = false) {
+        launch(reset: true, trouble: trouble, turns: turns)
         wait("signin.login")
         type("signin.login", "demo")
         type("signin.password", "demo")
@@ -1419,13 +1461,15 @@ final class TalkUITests: XCTestCase {
 
     /// Starts the app on the stand-in; `samples`: the mockups' chats
     /// instead of the core's Talk.
-    private func launch(reset: Bool, samples: Bool = true, breakout: Int = 0, manualAnswer: Bool = false, trouble: String? = nil) {
+    private func launch(reset: Bool, samples: Bool = true, breakout: Int = 0, manualAnswer: Bool = false, trouble: String? = nil,
+                        turns: Bool = false) {
         app = XCUIApplication()
         app.launchEnvironment["HEARTH_TEST_ORIGIN"] = env["HN_STANDIN_ORIGIN"]
         if samples { app.launchEnvironment["HEARTH_TEST_TALK"] = "samples" }
         if breakout > 0 { app.launchEnvironment["HEARTH_TEST_BREAKOUT"] = String(breakout) }
         if manualAnswer { app.launchEnvironment["HEARTH_TEST_MANUAL_ANSWER"] = "1" }
         if let trouble { app.launchEnvironment["HEARTH_TEST_TROUBLE"] = trouble }
+        if turns { app.launchEnvironment["HEARTH_TEST_TURNS"] = "1" }
         if reset { app.launchEnvironment["HEARTH_TEST_RESET"] = "1" }
         if env["HN_TEXT"] == "xxxl" {
             app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]

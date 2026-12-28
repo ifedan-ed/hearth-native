@@ -15,6 +15,8 @@ struct ComposerField: UIViewRepresentable {
     @Binding var text: String
     /// The format mark chosen over the selection: the new selection.
     let format: (DraftMark, Range<Int>) -> Range<Int>
+    /// The keyboard goes on from the field of the app's other frame.
+    var keyboard: KeyboardPlace? = nil
     var placeholder = "Message"
     /// The most lines shown before the field scrolls.
     var maxLines = 5
@@ -35,6 +37,13 @@ struct ComposerField: UIViewRepresentable {
         v.placeholder.text = placeholder
         v.placeholder.textColor = UIColor(context.environment.colours.muted)
         v.text = text
+        if let caret = keyboard?.returns() {
+            // Once it is in the window.
+            DispatchQueue.main.async { [weak v] in
+                guard let v, v.becomeFirstResponder() else { return }
+                v.selectedRange = NSRange(location: min(caret.location, (v.text as NSString).length), length: 0)
+            }
+        }
         return v
     }
 
@@ -66,6 +75,11 @@ struct ComposerField: UIViewRepresentable {
         var parent: ComposerField
 
         init(_ parent: ComposerField) { self.parent = parent }
+
+        /// Told also as the field is taken down with the keyboard up.
+        func textViewDidEndEditing(_ v: UITextView) {
+            parent.keyboard?.ends(caret: v.selectedRange)
+        }
 
         func textViewDidChange(_ v: UITextView) {
             parent.text = v.text

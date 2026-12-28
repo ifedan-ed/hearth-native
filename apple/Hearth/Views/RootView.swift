@@ -3,9 +3,6 @@
 import HearthCore
 import HearthKit
 import SwiftUI
-#if os(iOS) && HEARTH_TEST_SEAMS
-import notify
-#endif
 
 struct RootView: View {
     @Environment(AppModel.self) private var app
@@ -377,25 +374,6 @@ private struct SettingsSheet: ViewModifier {
         }
     }
 }
-
-#if os(iOS) && HEARTH_TEST_SEAMS
-/// Test builds (HEARTH_TEST_TURNS=1): the UI test's signal, at which the
-/// app takes the other width, as a foldable iPhone opened or closed does
-/// (no simulator lets a UI test do that). A Darwin notification: it
-/// arrives whatever lies over the app.
-enum TestTurn {
-    static let name = "com.danvics.hearth.test.turn"
-
-    static func signals() -> AsyncStream<Void> {
-        AsyncStream { more in
-            var token: Int32 = 0
-            notify_register_dispatch(name, &token, .main) { _ in more.yield() }
-            let kept = token
-            more.onTermination = { _ in notify_cancel(kept) }
-        }
-    }
-}
-#endif
 
 extension SignedInView {
     /// The book open in the reader; closing the cover closes it.

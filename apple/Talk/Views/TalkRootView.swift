@@ -79,7 +79,21 @@ struct MainView: View {
     @State private var tab: Place = .chats
     /// The open chat (iPhone: pushed; iPad: the detail).
     @State private var open: Int64?
+    /// What the open chat's screen holds, above the two frames.
+    @State private var places = ChatPlaces()
     @State private var starting = false
+    #if HEARTH_TEST_SEAMS
+    /// The width a UI test asked for (TestTurn).
+    @State private var testWide: Bool?
+    #endif
+
+    /// Whether the screen has room for the list beside the chat.
+    private var wide: Bool {
+        #if HEARTH_TEST_SEAMS
+        if let testWide { return testWide }
+        #endif
+        return width == .regular
+    }
 
     enum Place: Hashable { case chats, calls, settings, search }
 
@@ -110,6 +124,14 @@ struct MainView: View {
             }
         }
         .tabBarMinimizeBehavior(.never)
+        .modifier(ChatSheets(places: places) { open = nil })
+        .onChange(of: open) { places.opened(open) }
+        #if HEARTH_TEST_SEAMS
+        .task {
+            guard LaunchSettings.testTurns else { return }
+            for await _ in TestTurn.signals() { testWide = !wide }
+        }
+        #endif
         .task { await calls?.askForMicrophone() }
         // A notification's tap: its chat.
         .onChange(of: app.askedChat, initial: true) {
@@ -135,14 +157,14 @@ struct MainView: View {
 
     /// The list and the open chat: pushed on a phone, side by side on iPad.
     @ViewBuilder private var chats: some View {
-        if width == .regular {
+        if wide {
             NavigationSplitView {
                 ChatListView(list: list, selection: $open)
                     .navigationTitle("Chats")
                     .toolbar { listToolbar }
             } detail: {
                 if let open {
-                    NavigationStack { ChatScreen(roomId: open).id(open) }
+                    NavigationStack { ChatScreen(roomId: open, places: places).id(open) }
                 } else {
                     // No chat open: the chat's ground with the muted mark.
                     HearthIcon(name: "ic_chats", size: 48)
@@ -158,7 +180,7 @@ struct MainView: View {
                     .toolbar { listToolbar }
                     // B's chat has no tab bar: the composer is the foot.
                     .navigationDestination(item: $open) { id in
-                        ChatScreen(roomId: id).toolbar(.hidden, for: .tabBar)
+                        ChatScreen(roomId: id, places: places).toolbar(.hidden, for: .tabBar)
                     }
             }
         }
@@ -185,14 +207,22 @@ struct MainView: View {
 /// (the app model keeps the open chat for the live stream).
 struct ChatScreen: View {
     let roomId: Int64
+    let places: ChatPlaces
     @Environment(TalkAppModel.self) private var app
-    @State private var model: ChatModel?
+    @State private var place: ChatPlace?
 
     var body: some View {
         Group {
-            if let model { ChatView(chat: model) } else { TalkTheme.page }
+            if let place, let model = place.model { ChatView(chat: model, place: place) } else { TalkTheme.page }
         }
-        .onAppear { model = app.open(chat: roomId, resuming: model) }
+        .onAppear {
+            let place = place ?? places.place(roomId)
+            place.model = app.open(chat: roomId, resuming: place.model)
+            // A microphone still held as the frame changed has lost its
+            // finger: the recording goes on locked.
+            if self.place == nil, place.recorder.recording { place.locked = true }
+            self.place = place
+        }
     }
 }
 
