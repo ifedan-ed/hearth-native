@@ -242,8 +242,13 @@ private struct LinkRows: View {
                 in: Date()..., displayedComponents: .date)
                 .environment(\.timeZone, SharingModel.endZone)
         }
-        DisclosureGroup("More options") { LinkMore(model: model, link: link, id: id) }
-            .accessibilityIdentifier(id("sharing.link.more"))
+        // The name on the label alone: on the group it replaced the names
+        // of all the rows inside.
+        DisclosureGroup {
+            LinkMore(model: model, link: link, id: id)
+        } label: {
+            Text("More options").accessibilityIdentifier(id("sharing.link.more"))
+        }
         // Asked once, as on the web: whoever has the address loses it, and
         // a new link has another.
         Button("Delete link", role: .destructive) { confirmDelete = true }
