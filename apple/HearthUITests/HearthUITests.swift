@@ -3893,6 +3893,36 @@ final class HearthUITests: XCTestCase {
         files()
     }
 
+    /// A link's other options, under More options: a download limit, Hide
+    /// download, a label, and its address sent by mail.
+    func testLinkOptions() throws {
+        try requireStandin()
+        launch(reset: true)
+        signIn("demo", "demo")
+        files()
+        openMenu("Documents")
+        choose("action.share", "Share")
+        wait("sharing.createlink")
+        tap("sharing.createlink")
+        wait("sharing.link")
+        reveal("sharing.link.more")
+        tap("sharing.link.more")
+        find("sharing.link.hide")
+        type("sharing.link.limit", "5\n")
+        type("sharing.link.label", "Printer\n")
+        let mine = { String(decoding: self.standinCall("GET", "/api/v1/shares/mine"), as: UTF8.self) }
+        XCTAssertTrue(poll(seconds: 15) { mine().contains(#""downloadLimit":5"#) && mine().contains(#""label":"Printer""#) }, "not kept: \(mine())")
+        shot("sharing", "08-link-options")
+        type("sharing.link.mailto", "ada@example.org")
+        reveal("sharing.link.mail")
+        tap("sharing.link.mail")
+        XCTAssertTrue(poll(seconds: 15) { mine().contains("ada@example.org") }, "not mailed: \(mine())")
+        shot("sharing", "09-link-mailed")
+        reveal("sharing.done")
+        tap("sharing.done")
+        files()
+    }
+
     /// Hearth not reachable at start: signed in, the cache shown, "Offline".
     func testOffline() throws {
         try requireStandin()

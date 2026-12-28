@@ -111,8 +111,27 @@ pub struct ShareInfo {
     pub expires_ms: i64,
     /// Downloads through a link.
     pub downloads: i64,
+    /// How many downloads a link allows (0: any number).
+    pub download_limit: i64,
+    /// A link's page offers no Download.
+    pub hide_download: bool,
     /// This person made the share (and may change it).
     pub mine: bool,
+}
+
+/// What to change on a link; `None` leaves each as it is.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct LinkChange {
+    /// A password (`""` removes it).
+    pub password: Option<String>,
+    /// An end date (`YYYY-MM-DD`, or `"none"`).
+    pub expires: Option<String>,
+    /// How many downloads it allows (0: any number).
+    pub download_limit: Option<i64>,
+    /// Whether its page leaves Download out.
+    pub hide_download: Option<bool>,
+    /// Its label (`""`: none).
+    pub label: Option<String>,
 }
 
 impl ShareInfo {
@@ -127,6 +146,8 @@ impl ShareInfo {
             has_password: s.has_password,
             expires_ms: s.expires_at.as_deref().map(millis).unwrap_or(0),
             downloads: s.download_count,
+            download_limit: s.download_limit.unwrap_or(0),
+            hide_download: s.hide_download,
             mine: s.mine,
         }
     }
@@ -234,17 +255,23 @@ impl Files {
         Ok(ShareInfo::of(&api.share_update(share.id, &body).await?))
     }
 
-    /// A link's options: a password (`Some("")` removes it) and an end
-    /// date (`YYYY-MM-DD`, or `"none"`); `None` leaves each as it is.
-    pub async fn set_link_options(
-        &self,
-        api: &Client,
-        share: &ShareInfo,
-        password: Option<String>,
-        expires: Option<String>,
-    ) -> Result<ShareInfo, Error> {
-        let body = types::ShareBody { password, expires_at: expires, ..Default::default() };
+    /// Changes a link's options, those of `to` that are set.
+    pub async fn set_link_options(&self, api: &Client, share: &ShareInfo, to: LinkChange) -> Result<ShareInfo, Error> {
+        let body = types::ShareBody {
+            password: to.password,
+            expires_at: to.expires,
+            download_limit: to.download_limit,
+            hide_download: to.hide_download,
+            label: to.label,
+            ..Default::default()
+        };
         Ok(ShareInfo::of(&api.share_update(share.id, &body).await?))
+    }
+
+    /// Mails a link's address to someone. Hearth sends the mail, and never
+    /// the link's password.
+    pub async fn mail_link(&self, api: &Client, share: &ShareInfo, to: &str) -> Result<(), Error> {
+        Ok(api.share_mail(share.id, &types::ShareMailInputBody { to: to.trim().into() }).await?)
     }
 
     /// Stops a share.

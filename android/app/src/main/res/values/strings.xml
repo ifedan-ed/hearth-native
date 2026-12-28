@@ -111,6 +111,15 @@
     <string name="kind_guest">Guest</string>
     <string name="kind_remote">Other server</string>
     <string name="downloads_n">%1$,d downloads</string>
+    <string name="downloads_of">%1$,d of %2$,d downloads</string>
+    <string name="link_options">Link options</string>
+    <string name="link_label">Label</string>
+    <string name="download_limit">Download limit</string>
+    <string name="hide_download">Hide download</string>
+    <string name="mail_link">Send link by mail</string>
+    <string name="mail_address">Mail address</string>
+    <string name="send">Send</string>
+    <string name="mail_sent">Mail sent</string>
     <!-- Transfers -->
     <string name="transfers">Transfers</string>
     <string name="uploading">Uploading</string>

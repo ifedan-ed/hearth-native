@@ -272,7 +272,25 @@ class FilesActionsTest {
             compose.until("link-password")
             Device.shot("link-options")
             compose.onNodeWithTag("link-end").performTextReplacement("2027-01-31")
+            compose.onNodeWithTag("link-label").performTextReplacement("Printer")
+            compose.onNodeWithTag("link-limit").performScrollTo().performTextReplacement("5")
+            compose.onNodeWithTag("link-hide-download").performScrollTo().performClick()
+            Device.shot("link-options-filled")
             tap("link-options-ok")
+            compose.waitUntil(WAIT) {
+                val made = Device.web("GET", "/api/v1/shares/mine").second
+                listOf("\"downloadLimit\":5", "\"hideDownload\":true", "\"label\":\"Printer\"", "2027-01-31").all { it in made }
+            }
+            // The link's address mailed.
+            compose.waitUntilDoesNotExist(hasTestTag("link-password"), WAIT)
+            tap("link-0-menu")
+            tap("mail-link")
+            compose.until("mail-link-to")
+            compose.onNodeWithTag("mail-link-to").performTextInput("ada@example.org")
+            Device.shot("mail-link")
+            tap("mail-link-ok")
+            compose.waitUntil(WAIT) { "ada@example.org" in Device.web("GET", "/api/v1/shares/mine").second }
+            Device.shot("link-with-options")
             // A second link beside it, deleted again (asked once): the
             // first stays.
             tap("create-link")

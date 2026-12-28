@@ -56,7 +56,7 @@ pub use lists::List;
 pub use office::{OfficeKind, OfficeTemplate};
 pub use offline::{OPENED_ROOM, Opened};
 pub use settings::SortScope;
-pub use sharing::{Recipient, RecipientKind, Role, SHARE, ShareInfo, perms_for, role_of};
+pub use sharing::{LinkChange, Recipient, RecipientKind, Role, SHARE, ShareInfo, perms_for, role_of};
 pub use trash::Trashed;
 pub use typst::{TypstTemplate, typst_file_name};
 

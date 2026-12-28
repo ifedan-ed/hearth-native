@@ -13,6 +13,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -26,6 +29,8 @@ import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -34,6 +39,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -41,15 +47,18 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.danvics.hearth.R
+import com.danvics.hearth.core.LinkChange
 import com.danvics.hearth.core.RecipientKind
 import com.danvics.hearth.core.ShareEntry
 import com.danvics.hearth.core.ShareRole
 import com.danvics.hearth.ui.tagsAsIds
 import java.time.Instant
 import java.time.ZoneOffset
+import kotlinx.coroutines.launch
 
 /** A role's words, as the web's. */
 fun roleLabel(r: ShareRole): Int = when (r) {
@@ -68,7 +77,7 @@ fun roleLabel(server: String): Int = when (server) {
 }
 
 /**
- * Sharing one item: its links (role, password, end date, copy, delete)
+ * Sharing one item: its links (role, options, copy, by mail, delete)
  * and people (role, may share on, stop), and adding people found by name
  * or address with a role.
  */
@@ -82,7 +91,12 @@ fun SharingScreen(model: SharingModel, onClose: () -> Unit) {
     var options by remember { mutableStateOf<ShareEntry?>(null) }
     var deleting by remember { mutableStateOf<ShareEntry?>(null) }
     var askPassword by remember { mutableStateOf(false) }
+    var mailing by remember { mutableStateOf<ShareEntry?>(null) }
+    val snackbar = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+    val mailSent = stringResource(R.string.mail_sent)
     Scaffold(
+        snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
             TopAppBar(
                 title = { Text(model.item.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
@@ -120,7 +134,7 @@ fun SharingScreen(model: SharingModel, onClose: () -> Unit) {
                         // The day in UTC, which is what Hearth ends it with
                         // (and what Link options shows).
                         if (s.expiresMs > 0) EntryText.date(s.expiresMs, zone = ZoneOffset.UTC) else null,
-                        stringResource(R.string.downloads_n, s.downloads),
+                        if (s.downloadLimit > 0) stringResource(R.string.downloads_of, s.downloads, s.downloadLimit) else stringResource(R.string.downloads_n, s.downloads),
                     ).joinToString(" · "),
                     icon = R.drawable.ic_link,
                     share = s,
@@ -129,7 +143,8 @@ fun SharingScreen(model: SharingModel, onClose: () -> Unit) {
                     tag = "link-$i",
                 ) { close ->
                     DropdownMenuItem(text = { Text(stringResource(R.string.copy_link)) }, onClick = { close(); copy(context, s.url) }, modifier = Modifier.testTag("copy-link"))
-                    DropdownMenuItem(text = { Text(stringResource(R.string.link_password) + " · " + stringResource(R.string.link_expires)) }, onClick = { close(); options = s }, modifier = Modifier.testTag("link-options"))
+                    DropdownMenuItem(text = { Text(stringResource(R.string.link_options)) }, onClick = { close(); options = s }, modifier = Modifier.testTag("link-options"))
+                    DropdownMenuItem(text = { Text(stringResource(R.string.mail_link)) }, onClick = { close(); mailing = s }, modifier = Modifier.testTag("mail-link"))
                     DropdownMenuItem(text = { Text(stringResource(R.string.delete_link)) }, onClick = { close(); deleting = s }, modifier = Modifier.testTag("delete-link"))
                 }
             }
@@ -209,7 +224,13 @@ fun SharingScreen(model: SharingModel, onClose: () -> Unit) {
         )
     }
     if (askPassword) NewLinkPassword(onDone = { askPassword = false; model.link(ShareRole.VIEW, it) }, onDismiss = { askPassword = false })
-    options?.let { s -> LinkOptions(s, onDone = { pw, end -> model.setLinkOptions(s, pw, end); options = null }, onDismiss = { options = null }) }
+    options?.let { s -> LinkOptions(s, onDone = { model.setLinkOptions(s, it); options = null }, onDismiss = { options = null }) }
+    mailing?.let { s ->
+        MailLink(
+            onDone = { to -> mailing = null; model.mailLink(s, to) { scope.launch { snackbar.showSnackbar(mailSent) } } },
+            onDismiss = { mailing = null },
+        )
+    }
 }
 
 @Composable
@@ -291,9 +312,42 @@ private fun NewLinkPassword(onDone: (String) -> Unit, onDismiss: () -> Unit) {
     )
 }
 
-/** A link's password and end date. */
+/** Whom to mail a link to: Hearth sends the address, never the password. */
 @Composable
-private fun LinkOptions(s: ShareEntry, onDone: (String?, String?) -> Unit, onDismiss: () -> Unit) {
+private fun MailLink(onDone: (String) -> Unit, onDismiss: () -> Unit) {
+    var to by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        modifier = Modifier.tagsAsIds(),
+        title = { Text(stringResource(R.string.mail_link)) },
+        text = {
+            OutlinedTextField(
+                to, { to = it }, singleLine = true, label = { Text(stringResource(R.string.mail_address)) },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                modifier = Modifier.testTag("mail-link-to"),
+            )
+        },
+        confirmButton = {
+            TextButton(enabled = to.trim().length >= 3 && "@" in to, onClick = { onDone(to) }, modifier = Modifier.testTag("mail-link-ok")) { Text(stringResource(R.string.send)) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(SharedR.string.cancel)) } },
+    )
+}
+
+/** The most downloads Hearth lets one allow a link, and the longest label. */
+private const val MOST_DOWNLOADS = 100_000L
+private const val LONGEST_LABEL = 100
+
+/** A link's label, password, end date, download limit and Hide download
+ *  (the last two not on a link that only takes uploads). */
+@Composable
+private fun LinkOptions(s: ShareEntry, onDone: (LinkChange) -> Unit, onDismiss: () -> Unit) {
+    var label by remember { mutableStateOf(s.withName) }
+    val limitNow = if (s.downloadLimit > 0) s.downloadLimit.toString() else ""
+    var limit by remember { mutableStateOf(limitNow) }
+    val limitOk = limit.isEmpty() || (limit.toLongOrNull() ?: -1L) in 0L..MOST_DOWNLOADS
+    var hide by remember { mutableStateOf(s.hideDownload) }
+    val downloads = s.role != ShareRole.UPLOAD
     var password by remember { mutableStateOf("") }
     var removePassword by remember { mutableStateOf(false) }
     val current = if (s.expiresMs > 0) Instant.ofEpochMilli(s.expiresMs).atZone(ZoneOffset.UTC).toLocalDate().toString() else ""
@@ -301,9 +355,12 @@ private fun LinkOptions(s: ShareEntry, onDone: (String?, String?) -> Unit, onDis
     val endOk = end.isEmpty() || Regex("\\d{4}-\\d{2}-\\d{2}").matches(end)
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.links)) },
+        title = { Text(stringResource(R.string.link_options)) },
         text = {
-            Column {
+            // Scrolls: with the keyboard up, or at the largest text, the
+            // fields do not all fit.
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                OutlinedTextField(label, { label = it.take(LONGEST_LABEL) }, singleLine = true, label = { Text(stringResource(R.string.link_label)) }, modifier = Modifier.testTag("link-label"))
                 OutlinedTextField(password, { password = it }, singleLine = true, label = { Text(stringResource(R.string.link_password)) }, modifier = Modifier.testTag("link-password"))
                 if (s.hasPassword) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -316,11 +373,23 @@ private fun LinkOptions(s: ShareEntry, onDone: (String?, String?) -> Unit, onDis
                     label = { Text(stringResource(R.string.link_expires)) }, placeholder = { Text("YYYY-MM-DD") },
                     modifier = Modifier.testTag("link-end"),
                 )
+                if (downloads) {
+                    OutlinedTextField(
+                        limit, { limit = it }, singleLine = true, isError = !limitOk,
+                        label = { Text(stringResource(R.string.download_limit)) },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.testTag("link-limit"),
+                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Switch(hide, { hide = it }, Modifier.testTag("link-hide-download"))
+                        Text(stringResource(R.string.hide_download), Modifier.padding(start = 8.dp))
+                    }
+                }
             }
         },
         confirmButton = {
             TextButton(
-                enabled = endOk,
+                enabled = endOk && limitOk,
                 onClick = {
                     val pw = when {
                         removePassword -> ""
@@ -332,7 +401,14 @@ private fun LinkOptions(s: ShareEntry, onDone: (String?, String?) -> Unit, onDis
                         end.isEmpty() -> "none"
                         else -> end
                     }
-                    onDone(pw, e)
+                    onDone(
+                        LinkChange(
+                            password = pw, expires = e,
+                            downloadLimit = if (limit == limitNow) null else limit.toLongOrNull() ?: 0L,
+                            hideDownload = hide.takeIf { it != s.hideDownload },
+                            label = label.trim().takeIf { it != s.withName },
+                        ),
+                    )
                 },
                 modifier = Modifier.testTag("link-options-ok"),
             ) { Text(stringResource(R.string.save)) }

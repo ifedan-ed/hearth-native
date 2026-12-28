@@ -382,4 +382,27 @@ struct StepPumpTests {
         offline.removeAll()
         #expect(core.calls.contains("remove downloads") && offline.used == 0)
     }
+
+    /// A link's other options: each changes alone, what is no number or no
+    /// change is not sent, and its address is mailed.
+    @Test func aLinksOptionsChangeOneByOne() async {
+        let core = FakeCore()
+        core.shares = [share(21, "link", .view)]
+        let m = FilesModel(core: core, budgets: budgets()).sharing(entry("/a.txt"))
+        await m.load()
+        await m.setDownloadLimit(m.links[0], "5")
+        await m.setHideDownload(m.links[0], true)
+        await m.setLabel(m.links[0], " Printer ")
+        #expect(m.links[0].downloadLimit == 5 && m.links[0].hideDownload && SharingModel.heading(m.links[0]) == "Printer")
+        let sent = core.calls.count
+        await m.setDownloadLimit(m.links[0], "many")
+        await m.setDownloadLimit(m.links[0], "100001")
+        await m.setDownloadLimit(m.links[0], "5")
+        await m.setLabel(m.links[0], "Printer")
+        #expect(core.calls.count == sent)
+        await m.setDownloadLimit(m.links[0], "")
+        #expect(m.links[0].downloadLimit == 0)
+        #expect(await m.mail(m.links[0], to: "ada@example.org"))
+        #expect(core.calls.last == "mail 21 ada@example.org")
+    }
 }

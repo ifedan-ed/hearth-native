@@ -177,8 +177,8 @@ struct SharingView: View {
     }
 }
 
-/// One link's rows: its address to pass on, its role, password, end date
-/// and Delete.
+/// One link's rows: its address to pass on, its role, password, end date,
+/// its other options under More options, and Delete.
 private struct LinkRows: View {
     let model: SharingModel
     let link: ShareEntry
@@ -242,6 +242,8 @@ private struct LinkRows: View {
                 in: Date()..., displayedComponents: .date)
                 .environment(\.timeZone, SharingModel.endZone)
         }
+        DisclosureGroup("More options") { LinkMore(model: model, link: link, id: id) }
+            .accessibilityIdentifier(id("sharing.link.more"))
         // Asked once, as on the web: whoever has the address loses it, and
         // a new link has another.
         Button("Delete link", role: .destructive) { confirmDelete = true }
@@ -250,5 +252,90 @@ private struct LinkRows: View {
                 Button("Delete link", role: .destructive) { Task { await model.stop(link) } }
                     .accessibilityIdentifier("sharing.link.delete.confirm")
             }
+    }
+}
+
+/// A link's options beyond the everyday ones, as under the web's More:
+/// Hide download and a download limit (not on a link that only takes
+/// uploads), a label, and its address sent by mail.
+private struct LinkMore: View {
+    let model: SharingModel
+    let link: ShareEntry
+    /// A row's name for the UI tests (LinkRows.id).
+    let id: (String) -> String
+    @State private var limit = ""
+    @State private var label = ""
+    @State private var to = ""
+    @State private var sent = false
+    @FocusState private var field: Field?
+
+    private enum Field { case limit, label, to }
+
+    @ViewBuilder var body: some View {
+        if link.role != .upload {
+            Toggle("Hide download", isOn: Binding(get: { link.hideDownload }, set: { on in Task { await model.setHideDownload(link, on) } }))
+                .accessibilityIdentifier(id("sharing.link.hide"))
+            LabeledContent("Download limit") {
+                TextField("Download limit", text: $limit, prompt: Text("None"))
+                    .labelsHidden()
+                    .multilineTextAlignment(.trailing)
+                    .focused($field, equals: .limit)
+                    .onSubmit { field = nil }
+                    #if os(iOS)
+                    // With a return key, which the number pad has not.
+                    .keyboardType(.numbersAndPunctuation)
+                    #endif
+                    .accessibilityIdentifier(id("sharing.link.limit"))
+            }
+            .onAppear { limit = shownLimit }
+            .onDisappear { saveLimit() }
+        }
+        LabeledContent("Label") {
+            TextField("Label", text: $label, prompt: Text("None"))
+                .labelsHidden()
+                .multilineTextAlignment(.trailing)
+                .focused($field, equals: .label)
+                .onSubmit { field = nil }
+                .accessibilityIdentifier(id("sharing.link.label"))
+        }
+        .onAppear { label = link.withName }
+        .onDisappear { saveLabel() }
+        // Saved as the field is left, as on the web.
+        .onChange(of: field) { old, _ in
+            if old == .limit { saveLimit() }
+            if old == .label { saveLabel() }
+        }
+        // A link made for one mail address has been sent already.
+        if link.kind == "link" { mail }
+    }
+
+    /// The limit as the field shows it.
+    private var shownLimit: String { link.downloadLimit > 0 ? String(link.downloadLimit) : "" }
+
+    private func saveLimit() { Task { await model.setDownloadLimit(link, limit) } }
+
+    private func saveLabel() { Task { await model.setLabel(link, label) } }
+
+    /// Send link by mail: Hearth sends the address, never the password.
+    @ViewBuilder private var mail: some View {
+        TextField("Mail address", text: $to)
+            .autocorrectionDisabled()
+            .focused($field, equals: .to)
+            #if os(iOS)
+            .textInputAutocapitalization(.never)
+            .keyboardType(.emailAddress)
+            #endif
+            .onChange(of: to) { _, now in if !now.isEmpty { sent = false } }
+            .accessibilityIdentifier(id("sharing.link.mailto"))
+        Button(sent ? "Mail sent" : "Send link by mail", systemImage: sent ? "checkmark" : "envelope") {
+            field = nil
+            Task {
+                guard await model.mail(link, to: to) else { return }
+                sent = true
+                to = ""
+            }
+        }
+        .disabled(model.busy || !to.contains("@"))
+        .accessibilityIdentifier(id("sharing.link.mail"))
     }
 }
