@@ -23,6 +23,7 @@ import com.danvics.hearth.Flows.password
 import com.danvics.hearth.Flows.openRow
 import com.danvics.hearth.Flows.files
 import com.danvics.hearth.Flows.row
+import com.danvics.hearth.Flows.shownRow
 import com.danvics.hearth.Flows.revealNew
 import com.danvics.hearth.Flows.until
 import com.danvics.hearth.files.TestSeams
@@ -115,7 +116,9 @@ class FilesActionsTest {
     private fun shown(tag: String) = compose.onAllNodes(hasTestTag(tag), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
 
     private fun menu(name: String, action: String) {
-        compose.row(name)
+        // Wholly in view: at the largest text a row can be half under the
+        // list's edge, and the tap on its button then opens nothing.
+        compose.shownRow(name)
         tap("menu:$name")
         // The sheet's rows scroll when they do not all fit.
         compose.mark("action:$action")
