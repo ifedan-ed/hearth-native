@@ -30,7 +30,7 @@ final class FrameTurn {
 
     func begin() {
         turning = true
-        for id in notes.keys { notes[id]?.typing = notes[id]?.controller.editing ?? false }
+        for (id, held) in notes { notes[id]?.typing = held.controller.editing }
         ending?.cancel()
         // Long enough for the other frame to be up on a slow device.
         ending = Task {
