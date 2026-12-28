@@ -3,6 +3,9 @@
 import HearthCore
 import HearthKit
 import SwiftUI
+#if os(iOS) && HEARTH_TEST_SEAMS
+import notify
+#endif
 
 struct RootView: View {
     @Environment(AppModel.self) private var app
@@ -195,8 +198,21 @@ struct SignedInView: View {
     @Environment(AppModel.self) private var app
     @Environment(\.colours) private var colours
     @State private var offerShown = false
+    /// Where the person is, for both frames: a foldable iPhone opened or
+    /// closed (an iPad window made narrow) goes on where it was.
+    @State private var place = ShellPlace(
+        phone: PhonePlace(tab: LaunchSettings.testLibrary != nil ? .app(Navigation.library)
+            : LaunchSettings.testOpenPath == nil ? .home : .files),
+        wide: WidePlace(selection: LaunchSettings.testLibrary != nil ? .app(Navigation.library)
+            : LaunchSettings.testOpenPath == nil ? .home : .place(.myFiles)))
+    /// The sheets and viewers open over either frame.
+    @State private var presenter = Presenter()
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var sizeClass
+    #if HEARTH_TEST_SEAMS
+    /// The width a UI test asked for (TestTurn).
+    @State private var testWide: Bool?
+    #endif
     #endif
 
     /// `hearth`: Hearth's address (the web places keep their pages to it).
@@ -206,7 +222,9 @@ struct SignedInView: View {
     }
 
     var body: some View {
-        shell
+        framed
+            .modifier(SettingsSheet(shown: settingsShown, account: account))
+            .modifier(CopilotPresentation())
             // Once per account, after sign-in: Contacts and Calendar.
             .task(id: account.userId) {
                 // Test builds: a document handed over once signed in.
@@ -277,18 +295,107 @@ struct SignedInView: View {
             }
     }
 
+    /// The frame with what opens over it, held above the two frames: a
+    /// sheet, the camera or a file open stays as the one gives way to the
+    /// other.
+    @ViewBuilder private var framed: some View {
+        if let files = app.files {
+            // The sheets' contents see the presenter too: it is set outside
+            // the modifier that presents them.
+            shell
+                .modifier(ItemPresentations(files: files, presenter: presenter))
+                .environment(presenter)
+        } else {
+            shell
+        }
+    }
+
+    /// The frame drawn: the one the place was last turned to.
     @ViewBuilder private var shell: some View {
         #if os(iOS)
-        if sizeClass == .compact {
-            PhoneShell(account: account, places: places)
-        } else {
-            SplitShell(account: account, places: places)
+        Group {
+            if place.isWide ?? wideNow {
+                SplitShell(account: account, places: places, at: $place.wide, presenter: presenter)
+            } else {
+                PhoneShell(account: account, places: places, at: $place.phone, presenter: presenter)
+            }
         }
+        .onChange(of: wideNow, initial: true) { turn() }
+        #if HEARTH_TEST_SEAMS
+        .task {
+            guard LaunchSettings.testTurns else { return }
+            for await _ in TestTurn.signals() { testWide = !wideNow }
+        }
+        #endif
         #else
-        SplitShell(account: account, places: places)
+        SplitShell(account: account, places: places, at: $place.wide, presenter: presenter)
         #endif
     }
+
+    /// Settings' sheet, in the frame drawn.
+    private var settingsShown: Binding<Bool> {
+        #if os(iOS)
+        (place.isWide ?? wideNow) ? $place.wide.settings : $place.phone.settings
+        #else
+        $place.wide.settings
+        #endif
+    }
+
+    #if os(iOS)
+    /// Whether the screen has room for the sidebar.
+    private var wideNow: Bool {
+        #if HEARTH_TEST_SEAMS
+        if let testWide { return testWide }
+        #endif
+        return sizeClass != .compact
+    }
+
+    /// The width changed: the note and the lists are held over, then the
+    /// other frame drawn at the same place.
+    private func turn() {
+        if place.isWide != nil {
+            FrameTurn.shared.begin()
+        }
+        place.turn(wide: wideNow)
+    }
+    #endif
 }
+
+/// Settings over the app (the account's button; on the Mac its own window
+/// too).
+private struct SettingsSheet: ViewModifier {
+    @Binding var shown: Bool
+    let account: Account
+    @Environment(AppModel.self) private var app
+
+    func body(content: Content) -> some View {
+        content.sheet(isPresented: $shown) {
+            NavigationStack { SettingsView(account: account, core: app.core) }
+            #if os(macOS)
+                .frame(minWidth: 420, minHeight: 360)
+            #endif
+        }
+    }
+}
+
+#if os(iOS) && HEARTH_TEST_SEAMS
+/// Test builds (HEARTH_TEST_TURNS=1): the UI test's signal, at which the
+/// app takes the other width, as a foldable iPhone opened or closed does
+/// (no simulator lets a UI test do that). A Darwin notification: it
+/// arrives whatever lies over the app.
+enum TestTurn {
+    static let name = "com.danvics.hearth.test.turn"
+
+    static func signals() -> AsyncStream<Void> {
+        AsyncStream { more in
+            var token: Int32 = 0
+            notify_register_dispatch(name, &token, .main) { _ in more.yield() }
+            let kept = token
+            more.onTermination = { _ in notify_cancel(kept) }
+        }
+    }
+}
+#endif
 
 extension SignedInView {
     /// The book open in the reader; closing the cover closes it.

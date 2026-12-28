@@ -10,20 +10,12 @@ import HearthCore
 import HearthKit
 import SwiftUI
 
-/// What the phone's Notes stack has over its folders.
-enum NotesRoute: Hashable {
-    /// A folder's list.
-    case list(NotesScope)
-    /// Every tag.
-    case tags
-    case note(String, fresh: Bool)
-}
-
 /// iPhone's Notes.
 struct NotesPhone: View {
     let notes: NotesModel
     let account: AccountButton
-    @State private var path: [NotesRoute] = []
+    /// What lies over the folders (the shell's place).
+    @Binding var path: [NotesRoute]
     @State private var requests = NoteRequests.shared
 
     var body: some View {
@@ -86,8 +78,9 @@ struct NotesSplit: View {
     let scope: NotesScope
     /// The account's button (iPad).
     var account: AccountButton?
-    @State private var open: String?
-    @State private var fresh = false
+    /// The note beside the list (the shell's place).
+    @Binding var open: String?
+    @Binding var fresh: Bool
     @State private var requests = NoteRequests.shared
     @Environment(\.colours) private var colours
 

@@ -15,6 +15,7 @@
 
 import XCTest
 #if os(iOS)
+import notify
 import UIKit
 #endif
 
@@ -3912,6 +3913,81 @@ final class HearthUITests: XCTestCase {
         tap("text.done")
         files()
     }
+
+    #if os(iOS)
+    /// The app turned between its narrow and its wide frame, as a foldable
+    /// iPhone opened or closed (TestTurn).
+    private func turn() {
+        notify_post("com.danvics.hearth.test.turn")
+        Thread.sleep(forTimeInterval: 2.5)
+    }
+
+    /// Opened and closed, the app goes on where it was: a folder, a note
+    /// being typed in with its keyboard, a sheet with what is typed in it,
+    /// the Library, the Copilot's half-written question.
+    func testTurnKeepsThePlace() throws {
+        try requireStandin()
+        app = XCUIApplication()
+        app.launchEnvironment["HEARTH_TEST_TURNS"] = "1"
+        launchPrepared(reset: true)
+        signIn("demo", "demo")
+        files()
+        find("file.Documents")
+        tap("file.Documents")
+        wait("file.Contract.pdf")
+        for n in 1...2 {
+            turn()
+            wait("file.Contract.pdf")
+            shot("turn", "01-folder-\(n)")
+        }
+
+        // A sheet over it, with a name half typed.
+        openMenu("Contract.pdf")
+        choose("action.rename", "Rename")
+        let field = element("rename.field")
+        XCTAssertTrue(field.waitForExistence(timeout: 10))
+        field.tap()
+        field.typeText("Half")
+        let typed = field.value as? String
+        for n in 1...2 {
+            turn()
+            XCTAssertTrue(field.exists, "the rename sheet went")
+            XCTAssertEqual(field.value as? String, typed)
+            shot("turn", "02-sheet-\(n)")
+        }
+        app.buttons["Cancel"].firstMatch.tap()
+        XCTAssertTrue(field.waitForNonExistence(timeout: 10))
+
+        // A note, with letters typed before and after.
+        toNotes()
+        find("note.row.Groceries")
+        tap("note.row.Groceries")
+        let text = element("note.text")
+        XCTAssertTrue(text.waitForExistence(timeout: 10))
+        text.tap()
+        text.typeText("Before ")
+        turn()
+        XCTAssertTrue(text.waitForExistence(timeout: 10), "the note went")
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5), "the keyboard went")
+        app.typeText("after ")
+        shot("turn", "03-note")
+        turn()
+        XCTAssertTrue(((text.value as? String) ?? "").contains("Before after "), "what was typed: \(text.value ?? "")")
+        tap("note.done")
+
+        // The Copilot's question.
+        app.terminate()
+        launchPrepared(reset: false)
+        wait("home")
+        tap("copilot.open")
+        type("copilot.field", "Half a question")
+        for n in 1...2 {
+            turn()
+            XCTAssertEqual(element("copilot.field").value as? String, "Half a question")
+            shot("turn", "04-copilot-\(n)")
+        }
+    }
+    #endif
 
     /// What ends typing in a sheet's field: Return puts an iPhone's
     /// keyboard away; on the Mac it presses the sheet's Done.

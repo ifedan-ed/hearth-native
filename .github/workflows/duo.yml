@@ -1,0 +1,82 @@
+# The apps for the iPhone Duo (agent notes: iphone-duo.md): built with
+# Xcode 27.1, whose SDK lets an app fill the phone's open screen, and
+# started on its simulator. Beside apple.yml, which stays on the released
+# apps' Xcode until these builds are the ones sent out. Runs on the
+# iphone-duo branch and by hand.
+#
+# No tool of Apple's opens or closes the simulator from a script; the
+# place kept across it is tested on the other simulators
+# (HearthUITests.testTurnKeepsThePlace). Here: that both apps build, and
+# how they start on the phone as it boots.
+name: duo
+
+on:
+  push:
+    branches: [iphone-duo]
+  workflow_dispatch:
+
+concurrency:
+  group: duo-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  CARGO_TERM_COLOR: never
+  CARGO_INCREMENTAL: "0"
+  XCODE: /Applications/Xcode_27.1.app
+
+jobs:
+  duo:
+    strategy:
+      fail-fast: false
+      matrix:
+        scheme: [Hearth, Talk]
+    runs-on: xcode-27
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/pdf-engine
+      - uses: ./.github/actions/readium
+      - id: kept
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ci/apple/find-core.sh "$(ci/apple/build-core.sh --hash)" >> "$GITHUB_OUTPUT"
+      - name: Set up
+        run: |
+          sudo xcode-select -s "$XCODE"
+          xcodebuild -version
+          [ "${{ steps.kept.outputs.found }}" = true ] || ci/apple/build-core.sh
+          ci/apple/use-core.sh
+          command -v xcodegen || brew install xcodegen
+          (cd apple && xcodegen generate)
+      - name: Build
+        run: |
+          mkdir -p .work/duo
+          xcodebuild -project apple/Hearth.xcodeproj -scheme ${{ matrix.scheme }} -configuration Debug \
+            -destination 'platform=iOS Simulator,name=iPhone Duo,OS=27.1' -derivedDataPath .work/derived \
+            -xcconfig apple/Config/CI.xcconfig build > .work/duo/build.log 2>&1 \
+            || { grep -E -A5 'error:' .work/duo/build.log | head -120; tail -30 .work/duo/build.log; exit 1; }
+          grep -E 'warning:' .work/duo/build.log | grep -v '/HearthCore.swift' | sort -u | head -60 || true
+      - name: Start it on the iPhone Duo
+        run: |
+          udid=$(xcrun simctl list devices available -j | jq -r '.devices["com.apple.CoreSimulator.SimRuntime.iOS-27-1"][]|select(.name=="iPhone Duo")|.udid' | head -1)
+          xcrun simctl boot "$udid" || true
+          xcrun simctl bootstatus "$udid" -b >/dev/null
+          app=$(find .work/derived/Build/Products -maxdepth 2 -name '*.app' ! -name '*UITests*' | head -1)
+          xcrun simctl install "$udid" "$app"
+          id=$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")
+          xcrun simctl launch "$udid" "$id"
+          sleep 15
+          # Its screens, by the number the simulator gives each.
+          xcrun simctl io "$udid" enumerate > .work/duo/displays.txt 2>&1 || true
+          xcrun simctl io "$udid" screenshot .work/duo/start.png
+          xcrun simctl help io > .work/duo/help.txt 2>&1 || true
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: duo-${{ matrix.scheme }}
+          path: .work/duo
+          retention-days: 14

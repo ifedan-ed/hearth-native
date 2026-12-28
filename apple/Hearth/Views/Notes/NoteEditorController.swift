@@ -378,6 +378,17 @@ final class NoteEditorController: NSObject {
         #endif
     }
 
+    /// The keyboard again where the caret is (the note moved to the app's
+    /// other frame).
+    func focusAgain() {
+        guard session.canEdit else { return }
+        #if os(iOS)
+        textView.becomeFirstResponder()
+        #else
+        textView.window?.makeFirstResponder(textView)
+        #endif
+    }
+
     /// Starts editing at the end of the page (a new note opens so).
     func focusEnd() {
         guard session.canEdit else { return }
@@ -1182,6 +1193,8 @@ final class NoteEditorController: NSObject {
 
     /// Lays the tags' bar under the title.
     func show(tagBar bar: NoteTagBar) {
+        // The one of the screen before (the app's frame changed).
+        tagBar?.view.removeFromSuperview()
         let root = AnyView(bar.environment(\.colours, colours))
         #if os(iOS)
         let host = UIHostingController(rootView: root)

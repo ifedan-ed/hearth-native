@@ -355,6 +355,16 @@ struct LaunchSettings {
         testLibrary.flatMap { Int64($0.split(separator: ":").first ?? "") }
     }
 
+    /// A UI test turns the app between its narrow and its wide frame
+    /// (HEARTH_TEST_TURNS=1), test builds only.
+    static var testTurns: Bool {
+        #if HEARTH_TEST_SEAMS
+        ProcessInfo.processInfo.environment["HEARTH_TEST_TURNS"] == "1"
+        #else
+        false
+        #endif
+    }
+
     /// The note to open at start (HEARTH_TEST_NOTE), test builds only.
     static var testOpenNote: String? {
         #if HEARTH_TEST_SEAMS

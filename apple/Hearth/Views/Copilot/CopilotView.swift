@@ -111,6 +111,7 @@ struct CopilotScreen: View {
     let link: (String) -> Void
     @Environment(\.horizontalSizeClass) private var size
     @State private var listing = false
+    @State private var draft = ""
     /// Read aloud, for the screen's life (made with it: an empty view has
     /// nothing a task could start from).
     @State private var aloud: CopilotAloud
@@ -128,7 +129,7 @@ struct CopilotScreen: View {
         Group {
             if size == .compact {
                 NavigationStack {
-                    ChatView(model: model, aloud: aloud, core: core, wide: false, list: { listing = true }, link: link)
+                    ChatView(model: model, aloud: aloud, core: core, wide: false, list: { listing = true }, draft: $draft, link: link)
                         .navigationDestination(isPresented: $listing) {
                             ChatList(model: model, core: core) { id in
                                 listing = false
@@ -144,7 +145,7 @@ struct CopilotScreen: View {
                         #endif
                 } detail: {
                     NavigationStack {
-                        ChatView(model: model, aloud: aloud, core: core, wide: true, list: nil, link: link)
+                        ChatView(model: model, aloud: aloud, core: core, wide: true, list: nil, draft: $draft, link: link)
                     }
                 }
             }
@@ -187,6 +188,9 @@ private struct ChatView: View {
     let core: any HearthProtocol
     let wide: Bool
     let list: (() -> Void)?
+    /// What is typed (the screen's, so that it stays when the width
+    /// changes).
+    @Binding var draft: String
     let link: (String) -> Void
 
     /// Where the chat is scrolled: at its end from the first draw, then by
@@ -313,7 +317,7 @@ private struct ChatView: View {
                     .padding(.horizontal, 16)
                 }
                 if let b = model.banner { Banner(banner: b, model: model, link: link) }
-                Composer(model: model, core: core, typing: $typing)
+                Composer(model: model, core: core, typing: $typing, text: $draft)
             }
         }
         .background { ShortcutKeys(model: model, typing: $typing, shortcuts: $shortcuts) }
@@ -476,7 +480,7 @@ private struct Composer: View {
     let model: CopilotModel
     let core: any HearthProtocol
     @FocusState.Binding var typing: Bool
-    @State private var text = ""
+    @Binding var text: String
     @State private var pickerOwner = PickerOwner()
     @State private var picking = false
     @State private var importing = false
