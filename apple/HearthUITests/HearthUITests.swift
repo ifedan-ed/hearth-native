@@ -3869,6 +3869,39 @@ final class HearthUITests: XCTestCase {
         files()
     }
 
+    /// A Markdown file is shown formatted; Edit opens its source, Done saves
+    /// it and shows it formatted again. An ordinary .txt opens in the editor.
+    func testMarkdownIsEdited() throws {
+        try requireStandin()
+        launch(reset: true)
+        _ = standinCall("PUT", "/api/v1/files/content?path=/Plan.md", "# Harbour\n\nLamps and *ropes*.\n")
+        signIn("demo", "demo")
+        files()
+        find("file.Plan.md")
+        tap("file.Plan.md")
+        wait("text.edit")
+        shot("text", "01-markdown-shown")
+        tap("text.edit")
+        wait("text.editor")
+        type("text.editor", "Sails too. ")
+        shot("text", "02-markdown-source")
+        tap("text.done")
+        wait("text.edit")
+        XCTAssertTrue(poll(seconds: 40) {
+            let now = String(decoding: self.standinCall("GET", "/api/v1/files/content?path=/Plan.md"), as: UTF8.self)
+            return now.contains("Sails too.") && now.contains("Lamps and *ropes*.")
+        }, "the Markdown's words on Hearth")
+        shot("text", "03-markdown-edited")
+        tap("text.done")
+        find("file.Welcome.txt")
+        scrollTo(element("file.Welcome.txt"))
+        tap("file.Welcome.txt")
+        wait("text.editor")
+        shot("text", "04-txt")
+        tap("text.done")
+        files()
+    }
+
     /// What ends typing in a sheet's field: Return puts an iPhone's
     /// keyboard away; on the Mac it presses the sheet's Done.
     private var fieldEnd: String {

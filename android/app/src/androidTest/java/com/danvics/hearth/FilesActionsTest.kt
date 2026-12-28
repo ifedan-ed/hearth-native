@@ -165,6 +165,44 @@ class FilesActionsTest {
         }
     }
 
+    /** A Markdown file is shown formatted; Edit opens its source, and Done
+     *  saves it to Hearth and shows it formatted again. One that may only
+     *  be viewed has no Edit. */
+    @Test
+    fun markdownIsEdited() {
+        fun put(path: String, text: String) = check(Device.web("PUT", "/api/v1/files/content?path=$path", text).first < 300) { path }
+        put("/Plan.md", "# Harbour\n\nLamps and *ropes*.\n")
+        put("/Documents/Rules.md", "# Rules\n")
+        check(Device.web("POST", "/standin/sharing", """{"viewOnly":"/Documents"}""").first == 204) { "view only" }
+        Device.launch().use {
+            compose.password("demo", "demo")
+            compose.files()
+            compose.openRow("Plan.md")
+            compose.until("text-viewer-text")
+            compose.waitUntilAtLeastOneExists(hasText("Harbour"), WAIT)
+            Device.shot("markdown-shown")
+            tap("text-viewer-edit")
+            compose.until("text-editor")
+            compose.onNodeWithTag("text-editor").performTextReplacement("# Harbour\n\nLamps, ropes and **sails**.\n")
+            Device.shot("markdown-source")
+            tap("text-editor-done")
+            compose.until("text-viewer-edit")
+            compose.waitUntil(40_000) {
+                Device.web("GET", "/api/v1/files/content?path=/Plan.md").second == "# Harbour\n\nLamps, ropes and **sails**.\n"
+            }
+            compose.waitUntilAtLeastOneExists(hasText("Lamps, ropes and sails."), WAIT)
+            Device.shot("markdown-edited")
+            tap("text-viewer-close")
+            compose.waitUntilDoesNotExist(hasTestTag("text-viewer"), WAIT)
+            compose.openRow("Documents")
+            compose.openRow("Rules.md")
+            compose.until("text-viewer-text")
+            compose.waitUntilAtLeastOneExists(hasText("Rules"), WAIT)
+            check(!shown("text-viewer-edit")) { "Edit on a file one may only view" }
+            tap("text-viewer-close")
+        }
+    }
+
     @Test
     fun placesAndSearch() {
         Device.launch().use {
@@ -395,6 +433,8 @@ class FilesActionsTest {
             compose.until("text-viewer-text")
             compose.waitUntilAtLeastOneExists(hasText("from the phone"), WAIT)
             Device.shot("text-viewer")
+            // An ordinary .txt, not one New text file made, has Edit.
+            compose.until("text-viewer-edit")
             tap("text-viewer-close")
             compose.waitUntilDoesNotExist(hasTestTag("text-viewer"), WAIT)
             // The same name again: a conflict on the transfers screen.

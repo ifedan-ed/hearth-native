@@ -52,9 +52,9 @@ private sealed interface TextPage {
 }
 
 /**
- * A text or Markdown file opened from Files, shown in the app (a .txt
- * file edited too: Edit, then Done, as the web's text editor; New text
- * file opens its file straight in the editor): Markdown
+ * A text or Markdown file opened from Files, shown in the app and edited
+ * (Edit, then Done, as the web's text editor; Markdown as its source; New
+ * text file opens its file straight in the editor): Markdown
  * drawn as the Copilot's answers are (headings, lists, code, tables,
  * links that open), anything else as its lines in a fixed-width face;
  * the text can be selected and copied. Share sends the file through the
@@ -65,7 +65,8 @@ private sealed interface TextPage {
  *
  * A file is read up to [TEXT_LIMIT] bytes (a log of hundreds of megabytes
  * is not for a phone's memory); the lines are drawn as they come into
- * view.
+ * view. Only a file read whole and as it is can be edited: saving a part,
+ * or text in another encoding, would lose the rest.
  */
 @Composable
 fun TextViewer(
@@ -76,22 +77,27 @@ fun TextViewer(
     onSave: (String) -> Unit,
     onClose: () -> Unit,
 ) {
-    val editable = Opening.isEditableText(opened.entry)
+    var whole by remember(opened.local) { mutableStateOf(true) }
+    val editable = Opening.isEditableText(opened.entry) && whole
     // The file's words as read, then as last saved.
     var saved by remember(opened.local) { mutableStateOf<String?>(null) }
     var editing by remember(opened.local) { mutableStateOf(editable && opened.editing) }
     var draft by remember(opened.local) { mutableStateOf("") }
     LaunchedEffect(opened.local) {
-        val text = withContext(Dispatchers.IO) { runCatching { readText(File(opened.local)) }.getOrDefault("") }
-        saved = text
-        draft = text
+        // A file that cannot be read is not an empty one to edit.
+        val read = withContext(Dispatchers.IO) { runCatching { readText(File(opened.local)) }.getOrDefault(ReadText("", false)) }
+        whole = read.whole
+        if (!read.whole) editing = false
+        saved = read.text
+        draft = read.text
     }
     val page = remember(saved) {
         saved?.let { if (Opening.isMarkdown(opened.entry)) TextPage.Markdown(copilotMarkdown(it)) else TextPage.Plain(it.lines()) }
     }
     // Done: the words saved when they changed; the viewer again.
     fun done() {
-        if (draft != saved) onSave(draft)
+        // Closed before the file was read: nothing to save.
+        if (saved != null && draft != saved) onSave(draft)
         saved = draft
         editing = false
     }
@@ -163,15 +169,20 @@ private fun TextEditorField(text: String, onChange: (String) -> Unit, modifier: 
 /** The most of a file the viewer reads. */
 private const val TEXT_LIMIT = 2 * 1024 * 1024
 
+/** A file's words, and whether they are all of it, byte for byte. */
+internal class ReadText(val text: String, val whole: Boolean)
+
 /** The file's text, as UTF-8 (bytes that are none show as the
- *  replacement mark), its first [TEXT_LIMIT] bytes at most. */
-private fun readText(file: File): String = file.inputStream().use { input ->
-    val bytes = ByteArray(TEXT_LIMIT)
+ *  replacement mark), its first [limit] bytes at most. */
+internal fun readText(file: File, limit: Int = TEXT_LIMIT): ReadText = file.inputStream().use { input ->
+    val bytes = ByteArray(limit)
     var n = 0
     while (n < bytes.size) {
         val read = input.read(bytes, n, bytes.size - n)
         if (read < 0) break
         n += read
     }
-    String(bytes, 0, n, Charsets.UTF_8)
+    val more = n == bytes.size && input.read() >= 0
+    val text = String(bytes, 0, n, Charsets.UTF_8)
+    ReadText(text, whole = !more && text.toByteArray(Charsets.UTF_8).contentEquals(bytes.copyOf(n)))
 }
