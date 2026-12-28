@@ -415,7 +415,7 @@ private fun ListPane(
 }
 
 /** One may make things in the folder shown (Hearth's create right). */
-private fun canCreate(model: FilesModel): Boolean {
+internal fun canCreate(model: FilesModel): Boolean {
     if (model.stack.size == 1) return true
     val e = ended(null) { model.core.fileEntry(model.current) } ?: return true
     return e.perms and 4L != 0L

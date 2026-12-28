@@ -14,6 +14,9 @@ public final class SharingModel {
     public private(set) var found: [ShareRecipient] = []
     public private(set) var error: String?
     public private(set) var busy = false
+    /// The organisation's rules for links: whether they may be made, and
+    /// whether each needs a password. Until Hearth answers, as without.
+    public private(set) var rules = LinkRules(allowed: true, password: false)
     @ObservationIgnored private let core: any HearthProtocol
     @ObservationIgnored private var finding: Task<Void, Never>?
 
@@ -39,12 +42,16 @@ public final class SharingModel {
     public var personRoles: [ShareRole] { entry.mayChange ? [.view, .edit] : [.view] }
 
     public func load() async {
-        await work { self.shares = try await self.core.sharesOf(path: self.entry.path) }
+        await work {
+            self.rules = try await self.core.linkRules()
+            self.shares = try await self.core.sharesOf(path: self.entry.path)
+        }
         loaded = true
     }
 
-    public func makeLink(_ role: ShareRole = .view) async {
-        await work { self.shares.append(try await self.core.shareLink(path: self.entry.path, role: role)) }
+    /// A new link; `password` where the rules ask one of every link.
+    public func makeLink(_ role: ShareRole = .view, password: String? = nil) async {
+        await work { self.shares.append(try await self.core.shareLink(path: self.entry.path, role: role, password: password)) }
     }
 
     /// What stands over a link's rows: its label or the address it was

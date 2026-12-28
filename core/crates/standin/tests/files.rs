@@ -180,7 +180,7 @@ async fn files_end_to_end() {
     assert_eq!(h.search_here("contr".into(), FileSort::BY_NAME, 10).unwrap()[0].name, "Contract.pdf");
 
     // Sharing: a link, a person with Can edit, a role change, the end.
-    let link = h.share_link("/Documents/Contract.pdf".into(), ShareRole::View).await.unwrap();
+    let link = h.share_link("/Documents/Contract.pdf".into(), ShareRole::View, None).await.unwrap();
     assert!(link.url.starts_with("http://standin/s/"));
     let ada = h.share_recipients("ada".into()).await.unwrap().remove(0);
     let s1 = h.share_with("/Documents".into(), ada, ShareRole::Edit).await.unwrap();
@@ -395,6 +395,29 @@ async fn offline_on_wifi_only_and_remove_all() {
     assert!(h.kept_items(FileSort::BY_NAME).unwrap().is_empty());
     assert!(!std::path::Path::new(&kept.local).exists());
     assert_eq!(h.file_entry("/Documents/Contract.pdf".into()).unwrap().unwrap().on_device, OnDevice::No);
+}
+
+/// The organisation asks a password of every link: the rules say so, a
+/// link without one is refused in Hearth's words, one with it is made. And
+/// a folder one may only view says so in its rights.
+#[tokio::test(flavor = "multi_thread")]
+async fn sharing_rules() {
+    let s = standin();
+    let dir = tempfile::tempdir().unwrap();
+    let (h, _) = signed_in(&s.1, dir.path()).await;
+    assert_eq!(h.link_rules().await.unwrap(), LinkRules { allowed: true, password: false });
+    web(&s.1, "POST", "/standin/sharing", r#"{"linkPassword":true,"viewOnly":"/Documents"}"#);
+    assert_eq!(h.link_rules().await.unwrap(), LinkRules { allowed: true, password: true });
+    h.refresh_folder("/".into()).await.unwrap();
+    let refused = h.share_link("/Welcome.txt".into(), ShareRole::View, None).await.unwrap_err();
+    assert!(refused.to_string().contains("requires a password for links"), "{refused}");
+    let link = h.share_link("/Welcome.txt".into(), ShareRole::View, Some("harbour".into())).await.unwrap();
+    assert!(link.has_password);
+    h.refresh_folder("/Documents".into()).await.unwrap();
+    assert_eq!(h.file_entry("/Documents/Letters".into()).unwrap().unwrap().perms, 1);
+    assert_eq!(h.file_entry("/Photos".into()).unwrap().unwrap().perms, 31);
+    web(&s.1, "POST", "/standin/sharing", r#"{"noLinks":true}"#);
+    assert!(!h.link_rules().await.unwrap().allowed);
 }
 
 /// A file kept offline opens with Hearth unreachable: its copy, current.

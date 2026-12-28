@@ -67,6 +67,7 @@ import com.danvics.hearth.files.FilesModel
 import com.danvics.hearth.files.FilesScreen
 import com.danvics.hearth.files.NameDialog
 import com.danvics.hearth.files.NewSheet
+import com.danvics.hearth.files.canCreate
 import com.danvics.hearth.files.Place
 import com.danvics.hearth.files.rememberNewActions
 import com.danvics.hearth.home.HomeScreen
@@ -472,7 +473,7 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
     val newActions = rememberNewActions(
         files,
         // In Files' own folder when it shows one (and may add there), else the top.
-        into = { if (place == Places.FILES && files.place == Place.MyFiles && files.query == null) files.current else FilesModel.ROOT },
+        into = { if (place == Places.FILES && files.place == Place.MyFiles && files.query == null && canCreate(files)) files.current else FilesModel.ROOT },
         onFolder = { newFolderIn = it },
         onScan = { scan, into -> scanned = scan to into },
         onScanFailed = { m -> if (m.isNotEmpty()) scope.launch { snackbar.showSnackbar(m) } },
@@ -945,7 +946,9 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
                 // Back from another main place goes Home first, as Android's own apps do.
                 BackHandler(enabled = place != Places.HOME) { place = Places.HOME }
                 val plus: (() -> Unit)? = when (place) {
-                    Places.HOME, Places.FILES -> ({ newSheet = true })
+                    Places.HOME -> ({ newSheet = true })
+                    // Not in a folder one may only view, as on tablets.
+                    Places.FILES -> if (files.place == Place.MyFiles && files.query == null && !canCreate(files)) null else ({ newSheet = true })
                     Places.NOTES -> newNote
                     else -> null
                 }

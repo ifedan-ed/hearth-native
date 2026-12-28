@@ -308,7 +308,12 @@ final class FakeCore: HearthProtocol, @unchecked Sendable {
         s.role = role
         return s
     }
-    func shareLink(path: String, role: ShareRole) async throws -> ShareEntry { share(9, "link", role) }
+    @Locked var linkRulesAnswer = LinkRules(allowed: true, password: false)
+    func linkRules() async throws -> LinkRules { linkRulesAnswer }
+    func shareLink(path: String, role: ShareRole, password: String?) async throws -> ShareEntry {
+        calls.append("link \(password ?? "-")")
+        return share(9, "link", role)
+    }
     func shareRecipients(q: String) async throws -> [ShareRecipient] { recipients }
     func shareWith(path: String, to: ShareRecipient, role: ShareRole) async throws -> ShareEntry { share(10, "user", role, to.name) }
     func sharesOf(path: String) async throws -> [ShareEntry] { shares }

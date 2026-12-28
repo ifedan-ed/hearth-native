@@ -143,6 +143,16 @@ impl Account {
     }
 }
 
+/// The organisation's rules for links (Hearth's Boot.sharing): what the
+/// sharing screen offers. Hearth judges every link by itself.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LinkRules {
+    /// Links may be made.
+    pub allowed: bool,
+    /// Every link needs a password.
+    pub password: bool,
+}
+
 /// Where a sign-in step left things.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Step {
@@ -431,6 +441,16 @@ impl Session {
         let a = Account::from_boot(&boot).ok_or_else(|| Error::Decode("no user in the answer".into()))?;
         self.keep(&a);
         Ok(a)
+    }
+
+    /// The rules for links, as Hearth has them now (an administrator may
+    /// have changed them since the app started).
+    pub async fn link_rules(&self) -> Result<LinkRules, Error> {
+        let rules = self.guard(self.api.me().await)?.sharing.unwrap_or_default();
+        Ok(LinkRules {
+            allowed: !rules.no_links.unwrap_or_default(),
+            password: rules.link_password.unwrap_or_default(),
+        })
     }
 
     /// Signs out: Hearth ends the session (and stops this phone's

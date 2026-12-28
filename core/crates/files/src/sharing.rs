@@ -166,12 +166,21 @@ impl Files {
         Ok(api.shares_of(Some(path)).await?.shares.iter().map(ShareInfo::of).collect())
     }
 
-    /// Makes a public link with `role`.
-    pub async fn share_link(&self, api: &Client, item: &Entry, role: Role) -> Result<ShareInfo, Error> {
+    /// Makes a public link with `role`, and with `password` at once: where
+    /// the organisation asks one of every link, Hearth refuses a link
+    /// without.
+    pub async fn share_link(
+        &self,
+        api: &Client,
+        item: &Entry,
+        role: Role,
+        password: Option<&str>,
+    ) -> Result<ShareInfo, Error> {
         let body = types::ShareBody {
             path: Some(item.path.clone()),
             r#type: Some("link".into()),
             permissions: Some(perms_for("link", role, item.is_dir, 0, item.perms)),
+            password: password.map(Into::into),
             ..Default::default()
         };
         let s = api.share_create(&body).await?;

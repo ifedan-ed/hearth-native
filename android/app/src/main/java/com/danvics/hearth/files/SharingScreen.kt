@@ -81,6 +81,7 @@ fun SharingScreen(model: SharingModel, onClose: () -> Unit) {
     var newRole by remember { mutableStateOf(ShareRole.VIEW) }
     var options by remember { mutableStateOf<ShareEntry?>(null) }
     var deleting by remember { mutableStateOf<ShareEntry?>(null) }
+    var askPassword by remember { mutableStateOf(false) }
     Scaffold(
         topBar = {
             TopAppBar(
@@ -133,8 +134,9 @@ fun SharingScreen(model: SharingModel, onClose: () -> Unit) {
                 }
             }
             item {
-                Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
-                    FilledTonalButton(onClick = { model.link(ShareRole.VIEW) }, enabled = model.canShare && !model.busy, modifier = Modifier.testTag("create-link")) {
+                // Where every link needs a password, it is asked first.
+                if (model.rules.allowed) Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
+                    FilledTonalButton(onClick = { if (model.rules.password) askPassword = true else model.link(ShareRole.VIEW) }, enabled = model.canShare && !model.busy, modifier = Modifier.testTag("create-link")) {
                         Icon(painterResource(R.drawable.ic_link), null)
                         Text(stringResource(R.string.create_link), Modifier.padding(start = 8.dp))
                     }
@@ -206,6 +208,7 @@ fun SharingScreen(model: SharingModel, onClose: () -> Unit) {
             dismissButton = { TextButton(onClick = { deleting = null }) { Text(stringResource(SharedR.string.cancel)) } },
         )
     }
+    if (askPassword) NewLinkPassword(onDone = { askPassword = false; model.link(ShareRole.VIEW, it) }, onDismiss = { askPassword = false })
     options?.let { s -> LinkOptions(s, onDone = { pw, end -> model.setLinkOptions(s, pw, end); options = null }, onDismiss = { options = null }) }
 }
 
@@ -267,6 +270,25 @@ private fun RolePicker(role: ShareRole, roles: List<ShareRole>, modifier: Modifi
             }
         }
     }
+}
+
+/** The password of a link about to be made, where the organisation asks
+ *  one of every link. */
+@Composable
+private fun NewLinkPassword(onDone: (String) -> Unit, onDismiss: () -> Unit) {
+    var password by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        modifier = Modifier.tagsAsIds(),
+        title = { Text(stringResource(R.string.create_link)) },
+        text = {
+            OutlinedTextField(password, { password = it }, singleLine = true, label = { Text(stringResource(R.string.link_password)) }, modifier = Modifier.testTag("new-link-password"))
+        },
+        confirmButton = {
+            TextButton(enabled = password.isNotBlank(), onClick = { onDone(password) }, modifier = Modifier.testTag("new-link-ok")) { Text(stringResource(R.string.create_link)) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(SharedR.string.cancel)) } },
+    )
 }
 
 /** A link's password and end date. */

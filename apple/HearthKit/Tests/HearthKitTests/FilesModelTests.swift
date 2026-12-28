@@ -210,6 +210,18 @@ struct FilesModelTests {
         await m.stop(m.links[0])
         #expect(m.links.map(\.id) == [22, 9] && m.people.map(\.withName) == ["Ben"])
     }
+
+    /// Where the organisation asks a password of every link, the screen
+    /// knows it once loaded and the link is made with the one typed.
+    @Test func aLinkIsMadeWithItsPassword() async {
+        let core = FakeCore()
+        core.linkRulesAnswer = LinkRules(allowed: true, password: true)
+        let m = FilesModel(core: core, budgets: budgets()).sharing(entry("/a.txt"))
+        await m.load()
+        #expect(m.rules.password && m.rules.allowed)
+        await m.makeLink(password: "harbour")
+        #expect(core.calls.last == "link harbour")
+    }
 }
 
 /// A sender that records the steps it was given; `waiting` are its

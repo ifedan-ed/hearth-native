@@ -112,12 +112,54 @@ class FilesActionsTest {
         node.performClick()
     }
 
+    private fun shown(tag: String) = compose.onAllNodes(hasTestTag(tag), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+
     private fun menu(name: String, action: String) {
         compose.row(name)
         tap("menu:$name")
         // The sheet's rows scroll when they do not all fit.
         compose.mark("action:$action")
         compose.onNodeWithTag("action:$action", useUnmergedTree = true).performScrollTo().performClick()
+    }
+
+    /** The organisation asks a password of every link: Create link asks for
+     *  it first and the link has it. In a folder one may only view there is
+     *  no New button; back in one's own folder it is there again. */
+    @Test
+    fun sharingRules() {
+        check(Device.web("POST", "/standin/sharing", """{"linkPassword":true,"viewOnly":"/Documents"}""").first == 204) { "sharing" }
+        Device.launch().use {
+            compose.password("demo", "demo")
+            compose.files()
+            menu("Welcome.txt", "sharing")
+            compose.waitUntilDoesNotExist(hasTestTag("item-sheet"), WAIT)
+            compose.until("sharing")
+            // The rules have come once the button asks: until then a link
+            // without a password would be refused in Hearth's words.
+            compose.waitUntil(WAIT) {
+                if (!shown("new-link-password") && !shown("link-0")) runCatching { tap("create-link") }
+                shown("new-link-password")
+            }
+            Device.shot("link-password-asked")
+            compose.onNodeWithTag("new-link-password").performTextInput("harbour")
+            tap("new-link-ok")
+            compose.until("link-0")
+            val made = Device.web("GET", "/api/v1/shares/mine").second
+            check(made.contains("\"hasPassword\":true")) { "the link has no password: $made" }
+            tap("sharing-close")
+            // New in one's own folder; none in one only to view.
+            tapNew()
+            compose.until("new-folder")
+            Device.readShell("input keyevent 4")
+            compose.waitUntilDoesNotExist(hasTestTag("new-folder"), WAIT)
+            compose.openRow("Documents")
+            compose.row("Contract.pdf")
+            compose.waitUntil(WAIT) { !shown("new") && !shown("plus") }
+            Device.shot("view-only-folder")
+            compose.backIfShown()
+            compose.row("Welcome.txt")
+            compose.waitUntil(WAIT) { shown("new") || shown("plus") }
+        }
     }
 
     @Test

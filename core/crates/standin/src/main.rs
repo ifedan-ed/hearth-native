@@ -60,6 +60,9 @@
 //!   - a lost answer: after `POST /standin/dav/lose` with
 //!     `{"method": "PUT"}` the next DAV request of that method is done
 //!     and its answer never arrives;
+//!   - sharing's rules: `POST /standin/sharing` with `{"noLinks",
+//!     "linkPassword", "viewOnly"}` sets the organisation's rules for
+//!     links and a folder one may only view (gone with a reset);
 //!   - no network: after `POST /standin/network` with `{"up": false}`
 //!     every call but the stand-in's own is answered with bytes that are
 //!     no HTTP, so a client fails as it does with no network (the core's
@@ -587,6 +590,13 @@ impl State {
             self.sessions.extend(web_session());
             return json_answer(204, &Value::Null);
         }
+        if *m == Method::Post && url.path() == "/standin/sharing" {
+            let v: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
+            self.tree.shares.no_links = v["noLinks"].as_bool().unwrap_or(false);
+            self.tree.shares.link_password = v["linkPassword"].as_bool().unwrap_or(false);
+            self.tree.shares.view_only = v["viewOnly"].as_str().map(String::from);
+            return json_answer(204, &Value::Null);
+        }
         if *m == Method::Post && url.path() == "/standin/network" {
             let up: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
             self.down = !up["up"].as_bool().unwrap_or(true);
@@ -869,7 +879,11 @@ impl State {
                 self.sessions.remove(token);
                 (204, Value::Null)
             }
-            (Method::Get, "/api/v1/auth/me") if signed_in => (200, boot(token, Some(&bearer[2..]), &[])),
+            (Method::Get, "/api/v1/auth/me") if signed_in => {
+                let mut b = boot(token, Some(&bearer[2..]), &[]);
+                b["sharing"] = self.tree.shares.rules();
+                (200, b)
+            }
             // The mailed code: demo@example.org gets 123456; the start's
             // state is "st-<n>", and a verify with another state is refused
             // as Hearth refuses it.

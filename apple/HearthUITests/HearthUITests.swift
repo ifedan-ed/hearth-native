@@ -3869,6 +3869,30 @@ final class HearthUITests: XCTestCase {
         files()
     }
 
+    /// The organisation asks a password of every link: it is typed before
+    /// Create link, and the link made has it.
+    func testLinkNeedsPassword() throws {
+        try requireStandin()
+        launch(reset: true)
+        _ = standinCall("POST", "/standin/sharing", #"{"linkPassword":true}"#)
+        signIn("demo", "demo")
+        files()
+        openMenu("Documents")
+        choose("action.share", "Share")
+        wait("sharing.newpassword")
+        XCTAssertFalse(app.buttons["sharing.createlink"].firstMatch.isEnabled, "a link without its password is offered")
+        shot("sharing", "06-password-asked")
+        type("sharing.newpassword", "harbour\n")
+        reveal("sharing.createlink")
+        tap("sharing.createlink")
+        wait("sharing.link")
+        shot("sharing", "07-link-with-password")
+        let made = String(decoding: standinCall("GET", "/api/v1/shares/mine"), as: UTF8.self)
+        XCTAssertTrue(made.contains(#""hasPassword":true"#), "the link has no password: \(made)")
+        tap("sharing.done")
+        files()
+    }
+
     /// Hearth not reachable at start: signed in, the cache shown, "Offline".
     func testOffline() throws {
         try requireStandin()

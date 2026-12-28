@@ -58,11 +58,6 @@ Work agreed but not started, newest first.
 Found by the sharing walks of 27 December 2026 (Android; look at the iPhone
 too):
 
-- In a folder one may only view, New offers everything; New folder is then
-  refused. Offer only what the folder allows.
-- Where links must have a password (the sharing policy), the apps make a
-  link without asking for one, so from the code it can only be refused. Ask
-  for it first.
 - Not in the apps, and the manual does not say so: a link's download limit,
   Hide download, its label, Send link by mail.
 - iPhone: on GitHub's simulators the app can be busy for 1.5 to 16 seconds as

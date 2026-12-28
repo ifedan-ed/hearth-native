@@ -377,6 +377,15 @@ impl From<ShareRole> for files::Role {
     }
 }
 
+/// The organisation's rules for links.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
+pub struct LinkRules {
+    /// Links may be made.
+    pub allowed: bool,
+    /// Every link needs a password.
+    pub password: bool,
+}
+
 /// One share of a file or folder.
 #[derive(Debug, Clone, uniffi::Record)]
 pub struct ShareEntry {
@@ -1090,11 +1099,24 @@ impl Hearth {
         Ok(self.signed_out_check(r)?.into_iter().map(Into::into).collect())
     }
 
-    /// Makes a link with `role`.
-    pub async fn share_link(&self, path: String, role: ShareRole) -> Result<ShareEntry, CoreError> {
+    /// The organisation's rules for links, for the sharing screen.
+    pub async fn link_rules(&self) -> Result<LinkRules, CoreError> {
+        let r = self.session.link_rules().await;
+        let rules = self.signed_out_check(r)?;
+        Ok(LinkRules { allowed: rules.allowed, password: rules.password })
+    }
+
+    /// Makes a link with `role`, with `password` when one is given (the
+    /// rules may ask one of every link).
+    pub async fn share_link(
+        &self,
+        path: String,
+        role: ShareRole,
+        password: Option<String>,
+    ) -> Result<ShareEntry, CoreError> {
         let f = self.files()?;
         let e = cached(&f, &path)?;
-        let r = f.share_link(self.session.api(), &e, role.into()).await.map_err(CoreError::from);
+        let r = f.share_link(self.session.api(), &e, role.into(), password.as_deref()).await.map_err(CoreError::from);
         let s = self.signed_out_check(r)?;
         self.observer.folder_changed(e.parent);
         Ok(s.into())

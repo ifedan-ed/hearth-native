@@ -16,6 +16,8 @@ struct SharingView: View {
     @State private var newRole = ShareRole.view
     @State private var copy: URL?
     @State private var fetching = false
+    /// The password of the link about to be made, where the rules ask one.
+    @State private var newPassword = ""
 
     var body: some View {
         ScrollViewReader { proxy in
@@ -41,7 +43,7 @@ struct SharingView: View {
             ForEach(Array(model.links.enumerated()), id: \.element.id) { i, link in
                 Section(SharingModel.heading(link)) { LinkRows(model: model, link: link, index: i) }
             }
-            Section { createLink }
+            if model.rules.allowed { Section { createLink } }
             Section("People") { peopleSection }
             if !model.entry.isDir {
                 Section { sendCopy }
@@ -68,10 +70,28 @@ struct SharingView: View {
     }
 
     /// A new link, beside those there are: each has its own address and
-    /// starts as Can view, as on the web and Android.
-    private var createLink: some View {
-        Button("Create link", systemImage: "link.badge.plus") { Task { await model.makeLink() } }
-            .disabled(!model.entry.mayShare || model.busy)
+    /// starts as Can view, as on the web and Android. Where the
+    /// organisation asks a password of every link, it is typed first.
+    @ViewBuilder private var createLink: some View {
+        let asked = model.rules.password
+        if asked {
+            // In sight and plain, as a link's own password field (LinkRows).
+            TextField("Password", text: $newPassword)
+                .autocorrectionDisabled()
+                #if os(iOS)
+                .textInputAutocapitalization(.never)
+                .keyboardType(.asciiCapable)
+                #endif
+                .accessibilityIdentifier("sharing.newpassword")
+        }
+        Button("Create link", systemImage: "link.badge.plus") {
+            let password = asked ? newPassword : nil
+            Task {
+                await model.makeLink(password: password)
+                if model.error == nil { newPassword = "" }
+            }
+        }
+            .disabled(!model.entry.mayShare || model.busy || (asked && newPassword.trimmingCharacters(in: .whitespaces).isEmpty))
             .accessibilityIdentifier("sharing.createlink")
     }
 

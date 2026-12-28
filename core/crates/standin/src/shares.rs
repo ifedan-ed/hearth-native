@@ -40,6 +40,12 @@ pub(crate) struct Shares {
     mine: Vec<Mine>,
     incoming: Vec<Incoming>,
     next: i64,
+    /// The organisation's rules (`POST /standin/sharing`): no links at all.
+    pub(crate) no_links: bool,
+    /// Every link needs a password.
+    pub(crate) link_password: bool,
+    /// A folder the demo user may only view, with all in it.
+    pub(crate) view_only: Option<String>,
 }
 
 /// People, groups and teams one can share with.
@@ -71,7 +77,19 @@ impl Shares {
                 },
             ],
             next: 700,
+            ..Shares::default()
         }
+    }
+
+    /// Boot.sharing.
+    pub(crate) fn rules(&self) -> Value {
+        json!({"noLinks": self.no_links, "linkPassword": self.link_password})
+    }
+
+    /// What the demo user may do with `path`: everything, or only read it.
+    pub(crate) fn perms(&self, path: &str) -> i64 {
+        let only = self.view_only.as_deref().and_then(|dir| path.strip_prefix(dir));
+        if only.is_some_and(|rest| rest.is_empty() || rest.starts_with('/')) { 1 } else { 31 }
     }
 
     /// FileItem.shared of a file id.
@@ -148,6 +166,15 @@ impl Tree {
                     return Some(problem(404, "not_found", "Not found"));
                 };
                 let kind = body["type"].as_str().unwrap_or("link").to_string();
+                let password = body["password"].as_str().is_some_and(|p| !p.is_empty());
+                // As Hearth's orgpolicy refuses them, in its words.
+                if kind == "link" && self.shares.no_links {
+                    return Some(problem(403, "links_off", "Your organisation does not allow public links"));
+                }
+                if kind == "link" && self.shares.link_password && !password {
+                    let words = "Your organisation requires a password for links";
+                    return Some(problem(422, "link_password_required", words));
+                }
                 let with_id = body["withId"].as_i64().unwrap_or(0);
                 let with_name = match kind.as_str() {
                     "user" => PEOPLE.iter().find(|x| x.0 == with_id).map(|x| x.1.to_string()),
@@ -165,7 +192,7 @@ impl Tree {
                     with_id,
                     with_name,
                     perms: body["permissions"].as_i64().unwrap_or(1),
-                    password: false,
+                    password,
                     expires: None,
                 };
                 self.shares.mine.push(s.clone());
