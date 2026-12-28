@@ -1582,6 +1582,12 @@ final class HearthUITests: XCTestCase {
         XCTAssertFalse(app.staticTexts.containing(NSPredicate(format: "label CONTAINS '<svg'")).firstMatch.exists,
                        "the drawing's code is on the card")
         shot("drawing", "01-card")
+        // At the largest text the drawing's middle was above the screen, and
+        // the tap went to the bar.
+        let drawing = element("copilot.proposal.drawing")
+        #if os(iOS)
+        for _ in 0..<6 where drawing.frame.midY < app.frame.height * 0.2 { dragDown(from: 0.25, to: 0.45) }
+        #endif
         tap("copilot.proposal.drawing")
         // The sheet's own Close (the Copilot's screen has one too).
         wait("copilot.proposal.drawing.close")
@@ -2027,10 +2033,15 @@ final class HearthUITests: XCTestCase {
         XCTAssertEqual(field.value as? String, draft)
 
         let edit = element("copilot.edit")
-        let turns = element("copilot.turns")
-        for _ in 0..<4 {
+        for _ in 0..<12 {
             if edit.exists && edit.isHittable && edit.frame.maxY < field.frame.minY { break }
-            turns.swipeDown()
+            #if os(iOS)
+            // Between the bar and the field: with the keyboard up at the
+            // largest text the chat's own middle is under the keyboard.
+            dragDown(from: 0.13, to: max(0.2, field.frame.minY / app.frame.height - 0.02))
+            #else
+            element("copilot.turns").swipeDown()
+            #endif
         }
         XCTAssertTrue(edit.isHittable && edit.frame.maxY < field.frame.minY, "The original question's Edit is covered")
         edit.tap()
@@ -4228,7 +4239,9 @@ final class HearthUITests: XCTestCase {
 
         #if os(iOS)
         // The book, at its place: the paragraph on screen, and the first
-        // words the page reports.
+        // words the page reports. From the shelf's top: at the largest text
+        // the card lay under the bar and the tap did nothing.
+        libraryTop()
         tap("library.continue.Harbour Lights")
         wait("reader.place", timeout: 20)
         let quay = app.webViews.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'She stood and watched it'")).firstMatch
@@ -4271,7 +4284,14 @@ final class HearthUITests: XCTestCase {
         tap("reader.display")
         wait("display.larger")
         shot("library", "10-display")
-        app.swipeDown(velocity: .fast)
+        // Put away: on an iPad a swipe down the screen's middle left the
+        // sheet open and Close only shut the sheet; a touch beside it ends it.
+        if split {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.5)).tap()
+        } else {
+            app.swipeDown(velocity: .fast)
+        }
+        XCTAssertTrue(element("display.larger").waitForNonExistence(timeout: 10), "the text sheet closed")
         let left = value("reader.place")
         tap("reader.close")
         wait("library.list")
@@ -5104,6 +5124,14 @@ final class HearthUITests: XCTestCase {
     private func onScreen(_ id: String) -> XCUIElement {
         let all = app.descendants(matching: .any).matching(identifier: id).allElementsBoundByIndex
         return all.first { $0.exists && !$0.frame.isEmpty && app.frame.intersects($0.frame) && $0.isHittable } ?? element(id)
+    }
+
+    /// Drags the open chat down between two heights (shares of the
+    /// screen's), in its own column on an iPad.
+    private func dragDown(from: CGFloat, to: CGFloat) {
+        let x: CGFloat = split ? 0.65 : 0.5
+        app.coordinate(withNormalizedOffset: CGVector(dx: x, dy: from))
+            .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: x, dy: to)))
     }
 
     /// Asks `check` again for up to `seconds`.
