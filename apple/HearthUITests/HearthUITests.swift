@@ -2038,8 +2038,9 @@ final class HearthUITests: XCTestCase {
             if edit.exists && edit.isHittable && edit.frame.maxY < field.frame.minY { break }
             #if os(iOS)
             // Between the bar and the field: with the keyboard up at the
-            // largest text the chat's own middle is under the keyboard.
-            dragDown(from: 0.13, to: max(0.2, field.frame.minY / app.frame.height - 0.02))
+            // largest text the chat's own middle is under the keyboard, and
+            // a drag that begins in the bar moves nothing.
+            dragDown(from: 0.2, to: max(0.25, field.frame.minY / app.frame.height - 0.02))
             #else
             element("copilot.turns").swipeDown()
             #endif
@@ -3887,6 +3888,8 @@ final class HearthUITests: XCTestCase {
         try requireStandin()
         launch(reset: true)
         _ = standinCall("PUT", "/api/v1/files/content?path=/Plan.md", "# Harbour\n\nLamps and *ropes*.\n")
+        // (The stand-in's own Welcome.txt is no text: it is only shown.)
+        _ = standinCall("PUT", "/api/v1/files/content?path=/Words.txt", "Lamps and ropes.\n")
         signIn("demo", "demo")
         files()
         find("file.Plan.md")
@@ -3905,9 +3908,9 @@ final class HearthUITests: XCTestCase {
         }, "the Markdown's words on Hearth")
         shot("text", "03-markdown-edited")
         tap("text.done")
-        find("file.Welcome.txt")
-        scrollTo(element("file.Welcome.txt"))
-        tap("file.Welcome.txt")
+        find("file.Words.txt")
+        scrollTo(element("file.Words.txt"))
+        tap("file.Words.txt")
         wait("text.editor")
         shot("text", "04-txt")
         tap("text.done")
@@ -4985,6 +4988,9 @@ final class HearthUITests: XCTestCase {
                 XCTFail("\(id) did not get keyboard focus")
                 return
             }
+        } else if !poll(seconds: 4, { (e.value(forKey: "hasKeyboardFocus") as? Bool) == true }) {
+            // A tap while the form still scrolled only stopped it.
+            e.tap()
         }
         #endif
         e.typeText(text)
@@ -5351,8 +5357,12 @@ final class HearthUITests: XCTestCase {
         // A PDF opens on Hearth's PDF screen, whose button is Close.
         let close = app.buttons["pdf.close"].firstMatch
         if close.exists { close.tap(); return }
-        let done = app.buttons["Done"].firstMatch
-        if done.waitForExistence(timeout: 5) { done.tap() } else { app.swipeDown() }
+        // The system's viewer: its cross is Done or Close, and may come only
+        // once the file is drawn. A swipe down closes it too, but scrolls a
+        // file taller than the screen.
+        let cross = app.buttons.matching(NSPredicate(
+            format: "label IN {'Done', 'Close'} OR identifier == 'QLOverlayDoneButtonAccessibilityIdentifier'")).firstMatch
+        if poll(seconds: 15, { cross.exists && cross.isHittable }) { cross.tap() } else { app.swipeDown() }
         #endif
     }
 
