@@ -43,7 +43,7 @@ impl Talk {
         // last is the one asked for last.
         let _one = self.listing.lock().await;
         let since = self.list_stamp();
-        let list = self.api.talk_rooms(Some(self.keys_to()?)).await?;
+        let list = self.api.talk_rooms(None, Some(self.keys_to()?)).await?;
         self.take_list(list, since).await
     }
 

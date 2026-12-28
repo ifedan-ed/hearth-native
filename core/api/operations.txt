@@ -82,6 +82,7 @@ shares-with-me
 share-create
 share-update
 share-delete
+share-mail
 share-place
 share-recipients
 

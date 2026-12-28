@@ -80,7 +80,7 @@ impl Session {
             platform: platform.into(),
             token: token.into(),
         };
-        let r = self.api.push_register(&body).await;
+        let r = self.api.push_register(None, &body).await;
         self.guard(r)?;
         Ok(())
     }

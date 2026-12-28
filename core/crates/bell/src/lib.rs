@@ -198,7 +198,7 @@ impl Bell {
         // Taken before the question is sent: whatever the phone showed
         // before this moment was made before Hearth answered.
         let asked_ms = now_ms();
-        let out = api.notifications().await?;
+        let out = api.notifications(None).await?;
         let rows: Vec<BellRow> = out.items.into_iter().map(row_of).collect();
         self.store.put_bell_snapshot(&rows, u32::try_from(out.unread).unwrap_or(0), asked_ms)?;
         self.sink.changed();

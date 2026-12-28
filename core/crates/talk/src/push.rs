@@ -50,7 +50,7 @@ impl Talk {
             platform: platform.into(),
             token: token.into(),
         };
-        self.api.push_register(&body).await?;
+        self.api.push_register(None, &body).await?;
         Ok(())
     }
 
@@ -65,7 +65,7 @@ impl Talk {
             platform: "ios".into(),
             token: token.into(),
         };
-        self.api.push_register(&body).await?;
+        self.api.push_register(None, &body).await?;
         Ok(())
     }
 }
