@@ -4,15 +4,15 @@
 # apps' Xcode until these builds are the ones sent out. Runs on the
 # iphone-duo branch and by hand.
 #
-# No tool of Apple's opens or closes the simulator from a script; the
-# place kept across it is tested on the other simulators
-# (HearthUITests.testTurnKeepsThePlace). Here: that both apps build, and
-# how they start on the phone as it boots.
+# No tool of Apple's opens or closes the simulator from a script;
+# devicehubctl does (its hinge command, read before it was taken; pinned to
+# that commit, built here). ci/apple/duo-fold.sh opens and closes the phone
+# when a UI test asks, with a picture of both screens each time.
 name: duo
 
 on:
   push:
-    branches: [iphone-duo]
+    branches: [iphone-duo, duo-fold]
   workflow_dispatch:
 
 concurrency:
@@ -33,11 +33,19 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        scheme: [Hearth, Talk]
+        include:
+          - scheme: Hearth
+            run: ci/apple/ui-tests.sh iphone ui
+            tests: testTurnKeepsThePlace testDemo
+          - scheme: Talk
+            run: ci/apple/talk-tests.sh iphone
+            tests: testTurnKeepsTheChat testChat
     runs-on: xcode-27
-    timeout-minutes: 120
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: ./.github/actions/pdf-engine
       - uses: ./.github/actions/readium
       - id: kept
@@ -52,32 +60,35 @@ jobs:
           ci/apple/use-core.sh
           command -v xcodegen || brew install xcodegen
           (cd apple && xcodegen generate)
-      - name: Build
+      - name: The tool that opens and closes the phone
         run: |
-          mkdir -p .work/duo
-          xcodebuild -project apple/Hearth.xcodeproj -scheme ${{ matrix.scheme }} -configuration Debug \
-            -destination 'platform=iOS Simulator,name=iPhone Duo,OS=27.1' -derivedDataPath .work/derived \
-            -xcconfig apple/Config/CI.xcconfig build > .work/duo/build.log 2>&1 \
-            || { grep -E -A5 'error:' .work/duo/build.log | head -120; tail -30 .work/duo/build.log; exit 1; }
-          grep -E 'warning:' .work/duo/build.log | grep -v '/HearthCore.swift' | sort -u | head -60 || true
-      - name: Start it on the iPhone Duo
+          git clone -q https://github.com/ChrisThoma/devicehubctl.git "$RUNNER_TEMP/devicehubctl"
+          cd "$RUNNER_TEMP/devicehubctl"
+          git checkout -q 698df0560293cdb16023b2e3d8a0039d6d347e31
+          swift build -c release 2>&1 | tail -3
+      - name: Build, and the tests on the iPhone Duo
+        env:
+          HN_SIM: iPhone Duo
+          HN_IOS: "27.1"
+          HN_OUT: ${{ github.workspace }}/.work/duo
+          HN_UI_TESTS: ${{ matrix.tests }}
+          HN_UI_MODES: light:default
+          HN_UI_MODE_MINUTES: 90
+          TEST_RUNNER_HN_FOLD: ${{ github.workspace }}/.work/duo/fold
         run: |
-          udid=$(xcrun simctl list devices available -j | jq -r '.devices["com.apple.CoreSimulator.SimRuntime.iOS-27-1"][]|select(.name=="iPhone Duo")|.udid' | head -1)
-          xcrun simctl boot "$udid" || true
-          xcrun simctl bootstatus "$udid" -b >/dev/null
-          app=$(find .work/derived/Build/Products -maxdepth 2 -name '*.app' ! -name '*UITests*' | head -1)
-          xcrun simctl install "$udid" "$app"
-          id=$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")
-          xcrun simctl launch "$udid" "$id"
-          sleep 15
-          # Its screens, by the number the simulator gives each.
-          xcrun simctl io "$udid" enumerate > .work/duo/displays.txt 2>&1 || true
-          # The outer screen is 1, the inner one 3.
-          for d in 1 3; do xcrun simctl io "$udid" screenshot --display=$d ".work/duo/start-$d.png" || true; done
-          xcrun simctl help io > .work/duo/help.txt 2>&1 || true
+          mkdir -p "$TEST_RUNNER_HN_FOLD"
+          ci/apple/duo-fold.sh "$RUNNER_TEMP/devicehubctl/.build/release/devicehubctl" "$TEST_RUNNER_HN_FOLD" > .work/duo/fold.log 2>&1 &
+          folding=$!
+          code=0; ${{ matrix.run }} || code=$?
+          kill $folding
+          exit $code
       - if: always()
         uses: actions/upload-artifact@v4
         with:
           name: duo-${{ matrix.scheme }}
-          path: .work/duo
+          path: |
+            .work/duo/shots
+            .work/duo/fold
+            .work/duo/logs
+            .work/duo/fold.log
           retention-days: 14

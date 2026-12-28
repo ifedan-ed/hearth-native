@@ -3918,10 +3918,18 @@ final class HearthUITests: XCTestCase {
     }
 
     #if os(iOS)
-    /// The app turned between its narrow and its wide frame, as a foldable
-    /// iPhone opened or closed (TestTurn).
+    /// The iPhone Duo's simulator really opened or closed (HN_FOLD: the
+    /// folder ci/apple/duo-fold.sh watches); elsewhere the app told to take
+    /// its other width (TestTurn).
     private func turn() {
-        notify_post("com.danvics.hearth.test.turn")
+        if let dir = env["HN_FOLD"] {
+            let ask = URL(fileURLWithPath: dir).appendingPathComponent("fold")
+            XCTAssertNoThrow(try Data().write(to: ask))
+            for _ in 0..<480 where FileManager.default.fileExists(atPath: ask.path) { Thread.sleep(forTimeInterval: 0.25) }
+            XCTAssertFalse(FileManager.default.fileExists(atPath: ask.path), "the phone was not opened or closed")
+        } else {
+            notify_post("com.danvics.hearth.test.turn")
+        }
         Thread.sleep(forTimeInterval: 2.5)
     }
 

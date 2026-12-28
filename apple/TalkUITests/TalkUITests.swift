@@ -708,16 +708,27 @@ final class TalkUITests: XCTestCase {
         shot("voice", "02-transcript")
     }
 
+    /// The iPhone Duo's simulator really opened or closed (HN_FOLD: the
+    /// folder ci/apple/duo-fold.sh watches); elsewhere the app told to take
+    /// its other width (TestTurn).
+    private func turn() {
+        if let dir = env["HN_FOLD"] {
+            let ask = URL(fileURLWithPath: dir).appendingPathComponent("fold")
+            XCTAssertNoThrow(try Data().write(to: ask))
+            for _ in 0..<480 where FileManager.default.fileExists(atPath: ask.path) { Thread.sleep(forTimeInterval: 0.25) }
+            XCTAssertFalse(FileManager.default.fileExists(atPath: ask.path), "the phone was not opened or closed")
+        } else {
+            notify_post("com.danvics.hearth.test.turn")
+        }
+        Thread.sleep(forTimeInterval: 2.5)
+    }
+
     /// Opened and closed (TestTurn), a chat goes on: the message half
     /// written with its keyboard, a voice note being recorded, a sheet over
     /// it, and how far it is scrolled. On iPad: an iPhone's simulator has
-    /// no room for the wide frame.
+    /// no room for the wide frame, the iPhone Duo's has.
     func testTurnKeepsTheChat() throws {
-        try XCTSkipUnless(device == "ipad")
-        func turn() {
-            notify_post("com.danvics.hearth.test.turn")
-            Thread.sleep(forTimeInterval: 2)
-        }
+        try XCTSkipUnless(device == "ipad" || env["HN_FOLD"] != nil)
         openAda(turns: true)
         compose("Half a ")
         turn()

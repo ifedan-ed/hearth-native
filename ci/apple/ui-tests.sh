@@ -38,10 +38,11 @@ mkdir -p "$out/shots" "$out/results" "$out/logs"
 dd=$root/.work/derived
 step() { echo "== $* ($(date +%H:%M:%S))"; }
 
-# The simulators of the runner image (macos-26: Xcode 26.6, iOS 26.5).
-ios=26.5
+# The simulators of the runner image (macos-26: Xcode 26.6, iOS 26.5);
+# HN_SIM and HN_IOS name another iPhone (.github/workflows/duo.yml).
+ios=${HN_IOS:-26.5}
 case "$device" in
-  iphone) sim="iPhone 17" ;;
+  iphone) sim=${HN_SIM:-iPhone 17} ;;
   ipad) sim="iPad Air 11-inch (M4)" ;;
   mac) sim= ;;
   *) echo "unknown device $device" >&2; exit 2 ;;
