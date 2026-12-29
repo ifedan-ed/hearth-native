@@ -3553,16 +3553,23 @@ final class HearthUITests: XCTestCase {
         XCTAssertTrue(films.firstMatch.exists, "Photos shows no film")
         selectInPhotos(photos)
         let screen = photos.frame
-        let onScreen = { (q: XCUIElementQuery) in
-            q.allElementsBoundByIndex.filter { !$0.frame.isEmpty && screen.contains(CGPoint(x: $0.frame.midX, y: $0.frame.midY)) }
-                .sorted { ($0.frame.minY, $0.frame.minX) < ($1.frame.minY, $1.frame.minX) }
+        // Both places are read before the first tap: Photos may name its
+        // pictures anew once one is picked, and an element found before
+        // that is then gone.
+        let lastOnScreen = { (q: XCUIElementQuery) -> CGPoint? in
+            q.allElementsBoundByIndex.map(\.frame)
+                .filter { !$0.isEmpty && screen.contains(CGPoint(x: $0.midX, y: $0.midY)) }
+                .max { ($0.minY, $0.minX) < ($1.minY, $1.minX) }
+                .map { CGPoint(x: $0.midX, y: $0.midY) }
         }
-        let film = onScreen(films).last
-        let photo = onScreen(pictures).last
+        let film = lastOnScreen(films)
+        let photo = lastOnScreen(pictures)
         XCTAssertNotNil(film, "the film is not on screen")
         XCTAssertNotNil(photo, "no photo on screen")
-        film?.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-        photo?.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        for place in [film, photo].compactMap({ $0 }) {
+            photos.coordinate(withNormalizedOffset: .zero)
+                .withOffset(CGVector(dx: place.x - screen.minX, dy: place.y - screen.minY)).tap()
+        }
         shot("share", "00-picked-video")
         XCTAssertTrue(systemButton(photos, ["Share"], timeout: 15), "no Share in Photos")
         let target = shareTarget(in: photos)
