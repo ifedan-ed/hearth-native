@@ -375,8 +375,12 @@ final class HearthUITests: XCTestCase {
         if centre || !came {
             // Its banner gone, the row is Notification Centre's.
             if centre { _ = shown.waitForNonExistence(timeout: 15) }
-            springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.01))
-                .press(forDuration: 0.1, thenDragTo: springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.7)))
+            // Pulled down again when the system took no notice of it.
+            for _ in 0..<3 {
+                springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.01))
+                    .press(forDuration: 0.1, thenDragTo: springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.7)))
+                if shown.waitForExistence(timeout: 5) { break }
+            }
         }
         XCTAssertTrue(shown.waitForExistence(timeout: 10), "the system shows no notification")
         shot("notification", centre ? "03-centre" : "01-banner")
