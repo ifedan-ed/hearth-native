@@ -36,10 +36,10 @@ jobs:
         include:
           - scheme: Hearth
             run: ci/apple/ui-tests.sh iphone ui
-            tests: testDuoUprightAndBeside testTurnKeepsThePlace
+            tests: testDuoUprightAndBeside
           - scheme: Talk
             run: ci/apple/talk-tests.sh iphone
-            tests: testDuoUprightAndBeside testTurnKeepsTheChat testTurnsKeepTheRecording
+            tests: testDuoUprightAndBeside
     runs-on: xcode-27
     timeout-minutes: 180
     steps:

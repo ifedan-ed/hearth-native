@@ -3979,6 +3979,7 @@ final class HearthUITests: XCTestCase {
     func testDuoUprightAndBeside() throws {
         try XCTSkipUnless(env["HN_FOLD"] != nil)
         try requireStandin()
+        app = XCUIApplication()
         launchPrepared(reset: true)
         signIn("demo", "demo")
         wait("home")
