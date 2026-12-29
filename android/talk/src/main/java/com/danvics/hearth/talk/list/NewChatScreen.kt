@@ -198,19 +198,19 @@ private fun PeopleSearch(
     Box(Modifier.fillMaxSize().background(c.page).statusBarsPadding().imePadding().testTag(tag)) {
         LazyColumn(Modifier.fillMaxSize()) {
             item {
-                SearchBar(query, { query = it }, R.string.search_people, "people-search", onBack, Modifier.focusRequester(focus), action)
+                SearchBar(query, { query = it }, R.string.search_people, "people-search", onBack, focus, action)
             }
             content(people)
         }
     }
 }
 
-/** A page's top bar: Back, the search field ([field]: its modifier, [tag]
- *  its tag) with [hint] while empty, and [action] at the end. */
+/** A page's top bar: Back, the search field ([focus]: asks for its focus,
+ *  [tag]: its tag) with [hint] while empty, and [action] at the end. */
 @Composable
 internal fun SearchBar(
     query: String, onQuery: (String) -> Unit, hint: Int, tag: String, onBack: () -> Unit,
-    field: Modifier = Modifier, action: (@Composable () -> Unit)? = null,
+    focus: FocusRequester? = null, action: (@Composable () -> Unit)? = null,
 ) {
     val c = talkColours
     Row(Modifier.fillMaxWidth().padding(8.dp).height(56.dp).background(c.high, RoundedCornerShape(28.dp)), verticalAlignment = Alignment.CenterVertically) {
@@ -223,7 +223,7 @@ internal fun SearchBar(
                 query, onQuery, singleLine = true,
                 textStyle = MaterialTheme.typography.bodyLarge.copy(color = c.text),
                 cursorBrush = SolidColor(c.accent),
-                modifier = Modifier.fillMaxWidth().then(field).testTag(tag),
+                modifier = Modifier.fillMaxWidth().then(if (focus != null) Modifier.focusRequester(focus) else Modifier).testTag(tag),
             )
         }
         action?.invoke()

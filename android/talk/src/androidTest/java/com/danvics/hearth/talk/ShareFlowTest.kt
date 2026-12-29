@@ -163,7 +163,14 @@ class ShareFlowTest {
                     compose.until("choose:Ben Okafor:encrypted")
                     compose.until("choose:Ben Okafor")
                     Shots.shot("share-choose-kinds")
-                    scenario.recreate()
+                    // Made anew by the activity itself: ActivityScenario
+                    // follows it by the intent it began with, and did not
+                    // hear it come back with the share's.
+                    scenario.onActivity {
+                        it.intent = started
+                        it.recreate()
+                    }
+                    instrumentation.waitForIdleSync()
                     compose.until("choose:Ben Okafor:encrypted")
                     compose.onNodeWithTag("choose:Ben Okafor:encrypted").performClick()
                     compose.until("chat")
@@ -184,7 +191,6 @@ class ShareFlowTest {
                     Shots.shot("share-files-standard")
                 }
             } finally {
-                // ActivityScenario knows its activity by the intent it began with.
                 scenario.onActivity { it.intent = started }
             }
         }
