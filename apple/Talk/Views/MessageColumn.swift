@@ -151,6 +151,9 @@ struct MessageColumn<Row: View, Epoch: Equatable>: UIViewRepresentable {
             self.view = view
             view.register(ColumnCell.self, forCellWithReuseIdentifier: Self.cell)
             view.dataSource = self
+            // A row's height is its own: with the bars' room counted in
+            // (the open iPhone Duo), every message stood in a wide gap.
+            sizer.safeAreaRegions = []
             sizer.view.isHidden = true
             sizer.view.accessibilityElementsHidden = true
             view.addSubview(sizer.view)

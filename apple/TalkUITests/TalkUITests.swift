@@ -730,8 +730,15 @@ final class TalkUITests: XCTestCase {
     func testTurnKeepsTheChat() throws {
         try XCTSkipUnless(device == "ipad" || env["HN_FOLD"] != nil)
         openAda(turns: true)
+        // How far apart the newest two messages stand: the same in both.
+        func apart() -> CGFloat {
+            let lines = chatLines().suffix(2).map(\.frame.maxY)
+            return lines.count == 2 ? lines[1] - lines[0] : .nan
+        }
+        let before = apart()
         compose("Half a ")
         turn()
+        XCTAssertEqual(apart(), before, accuracy: 4, "the messages' heights changed")
         shot("turn", "01-narrow")
         XCTAssertTrue(eventually(timeout: 5) { hasKeyboardFocus(element("composer.field")) }, "the keyboard went")
         app.typeText("message")
@@ -1710,8 +1717,10 @@ final class TalkUITests: XCTestCase {
         // whole loaded chat. Read the six controls in a single frame.
         // Fall back to the direct queries during a hierarchy transition.
         if let root = try? app.snapshot(), let band = chatBand(in: root) { return band }
+        // (An iPhone Duo has no bar at the top: the buttons stand at the side.)
         let bar = app.navigationBars.containing(.any, identifier: "chat.video").firstMatch
-        let top = [bar.frame.maxY, element("chat.title").frame.maxY, element("chat.video").frame.maxY].max()!
+        var top = element("chat.title").frame.maxY
+        if bar.exists { top = max(top, bar.frame.maxY, element("chat.video").frame.maxY) }
         var bottom = composerTop()
         if let frame = keyboardFrame() { bottom = min(bottom, frame.minY) }
         let margin: CGFloat = 8
@@ -1738,9 +1747,16 @@ final class TalkUITests: XCTestCase {
             for child in node.children { visit(child, bar: y) }
         }
         visit(root, bar: nil)
-        guard let top, let title, let video, let attach, let stickers, let field,
-              ![title, video, attach, stickers, field].contains(where: { $0.isEmpty }) else { return nil }
-        let first = max(top, title.maxY, video.maxY) + 8
+        guard let title, let attach, let stickers, let field,
+              ![title, attach, stickers, field].contains(where: { $0.isEmpty }) else { return nil }
+        var first = title.maxY + 8
+        // With no bar at the top (an iPhone Duo) the title alone is over
+        // the chat; a bar still coming is read by the direct queries.
+        if let top, let video, !video.isEmpty {
+            first = max(top, title.maxY, video.maxY) + 8
+        } else if env["HN_FOLD"] == nil {
+            return nil
+        }
         var last = min(attach.minY, stickers.minY, field.minY)
         if let keyboard = keyboardFrame() { last = min(last, keyboard.minY) }
         return CGRect(x: root.frame.minX, y: first, width: root.frame.width, height: max(0, last - 8 - first))
