@@ -671,8 +671,9 @@ private fun Picture(m: Message, side: Dp, shape: RoundedCornerShape, actions: Bu
             .size(side, height).clip(shape).then(click).testTag("picture:${m.key}"),
     ) {
         // One's own just sent is read from Hearth, which has it only once
-        // it is sent: asked for again then (the first answer was none).
-        androidx.compose.runtime.key(m.seq > 0) {
+        // it is sent: asked for again then (the first answer was none). A
+        // GIF is GIPHY's, there from the start.
+        androidx.compose.runtime.key(m.seq > 0 || m.body is Body.Gif) {
             if (m.body is Body.Sticker || m.body is Body.Gif) {
                 // Stickers and GIFs may move: they play while on the screen.
                 com.danvics.hearth.talk.ui.MovingPicture("pic-${m.key}", Modifier.size(side, height), { actions.picture(m) }, fill = !fit)
