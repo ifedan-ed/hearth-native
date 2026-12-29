@@ -3989,6 +3989,8 @@ final class HearthUITests: XCTestCase {
         shot("turn", "03-note")
         turn()
         XCTAssertTrue(((text.value as? String) ?? "").contains("Before after "), "what was typed: \(text.value ?? "")")
+        XCTAssertTrue(text.isHittable, "the note's text is not on the screen")
+        shot("turn", "03-note-back")
         tap("note.done")
 
         // The Copilot's question.

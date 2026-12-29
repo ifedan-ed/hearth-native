@@ -264,8 +264,30 @@ struct DrawingItem: Identifiable {
 struct NoteTextHost: UIViewRepresentable {
     let controller: NoteEditorController
 
-    func makeUIView(context: Context) -> NoteTextView { controller.textView }
-    func updateUIView(_ view: NoteTextView, context: Context) {}
+    func makeUIView(context: Context) -> NoteTextFrame { NoteTextFrame(controller.textView) }
+    func updateUIView(_ view: NoteTextFrame, context: Context) {}
+}
+
+/// The note's text view in a frame of the screen's own. As the app's frame
+/// changes, the new screen takes the text view before the old one is taken
+/// down: the old one then removes only its empty frame (it removed the text
+/// view itself from the new screen, which stayed blank).
+final class NoteTextFrame: UIView {
+    private let text: NoteTextView
+
+    init(_ text: NoteTextView) {
+        self.text = text
+        super.init(frame: .zero)
+        addSubview(text)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("not from a storyboard") }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        if text.superview === self { text.frame = bounds }
+    }
 }
 #else
 struct NoteTextHost: NSViewRepresentable {
