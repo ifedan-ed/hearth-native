@@ -305,6 +305,9 @@ struct SplitShell: View {
     /// same change.
     private var select: Binding<SidebarItem?> {
         Binding(get: { selection }, set: { item in
+            // Cleared as the frame is taken down (the phone closed): the
+            // place stays.
+            guard let item else { return }
             at.detailPath = []
             if item != at.selection {
                 at.note = nil

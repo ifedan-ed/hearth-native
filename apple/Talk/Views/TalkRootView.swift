@@ -174,14 +174,10 @@ struct MainView: View {
                 }
             }
         } else {
-            NavigationStack {
+            ChatsStack(open: $open, places: places) {
                 ChatListView(list: list, selection: Binding(get: { nil }, set: { open = $0 }))
                     .navigationTitle("Chats")
                     .toolbar { listToolbar }
-                    // B's chat has no tab bar: the composer is the foot.
-                    .navigationDestination(item: $open) { id in
-                        ChatScreen(roomId: id, places: places).toolbar(.hidden, for: .tabBar)
-                    }
             }
         }
     }
@@ -199,6 +195,28 @@ struct MainView: View {
         ToolbarItem(placement: .topBarTrailing) {
             Button { starting = true } label: { Label("New chat", image: "ic_compose") }
                 .accessibilityIdentifier("chats.new")
+        }
+    }
+}
+
+/// A phone's chats: the list with the open chat pushed over it.
+private struct ChatsStack<List: View>: View {
+    @Binding var open: Int64?
+    let places: ChatPlaces
+    @ViewBuilder let list: () -> List
+    /// When the stack was put up. One put up with a chat open (the phone was
+    /// closed) may say at first that nothing is pushed: that is no Back.
+    @State private var since = ContinuousClock.now
+
+    var body: some View {
+        NavigationStack {
+            list()
+                // B's chat has no tab bar: the composer is the foot.
+                .navigationDestination(item: Binding(get: { open }, set: { id in
+                    if id != nil || since.duration(to: .now) > .seconds(1) { open = id }
+                })) { id in
+                    ChatScreen(roomId: id, places: places).toolbar(.hidden, for: .tabBar)
+                }
         }
     }
 }

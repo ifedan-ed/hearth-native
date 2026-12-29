@@ -64,7 +64,9 @@ struct NotesList: View {
 
     @ViewBuilder private var list: some View {
         if let selection {
-            List(selection: selection) { content }
+            // The list clears its choice as the wide frame is taken down
+            // (the phone closed): the open note stays.
+            List(selection: Binding(get: { selection.wrappedValue }, set: { if let id = $0 { selection.wrappedValue = id } })) { content }
         } else {
             List { content }
         }

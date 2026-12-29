@@ -27,7 +27,9 @@ struct ChatListView: View {
     }
 
     var body: some View {
-        List(selection: $selection) {
+        // The list clears its choice as the wide frame is taken down (the
+        // phone closed): the open chat stays.
+        List(selection: Binding(get: { selection }, set: { if let id = $0 { selection = id } })) {
             if !list.pinned.isEmpty {
                 PinnedRow(rows: list.pinned, list: list, leaving: $leaving, deleting: $deleting) { selection = $0 }
                     .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 12, trailing: 16))
