@@ -97,7 +97,7 @@ public struct ShareBox: Sendable {
         let kept = Kept(at: date, text: text, files: files.map {
             Kept.File(path: "\($0.file.deletingLastPathComponent().lastPathComponent)/\($0.file.lastPathComponent)", name: $0.name)
         })
-        #if canImport(Darwin)
+        #if os(iOS)
         let options: Data.WritingOptions = [.atomic, .completeFileProtection]
         #else
         let options: Data.WritingOptions = .atomic
@@ -181,8 +181,11 @@ public struct ShareBox: Sendable {
     /// Readable with the device unlocked alone, and never in a backup. A
     /// file moved here keeps the protection it had, so each is set.
     private static func guarded(_ url: URL) throws {
-        #if canImport(Darwin)
+        #if os(iOS)
+        // A Mac, where the package's tests run too, refuses this class.
         try FileManager.default.setAttributes([.protectionKey: FileProtectionType.complete], ofItemAtPath: url.path)
+        #endif
+        #if canImport(Darwin)
         var values = URLResourceValues()
         values.isExcludedFromBackup = true
         var url = url
