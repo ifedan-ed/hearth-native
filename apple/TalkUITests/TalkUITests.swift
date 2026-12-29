@@ -723,6 +723,59 @@ final class TalkUITests: XCTestCase {
         Thread.sleep(forTimeInterval: 2.5)
     }
 
+    /// A picture of both of the iPhone Duo's screens (duo-fold.sh's look).
+    private func look(_ name: String) {
+        guard let dir = env["HN_FOLD"] else { return }
+        Thread.sleep(forTimeInterval: 1.5)
+        let ask = URL(fileURLWithPath: dir).appendingPathComponent("look")
+        XCTAssertNoThrow(try Data(name.utf8).write(to: ask, options: .atomic))
+        for _ in 0..<240 where FileManager.default.fileExists(atPath: ask.path) { Thread.sleep(forTimeInterval: 0.25) }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: ask.path), "no picture was taken")
+    }
+
+    /// The app beside the system's Settings on the open iPhone Duo, by
+    /// what a person does: its icon held, Open in Split View, then the
+    /// other app's icon.
+    private func besideSettings(_ name: String) {
+        let home = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        XCUIDevice.shared.press(.home)
+        let icon = home.icons[name].firstMatch
+        for _ in 0..<4 where !(icon.waitForExistence(timeout: 3) && icon.isHittable) { home.swipeLeft() }
+        icon.press(forDuration: 1.2)
+        look("split-0-menu")
+        let split = home.buttons["Open in Split View"].firstMatch
+        XCTAssertTrue(split.waitForExistence(timeout: 5), "no Open in Split View")
+        split.tap()
+        look("split-1-choose")
+        let other = home.icons["Settings"].firstMatch
+        for _ in 0..<4 where !(other.waitForExistence(timeout: 3) && other.isHittable) { home.swipeRight() }
+        other.tap()
+        Thread.sleep(forTimeInterval: 2)
+    }
+
+    /// The open iPhone Duo held upright, and Talk beside another app: a
+    /// chat with its field in reach (and pictured).
+    func testDuoUprightAndBeside() throws {
+        try XCTSkipUnless(env["HN_FOLD"] != nil)
+        openAda(turns: true)
+        turn()
+        XCUIDevice.shared.orientation = .portrait
+        look("upright-1-chat")
+        XCTAssertTrue(element("composer.field").isHittable)
+        compose("Half a message")
+        look("upright-2-typing")
+        XCUIDevice.shared.orientation = .landscapeLeft
+        look("sideways-chat")
+        XCTAssertEqual(element("composer.field").value as? String, "Half a message")
+
+        besideSettings("Hearth Talk")
+        look("split-2-chat")
+        XCTAssertTrue(element("composer.field").waitForExistence(timeout: 10), "the chat went")
+        XCTAssertEqual(element("composer.field").value as? String, "Half a message")
+        element("composer.field").tap()
+        look("split-3-typing")
+    }
+
     /// Opened and closed (TestTurn), a chat goes on: the message half
     /// written with its keyboard, a voice note being recorded, a sheet over
     /// it, and how far it is scrolled. On iPad: an iPhone's simulator has

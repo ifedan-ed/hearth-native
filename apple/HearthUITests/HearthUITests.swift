@@ -3943,6 +3943,74 @@ final class HearthUITests: XCTestCase {
         Thread.sleep(forTimeInterval: 2.5)
     }
 
+    /// A picture of both of the iPhone Duo's screens (duo-fold.sh's look).
+    private func look(_ name: String) {
+        guard let dir = env["HN_FOLD"] else { return }
+        Thread.sleep(forTimeInterval: 1.5)
+        let ask = URL(fileURLWithPath: dir).appendingPathComponent("look")
+        XCTAssertNoThrow(try Data(name.utf8).write(to: ask, options: .atomic))
+        for _ in 0..<240 where FileManager.default.fileExists(atPath: ask.path) { Thread.sleep(forTimeInterval: 0.25) }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: ask.path), "no picture was taken")
+    }
+
+    /// The app beside the system's Settings on the open iPhone Duo, by
+    /// what a person does: its icon held, Open in Split View, then the
+    /// other app's icon.
+    private func besideSettings(_ name: String) {
+        let home = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        XCUIDevice.shared.press(.home)
+        let icon = home.icons[name].firstMatch
+        for _ in 0..<4 where !(icon.waitForExistence(timeout: 3) && icon.isHittable) { home.swipeLeft() }
+        icon.press(forDuration: 1.2)
+        look("split-0-menu")
+        let split = home.buttons["Open in Split View"].firstMatch
+        XCTAssertTrue(split.waitForExistence(timeout: 5), "no Open in Split View")
+        split.tap()
+        look("split-1-choose")
+        let other = home.icons["Settings"].firstMatch
+        for _ in 0..<4 where !(other.waitForExistence(timeout: 3) && other.isHittable) { home.swipeRight() }
+        other.tap()
+        Thread.sleep(forTimeInterval: 2)
+    }
+
+    /// The open iPhone Duo held upright, and the app beside another one:
+    /// a folder, a note with its keyboard and Home, each with its controls
+    /// in reach (and pictured).
+    func testDuoUprightAndBeside() throws {
+        try XCTSkipUnless(env["HN_FOLD"] != nil)
+        try requireStandin()
+        launchPrepared(reset: true)
+        signIn("demo", "demo")
+        wait("home")
+        turn()
+        XCUIDevice.shared.orientation = .portrait
+        look("upright-1-home")
+        files()
+        find("file.Documents")
+        tap("file.Documents")
+        wait("file.Contract.pdf")
+        look("upright-2-folder")
+        XCTAssertTrue(element("file.Contract.pdf").isHittable)
+        toNotes()
+        find("note.row.Groceries")
+        tap("note.row.Groceries")
+        let text = element("note.text")
+        XCTAssertTrue(text.waitForExistence(timeout: 10))
+        text.tap()
+        look("upright-3-note")
+        XCTAssertTrue(text.isHittable)
+        XCUIDevice.shared.orientation = .landscapeLeft
+        look("sideways-note")
+        XCTAssertTrue(text.isHittable)
+
+        besideSettings("Hearth")
+        look("split-2-note")
+        XCTAssertTrue(text.waitForExistence(timeout: 10), "the note went")
+        XCTAssertTrue(text.isHittable)
+        text.tap()
+        look("split-3-typing")
+    }
+
     /// Opened and closed, the app goes on where it was: a folder, a note
     /// being typed in with its keyboard, a sheet with what is typed in it,
     /// the Library, the Copilot's half-written question.
