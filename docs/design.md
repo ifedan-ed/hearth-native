@@ -604,6 +604,10 @@ and the app holds no permission to the photos (decisions.md, "Talk's
 photos"); iPhone keeps its strip of recent photos (selectable, a
 numbered check) above the buttons.
 
+Shared from another app (Android): Send to, a full page as New chat is:
+back and Search chats in the top bar, then the chats as Forward lists
+them (photo, name, the kind's mark where the chat list has it).
+
 The sample chats in the test builds' screenshots use the invented art in
 design/talk-samples (people, photos and a sticker drawn for the mockups;
 no one's real data).

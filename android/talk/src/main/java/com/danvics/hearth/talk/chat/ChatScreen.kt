@@ -84,6 +84,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import com.danvics.hearth.talk.R
 import com.danvics.hearth.talk.list.Pictures
+import com.danvics.hearth.talk.list.RoomChoice
 import com.danvics.hearth.talk.list.pictureKey
 import com.danvics.hearth.talk.model.Body
 import com.danvics.hearth.talk.model.Link
@@ -755,14 +756,7 @@ private fun ForwardSheet(rooms: List<Room>, pictures: Pictures, onPick: (Room) -
     LazyColumn(Modifier.fillMaxWidth().testTag("forward")) {
         item { Text(stringResource(R.string.forward), style = MaterialTheme.typography.titleMedium, color = c.text, modifier = Modifier.padding(16.dp)) }
         items(rooms, key = { it.id }) { r ->
-            Row(
-                Modifier.fillMaxWidth().clickable { onPick(r) }.padding(horizontal = 16.dp, vertical = 8.dp).testTag("forward:${r.name}"),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Avatar(r.name, 40.dp, pictureKey(r), { pictures.of(r) })
-                Spacer(Modifier.width(16.dp))
-                Text(r.name, style = MaterialTheme.typography.bodyLarge, color = c.text)
-            }
+            RoomChoice(r, pictures, "forward") { onPick(r) }
         }
     }
 }

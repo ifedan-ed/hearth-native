@@ -217,6 +217,15 @@ class ChatModel(
         followLink()
     }
 
+    /** Another app shared [text] ("": files alone) to this chat: the words
+     *  go into the field, after any there, for the person to send. What was
+     *  open over the chat closes, an edit under way too. */
+    fun shared(text: String) {
+        if (state.value.editing != null) cancelEdit()
+        state.update { it.copy(selected = null, finding = null, found = emptyList(), details = false, thread = null, viewing = null) }
+        if (text.isNotEmpty()) setDraft(listOf(state.value.draft.trimEnd(), text).filter(String::isNotEmpty).joinToString("\n"))
+    }
+
     // --- Format (the selection's menu, as Telegram's) ------------------------
 
     /** A Format mark over the selection [start]..[end] (UTF-16, as the

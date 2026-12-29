@@ -315,4 +315,29 @@ class ChatModelTest {
         thread.setDraft("Yes")
         assertEquals(listOf(ada, ada, ada), told)
     }
+
+    /** Words shared from another app go into the field after what was
+     *  written there, and nothing is sent; what was open over the chat
+     *  closes, and the words of an edit under way are not mixed in. */
+    @Test fun shared_words_wait_in_the_field() {
+        val m = ChatModel(Samples.talk(), Samples.times, ada)
+        val before = bubbles(m).size
+        val own = bubbles(m).first { it.message.own && it.message.body is Body.Text }.message
+        m.shared("https://example.com/guide")
+        assertEquals("https://example.com/guide", m.ui.value.draft)
+        m.setDraft("Look: ")
+        m.openThread(own)
+        m.showDetails(true)
+        m.shared("https://example.com/guide")
+        assertEquals("Look:\nhttps://example.com/guide", m.ui.value.draft)
+        assertNull(m.ui.value.thread)
+        assertEquals(false, m.ui.value.details)
+        m.shared("")
+        assertEquals("Look:\nhttps://example.com/guide", m.ui.value.draft)
+        m.edit(own)
+        m.shared("Bread recipe")
+        assertNull(m.ui.value.editing)
+        assertEquals("Bread recipe", m.ui.value.draft)
+        assertEquals(before, bubbles(m).size)
+    }
 }
