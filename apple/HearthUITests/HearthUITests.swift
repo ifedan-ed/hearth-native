@@ -1587,8 +1587,13 @@ final class HearthUITests: XCTestCase {
         let drawing = element("copilot.proposal.drawing")
         #if os(iOS)
         for _ in 0..<6 where drawing.frame.midY < app.frame.height * 0.2 { dragDown(from: 0.25, to: 0.45) }
-        #endif
+        // On the part of it that shows: the test's own choice of a point
+        // was in the list of chats beside it (iPad, the largest text).
+        let seen = drawing.frame.intersection(app.frame.insetBy(dx: 0, dy: app.frame.height * 0.2))
+        app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: seen.midX, dy: seen.midY)).tap()
+        #else
         tap("copilot.proposal.drawing")
+        #endif
         // The sheet's own Close (the Copilot's screen has one too).
         wait("copilot.proposal.drawing.close")
         Thread.sleep(forTimeInterval: 1)
