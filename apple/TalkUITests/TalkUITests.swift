@@ -1341,7 +1341,7 @@ final class TalkUITests: XCTestCase {
         let safari = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari")
         safari.launch()
         safari.open(URL(string: env["HN_STANDIN_ORIGIN"]! + "/standin/link")!)
-        Thread.sleep(forTimeInterval: 3)
+        try await Task.sleep(for: .seconds(3))
         try openShareSheet(in: safari)
         let talk = try XCTUnwrap(shareTarget(in: safari), "the share sheet offers no Hearth Talk")
         talk.tap()
