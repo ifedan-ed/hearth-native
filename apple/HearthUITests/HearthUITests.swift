@@ -4064,7 +4064,9 @@ final class HearthUITests: XCTestCase {
         let mine = { String(decoding: self.standinCall("GET", "/api/v1/shares/mine"), as: UTF8.self) }
         XCTAssertTrue(poll(seconds: 15) { mine().contains(#""downloadLimit":5"#) && mine().contains(#""label":"Printer""#) }, "not kept: \(mine())")
         shot("sharing", "08-link-options")
-        type("sharing.link.mailto", "ada@example.org")
+        // The keyboard put away first: a swipe over it at the largest text
+        // took the button under the sheet's title.
+        type("sharing.link.mailto", "ada@example.org" + fieldEnd)
         reveal("sharing.link.mail")
         tap("sharing.link.mail")
         XCTAssertTrue(poll(seconds: 15) { mine().contains("ada@example.org") }, "not mailed: \(mine())")
