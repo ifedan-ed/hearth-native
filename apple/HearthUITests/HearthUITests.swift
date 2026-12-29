@@ -3999,8 +3999,10 @@ final class HearthUITests: XCTestCase {
         // (A closed iPhone Duo keeps Done under the bar's More.)
         if element("note.done").exists { tap("note.done") }
 
-        // The Copilot's question.
+        // The Copilot's question. (A new application: the old one keeps the
+        // order to start signed out.)
         app.terminate()
+        app = XCUIApplication()
         launchPrepared(reset: false)
         wait("home")
         tap("copilot.open")
