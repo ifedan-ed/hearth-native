@@ -5,6 +5,7 @@
 
 import Foundation
 import HearthCore
+import ShareKit
 
 /// How a file opens.
 public enum Opening: Equatable, Sendable {
@@ -219,7 +220,7 @@ extension FilesModel {
 
     /// A name as a staged file has it (as Hearth takes it; "File" for none).
     public nonisolated static func stagedName(_ name: String) -> String {
-        cleaned(name).isEmpty ? "File" : cleaned(name)
+        ShareNames.onDevice(name)
     }
 
     /// Copies a file the person picked into the staging folder and uploads

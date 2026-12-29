@@ -50,7 +50,7 @@ targets:
     sources: [Hearth, Shared, SharedUI]
     dependencies:
       - package: HearthKit
-        products: [HearthKit, HearthCore, HearthDesign, HearthGlance]
+        products: [HearthKit, HearthCore, HearthDesign, HearthGlance, ShareKit]
       # iPhone and iPad only: the Files app's provider (the Mac ships
       # without Finder integration in N1, plan D2), and the share sheet
       # (into Files or a note; Maintainer, 2026-12-10).
@@ -142,7 +142,7 @@ targets:
       - Hearth/Assets.xcassets
     dependencies:
       - package: HearthKit
-        products: [HearthKit, HearthCore, HearthDesign]
+        products: [HearthKit, HearthCore, HearthDesign, ShareKit]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.danvics.hearth.share
