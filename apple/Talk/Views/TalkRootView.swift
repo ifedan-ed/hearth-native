@@ -4,6 +4,7 @@
 // covers everything.
 
 import HearthKit
+import OSLog
 import SwiftUI
 import TalkKit
 import UIKit
@@ -124,6 +125,10 @@ struct MainView: View {
             }
         }
         .tabBarMinimizeBehavior(.never)
+        // The two frames are two views, tabs and all (as Hearth's shells):
+        // with only the chats changed inside their tab, the new stack often
+        // dropped the open chat as the phone closed.
+        .id(wide)
         .modifier(ChatSheets(places: places) { open = nil })
         .onChange(of: open) { places.opened(open) }
         #if HEARTH_TEST_SEAMS
@@ -204,26 +209,21 @@ private struct ChatsStack<List: View>: View {
     @Binding var open: Int64?
     let places: ChatPlaces
     @ViewBuilder let list: () -> List
-    /// The open chat's page was on this stack's screen. A stack put up with
-    /// a chat open (the phone was closed) may first say that nothing is
-    /// pushed, sooner or later as the device is quick or slow: that is no
-    /// Back.
-    @State private var shown: Int64?
 
     var body: some View {
         NavigationStack(path: Binding(get: { open.map { [$0] } ?? [] }, set: { path in
-            if let id = path.last { open = id } else if shown == open { open = nil }
+            #if HEARTH_TEST_SEAMS
+            Logger(subsystem: "com.danvics.hearth.test", category: "turn")
+                .notice("chats' path \(path, privacy: .public), open \(open ?? 0, privacy: .public)")
+            #endif
+            open = path.last
         })) {
             list()
                 // B's chat has no tab bar: the composer is the foot.
                 .navigationDestination(for: Int64.self) { id in
-                    ChatScreen(roomId: id, places: places)
-                        .id(id)
-                        .toolbar(.hidden, for: .tabBar)
-                        .onAppear { shown = id }
+                    ChatScreen(roomId: id, places: places).id(id).toolbar(.hidden, for: .tabBar)
                 }
         }
-        .onChange(of: open) { if open == nil { shown = nil } }
     }
 }
 
