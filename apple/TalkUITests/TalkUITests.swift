@@ -747,24 +747,32 @@ final class TalkUITests: XCTestCase {
         element("composer.field").typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 14))
         lowerKeyboard()
 
-        let mic = element("composer.mic")
-        XCTAssertTrue(mic.waitForExistence(timeout: 10))
-        let start = mic.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-        start.press(forDuration: 0.8, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -160)), withVelocity: .slow, thenHoldForDuration: 0.6)
-        wait("composer.locked")
-        turn()
-        XCTAssertTrue(element("composer.locked").exists, "the voice note went")
-        shot("turn", "02-voice")
-        turn()
-        tap("composer.discard")
-        XCTAssertTrue(element("composer.locked").waitForNonExistence(timeout: 5))
-
         finger(element("chat.title"))
         wait("details.mute")
         shot("turn", "03-details")
         turn()
         XCTAssertTrue(element("details.mute").exists, "the sheet went")
         shot("turn", "04-details-narrow")
+    }
+
+    /// A voice note being recorded goes on, its chat open, however often the
+    /// phone is opened and closed (once in a few times it fell back to the
+    /// list, the recording gone).
+    func testTurnsKeepTheRecording() throws {
+        try XCTSkipUnless(device == "ipad" || env["HN_FOLD"] != nil)
+        openAda(turns: true)
+        let mic = element("composer.mic")
+        XCTAssertTrue(mic.waitForExistence(timeout: 10))
+        let start = mic.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        start.press(forDuration: 0.8, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -160)), withVelocity: .slow, thenHoldForDuration: 0.6)
+        wait("composer.locked")
+        for n in 1...4 {
+            turn()
+            wait("composer.locked")
+            if n == 1 { shot("turn", "02-voice") }
+        }
+        tap("composer.discard")
+        XCTAssertTrue(element("composer.locked").waitForNonExistence(timeout: 5))
     }
 
     /// Voice notes back to back play one after another (Grace's two): the

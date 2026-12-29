@@ -39,7 +39,7 @@ jobs:
             tests: testTurnKeepsThePlace testDemo
           - scheme: Talk
             run: ci/apple/talk-tests.sh iphone
-            tests: testTurnKeepsTheChat testChat
+            tests: testTurnKeepsTheChat testTurnsKeepTheRecording testChat
     runs-on: xcode-27
     timeout-minutes: 180
     steps:
