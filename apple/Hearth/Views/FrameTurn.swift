@@ -20,8 +20,10 @@ final class FrameTurn {
 
     private struct Held {
         let controller: NoteEditorController
-        /// The screen that has it; nil: its screen went, none took it yet.
-        var screen: UUID?
+        /// The screens that have it: more than one for a moment as the
+        /// frames change, in any order (the last to come may be the first
+        /// to go). None: its screen went, no other took it yet.
+        var screens: Set<UUID>
         /// It had the keyboard when the turn began.
         var typing = false
         /// Told of the end, when no screen takes it.
@@ -43,7 +45,7 @@ final class FrameTurn {
     /// note one goes back from.
     private func end() {
         turning = false
-        for (id, held) in notes where held.screen == nil {
+        for (id, held) in notes where held.screens.isEmpty {
             notes[id] = nil
             _ = held.controller.close()
             held.closed()
@@ -52,26 +54,25 @@ final class FrameTurn {
 
     /// A note's screen has its editor.
     func shows(_ controller: NoteEditorController, id: String, screen: UUID, closed: @escaping () -> Void) {
-        notes[id] = Held(controller: controller, screen: screen, closed: closed)
+        notes[id] = Held(controller: controller, screens: [screen], closed: closed)
     }
 
     /// The editor of the note the other frame showed, for the new screen;
     /// and whether it had the keyboard.
     func take(_ id: String, screen: UUID) -> (NoteEditorController, typing: Bool)? {
         guard turning, let held = notes[id] else { return nil }
-        notes[id]?.screen = screen
+        notes[id]?.screens.insert(screen)
         return (held.controller, held.typing)
     }
 
     /// A note's screen goes: whether its editor is to be closed. Not while
-    /// the frames change, nor once the other frame's screen has it.
+    /// the frames change, nor while another screen has it.
     func leaves(_ id: String, screen: UUID) -> Bool {
         guard let held = notes[id] else { return true }
-        guard held.screen == screen else { return false }
-        if turning {
-            notes[id]?.screen = nil
-            return false
-        }
+        // The note was opened anew since: this screen's own editor is done.
+        guard held.screens.contains(screen) else { return true }
+        notes[id]?.screens.remove(screen)
+        if turning || held.screens.count > 1 { return false }
         notes[id] = nil
         return true
     }

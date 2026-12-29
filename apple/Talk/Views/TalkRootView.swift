@@ -4,7 +4,6 @@
 // covers everything.
 
 import HearthKit
-import OSLog
 import SwiftUI
 import TalkKit
 import UIKit
@@ -211,13 +210,7 @@ private struct ChatsStack<List: View>: View {
     @ViewBuilder let list: () -> List
 
     var body: some View {
-        NavigationStack(path: Binding(get: { open.map { [$0] } ?? [] }, set: { path in
-            #if HEARTH_TEST_SEAMS
-            Logger(subsystem: "com.danvics.hearth.test", category: "turn")
-                .notice("chats' path \(path, privacy: .public), open \(open ?? 0, privacy: .public)")
-            #endif
-            open = path.last
-        })) {
+        NavigationStack(path: Binding(get: { open.map { [$0] } ?? [] }, set: { open = $0.last })) {
             list()
                 // B's chat has no tab bar: the composer is the foot.
                 .navigationDestination(for: Int64.self) { id in
