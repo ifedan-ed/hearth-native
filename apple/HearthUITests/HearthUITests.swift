@@ -3991,7 +3991,8 @@ final class HearthUITests: XCTestCase {
         XCTAssertTrue(((text.value as? String) ?? "").contains("Before after "), "what was typed: \(text.value ?? "")")
         XCTAssertTrue(text.isHittable, "the note's text is not on the screen")
         shot("turn", "03-note-back")
-        tap("note.done")
+        // (A closed iPhone Duo keeps Done under the bar's More.)
+        if element("note.done").exists { tap("note.done") }
 
         // The Copilot's question.
         app.terminate()
