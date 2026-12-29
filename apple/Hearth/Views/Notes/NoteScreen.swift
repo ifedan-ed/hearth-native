@@ -269,24 +269,42 @@ struct NoteTextHost: UIViewRepresentable {
 }
 
 /// The note's text view in a frame of the screen's own. As the app's frame
-/// changes, the new screen takes the text view before the old one is taken
-/// down: the old one then removes only its empty frame (it removed the text
-/// view itself from the new screen, which stayed blank).
+/// changes, several screens may be made for the one note, some never shown:
+/// the text is with the one that came into the window last, and goes back
+/// to one still there as that leaves (else the note stayed blank).
 final class NoteTextFrame: UIView {
     private let text: NoteTextView
 
     init(_ text: NoteTextView) {
         self.text = text
         super.init(frame: .zero)
-        addSubview(text)
+        text.frames.add(self)
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("not from a storyboard") }
 
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if window != nil {
+            takeText()
+        } else if text.superview === self {
+            text.frames.allObjects.first { $0.window != nil }?.takeText()
+        }
+    }
+
     override func layoutSubviews() {
         super.layoutSubviews()
         if text.superview === self { text.frame = bounds }
+    }
+
+    private func takeText() {
+        guard text.superview !== self else { return }
+        let typing = text.isFirstResponder
+        addSubview(text)
+        text.frame = bounds
+        setNeedsLayout()
+        if typing { text.becomeFirstResponder() }
     }
 }
 #else

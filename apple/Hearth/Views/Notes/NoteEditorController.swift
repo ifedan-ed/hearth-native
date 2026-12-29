@@ -45,6 +45,8 @@ final class NoteTextView: UITextView {
     /// The keyboard was asked for before the view was in its window (a
     /// new note): it takes it on arriving there.
     var focusOnWindow = false
+    /// The screens' frames made for it (NoteTextFrame): it is in one.
+    let frames = NSHashTable<NoteTextFrame>.weakObjects()
 
     override func paste(_ sender: Any?) {
         if pasteHandler?(false) != true { super.paste(sender) }
@@ -383,7 +385,7 @@ final class NoteEditorController: NSObject {
     func focusAgain() {
         guard session.canEdit else { return }
         #if os(iOS)
-        textView.becomeFirstResponder()
+        if textView.window == nil { textView.focusOnWindow = true } else { textView.becomeFirstResponder() }
         #else
         textView.window?.makeFirstResponder(textView)
         #endif

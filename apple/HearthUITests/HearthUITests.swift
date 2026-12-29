@@ -3983,7 +3983,7 @@ final class HearthUITests: XCTestCase {
         text.tap()
         text.typeText("Before ")
         turn()
-        XCTAssertTrue(text.waitForExistence(timeout: 10), "the note went")
+        wait("note.text")
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5), "the keyboard went")
         app.typeText("after ")
         shot("turn", "03-note")
