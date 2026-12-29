@@ -604,12 +604,19 @@ and the app holds no permission to the photos (decisions.md, "Talk's
 photos"); iPhone keeps its strip of recent photos (selectable, a
 numbered check) above the buttons.
 
-Shared from another app (Android): Send to, a full page as New chat is:
+Shared from another app: Send to, a full page as New chat is:
 back and Search chats in the top bar, then the chats as Forward lists
 them (photo, name, the kind's mark where the chat list has it). With
 files, which go as the chat is chosen, a tap asks once first: a dialog
 "Send to <name>?" ("Send 3 files to <name>?" for several), Cancel, back
 to the list, and Send. Words or a link alone go into the field unasked.
+On iPhone and iPad the share sheet's own page comes first, as iOS lets no
+share extension open its app: a spinner with Cancel, then a check over
+"Open Hearth Talk". It closes by itself as Talk's notification "Send to"
+("2 files", "Link" or "Text", never the words) comes, whose tap opens
+Talk; it stays until Done where Talk may show none, or when something
+could not be read (said in red under it). Send to is then what Talk shows,
+Cancel at its top leading edge.
 
 The sample chats in the test builds' screenshots use the invented art in
 design/talk-samples (people, photos and a sticker drawn for the mockups;

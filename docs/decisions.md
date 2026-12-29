@@ -475,6 +475,29 @@ web's rule); the app's bar has the rest. New Typst documents
 start from Hearth's templates, copied into the core
 (core/crates/files/typst) at Hearth commit 135420ae.
 
+## Hearth Talk in the iPhone's share sheet (2026-12-29)
+
+Talk's share extension takes the items in and nothing more; Talk itself
+asks for their chat. Apple lets no share extension open its app
+(NSExtensionContext.open works for Today widgets and iMessage apps; the
+way round it, through the responder chain to UIApplication, is one App
+Review can refuse), so a notification says the share waits and its tap
+opens Talk, which is what Apple points to for this. Without the tap, Send
+to is there when Talk is next opened.
+
+- Not taken: the whole of Talk in the extension (Send to in the share
+  sheet itself, one step less). It needs Talk's store and keys moved into
+  a shared container and used by two processes at once, under an
+  extension's memory limit. Nor the chats' names left for the extension to
+  list: they would lie outside Talk's store, and the files would go only
+  when Talk is next opened, unseen.
+- An App Group of Talk's own, group.com.danvics.hearth.talk, not Hearth's:
+  the two apps go on sharing nothing but the handoff. It holds the waiting
+  shares alone, each deleted once sent or cancelled, readable only with
+  the device unlocked (complete file protection) and kept out of backups.
+- A share waits through a sign-in and a sign-out (it is not an account's
+  yet); a remote wipe removes it. Several wait their turn, oldest first.
+
 ## The share sheet: Files or Note (Maintainer, 2026-12-10)
 
 Hearth in another app's share sheet offered only Quick capture, which

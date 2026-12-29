@@ -30,9 +30,11 @@ iOS 26 and macOS 26, Swift 6 with strict concurrency.
                               Notes (lists, search, the open page kept in
                               step with the core, lines, drawings' ids,
                               what Spotlight holds),
-                              formatting, colours
+                              formatting, colours; ShareKit, without the
+                              core, is what the share sheets take in
     apple/HearthUITests/      the UI flows, screenshots and speed budgets
     apple/Talk/               Hearth Talk (below)
+    apple/TalkShare/          Hearth Talk in the share sheet (an extension)
     apple/TalkUITests/        Hearth Talk's flows and screenshots
 
 - Opens on Home: round quick actions (upload photos, upload files, scan,
@@ -398,8 +400,9 @@ only to a request it has just made while signed out, exchanges the code
 for a session of its own (in its own Keychain group; it never reads
 Hearth's). Talk's sign-out ends only Talk's
 session; Hearth's ends both. Without Hearth, Talk has the same Server
-and sign-in screens. The apps share no group: Talk's settings and data
-("Talk") stay in its own container.
+and sign-in screens. The apps share no App Group: Talk's settings and data
+("Talk") stay in its own container, and its own App Group holds only what
+waits in the share sheet's box (below).
 
 - Chats: the pinned chats as large round photos, then the others with
   the name in semibold, two lines of the last message without its
@@ -447,7 +450,17 @@ and sign-in screens. The apps share no group: Talk's settings and data
   sizes on a narrow screen, Stickers sits above Attach and Camera above
   the microphone, leaving the full middle of the bar for the message.
 - Attach: recent photos, Camera, Photo library and Files (Hearth is in
-  the system's Files picker).
+  the system's Files picker). One that cannot be read is said.
+- Hearth Talk in the share sheet of any app (apple/TalkShare): words, a
+  link, photos, videos and files, one or several. The extension has no
+  core, session or keys: it moves the items into a box in Talk's App Group
+  (ShareKit's ShareBox) and posts a notification, whose tap opens Talk
+  (iOS lets no share extension open its app); without it, they wait until
+  Talk is next opened. Talk then shows Send to (SendToView): the chats
+  with their search; the one chosen opens with the words in its field, to
+  be sent by the person; files are asked about once, then go as attached
+  ones do (25 MB at most). Signed out, the share waits through the
+  sign-in. Each copy is deleted once sent or cancelled.
 - Calls: audio and video over LiveKit (2.20.1), end-to-end encrypted with
   the call's key, shown as the phone's own calls (CallKit) with
   mute, speaker, video and switch camera; a group's call shows the others

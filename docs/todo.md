@@ -296,8 +296,9 @@ at its test in apple/HearthUITests/HearthUITests.swift). From runs
     both light modes, after sign-in's submit): HearthTalk at 0% CPU, its
     main thread waiting in the run loop, the chat list drawn: the app
     is idle, XCTest's wait for "animations complete" is what hangs.
-  - The App Group group.com.danvics.hearth on Talk's App ID (Maintainer), then
-    "Continue as <name>" on iPhone; associated domains for passkeys.
+  - Talk's share extension: its App ID and App Group at Apple (Maintainer;
+    release/README.md), before the next iOS release of Talk.
+  - Apple: associated domains for passkeys.
   - Stickers, GIFs and Copilot in a chat (the core first).
 
 - Quarantined Apple UI tests (skipped unless HN_QUARANTINED=1, so the
