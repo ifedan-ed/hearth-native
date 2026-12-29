@@ -13,6 +13,10 @@ open=false n=0
 udid=$(xcrun simctl list devices available -j |
   jq -r '.devices["com.apple.CoreSimulator.SimRuntime.iOS-27-1"][]|select(.name=="iPhone Duo")|.udid' | head -1)
 [ -n "$udid" ] || { echo "no iPhone Duo"; exit 1; }
+# Device Hub's window is wanted for DIR/do alone, not to open and close, and
+# takes its time: it is started first.
+hub="$(xcode-select -p)/Applications/DeviceHub.app"
+if [ -d "$hub" ]; then open "$hub"; else open -a DeviceHub; fi
 while sleep 0.3; do
   if [ -s "$dir/look" ]; then
     name=$(tr -cd 'a-z0-9-' < "$dir/look")
@@ -23,12 +27,13 @@ while sleep 0.3; do
   if [ -s "$dir/do" ]; then
     read -r verb name < "$dir/do" || true
     echo "== $verb $name ($(date +%H:%M:%S))"
-    # Device Hub's window is wanted for these alone, not to open and close.
-    if ! pgrep -xq DeviceHub; then
-      hub="$(xcode-select -p)/Applications/DeviceHub.app"
-      if [ -d "$hub" ]; then open "$hub"; else open -a DeviceHub; fi
-      sleep 10
-    fi
+    # Its buttons may come long after its window on a busy Mac; the first
+    # look at them opens the window.
+    for _ in 1 2 3 4 5 6 7 8; do
+      [ -z "$("$tool" "$udid" controls 2>&1 | tee /dev/stderr | grep -i rotate)" ] || break
+      sleep 5
+    done
+    screencapture -x "$dir/mac-$verb.png"
     # Not the file taken away when it fails: the test then says so. Tried
     # once: a second turn would be one too many.
     case $verb in
