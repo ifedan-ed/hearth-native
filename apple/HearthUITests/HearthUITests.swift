@@ -326,10 +326,17 @@ final class HearthUITests: XCTestCase {
         app = XCUIApplication()
         app.launchEnvironment["HEARTH_TEST_NOTIFICATION"] = "/files/all/Documents/Letters"
         launchPrepared(reset: false)
-        behindWithNotification().tap()
+        let notification = behindWithNotification()
+        notification.tap()
         // Letters is empty: its "No files" shows it opened.
         let empty = app.staticTexts["No files"].firstMatch
-        let opened = empty.waitForExistence(timeout: 20)
+        var opened = empty.waitForExistence(timeout: 20)
+        if !opened && notification.exists && notification.isHittable {
+            // Stacked with another app's, the first tap only spread the
+            // stack: the notification itself is tapped now.
+            notification.tap()
+            opened = empty.waitForExistence(timeout: 20)
+        }
         shot("notification", "02-tapped")
         XCTAssertTrue(opened, "the tapped notification's folder did not open")
         app.terminate()
@@ -354,7 +361,13 @@ final class HearthUITests: XCTestCase {
     /// Notification Centre.
     private func behindWithNotification(centre: Bool = false) -> XCUIElement {
         let allow = springboard.alerts.buttons["Allow"].firstMatch
-        if allow.waitForExistence(timeout: centre ? 2 : 15) { allow.tap() }
+        if allow.waitForExistence(timeout: centre ? 2 : 15) {
+            allow.tap()
+            // The app hands the system its notification once it hears the
+            // answer: put behind at once, it was suspended before that and
+            // nothing came. The notification itself is due 6 s later.
+            Thread.sleep(forTimeInterval: 3)
+        }
         XCUIDevice.shared.press(.home)
         let shown = springboard.descendants(matching: .any)
             .matching(NSPredicate(format: "label CONTAINS 'Test notification'")).firstMatch
