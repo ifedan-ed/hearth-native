@@ -292,6 +292,10 @@ private struct LinkMore: View {
                     #endif
                     .accessibilityIdentifier(id("sharing.link.limit"))
             }
+            // The whole row: at the largest text sizes its name stands over
+            // the field, and a tap there did nothing.
+            .contentShape(Rectangle())
+            .onTapGesture { field = .limit }
             .onAppear { limit = shownLimit }
             .onDisappear { saveLimit() }
         }
@@ -303,6 +307,8 @@ private struct LinkMore: View {
                 .onSubmit { field = nil }
                 .accessibilityIdentifier(id("sharing.link.label"))
         }
+        .contentShape(Rectangle())
+        .onTapGesture { field = .label }
         .onAppear { label = link.withName }
         .onDisappear { saveLabel() }
         // Saved as the field is left, as on the web.

@@ -1597,6 +1597,11 @@ final class HearthUITests: XCTestCase {
         tap("copilot.proposal.drawing.close")
         XCTAssertTrue(element("copilot.proposal.drawing.close").waitForNonExistence(timeout: 10), "the larger drawing stayed")
         find("copilot.confirm")
+        #if os(iOS)
+        // Out from under the field: a tap there reached the field.
+        let confirm = element("copilot.confirm"), under = element("copilot.field")
+        for _ in 0..<6 where confirm.frame.maxY > under.frame.minY { dragDown(from: 0.5, to: 0.35) }
+        #endif
         tap("copilot.confirm")
         find("copilot.proposal.open")
         shot("drawing", "03-done")
@@ -3914,7 +3919,7 @@ final class HearthUITests: XCTestCase {
         wait("text.editor")
         shot("text", "04-txt")
         tap("text.done")
-        files()
+        XCTAssertTrue(element("text.editor").waitForNonExistence(timeout: 10), "Done left the file open")
     }
 
     #if os(iOS)
@@ -4048,7 +4053,8 @@ final class HearthUITests: XCTestCase {
         wait("sharing.link")
         reveal("sharing.link.more")
         tap("sharing.link.more")
-        find("sharing.link.hide")
+        // (find scrolls beside an iPad's sheet.)
+        reveal("sharing.link.hide")
         type("sharing.link.limit", "5" + fieldEnd)
         type("sharing.link.label", "Printer" + fieldEnd)
         // The label is saved as its field is left.
@@ -4305,7 +4311,8 @@ final class HearthUITests: XCTestCase {
         element("library.row.Harbour Lights").rightClick()
         #else
         find("library.row.Harbour Lights")
-        onScreen("library.row.Harbour Lights").press(forDuration: 1.0)
+        // Long enough on a slow machine, where a shorter one opened the book.
+        onScreen("library.row.Harbour Lights").press(forDuration: 2)
         #endif
         wait("library.offline")
         shot("library", "03-menu")
