@@ -139,6 +139,7 @@ struct ChatView: View {
                 await chat.opened()
             }
             .onAppear { onScreen = true }
+            .onChange(of: app.shares.waiting?.id) { if app.shares.waiting != nil { closeAll() } }
             .onDisappear {
                 onScreen = false
                 chat.showing(nil)
@@ -230,13 +231,34 @@ struct ChatView: View {
         Task { opened = try? await app.talk?.attachment(roomId: chat.roomId, key: message.key) }
     }
 
+    /// What is open over the chat closes: something shared from another app
+    /// waits for its chat (SendToView). What the chat's model holds open
+    /// closes when the share comes to this chat (ChatModel.shared), but a
+    /// sheet of it would stand over Send to, so it goes now.
+    private func closeAll() {
+        attaching = false
+        camera = false
+        shown = nil
+        opened = nil
+        forwarding = nil
+        deleting = nil
+        forwardingSelected = false
+        deletingSelected = false
+        listAfterDetails = false
+        showingDetails = false
+        browsing = nil
+        picking = nil
+        chat.thread = nil
+        chat.laterSheet = nil
+    }
+
     // MARK: The column
 
     private var reading: Bool {
         onScreen && phase == .active && !attaching && !camera && shown == nil && opened == nil &&
         forwarding == nil && deleting == nil && !forwardingSelected && !showingDetails &&
         !deletingSelected && browsing == nil && picking == nil && chat.thread == nil &&
-        chat.finding == nil && chat.laterSheet == nil
+        chat.finding == nil && chat.laterSheet == nil && app.shares.waiting == nil
     }
 
     /// The messages, lazily: only the rows on screen exist (MessageColumn

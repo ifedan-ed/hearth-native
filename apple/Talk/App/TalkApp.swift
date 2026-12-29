@@ -68,6 +68,7 @@ struct TalkApp: App {
                             switch phase {
                             case .active:
                                 NewestChatsMenu.refresh()
+                                ChatPushes.clearShares()
                                 Task { await ready.app.cameToFront() }
                             case .background: ready.app.wentBehind()
                             default: break

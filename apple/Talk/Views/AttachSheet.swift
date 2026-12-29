@@ -63,7 +63,7 @@ struct AttachSheet: View {
         .onChange(of: library) { Task { await sendLibrary() } }
         .fileImporter(isPresented: $importing, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
             guard case .success(let urls) = result else { return }
-            for url in urls { sendFile(url) }
+            for url in urls { send(PickedFile.copy(url)) }
             dismiss()
         }
     }
@@ -146,9 +146,7 @@ struct AttachSheet: View {
     private func sendChosen() async {
         sending = true
         for id in attach.chosen {
-            if let file = await photos.export(id) {
-                chat.sendFile(path: file.path, mime: file.mime, name: file.name, width: file.width, height: file.height)
-            }
+            send(await photos.export(id))
         }
         attach.clear()
         dismiss()
@@ -156,16 +154,15 @@ struct AttachSheet: View {
 
     private func sendLibrary() async {
         for item in library {
-            if let file = await PickedFile.from(item) {
-                chat.sendFile(path: file.path, mime: file.mime, name: file.name, width: file.width, height: file.height)
-            }
+            send(await PickedFile.from(item))
         }
         library = []
         dismiss()
     }
 
-    private func sendFile(_ url: URL) {
-        guard let file = PickedFile.copy(url) else { return }
+    /// Sends a picked file; one that could not be read is said.
+    private func send(_ file: PickedFile?) {
+        guard let file else { return chat.notRead() }
         chat.sendFile(path: file.path, mime: file.mime, name: file.name, width: file.width, height: file.height)
     }
 }

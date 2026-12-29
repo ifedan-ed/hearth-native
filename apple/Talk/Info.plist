@@ -3,8 +3,8 @@
 <plist version="1.0">
 <dict>
 	<!-- Hearth Talk's settings (Config/Hearth.xcconfig). Talk's session
-	     is in a Keychain group of its own and it names no App Group (its
-	     settings and data stay in its own container); one sign-in for both
+	     is in a Keychain group of its own, and its settings and data stay
+	     in its own container (no HearthAppGroup here); one sign-in for both
 	     comes from Hearth's app handoff (AppHandoff), whose answer passes
 	     through the one Keychain group the two apps share. The
 	     standard keys are generated from the build settings
@@ -19,6 +19,10 @@
 	     (Shared/HandoffBox.swift). -->
 	<key>HearthHandoffGroup</key>
 	<string>$(HANDOFF_KEYCHAIN_GROUP)</string>
+	<!-- The App Group whose container holds what other apps shared, until
+	     its chat is chosen (ShareKit's ShareBox); nothing else is there. -->
+	<key>TalkShareGroup</key>
+	<string>$(TALK_SHARE_GROUP)</string>
 	<!-- Talk's data folder's name (Hearth's is "Hearth"). -->
 	<key>HearthDataFolder</key>
 	<string>Talk</string>

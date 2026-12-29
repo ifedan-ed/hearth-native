@@ -15,6 +15,8 @@ HEARTH_KEYCHAIN_GROUP = $(AppIdentifierPrefix)com.danvics.hearth
 HEARTH_APP_GROUP = group.com.danvics.hearth
 // Hearth Talk's own Keychain group (it shares none with Hearth).
 TALK_KEYCHAIN_GROUP = $(AppIdentifierPrefix)com.danvics.hearth.talk
+// The App Group of Hearth Talk and its share extension alone.
+TALK_SHARE_GROUP = group.com.danvics.hearth.talk
 
 // The one Keychain group both apps hold: the app handoff's answer passes
 // through it (Shared/HandoffBox.swift) and nothing else is kept there.
