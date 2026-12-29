@@ -198,7 +198,7 @@ private fun Shell(parts: TalkParts, server: String, locked: Boolean, onSignOut: 
     shared?.takeIf { it.to == null }?.let { s ->
         val drop = { shares.waiting.value = null }
         BackHandler(onBack = drop)
-        ChooseChatScreen(list, pictures, onBack = drop) { room ->
+        ChooseChatScreen(s, list, pictures, onBack = drop) { room ->
             shares.waiting.value = s.copy(to = room.id)
             open = room.id
             place = Place.Chats

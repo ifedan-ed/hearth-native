@@ -606,7 +606,10 @@ numbered check) above the buttons.
 
 Shared from another app (Android): Send to, a full page as New chat is:
 back and Search chats in the top bar, then the chats as Forward lists
-them (photo, name, the kind's mark where the chat list has it).
+them (photo, name, the kind's mark where the chat list has it). With
+files, which go as the chat is chosen, a tap asks once first: a dialog
+"Send to <name>?" ("Send 3 files to <name>?" for several), Cancel, back
+to the list, and Send. Words or a link alone go into the field unasked.
 
 The sample chats in the test builds' screenshots use the invented art in
 design/talk-samples (people, photos and a sticker drawn for the mockups;

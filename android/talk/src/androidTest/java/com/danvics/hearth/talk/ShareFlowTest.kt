@@ -1,5 +1,7 @@
 package com.danvics.hearth.talk
 
+import android.app.Activity
+import android.app.Instrumentation
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
@@ -8,10 +10,12 @@ import android.graphics.Color
 import android.net.Uri
 import android.os.ParcelFileDescriptor
 import android.provider.MediaStore
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
@@ -54,6 +58,9 @@ class ShareFlowTest {
         /** A picture of the device's shell: Talk may read it only by the
          *  right that comes with the share. */
         const val SHELL_PICTURE = "/sdcard/Pictures/talk-share.png"
+
+        val ORANGE = Color.rgb(210, 110, 40)
+        val GREEN = Color.rgb(60, 120, 80)
     }
 
     @get:Rule val compose = createEmptyComposeRule()
@@ -163,6 +170,15 @@ class ShareFlowTest {
                     compose.until("choose:Ben Okafor:encrypted")
                     compose.until("choose:Ben Okafor")
                     Shots.shot("share-choose-kinds")
+                    // A wrong tap sends nothing: asked first, Cancel is back
+                    // at the list, and a turned screen keeps the question.
+                    compose.onNodeWithTag("choose:Ben Okafor").performClick()
+                    compose.until("send-confirm")
+                    compose.onNodeWithTag("send-cancel").performClick()
+                    compose.waitUntilDoesNotExist(hasTestTag("send-confirm"), 5_000)
+                    compose.onNodeWithTag("choose:Ben Okafor:encrypted").performClick()
+                    compose.waitUntilAtLeastOneExists(hasText("Send to Ben Okafor?"), 5_000)
+                    Shots.shot("share-asks")
                     // Made anew by the activity itself: ActivityScenario
                     // follows it by the intent it began with, and did not
                     // hear it come back with the share's.
@@ -171,21 +187,25 @@ class ShareFlowTest {
                         it.recreate()
                     }
                     instrumentation.waitForIdleSync()
-                    compose.until("choose:Ben Okafor:encrypted")
-                    compose.onNodeWithTag("choose:Ben Okafor:encrypted").performClick()
+                    compose.until("send-confirm")
+                    compose.onNodeWithTag("send-confirm").performClick()
                     compose.until("chat")
-                    compose.waitUntil(30_000) { pictures() == 1 }
-                    compose.waitUntilAtLeastOneExists(hasText("Got it"), 30_000)
+                    // Ben's answer alone: the cancelled chat got nothing.
+                    compose.waitUntilAtLeastOneExists(hasText("Got it"), 60_000)
+                    drawn(ORANGE)
                     Shots.shot("share-photo-encrypted")
 
                     // Several, a photo and a file with words, to the Standard one.
-                    val several = several(photo(), file("Plan.txt", "Bring the cool box"))
+                    val several = several(photo(GREEN), file("Plan.txt", "Bring the cool box"))
                         .setClass(ctx, TalkActivity::class.java).setType("*/*").putExtra(Intent.EXTRA_TEXT, "For Saturday")
                     scenario.onActivity { it.startActivity(several) }
                     compose.until("choose:Ben Okafor")
                     compose.onNodeWithTag("choose:Ben Okafor").performClick()
+                    compose.waitUntilAtLeastOneExists(hasText("Send 2 files to Ben Okafor?"), 5_000)
+                    Shots.shot("share-asks-files")
+                    compose.onNodeWithTag("send-confirm").performClick()
                     compose.until("standard-mark")
-                    compose.waitUntil(30_000) { pictures() == 1 }
+                    drawn(GREEN)
                     compose.waitUntilAtLeastOneExists(hasText("Plan.txt", substring = true), 30_000)
                     compose.onNodeWithTag("field").assertTextEquals("For Saturday")
                     Shots.shot("share-files-standard")
@@ -194,6 +214,35 @@ class ShareFlowTest {
                 scenario.onActivity { it.intent = started }
             }
         }
+    }
+
+    /** A photo picked inside Talk (the attach sheet's Photo library, the
+     *  system's picker answered for) is drawn once it is sent, in the chat
+     *  it was sent from, as a shared one is. */
+    @Test
+    fun aPhotoPickedInTalkIsDrawn() {
+        val picked = photo(ORANGE)
+        val picker = object : Instrumentation.ActivityMonitor() {
+            override fun onStartActivity(intent: Intent): Instrumentation.ActivityResult? =
+                if (intent.component == null) Instrumentation.ActivityResult(Activity.RESULT_OK, Intent().setData(picked)) else null
+        }
+        ActivityScenario.launch<TalkActivity>(Intent(ctx, TalkActivity::class.java)).use { Shots.guard("picked-photo") {
+            signIn()
+            compose.until("row:Ben Okafor")
+            compose.onNodeWithTag("row:Ben Okafor").performClick()
+            compose.until("attach")
+            instrumentation.addMonitor(picker)
+            try {
+                compose.onNodeWithTag("attach").performClick()
+                compose.until("attach-library")
+                compose.onNodeWithTag("attach-library").performClick()
+                compose.waitUntilAtLeastOneExists(hasText("Got it"), 60_000)
+            } finally {
+                instrumentation.removeMonitor(picker)
+            }
+            drawn(ORANGE)
+            Shots.shot("picked-photo")
+        } }
     }
 
     private fun of(intent: Intent) = Shared.of(ctx, intent)
@@ -207,16 +256,28 @@ class ShareFlowTest {
         compose.onNodeWithTag("password").performImeAction()
     }
 
-    /** The pictures in the open chat. */
-    private fun pictures(): Int = compose.onAllNodes(
-        SemanticsMatcher("a picture") { it.config.getOrElse(SemanticsProperties.TestTag) { "" }.startsWith("picture:") },
-        useUnmergedTree = true,
-    ).fetchSemanticsNodes().size
+    /** Waits until the chat's one picture is drawn: [colour] at its
+     *  middle, not the plain box that stands there until then. */
+    private fun drawn(colour: Int) {
+        val picture = SemanticsMatcher("a picture") { it.config.getOrElse(SemanticsProperties.TestTag) { "" }.startsWith("picture:") }
+        var seen = 0
+        val there = runCatching {
+            compose.waitUntil(20_000) {
+                val image = runCatching { compose.onNode(picture, useUnmergedTree = true).captureToImage().asAndroidBitmap() }.getOrNull()
+                seen = image?.getPixel(image.width / 2, image.height / 2) ?: 0
+                listOf(Color.red(seen) - Color.red(colour), Color.green(seen) - Color.green(colour), Color.blue(seen) - Color.blue(colour)).all { kotlin.math.abs(it) < 24 }
+            }
+        }
+        if (there.isFailure) throw AssertionError("the photo is not drawn (its middle is #${Integer.toHexString(seen)})")
+    }
 
-    /** A picture the shell took and the media store lists. */
+    /** A picture of the shell's that the media store lists. */
     private fun shellPicture(): Uri {
+        val mine = File(ctx.getExternalFilesDir(null), "talk-share.png")
+        mine.outputStream().use { grain(ORANGE).compress(Bitmap.CompressFormat.PNG, 100, it) }
         shell("mkdir -p /sdcard/Pictures")
-        shell("screencap -p $SHELL_PICTURE")
+        shell("cp ${mine.path} $SHELL_PICTURE")
+        mine.delete()
         shell("content call --uri content://media --method scan_file --arg $SHELL_PICTURE")
         val images = "content://media/external/images/media"
         val listed = shell("content query --uri $images --projection _id:_display_name")
@@ -225,8 +286,21 @@ class ShareFlowTest {
         return Uri.parse("$images/$id")
     }
 
-    private fun photo(): Uri = media(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, "hills.png", "image/png") { out ->
-        Bitmap.createBitmap(640, 480, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.rgb(60, 120, 80)) }.compress(Bitmap.CompressFormat.PNG, 100, out)
+    private fun photo(colour: Int): Uri = media(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, "hills.png", "image/png") { out ->
+        grain(colour).compress(Bitmap.CompressFormat.PNG, 100, out)
+    }
+
+    /** A photo's worth of [colour]: with a grain, so that it is megabytes
+     *  and takes its time to send, as a camera's does. */
+    private fun grain(colour: Int): Bitmap {
+        val random = java.util.Random(1)
+        val w = 2000
+        val h = 1500
+        val pixels = IntArray(w * h) {
+            val n = random.nextInt()
+            Color.rgb(Color.red(colour) + (n and 15) - 8, Color.green(colour) + (n shr 4 and 15) - 8, Color.blue(colour) + (n shr 8 and 15) - 8)
+        }
+        return Bitmap.createBitmap(pixels, w, h, Bitmap.Config.ARGB_8888)
     }
 
     private fun file(name: String, words: String): Uri =

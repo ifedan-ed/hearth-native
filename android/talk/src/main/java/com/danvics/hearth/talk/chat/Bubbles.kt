@@ -670,17 +670,21 @@ private fun Picture(m: Message, side: Dp, shape: RoundedCornerShape, actions: Bu
         Modifier.padding(start = if (m.own) 0.dp else TailWidth, end = if (m.own) TailWidth else 0.dp)
             .size(side, height).clip(shape).then(click).testTag("picture:${m.key}"),
     ) {
-        if (m.body is Body.Sticker || m.body is Body.Gif) {
-            // Stickers and GIFs may move: they play while on the screen.
-            com.danvics.hearth.talk.ui.MovingPicture("pic-${m.key}", Modifier.size(side, height), { actions.picture(m) }, fill = !fit)
-        } else {
-            FilePicture(
-                "pic-${m.key}", side, Modifier.size(side, height),
-                { actions.picture(m) },
-                contentScale = if (fit) androidx.compose.ui.layout.ContentScale.Fit else androidx.compose.ui.layout.ContentScale.Crop,
-                onUndrawn = { Pictures.undrawn[m.key] = Unit },
-                placeholder = { if (!fit) Box(Modifier.size(side, height).background(c.other)) },
-            )
+        // One's own just sent is read from Hearth, which has it only once
+        // it is sent: asked for again then (the first answer was none).
+        androidx.compose.runtime.key(m.seq > 0) {
+            if (m.body is Body.Sticker || m.body is Body.Gif) {
+                // Stickers and GIFs may move: they play while on the screen.
+                com.danvics.hearth.talk.ui.MovingPicture("pic-${m.key}", Modifier.size(side, height), { actions.picture(m) }, fill = !fit)
+            } else {
+                FilePicture(
+                    "pic-${m.key}", side, Modifier.size(side, height),
+                    { actions.picture(m) },
+                    contentScale = if (fit) androidx.compose.ui.layout.ContentScale.Fit else androidx.compose.ui.layout.ContentScale.Crop,
+                    onUndrawn = { Pictures.undrawn[m.key] = Unit },
+                    placeholder = { if (!fit) Box(Modifier.size(side, height).background(c.other)) },
+                )
+            }
         }
         if (meta != null) {
             Box(Modifier.align(Alignment.BottomEnd).padding(8.dp).background(Color.Black.copy(alpha = 0.32f), RoundedCornerShape(11.dp)).padding(horizontal = 8.dp, vertical = 4.dp)) {
