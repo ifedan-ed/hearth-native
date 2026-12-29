@@ -3943,6 +3943,13 @@ final class HearthUITests: XCTestCase {
         Thread.sleep(forTimeInterval: 2.5)
     }
 
+    /// The open iPhone Duo turned so that its inner screen stands upright,
+    /// or back.
+    private func upright(_ yes: Bool) {
+        XCUIDevice.shared.orientation = yes ? .landscapeLeft : .portrait
+        Thread.sleep(forTimeInterval: 1.5)
+    }
+
     /// A picture of both of the iPhone Duo's screens (duo-fold.sh's look).
     private func look(_ name: String) {
         guard let dir = env["HN_FOLD"] else { return }
@@ -3983,24 +3990,35 @@ final class HearthUITests: XCTestCase {
         launchPrepared(reset: true)
         signIn("demo", "demo")
         wait("home")
+        // Held as an upright phone is, the open iPhone Duo is wider than
+        // high; it is upright with the phone on its side. The way to each
+        // place is gone with the phone closed, where the tabs are.
         turn()
-        XCUIDevice.shared.orientation = .portrait
+        upright(true)
         look("upright-1-home")
+        upright(false)
+        turn()
         files()
         find("file.Documents")
         tap("file.Documents")
         wait("file.Contract.pdf")
+        turn()
+        upright(true)
         look("upright-2-folder")
         XCTAssertTrue(element("file.Contract.pdf").isHittable)
+        upright(false)
+        turn()
         toNotes()
         find("note.row.Groceries")
         tap("note.row.Groceries")
         let text = element("note.text")
         XCTAssertTrue(text.waitForExistence(timeout: 10))
+        turn()
+        upright(true)
         text.tap()
         look("upright-3-note")
         XCTAssertTrue(text.isHittable)
-        XCUIDevice.shared.orientation = .landscapeLeft
+        upright(false)
         look("sideways-note")
         XCTAssertTrue(text.isHittable)
 

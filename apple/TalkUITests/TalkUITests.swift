@@ -759,12 +759,14 @@ final class TalkUITests: XCTestCase {
         try XCTSkipUnless(env["HN_FOLD"] != nil)
         openAda(turns: true)
         turn()
-        XCUIDevice.shared.orientation = .portrait
+        // Wider than high as an upright phone is held, the inner screen is
+        // upright with the phone on its side.
+        XCUIDevice.shared.orientation = .landscapeLeft
         look("upright-1-chat")
         XCTAssertTrue(element("composer.field").isHittable)
         compose("Half a message")
         look("upright-2-typing")
-        XCUIDevice.shared.orientation = .landscapeLeft
+        XCUIDevice.shared.orientation = .portrait
         look("sideways-chat")
         XCTAssertEqual(element("composer.field").value as? String, "Half a message")
 
