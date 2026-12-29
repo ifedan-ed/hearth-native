@@ -35,6 +35,9 @@ public final class FakeTalk: TalkService, @unchecked Sendable {
     /// Thread replies by their root's key.
     private var replies: [String: [ChatMessage]] = [:]
     private var nextKey = 1000
+    /// The names of files that cannot be sent (the tests).
+    private var refusedFiles: Set<String> = []
+    func refuse(file name: String) { lock.withLock { _ = refusedFiles.insert(name) } }
 
     /// The sample chats as of `now` (their times are set from it, so the
     /// list reads "09:41", "Yesterday", a weekday and a date whatever the
@@ -146,6 +149,7 @@ public final class FakeTalk: TalkService, @unchecked Sendable {
 
     public func sendFile(roomId: Int64, path: String, mime: String, name: String, width: UInt32, height: UInt32,
                          caption: String, replyTo: String?) throws -> ChatMessage {
+        if lock.withLock({ refusedFiles.contains(name) }) { throw FakeTalkError.noFile }
         let media = Media(mime: mime, name: name, size: 0, width: width, height: height)
         let body: MessageBody = mime.hasPrefix("image/") ? .photo(media, caption: caption)
             : mime.hasPrefix("video/") ? .video(media, caption: caption) : .file(media, caption: caption)
