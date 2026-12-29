@@ -146,6 +146,9 @@ PY
   done
 }
 
+# The longest one test may take, in seconds. An iPhone Duo's waits on Device
+# Hub's buttons (duo-fold.sh).
+longest=300; [ -z "${TEST_RUNNER_HN_FOLD:-}" ] || longest=1200
 rc=0
 ran=0
 for c in ${HN_UI_MODES:-light:default dark:default light:xxxl dark:xxxl}; do
@@ -158,7 +161,7 @@ for c in ${HN_UI_MODES:-light:default dark:default light:xxxl dark:xxxl}; do
   env TEST_RUNNER_HN_STANDIN_ORIGIN="$origin" TEST_RUNNER_HN_SHOTS="$out/shots" TEST_RUNNER_HN_DEVICE="$device" \
     TEST_RUNNER_HN_THEME="$theme" TEST_RUNNER_HN_TEXT="$text" \
     "${xcb[@]}" test-without-building -test-timeouts-enabled YES -default-test-execution-time-allowance 480 \
-    -maximum-test-execution-time-allowance 300 -resultBundlePath "$out/results/$name.xcresult" ${ui_only[@]+"${ui_only[@]}"} >"$out/logs/$name.log" 2>&1 &
+    -maximum-test-execution-time-allowance "$longest" -resultBundlePath "$out/results/$name.xcresult" ${ui_only[@]+"${ui_only[@]}"} >"$out/logs/$name.log" 2>&1 &
   tests=$!
   watch_stalls "$out/logs/$name.log" "$name" &
   watcher=$!

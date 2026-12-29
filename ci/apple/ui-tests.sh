@@ -270,10 +270,13 @@ watch_mode() {
   done
 }
 
+# The longest one test may take, in seconds. An iPhone Duo's waits on Device
+# Hub's buttons (duo-fold.sh).
+longest=600; [ -z "${TEST_RUNNER_HN_FOLD:-}" ] || longest=1200
 run() {
   local name=$1; shift
   step "UI tests $name"
-  env "$@" "${xcb[@]}" test-without-building -test-timeouts-enabled YES -default-test-execution-time-allowance 480 -maximum-test-execution-time-allowance 600 ${only[@]+"${only[@]}"} -resultBundlePath "$out/results/$name.xcresult" \
+  env "$@" "${xcb[@]}" test-without-building -test-timeouts-enabled YES -default-test-execution-time-allowance 480 -maximum-test-execution-time-allowance "$longest" ${only[@]+"${only[@]}"} -resultBundlePath "$out/results/$name.xcresult" \
     >"$out/logs/$name.log" 2>&1 &
   local tests=$!
   watch_mode "$tests" "$out/logs/$name.log" "$name" &
