@@ -28,7 +28,7 @@ sealed interface Opening {
     /** A text or Markdown file, in the app's own viewer (TextViewer.kt),
      *  from its copy at [local]: phones have no app of their own for
      *  plain text (a chooser of browsers) and none at all for Markdown.
-     *  [editing]: open in its editor (a .txt made by New text file). */
+     *  [editing]: open in its editor (a file made by New text file). */
     data class Text(val entry: FileEntry, val local: String, val editing: Boolean = false) : Opening
 
     companion object {
@@ -45,9 +45,10 @@ sealed interface Opening {
                 e.name.substringAfterLast('.', "").lowercase() in TEXT
             )
 
-        /** Whether [e] is a .txt file, which the viewer also edits (as
-         *  the web's text editor does). */
-        fun isEditableText(e: FileEntry): Boolean = !e.isDir && e.name.endsWith(".txt", ignoreCase = true)
+        /** Whether the viewer may also edit [e]: any text it shows
+         *  (Markdown as its source), in one's files and with the right to
+         *  change it. */
+        fun isEditableText(e: FileEntry): Boolean = isText(e) && e.path.isNotEmpty() && e.perms and 2L != 0L
 
         /** Names' endings read as plain text whatever type Hearth gave. */
         private val TEXT = setOf("txt", "text", "log", "json", "xml", "yaml", "yml", "toml", "ini", "conf", "cfg")

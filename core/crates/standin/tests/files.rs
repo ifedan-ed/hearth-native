@@ -182,6 +182,22 @@ async fn files_end_to_end() {
     // Sharing: a link, a person with Can edit, a role change, the end.
     let link = h.share_link("/Documents/Contract.pdf".into(), ShareRole::View, None).await.unwrap();
     assert!(link.url.starts_with("http://standin/s/"));
+    // The link's options, each changed alone, and its address mailed.
+    let link = h
+        .set_link_options(
+            link,
+            LinkChange { download_limit: Some(5), label: Some("Printer".into()), ..Default::default() },
+        )
+        .await
+        .unwrap();
+    assert_eq!((link.download_limit, link.with_name.as_str(), link.hide_download), (5, "Printer", false));
+    let link = h.set_link_options(link, LinkChange { hide_download: Some(true), ..Default::default() }).await.unwrap();
+    assert_eq!((link.download_limit, link.with_name.as_str(), link.hide_download), (5, "Printer", true));
+    let link = h.set_link_options(link, LinkChange { download_limit: Some(0), ..Default::default() }).await.unwrap();
+    assert_eq!(link.download_limit, 0);
+    h.mail_link(link.clone(), " ada@example.org ".into()).await.unwrap();
+    assert!(web(&s.1, "GET", "/api/v1/shares/mine", "").contains("ada@example.org"));
+    assert!(h.mail_link(link, "nobody".into()).await.is_err());
     let ada = h.share_recipients("ada".into()).await.unwrap().remove(0);
     let s1 = h.share_with("/Documents".into(), ada, ShareRole::Edit).await.unwrap();
     assert_eq!((s1.role, s1.perms), (ShareRole::Edit, 15));

@@ -49,6 +49,13 @@ fn chapters() -> Vec<(&'static str, Vec<String>, bool)> {
         "Her mother came at last with a second coat and a flask of tea. They sat together without saying much and watched the water.",
         "Near midnight a gull landed on the post beside the lamp, looked at the flame for a moment and flew off again towards the town.",
         "Nell decided she would come back every night until she knew who had lit it. She wrote that down too, and underlined it twice.",
+        // Enough after the saved place for an iPad's taller page to scroll
+        // it to the top as well.
+        "The council sent a man with a ladder. He climbed up, looked into the lamp, climbed down again and said it was in good order.",
+        "He would not say who had filled it. He folded his ladder, thanked them for the tea and drove back the way he had come.",
+        "The week after, the baker began to leave a loaf by the post each evening. Each morning the loaf was gone and the paper folded.",
+        "Nell kept the papers in her notebook, one to a page, with the date beside them and the hour the tide had turned.",
+        "By the end of the month the whole town set its clocks by the lamp, and nobody spoke of putting it out.",
     ];
     let lamp = [
         "On the third night Nell brought her grandfather. He walked slowly now, but he still knew every stone of the wall.",

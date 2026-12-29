@@ -89,13 +89,43 @@ public final class SharingModel {
 
     /// A link's password; empty removes it.
     public func setPassword(_ share: ShareEntry, _ password: String) async {
-        await work { self.replace(try await self.core.setLinkOptions(share: share, password: password, expires: nil)) }
+        await work { self.replace(try await self.core.setLinkOptions(share: share, to: LinkChange(password: password))) }
     }
 
     /// A link's end date, or none.
     public func setExpiry(_ share: ShareEntry, _ date: Date?) async {
         let day = date.map { Self.day.string(from: $0) } ?? "none"
-        await work { self.replace(try await self.core.setLinkOptions(share: share, password: nil, expires: day)) }
+        await work { self.replace(try await self.core.setLinkOptions(share: share, to: LinkChange(expires: day))) }
+    }
+
+    /// The most downloads Hearth lets one allow a link.
+    static let mostDownloads: Int64 = 100_000
+
+    /// How many downloads a link allows, as typed; empty (or 0): any
+    /// number. What is no such number changes nothing.
+    public func setDownloadLimit(_ share: ShareEntry, _ text: String) async {
+        let typed = text.trimmingCharacters(in: .whitespaces)
+        guard let n = typed.isEmpty ? 0 : Int64(typed), n >= 0, n <= Self.mostDownloads, n != share.downloadLimit else { return }
+        await work { self.replace(try await self.core.setLinkOptions(share: share, to: LinkChange(downloadLimit: n))) }
+    }
+
+    /// Whether the link's page leaves Download out.
+    public func setHideDownload(_ share: ShareEntry, _ on: Bool) async {
+        await work { self.replace(try await self.core.setLinkOptions(share: share, to: LinkChange(hideDownload: on))) }
+    }
+
+    /// The link's label, at most 100 letters; empty: none.
+    public func setLabel(_ share: ShareEntry, _ text: String) async {
+        let label = String(text.trimmingCharacters(in: .whitespaces).prefix(100))
+        guard label != share.withName else { return }
+        await work { self.replace(try await self.core.setLinkOptions(share: share, to: LinkChange(label: label))) }
+    }
+
+    /// Hearth mails the link's address to someone (never its password);
+    /// whether it did.
+    public func mail(_ share: ShareEntry, to: String) async -> Bool {
+        await work { try await self.core.mailLink(share: share, to: to) }
+        return error == nil
     }
 
     public func stop(_ share: ShareEntry) async {

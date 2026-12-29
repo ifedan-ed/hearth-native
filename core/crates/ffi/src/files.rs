@@ -409,8 +409,44 @@ pub struct ShareEntry {
     pub expires_ms: i64,
     /// Downloads through a link.
     pub downloads: i64,
+    /// How many downloads a link allows (0: any number).
+    pub download_limit: i64,
+    /// A link's page offers no Download.
+    pub hide_download: bool,
     /// One made it (and may change it).
     pub mine: bool,
+}
+
+/// What to change on a link; what is left out stays as it is.
+#[derive(Debug, Clone, Default, uniffi::Record)]
+pub struct LinkChange {
+    /// A password (empty removes it).
+    #[uniffi(default = None)]
+    pub password: Option<String>,
+    /// An end date (`YYYY-MM-DD`, or `none`).
+    #[uniffi(default = None)]
+    pub expires: Option<String>,
+    /// How many downloads it allows (0: any number).
+    #[uniffi(default = None)]
+    pub download_limit: Option<i64>,
+    /// Whether its page leaves Download out.
+    #[uniffi(default = None)]
+    pub hide_download: Option<bool>,
+    /// Its label (empty: none).
+    #[uniffi(default = None)]
+    pub label: Option<String>,
+}
+
+impl From<LinkChange> for files::LinkChange {
+    fn from(c: LinkChange) -> Self {
+        files::LinkChange {
+            password: c.password,
+            expires: c.expires,
+            download_limit: c.download_limit,
+            hide_download: c.hide_download,
+            label: c.label,
+        }
+    }
 }
 
 impl From<files::ShareInfo> for ShareEntry {
@@ -426,6 +462,8 @@ impl From<files::ShareInfo> for ShareEntry {
             has_password: s.has_password,
             expires_ms: s.expires_ms,
             downloads: s.downloads,
+            download_limit: s.download_limit,
+            hide_download: s.hide_download,
             mine: s.mine,
         }
     }
@@ -443,6 +481,8 @@ impl From<ShareEntry> for files::ShareInfo {
             has_password: s.has_password,
             expires_ms: s.expires_ms,
             downloads: s.downloads,
+            download_limit: s.download_limit,
+            hide_download: s.hide_download,
             mine: s.mine,
         }
     }
@@ -1154,15 +1194,18 @@ impl Hearth {
 
     /// A link's password (`Some("")` removes it) and end date
     /// (`YYYY-MM-DD` or `none`); `None` leaves each.
-    pub async fn set_link_options(
-        &self,
-        share: ShareEntry,
-        password: Option<String>,
-        expires: Option<String>,
-    ) -> Result<ShareEntry, CoreError> {
+    pub async fn set_link_options(&self, share: ShareEntry, to: LinkChange) -> Result<ShareEntry, CoreError> {
         let f = self.files()?;
-        let r = f.set_link_options(self.session.api(), &share.into(), password, expires).await.map_err(CoreError::from);
+        let r = f.set_link_options(self.session.api(), &share.into(), to.into()).await.map_err(CoreError::from);
         Ok(self.signed_out_check(r)?.into())
+    }
+
+    /// Mails a link's address to someone (Hearth sends it; never the
+    /// link's password).
+    pub async fn mail_link(&self, share: ShareEntry, to: String) -> Result<(), CoreError> {
+        let f = self.files()?;
+        let r = f.mail_link(self.session.api(), &share.into(), &to).await.map_err(CoreError::from);
+        self.signed_out_check(r)
     }
 
     /// Stops a share.

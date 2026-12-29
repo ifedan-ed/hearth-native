@@ -10,6 +10,7 @@ import com.danvics.hearth.app.words
 import com.danvics.hearth.core.CoreException
 import com.danvics.hearth.core.FileEntry
 import com.danvics.hearth.core.HearthInterface
+import com.danvics.hearth.core.LinkChange
 import com.danvics.hearth.core.LinkRules
 import com.danvics.hearth.core.ShareEntry
 import com.danvics.hearth.core.ShareRecipient
@@ -92,8 +93,14 @@ class SharingModel(private val core: HearthInterface, val item: FileEntry) : Vie
 
     fun setReshare(s: ShareEntry, on: Boolean) = change { core.setShareReshare(s, on) }
 
-    /** A link's password ("" removes it) and end date (YYYY-MM-DD, "none"). */
-    fun setLinkOptions(s: ShareEntry, password: String?, expires: String?) = change { core.setLinkOptions(s, password, expires) }
+    /** A link's options, those of [to] that are set. */
+    fun setLinkOptions(s: ShareEntry, to: LinkChange) = change { core.setLinkOptions(s, to) }
+
+    /** Hearth mails the link's address to [to]; [onSent] once it has. */
+    fun mailLink(s: ShareEntry, to: String, onSent: () -> Unit) = run {
+        core.mailLink(s, to)
+        withContext(Dispatchers.Main) { onSent() }
+    }
 
     fun unshare(s: ShareEntry) = change { core.unshare(s) }
 

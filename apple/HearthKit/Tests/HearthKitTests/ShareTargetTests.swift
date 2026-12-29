@@ -117,4 +117,42 @@ struct ShareTargetTests {
         #expect(!editor.changed)
         #expect(core.calls.last == "save edit /Documents/Text.txt Shopping\nMilk\n")
     }
+
+    /// Markdown opens formatted, its source is edited and saved, and it is
+    /// formatted again; a file one may only view, or in another encoding,
+    /// is shown and not edited.
+    @Test func markdownIsShownThenEdited() async throws {
+        let core = FakeCore()
+        let files = FilesModel(core: core, budgets: budgets())
+        let local = FileManager.default.temporaryDirectory.appendingPathComponent("plan-\(UUID().uuidString).md")
+        try Data("# Harbour\n".utf8).write(to: local)
+        defer { try? FileManager.default.removeItem(at: local) }
+        core.openFileLocal = local.path
+        let plan = TextFileModel(entry: entry("/Plan.md"), files: files)
+        await plan.load()
+        #expect(plan.loaded && plan.mayEdit && !plan.editing)
+        plan.edit()
+        plan.text += "Lamps\n"
+        #expect(await plan.finish() == false)
+        #expect(!plan.editing)
+        #expect(core.calls.contains("save edit /Plan.md # Harbour\nLamps\n"))
+        #expect(await plan.finish())
+
+        // A .txt opens in the editor, and Done closes it.
+        let words = TextFileModel(entry: entry("/Words.txt"), files: files)
+        await words.load()
+        #expect(words.editing)
+        #expect(await words.finish())
+
+        var only = entry("/Rules.txt")
+        only.perms = 1
+        let rules = TextFileModel(entry: only, files: files)
+        await rules.load()
+        #expect(rules.loaded && !rules.mayEdit && !rules.editing)
+
+        try Data([0x63, 0x61, 0x66, 0xE9]).write(to: local)
+        let old = TextFileModel(entry: entry("/Old.txt"), files: files)
+        await old.load()
+        #expect(old.text == "caf\u{E9}" && !old.mayEdit)
+    }
 }

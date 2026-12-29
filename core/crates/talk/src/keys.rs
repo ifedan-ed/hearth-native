@@ -251,7 +251,9 @@ impl Talk {
     /// Hearth keeps no sealed copy and nothing is kept here.
     pub async fn open(&self) -> Result<KeyState> {
         let since = self.list_stamp();
-        let list = match self.api.talk_rooms(Some(self.keys_to()?)).await {
+        // No X-Hearth-Talk: it asks for Encrypted chats between servers,
+        // which this core does not read yet.
+        let list = match self.api.talk_rooms(None, Some(self.keys_to()?)).await {
             Ok(l) => l,
             Err(hearth_core_api::Error::Offline) => return Ok(self.key_state()),
             Err(e) => return Err(e.into()),
@@ -278,7 +280,7 @@ impl Talk {
             // The list asked for before the keys were open named keys
             // after a number this device does not hold: ask from the start.
             let since = self.list_stamp();
-            self.take_list(self.api.talk_rooms(Some(0)).await?, since).await?;
+            self.take_list(self.api.talk_rooms(None, Some(0)).await?, since).await?;
         } else {
             self.take_list(list, since).await?;
         }
@@ -326,7 +328,7 @@ impl Talk {
         let unlock = ct::prf_unwrap(prf_output, &unb64(&w.wrap)?, self.me as u64)?;
         self.keep(&unlock, k.identities.iter().map(kept).collect(), &k.tag)?;
         let since = self.list_stamp();
-        self.take_list(self.api.talk_rooms(Some(0)).await?, since).await?;
+        self.take_list(self.api.talk_rooms(None, Some(0)).await?, since).await?;
         Ok(KeyState::Ready)
     }
 

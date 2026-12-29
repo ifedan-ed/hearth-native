@@ -281,7 +281,10 @@ impl Talk {
         let (sent, s) = self
             .post_sealed(room, kind, reference, client, payload, |body, generation| async move {
                 let media = (!media.is_empty()).then(|| media.to_string());
-                let sent = self.api.talk_send(room, &types::TalkSendInputBody { body, generation, media }).await?;
+                // `files` is for a chat whose messages expire, which this
+                // core does not make yet.
+                let body = types::TalkSendInputBody { body, generation, media, files: None };
+                let sent = self.api.talk_send(room, &body).await?;
                 let taken = !sent.again;
                 Ok((sent, taken))
             })

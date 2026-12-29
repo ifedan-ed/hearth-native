@@ -1582,7 +1582,18 @@ final class HearthUITests: XCTestCase {
         XCTAssertFalse(app.staticTexts.containing(NSPredicate(format: "label CONTAINS '<svg'")).firstMatch.exists,
                        "the drawing's code is on the card")
         shot("drawing", "01-card")
+        // At the largest text the drawing's middle was above the screen, and
+        // the tap went to the bar.
+        let drawing = element("copilot.proposal.drawing")
+        #if os(iOS)
+        for _ in 0..<6 where drawing.frame.midY < app.frame.height * 0.2 { dragDown(from: 0.25, to: 0.45) }
+        // On the part of it that shows: the test's own choice of a point
+        // was in the list of chats beside it (iPad, the largest text).
+        let seen = drawing.frame.intersection(app.frame.insetBy(dx: 0, dy: app.frame.height * 0.2))
+        app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: seen.midX, dy: seen.midY)).tap()
+        #else
         tap("copilot.proposal.drawing")
+        #endif
         // The sheet's own Close (the Copilot's screen has one too).
         wait("copilot.proposal.drawing.close")
         Thread.sleep(forTimeInterval: 1)
@@ -1590,6 +1601,11 @@ final class HearthUITests: XCTestCase {
         tap("copilot.proposal.drawing.close")
         XCTAssertTrue(element("copilot.proposal.drawing.close").waitForNonExistence(timeout: 10), "the larger drawing stayed")
         find("copilot.confirm")
+        #if os(iOS)
+        // Out from under the field: a tap there reached the field.
+        let confirm = element("copilot.confirm"), under = element("copilot.field")
+        for _ in 0..<6 where confirm.frame.maxY > under.frame.minY { dragDown(from: 0.5, to: 0.35) }
+        #endif
         tap("copilot.confirm")
         find("copilot.proposal.open")
         shot("drawing", "03-done")
@@ -2027,10 +2043,16 @@ final class HearthUITests: XCTestCase {
         XCTAssertEqual(field.value as? String, draft)
 
         let edit = element("copilot.edit")
-        let turns = element("copilot.turns")
-        for _ in 0..<4 {
+        for _ in 0..<12 {
             if edit.exists && edit.isHittable && edit.frame.maxY < field.frame.minY { break }
-            turns.swipeDown()
+            #if os(iOS)
+            // Between the bar and the field: with the keyboard up at the
+            // largest text the chat's own middle is under the keyboard, and
+            // a drag that begins in the bar moves nothing.
+            dragDown(from: 0.2, to: max(0.25, field.frame.minY / app.frame.height - 0.02))
+            #else
+            element("copilot.turns").swipeDown()
+            #endif
         }
         XCTAssertTrue(edit.isHittable && edit.frame.maxY < field.frame.minY, "The original question's Edit is covered")
         edit.tap()
@@ -3869,6 +3891,51 @@ final class HearthUITests: XCTestCase {
         files()
     }
 
+    /// A Markdown file is shown formatted; Edit opens its source, Done saves
+    /// it and shows it formatted again. An ordinary .txt opens in the editor.
+    func testMarkdownIsEdited() throws {
+        try requireStandin()
+        launch(reset: true)
+        _ = standinCall("PUT", "/api/v1/files/content?path=/Plan.md", "# Harbour\n\nLamps and *ropes*.\n")
+        // (The stand-in's own Welcome.txt is no text: it is only shown.)
+        _ = standinCall("PUT", "/api/v1/files/content?path=/Words.txt", "Lamps and ropes.\n")
+        signIn("demo", "demo")
+        files()
+        find("file.Plan.md")
+        tap("file.Plan.md")
+        wait("text.edit")
+        shot("text", "01-markdown-shown")
+        tap("text.edit")
+        wait("text.editor")
+        type("text.editor", "Sails too. ")
+        shot("text", "02-markdown-source")
+        tap("text.done")
+        wait("text.edit")
+        XCTAssertTrue(poll(seconds: 40) {
+            let now = String(decoding: self.standinCall("GET", "/api/v1/files/content?path=/Plan.md"), as: UTF8.self)
+            return now.contains("Sails too.") && now.contains("Lamps and *ropes*.")
+        }, "the Markdown's words on Hearth")
+        shot("text", "03-markdown-edited")
+        tap("text.done")
+        find("file.Words.txt")
+        scrollTo(element("file.Words.txt"))
+        tap("file.Words.txt")
+        wait("text.editor")
+        shot("text", "04-txt")
+        tap("text.done")
+        XCTAssertTrue(element("text.editor").waitForNonExistence(timeout: 10), "Done left the file open")
+    }
+
+    /// What ends typing in a sheet's field: Return puts an iPhone's
+    /// keyboard away; on the Mac it presses the sheet's Done.
+    private var fieldEnd: String {
+        #if os(macOS)
+        ""
+        #else
+        "\n"
+        #endif
+    }
+
     /// The organisation asks a password of every link: it is typed before
     /// Create link, and the link made has it.
     func testLinkNeedsPassword() throws {
@@ -3882,13 +3949,48 @@ final class HearthUITests: XCTestCase {
         wait("sharing.newpassword")
         XCTAssertFalse(app.buttons["sharing.createlink"].firstMatch.isEnabled, "a link without its password is offered")
         shot("sharing", "06-password-asked")
-        type("sharing.newpassword", "harbour\n")
+        type("sharing.newpassword", "harbour" + fieldEnd)
         reveal("sharing.createlink")
         tap("sharing.createlink")
         wait("sharing.link")
         shot("sharing", "07-link-with-password")
         let made = String(decoding: standinCall("GET", "/api/v1/shares/mine"), as: UTF8.self)
         XCTAssertTrue(made.contains(#""hasPassword":true"#), "the link has no password: \(made)")
+        tap("sharing.done")
+        files()
+    }
+
+    /// A link's other options, under More options: a download limit, Hide
+    /// download, a label, and its address sent by mail.
+    func testLinkOptions() throws {
+        try requireStandin()
+        launch(reset: true)
+        signIn("demo", "demo")
+        files()
+        openMenu("Documents")
+        choose("action.share", "Share")
+        wait("sharing.createlink")
+        tap("sharing.createlink")
+        wait("sharing.link")
+        reveal("sharing.link.more")
+        tap("sharing.link.more")
+        // (find scrolls beside an iPad's sheet.)
+        reveal("sharing.link.hide")
+        type("sharing.link.limit", "5" + fieldEnd)
+        type("sharing.link.label", "Printer" + fieldEnd)
+        // The label is saved as its field is left.
+        element("sharing.link.mailto").tap()
+        let mine = { String(decoding: self.standinCall("GET", "/api/v1/shares/mine"), as: UTF8.self) }
+        XCTAssertTrue(poll(seconds: 15) { mine().contains(#""downloadLimit":5"#) && mine().contains(#""label":"Printer""#) }, "not kept: \(mine())")
+        shot("sharing", "08-link-options")
+        // The keyboard put away first: a swipe over it at the largest text
+        // took the button under the sheet's title.
+        type("sharing.link.mailto", "ada@example.org" + fieldEnd)
+        reveal("sharing.link.mail")
+        tap("sharing.link.mail")
+        XCTAssertTrue(poll(seconds: 15) { mine().contains("ada@example.org") }, "not mailed: \(mine())")
+        shot("sharing", "09-link-mailed")
+        reveal("sharing.done")
         tap("sharing.done")
         files()
     }
@@ -4132,7 +4234,8 @@ final class HearthUITests: XCTestCase {
         element("library.row.Harbour Lights").rightClick()
         #else
         find("library.row.Harbour Lights")
-        onScreen("library.row.Harbour Lights").press(forDuration: 1.0)
+        // Long enough on a slow machine, where a shorter one opened the book.
+        onScreen("library.row.Harbour Lights").press(forDuration: 2)
         #endif
         wait("library.offline")
         shot("library", "03-menu")
@@ -4153,7 +4256,9 @@ final class HearthUITests: XCTestCase {
 
         #if os(iOS)
         // The book, at its place: the paragraph on screen, and the first
-        // words the page reports.
+        // words the page reports. From the shelf's top: at the largest text
+        // the card lay under the bar and the tap did nothing.
+        libraryTop()
         tap("library.continue.Harbour Lights")
         wait("reader.place", timeout: 20)
         let quay = app.webViews.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'She stood and watched it'")).firstMatch
@@ -4196,7 +4301,14 @@ final class HearthUITests: XCTestCase {
         tap("reader.display")
         wait("display.larger")
         shot("library", "10-display")
-        app.swipeDown(velocity: .fast)
+        // Put away: on an iPad a swipe down the screen's middle left the
+        // sheet open and Close only shut the sheet; a touch beside it ends it.
+        if split {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.5)).tap()
+        } else {
+            app.swipeDown(velocity: .fast)
+        }
+        XCTAssertTrue(element("display.larger").waitForNonExistence(timeout: 10), "the text sheet closed")
         let left = value("reader.place")
         tap("reader.close")
         wait("library.list")
@@ -4814,6 +4926,9 @@ final class HearthUITests: XCTestCase {
                 XCTFail("\(id) did not get keyboard focus")
                 return
             }
+        } else if !poll(seconds: 4, { (e.value(forKey: "hasKeyboardFocus") as? Bool) == true }) {
+            // A tap while the form still scrolled only stopped it.
+            e.tap()
         }
         #endif
         e.typeText(text)
@@ -5031,6 +5146,14 @@ final class HearthUITests: XCTestCase {
         return all.first { $0.exists && !$0.frame.isEmpty && app.frame.intersects($0.frame) && $0.isHittable } ?? element(id)
     }
 
+    /// Drags the open chat down between two heights (shares of the
+    /// screen's), in its own column on an iPad.
+    private func dragDown(from: CGFloat, to: CGFloat) {
+        let x: CGFloat = split ? 0.65 : 0.5
+        app.coordinate(withNormalizedOffset: CGVector(dx: x, dy: from))
+            .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: x, dy: to)))
+    }
+
     /// Asks `check` again for up to `seconds`.
     private func poll(seconds: Double = 10, _ check: () -> Bool) -> Bool {
         for _ in 0..<Int(seconds * 4) {
@@ -5172,8 +5295,12 @@ final class HearthUITests: XCTestCase {
         // A PDF opens on Hearth's PDF screen, whose button is Close.
         let close = app.buttons["pdf.close"].firstMatch
         if close.exists { close.tap(); return }
-        let done = app.buttons["Done"].firstMatch
-        if done.waitForExistence(timeout: 5) { done.tap() } else { app.swipeDown() }
+        // The system's viewer: its cross is Done or Close, and may come only
+        // once the file is drawn. A swipe down closes it too, but scrolls a
+        // file taller than the screen.
+        let cross = app.buttons.matching(NSPredicate(
+            format: "label IN {'Done', 'Close'} OR identifier == 'QLOverlayDoneButtonAccessibilityIdentifier'")).firstMatch
+        if poll(seconds: 15, { cross.exists && cross.isHittable }) { cross.tap() } else { app.swipeDown() }
         #endif
     }
 

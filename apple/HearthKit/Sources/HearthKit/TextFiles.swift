@@ -10,9 +10,15 @@ import HearthCore
 import Observation
 
 extension FileEntry {
-    /// A plain text file the app's editor opens (.txt alone: other text
-    /// kinds keep the system's viewer).
+    /// A plain text file the app's editor opens (.txt, and Markdown below:
+    /// other text kinds keep the system's viewer).
     public var isPlainText: Bool { !isDir && (name as NSString).pathExtension.lowercased() == "txt" }
+
+    /// A Markdown file, by its name or its type: shown formatted, and its
+    /// source edited in the same editor.
+    public var isMarkdown: Bool {
+        !isDir && (["md", "markdown"].contains((name as NSString).pathExtension.lowercased()) || mime == "text/markdown")
+    }
 }
 
 extension FilesModel {
@@ -46,6 +52,14 @@ public final class TextFileModel: Identifiable {
     public var text = ""
     public private(set) var loaded = false
     public private(set) var error: String?
+    /// The words are being edited; otherwise they are shown (Markdown
+    /// formatted).
+    public private(set) var editing = false
+    /// The words may be edited: the person may change the file, and it was
+    /// read as it is (saving text of another encoding would change it).
+    public private(set) var mayEdit = false
+    /// The device's copy, to pass on.
+    public private(set) var local: URL?
     @ObservationIgnored private var saved = ""
     @ObservationIgnored private let files: FilesModel
 
@@ -60,8 +74,23 @@ public final class TextFileModel: Identifiable {
     /// Whether the words differ from those last read or saved.
     public var changed: Bool { loaded && text != saved }
 
-    /// Reads the file's words (UTF-8; a file in another encoding is read
-    /// as Latin-1 rather than refused).
+    /// Edit: from the formatted text to its source.
+    public func edit() { if mayEdit { editing = true } }
+
+    /// Done while editing: saves. True when the file is to be closed, false
+    /// when it stays open (a refusal, or Markdown shown formatted again).
+    public func finish() async -> Bool {
+        guard editing else { return true }
+        guard save() else { return false }
+        guard entry.isMarkdown else { return true }
+        editing = false
+        if let now = await files.localCopy(entry) { local = now }
+        return false
+    }
+
+    /// Reads the file's words (UTF-8; a file in another encoding is shown
+    /// as Latin-1 rather than refused, and not edited). A .txt opens in
+    /// the editor at once, Markdown formatted.
     public func load() async {
         guard let local = await files.localCopy(entry) else {
             error = files.notice
@@ -69,8 +98,12 @@ public final class TextFileModel: Identifiable {
         }
         do {
             let data = try Data(contentsOf: local)
-            text = String(data: data, encoding: .utf8) ?? String(decoding: data, as: UTF8.self)
+            let words = String(data: data, encoding: .utf8)
+            text = words ?? String(data: data, encoding: .isoLatin1) ?? ""
             saved = text
+            self.local = local
+            mayEdit = words != nil && entry.mayChange
+            editing = mayEdit && !entry.isMarkdown
             loaded = true
         } catch {
             self.error = error.localizedDescription

@@ -298,10 +298,15 @@ final class FakeCore: HearthProtocol, @unchecked Sendable {
     func searchHearth(q: String) async throws -> Bool { calls.append("search \(q)"); return true }
     func searchHere(q: String, sort: FileSort, limit: UInt64) throws -> [FileEntry] { found }
     func setFavourite(path: String, on: Bool) async throws { calls.append("favourite \(path) \(on)") }
-    func setLinkOptions(share: ShareEntry, password: String?, expires: String?) async throws -> ShareEntry {
-        calls.append("link \(password ?? "-") \(expires ?? "-")")
-        return share
+    func setLinkOptions(share: ShareEntry, to: LinkChange) async throws -> ShareEntry {
+        calls.append("link \(to.password ?? "-") \(to.expires ?? "-")")
+        var s = share
+        if let n = to.downloadLimit { s.downloadLimit = n }
+        if let on = to.hideDownload { s.hideDownload = on }
+        if let l = to.label { s.withName = l }
+        return s
     }
+    func mailLink(share: ShareEntry, to: String) async throws { calls.append("mail \(share.id) \(to)") }
     func setShareReshare(share: ShareEntry, on: Bool) async throws -> ShareEntry { share }
     func setShareRole(path: String, share: ShareEntry, role: ShareRole) async throws -> ShareEntry {
         var s = share
@@ -791,7 +796,7 @@ final class MemoryStore: SettingsStore {
 
 func share(_ id: Int64, _ kind: String, _ role: ShareRole, _ with: String = "") -> ShareEntry {
     ShareEntry(id: id, kind: kind, withName: with, role: role, perms: 1, reshare: false,
-               url: kind == "link" ? "https://hearth.test/s/t\(id)" : "", hasPassword: false, expiresMs: 0, downloads: 0, mine: true)
+               url: kind == "link" ? "https://hearth.test/s/t\(id)" : "", hasPassword: false, expiresMs: 0, downloads: 0, downloadLimit: 0, hideDownload: false, mine: true)
 }
 
 extension Optional {

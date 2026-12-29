@@ -158,13 +158,13 @@ struct ItemMenu: View {
     }
 }
 
-/// Opens a file: the app's text editor (.txt), Quick Look, the PDF
+/// Opens a file: the app's text editor (.txt, Markdown), Quick Look, the PDF
 /// screen, the app's reader for books (BookOpener), or Hearth's web
 /// screens (office and Typst documents).
 @MainActor
 func openEntry(_ entry: FileEntry, files: FilesModel, presenter: Presenter, app: AppModel) async {
     // A text file in the app's editor, as New text file opens one.
-    if entry.isPlainText {
+    if entry.isPlainText || entry.isMarkdown {
         presenter.editingText = TextFileModel(entry: entry, files: files)
         return
     }
