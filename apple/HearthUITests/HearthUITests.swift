@@ -103,7 +103,7 @@ final class HearthUITests: XCTestCase {
         // to Notes' list first (Done, then the bar's back), so Files'
         // tab is there to tap.
         if element("note.done").exists { tap("note.done") }
-        if !split { app.navigationBars.buttons.element(boundBy: 0).tap() }
+        if !split { back() }
         #endif
         // New's New text file: Text.txt made in the folder and open in the
         // app's editor; its words saved to Hearth; a second is Text (2).txt.
@@ -582,7 +582,7 @@ final class HearthUITests: XCTestCase {
         Thread.sleep(forTimeInterval: 1)
         shot("notes", "09-done")
         // Back to the list; a new note with a title and a line.
-        if !split { app.navigationBars.buttons.element(boundBy: 0).tap() }
+        if !split { back() }
         #endif
         tap("notes.new")
         wait("note.text")
@@ -591,7 +591,7 @@ final class HearthUITests: XCTestCase {
         Thread.sleep(forTimeInterval: 1)
         shot("notes", "10-new")
         #if os(iOS)
-        if !split { app.navigationBars.buttons.element(boundBy: 0).tap() }
+        if !split { back() }
         #endif
         find("note.row.Packing")
         shot("notes", "11-list-after")
@@ -787,7 +787,7 @@ final class HearthUITests: XCTestCase {
     /// Back from a day to the diary (beside it on iPad).
     private func leaveDay() {
         if element("note.done").exists { tap("note.done") }
-        if !split { app.navigationBars.buttons.element(boundBy: 0).tap() }
+        if !split { back() }
         find("diary.today")
     }
     #endif
@@ -937,7 +937,7 @@ final class HearthUITests: XCTestCase {
     /// tablet).
     private func leaveNote() {
         if element("note.done").exists { tap("note.done") }
-        if !split { app.navigationBars.buttons.element(boundBy: 0).tap() }
+        if !split { back() }
         find("note.row.Groceries")
     }
 
@@ -960,7 +960,7 @@ final class HearthUITests: XCTestCase {
         launch(reset: true)
         signIn("demo", "demo")
         wait("home")
-        app.tabBars.buttons["Notes"].tap()
+        tab("Notes")
         wait("notes.folders")
         XCTAssertFalse(element("notes.list").exists, "Notes opened on a list, not the folders")
         shot("notes-nav", "01-folders")
@@ -4213,7 +4213,7 @@ final class HearthUITests: XCTestCase {
         // the book opened once (kept with its chapters' text and bytes).
         #if os(iOS)
         if element("note.done").exists { tap("note.done") }
-        if !split { app.navigationBars.buttons.element(boundBy: 0).tap() }
+        if !split { back() }
         #endif
         toLibrary()
         find("library.row.Harbour Lights")
@@ -5021,8 +5021,26 @@ final class HearthUITests: XCTestCase {
         #if os(macOS)
         app.staticTexts["My files"].firstMatch.tap()
         #else
-        app.navigationBars[title].buttons.element(boundBy: 0).tap()
+        if env["HN_FOLD"] != nil { back() } else { app.navigationBars[title].buttons.element(boundBy: 0).tap() }
         #endif
+    }
+
+    /// The bar's back button. An iPhone Duo has its bars' buttons at the
+    /// side, outside any navigation bar.
+    private func back() {
+        let side = app.buttons["BackButton"].firstMatch
+        if env["HN_FOLD"] != nil, side.waitForExistence(timeout: 5) {
+            side.tap()
+        } else {
+            app.navigationBars.buttons.element(boundBy: 0).tap()
+        }
+    }
+
+    /// A phone's tab by its name: in the tab bar, or at an iPhone Duo's
+    /// side, where there is no tab bar.
+    private func tab(_ name: String) {
+        let inBar = app.tabBars.buttons[name]
+        if env["HN_FOLD"] == nil || inBar.exists { inBar.tap() } else { app.buttons[name].firstMatch.tap() }
     }
 
     /// Taps where the element is drawn. After the browser sheet closes, the
@@ -5400,7 +5418,7 @@ final class HearthUITests: XCTestCase {
         if split {
             goTo("myFiles")
         } else {
-            app.tabBars.buttons["Files"].tap()
+            tab("Files")
         }
     }
 
@@ -5412,7 +5430,7 @@ final class HearthUITests: XCTestCase {
         if split {
             sidebar("nav.reader")
         } else {
-            app.tabBars.buttons["Library"].tap()
+            tab("Library")
         }
         wait("library.list")
     }
@@ -5448,7 +5466,7 @@ final class HearthUITests: XCTestCase {
         if split {
             sidebar("nav.notes")
         } else {
-            app.tabBars.buttons["Notes"].tap()
+            tab("Notes")
             wait("notes.folders")
             revealBelowBar("notes.folder.All Notes")
             tap("notes.folder.All Notes")
@@ -5459,7 +5477,7 @@ final class HearthUITests: XCTestCase {
     /// Back from a folder's list to the folders (iPhone): the system's
     /// back button at the bar's start.
     private func toFolders() {
-        app.navigationBars.buttons.element(boundBy: 0).tap()
+        back()
         wait("notes.folders")
     }
 
@@ -5467,7 +5485,7 @@ final class HearthUITests: XCTestCase {
         if split {
             sidebar("nav.home")
         } else {
-            app.tabBars.buttons["Home"].tap()
+            tab("Home")
         }
         wait("home")
     }
