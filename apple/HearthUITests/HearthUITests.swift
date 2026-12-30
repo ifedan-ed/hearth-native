@@ -3958,6 +3958,8 @@ final class HearthUITests: XCTestCase {
     private func hub(_ what: String) {
         guard let dir = env["HN_FOLD"] else { return }
         let ask = URL(fileURLWithPath: dir).appendingPathComponent("do")
+        // Left by a test before this one.
+        try? FileManager.default.removeItem(atPath: ask.path + "-failed")
         XCTAssertNoThrow(try Data((what + "\n").utf8).write(to: ask, options: .atomic))
         for _ in 0..<960 where FileManager.default.fileExists(atPath: ask.path) { Thread.sleep(forTimeInterval: 0.25) }
         XCTAssertFalse(FileManager.default.fileExists(atPath: ask.path), "not done in time: \(what)")
@@ -3965,13 +3967,40 @@ final class HearthUITests: XCTestCase {
         Thread.sleep(forTimeInterval: 2)
     }
 
-    /// The open iPhone Duo held upright, and the app beside another one:
-    /// a folder, a note with its keyboard and Home, each with its controls
-    /// in reach (and pictured).
-    func testDuoUprightAndBeside() throws {
+    /// The app beside another one on the open iPhone Duo, with a note open:
+    /// its text in reach, and typed in (pictured). Before testDuoUpright, on
+    /// a phone not turned yet: after a turn Device Hub's touches miss the
+    /// Home Screen's icons.
+    func testDuoBeside() throws {
+        try XCTSkipUnless(env["HN_FOLD"] != nil)
+        executionTimeAllowance = 1200
+        try requireStandin()
+        app = XCUIApplication()
+        launchPrepared(reset: true)
+        signIn("demo", "demo")
+        wait("home")
+        toNotes()
+        find("note.row.Groceries")
+        tap("note.row.Groceries")
+        let text = element("note.text")
+        XCTAssertTrue(text.waitForExistence(timeout: 10))
+        turn()
+        hub("split Hearth")
+        look("split-1-note")
+        XCTAssertTrue(text.waitForExistence(timeout: 10), "the note went")
+        XCTAssertTrue(text.isHittable)
+        text.tap()
+        look("split-2-typing")
+    }
+
+    /// The open iPhone Duo held upright: Home, a folder and a note with its
+    /// keyboard, each with its controls in reach (and pictured).
+    func testDuoUpright() throws {
         try XCTSkipUnless(env["HN_FOLD"] != nil)
         // Device Hub takes its time over each turn.
         executionTimeAllowance = 1200
+        // The test before this one leaves it open.
+        hub("closed")
         try requireStandin()
         app = XCUIApplication()
         launchPrepared(reset: true)
@@ -4008,13 +4037,6 @@ final class HearthUITests: XCTestCase {
         hub("left")
         look("sideways-note")
         XCTAssertTrue(text.isHittable)
-
-        hub("split Hearth")
-        look("split-2-note")
-        XCTAssertTrue(text.waitForExistence(timeout: 10), "the note went")
-        XCTAssertTrue(text.isHittable)
-        text.tap()
-        look("split-3-typing")
     }
 
     /// Opened and closed, the app goes on where it was: a folder, a note

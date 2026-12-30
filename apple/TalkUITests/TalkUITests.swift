@@ -738,6 +738,8 @@ final class TalkUITests: XCTestCase {
     private func hub(_ what: String) {
         guard let dir = env["HN_FOLD"] else { return }
         let ask = URL(fileURLWithPath: dir).appendingPathComponent("do")
+        // Left by a test before this one.
+        try? FileManager.default.removeItem(atPath: ask.path + "-failed")
         XCTAssertNoThrow(try Data((what + "\n").utf8).write(to: ask, options: .atomic))
         for _ in 0..<960 where FileManager.default.fileExists(atPath: ask.path) { Thread.sleep(forTimeInterval: 0.25) }
         XCTAssertFalse(FileManager.default.fileExists(atPath: ask.path), "not done in time: \(what)")
@@ -745,12 +747,32 @@ final class TalkUITests: XCTestCase {
         Thread.sleep(forTimeInterval: 2)
     }
 
-    /// The open iPhone Duo held upright, and Talk beside another app: a
-    /// chat with its field in reach (and pictured).
-    func testDuoUprightAndBeside() throws {
+    /// Talk beside another app on the open iPhone Duo: the chat with its
+    /// half-written message, typed on (pictured). Before testDuoUpright, on
+    /// a phone not turned yet: after a turn Device Hub's touches miss the
+    /// Home Screen's icons.
+    func testDuoBeside() throws {
+        try XCTSkipUnless(env["HN_FOLD"] != nil)
+        executionTimeAllowance = 1200
+        openAda(turns: true)
+        turn()
+        compose("Half a message")
+        hub("split Hearth Talk")
+        look("split-1-chat")
+        XCTAssertTrue(element("composer.field").waitForExistence(timeout: 10), "the chat went")
+        XCTAssertEqual(element("composer.field").value as? String, "Half a message")
+        element("composer.field").tap()
+        look("split-2-typing")
+    }
+
+    /// The open iPhone Duo held upright: a chat with its field in reach
+    /// (and pictured).
+    func testDuoUpright() throws {
         try XCTSkipUnless(env["HN_FOLD"] != nil)
         // Device Hub takes its time over each turn.
         executionTimeAllowance = 1200
+        // The test before this one leaves it open.
+        hub("closed")
         openAda(turns: true)
         turn()
         // Wider than high as an upright phone is held, the inner screen is
@@ -764,13 +786,6 @@ final class TalkUITests: XCTestCase {
         hub("left")
         look("sideways-chat")
         XCTAssertEqual(element("composer.field").value as? String, "Half a message")
-
-        hub("split Hearth Talk")
-        look("split-2-chat")
-        XCTAssertTrue(element("composer.field").waitForExistence(timeout: 10), "the chat went")
-        XCTAssertEqual(element("composer.field").value as? String, "Half a message")
-        element("composer.field").tap()
-        look("split-3-typing")
     }
 
     /// Opened and closed (TestTurn), a chat goes on: the message half

@@ -6,7 +6,7 @@
 # boots closed. DIR/look, with a name in it, is a picture of both screens
 # alone (DIR/look-NAME-inner.png ...). DIR/do is one thing done by Device
 # Hub's own buttons: "right" and "left" turn the phone a quarter, "split NAME"
-# puts the app NAME beside Settings. Runs until it is stopped.
+# puts the app NAME beside Settings, "closed" closes it if it is open. Runs until it is stopped.
 set -uo pipefail
 tool=$1 dir=$2
 open=false n=0
@@ -68,6 +68,7 @@ while sleep 0.3; do
     # once: a second turn would be one too many.
     case $verb in
       right|left) quarter "$verb" ;;
+      closed) if $open; then "$tool" "$udid" hinge 0 1 && open=false; fi ;;
       split) home && "$tool" "$udid" split "$name" com.apple.Preferences ;;
     esac && rm -f "$dir/do" || mv "$dir/do" "$dir/do-failed"
     screencapture -x "$dir/mac-$verb-after.png"
