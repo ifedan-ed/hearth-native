@@ -366,7 +366,7 @@ final class HearthUITests: XCTestCase {
         }
         // The app hands the system its notification once it has started and
         // knows it may: put behind at once, it was suspended before that and
-        // nothing came. The notification itself is due 6 s later.
+        // nothing came. The notification itself is due 3 s after Home.
         Thread.sleep(forTimeInterval: 3)
         XCUIDevice.shared.press(.home)
         let shown = springboard.descendants(matching: .any)
