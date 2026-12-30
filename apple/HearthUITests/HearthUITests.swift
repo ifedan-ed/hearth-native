@@ -3552,8 +3552,7 @@ final class HearthUITests: XCTestCase {
             if !systemButton(photos, ["Close", "Cancel", "Back", "All Photos"], timeout: 2) { break }
         }
         let pictures = photos.images.matching(NSPredicate(format: "label BEGINSWITH 'Photo'"))
-        // Not the iPad's sidebar, whose "Videos" has a picture as well.
-        let films = photos.images.matching(NSPredicate(format: "label != 'Videos' AND (label BEGINSWITH[c] 'Video' OR label CONTAINS[c] 'video,')"))
+        let films = photos.images.matching(NSPredicate(format: "label BEGINSWITH[c] 'Video' OR label CONTAINS[c] 'video,'"))
         if !films.firstMatch.waitForExistence(timeout: 20) { shot("share", "failed-no-video") }
         XCTAssertTrue(films.firstMatch.exists, "Photos shows no film")
         selectInPhotos(photos)
@@ -3563,7 +3562,8 @@ final class HearthUITests: XCTestCase {
         // that is then gone.
         let lastOnScreen = { (q: XCUIElementQuery) -> CGPoint? in
             q.allElementsBoundByIndex.map(\.frame)
-                .filter { !$0.isEmpty && screen.contains(CGPoint(x: $0.midX, y: $0.midY)) }
+                // Not the small pictures of the iPad's sidebar (Videos).
+                .filter { $0.width > 50 && $0.height > 50 && screen.contains(CGPoint(x: $0.midX, y: $0.midY)) }
                 .max { ($0.minY, $0.minX) < ($1.minY, $1.minX) }
                 .map { CGPoint(x: $0.midX, y: $0.midY) }
         }
