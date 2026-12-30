@@ -34,9 +34,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - scheme: Hearth
+            run: ci/apple/ui-tests.sh iphone ui
+            tests: testDemo testDuoBeside testDuoUpright testTurnKeepsThePlace
           - scheme: Talk
             run: ci/apple/talk-tests.sh iphone
-            tests: testTurnKeepsTheChat
+            tests: testChat testDuoBeside testDuoUpright testTurnKeepsTheChat testTurnsKeepTheRecording
     runs-on: xcode-27
     timeout-minutes: 180
     steps:
