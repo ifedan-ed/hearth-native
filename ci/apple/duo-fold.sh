@@ -61,6 +61,19 @@ home() {
   xcrun simctl io "$udid" screenshot --display=3 "$dir/no-home-inner.png"
   return 1
 }
+# The app NAME and Settings side by side: by NAME's icon, else by Settings'
+# own, with NAME brought into the other half. What a hold on NAME's icon
+# shows is then pictured (held-inner.png) and listed.
+beside() {
+  "$tool" "$udid" split "$1" com.apple.Preferences && return
+  "$tool" "$udid" longpress "$1" 1.0; sleep 1
+  xcrun simctl io "$udid" screenshot --display=3 "$dir/held-inner.png"
+  "$tool" "$udid" tree
+  home || return
+  local id=com.danvics.hearth
+  [ "$1" = Hearth ] || id=com.danvics.hearth.talk
+  "$tool" "$udid" split Settings "$id"
+}
 while sleep 0.3; do
   if [ -s "$dir/look" ]; then
     name=$(tr -cd 'a-z0-9-' < "$dir/look")
@@ -77,7 +90,7 @@ while sleep 0.3; do
     case $verb in
       right|left) quarter "$verb" ;;
       closed) if $open; then hinge closed && open=false; fi ;;
-      split) home && "$tool" "$udid" split "$name" com.apple.Preferences ;;
+      split) home && beside "$name" ;;
     esac && rm -f "$dir/do" || mv "$dir/do" "$dir/do-failed"
     screencapture -x "$dir/mac-$verb-after.png"
     xcrun simctl io "$udid" screenshot --display=3 "$dir/after-$verb-inner.png"
