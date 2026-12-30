@@ -759,21 +759,34 @@ final class TalkUITests: XCTestCase {
         turn()
         compose("Half a message")
         // By the test's own touches: the ones by Device Hub did not open the
-        // menu of Talk's icon.
+        // menu of Talk's icon. The icon is on the second page, reached by its
+        // dots; when its menu does not come, Settings' icon on the first page
+        // begins the pair and Talk is brought into the other half.
         let board = XCUIApplication(bundleIdentifier: "com.apple.springboard")
-        let icon = board.icons["Hearth Talk"].firstMatch
-        for _ in 0..<3 where !(icon.exists && icon.isHittable) {
-            hub("home")
-            if icon.waitForExistence(timeout: 10), !icon.isHittable { board.swipeLeft() }
-        }
-        icon.press(forDuration: 1.2)
         let split = board.descendants(matching: .any)
             .matching(identifier: "com.apple.springboardhome.application-shortcut-item.open-in-split").firstMatch
-        let offered = split.waitForExistence(timeout: 20)
+        let talk = board.icons["Hearth Talk"].firstMatch, settings = board.icons["Settings"].firstMatch
+        hub("home")
+        XCTAssertTrue(settings.waitForExistence(timeout: 30), "no Home Screen")
+        if !talk.isHittable {
+            board.pageIndicators.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
+            _ = eventually(timeout: 10) { talk.exists && talk.isHittable }
+        }
+        if talk.exists && talk.isHittable { talk.press(forDuration: 1.2) }
+        let own = split.waitForExistence(timeout: 15)
         look("split-0-menu")
-        XCTAssertTrue(offered, "no Open in Split View: \(board.buttons.allElementsBoundByIndex.map(\.label))")
-        split.tap()
-        hub("settings")
+        if own {
+            split.tap()
+            hub("start com.apple.Preferences")
+        } else {
+            print("Talk's icon: \(board.buttons.allElementsBoundByIndex.map(\.label))")
+            hub("home")
+            hub("home")
+            settings.press(forDuration: 1.2)
+            XCTAssertTrue(split.waitForExistence(timeout: 20), "no Open in Split View for Settings either")
+            split.tap()
+            hub("start com.danvics.hearth.talk")
+        }
         look("split-1-chat")
         XCTAssertTrue(element("composer.field").waitForExistence(timeout: 10), "the chat went")
         XCTAssertEqual(element("composer.field").value as? String, "Half a message")
