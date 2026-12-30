@@ -86,6 +86,7 @@ while sleep 0.3; do
       split) home && "$tool" "$udid" split "$name" com.apple.Preferences ;;
       home) "$tool" "$udid" press Home; sleep 2 ;;
       board) xcrun simctl launch "$udid" com.apple.springboard; sleep 2 ;;
+      hold) "$tool" "$udid" longpress "$name" 1.0; sleep 1 ;;
       start) xcrun simctl launch "$udid" "$name" ;;
     esac && rm -f "$dir/do" || mv "$dir/do" "$dir/do-failed"
     screencapture -x "$dir/mac-$verb-after.png"
