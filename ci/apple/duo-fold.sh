@@ -32,23 +32,25 @@ quarter() {
   if [ "$1" = right ]; then "$dir/mouse" key 124; else "$dir/mouse" key 123; fi
   sleep 3
 }
-# Opens or closes the phone by Device Hub's own button, so that its hinge
-# and the phone's are one: opened by the system's test sweep alone, Device
-# Hub still held it closed, and its next button closed the phone (run
-# 52670129294). By the sweep only when
-# the button, pressed twice, does not do it.
+# Opens or closes the phone, by the system's own test sweep: Device Hub's
+# buttons for it did nothing on a busy Mac (run 52679767702), or closed a
+# phone the sweep had opened (run 52670129294).
 hinge() {
   local angle=0
   [ "$1" = closed ] || angle=180
-  "$tool" "$udid" pose "$1" || "$tool" "$udid" pose "$1" || "$tool" "$udid" hinge $angle 1
+  "$tool" "$udid" hinge $angle 1
 }
-# The Home Screen: by Device Hub's button, then by its key; the tool's list
-# of what is on the screen says whether the Home Screen came.
+# The Home Screen: by Device Hub's button, by starting the Home Screen's own
+# program, or by Device Hub's key, as the button is at times not heard; the
+# tool's list of what is on the screen says whether the Home Screen came.
 home() {
   local way
-  for way in button key; do
-    if [ "$way" = button ]; then "$tool" "$udid" press Home
-    else open "$hub"; sleep 1; "$dir/mouse" key 4 shift; fi
+  for way in button springboard key button springboard; do
+    case $way in
+      button) "$tool" "$udid" press Home ;;
+      springboard) xcrun simctl launch "$udid" com.apple.springboard ;;
+      key) open "$hub"; sleep 1; "$dir/mouse" key 4 shift ;;
+    esac
     for _ in 1 2 3; do
       sleep 2
       if "$tool" "$udid" tree 2>/dev/null | grep -q spotlight-search-button; then
