@@ -7,7 +7,9 @@
 # alone (DIR/look-NAME-inner.png ...). DIR/do is one thing done by Device
 # Hub's own buttons: "right" and "left" turn the phone a quarter, "split NAME"
 # puts the app NAME beside Settings, "closed" closes it if it is open,
-# "home" presses Home, "board" starts the Home Screen itself, "start ID" starts an app. Runs until it is stopped.
+# "home" presses Home, "board" starts the Home Screen itself, "hold NAME" holds
+# an icon for a second, for its menu, "start ID" starts an app. Runs until it is
+# stopped.
 set -uo pipefail
 tool=$1 dir=$2
 open=false n=0
