@@ -766,13 +766,12 @@ final class TalkUITests: XCTestCase {
         let split = board.descendants(matching: .any)
             .matching(identifier: "com.apple.springboardhome.application-shortcut-item.open-in-split").firstMatch
         let settings = board.icons["Settings"].firstMatch
-        // The app itself says when it is no longer in front.
+        // Both ways each time: either is lost now and then, and what the
+        // test hears of the app (still in front) is not what is shown.
         func home() {
-            for way in ["home", "board", "home", "board"] {
-                hub(way)
-                if app.state != .runningForeground { return }
-            }
-            XCTFail("Talk stays in front")
+            hub("home")
+            hub("board")
+            Thread.sleep(forTimeInterval: 3)
         }
         // Where Talk's icon stands on the page shown: held there, as the test
         // calls it out of reach though it is seen (run 52715888531).
@@ -787,22 +786,42 @@ final class TalkUITests: XCTestCase {
             _ = eventually(timeout: 10) { place() != nil }
             Thread.sleep(forTimeInterval: 1)
         }
-        let icon = place()
-        print("Talk's icon at \(String(describing: icon)) on \(board.frame)")
-        if let icon {
+        // What the menus offer, for each way of holding.
+        func offered(_ way: String) -> Bool {
+            let came = split.waitForExistence(timeout: 8)
+            let items = board.descendants(matching: .any)
+                .matching(NSPredicate(format: "identifier BEGINSWITH 'com.apple.springboardhome.application-shortcut-item'"))
+                .allElementsBoundByIndex.map(\.label)
+            print("held \(way): \(came), \(items), Talk's state \(app.state.rawValue)")
+            look("split-0-\(way)")
+            return came
+        }
+        func hold(_ at: CGRect) {
             // Above its name, at the icon's own middle.
             board.coordinate(withNormalizedOffset: .zero)
-                .withOffset(CGVector(dx: icon.midX - board.frame.minX, dy: icon.minY + icon.width / 2 - board.frame.minY))
+                .withOffset(CGVector(dx: at.midX - board.frame.minX, dy: at.minY + at.width / 2 - board.frame.minY))
                 .press(forDuration: 1.2)
         }
-        let own = split.waitForExistence(timeout: 15)
-        look("split-0-menu")
+        print("Talk's icon at \(String(describing: place())) on \(board.frame), its state \(app.state.rawValue)")
+        look("split-0-home")
+        if let icon = place() { hold(icon) }
+        var own = offered("talk")
+        if !own {
+            home()
+            hub("hold Hearth Talk")
+            own = offered("talk-by-hub")
+        }
+        if !own {
+            home()
+            hub("hold Settings")
+            _ = offered("settings-by-hub")
+        }
         if own {
             split.tap()
             hub("start com.apple.Preferences")
         } else {
-            print("No Open in Split View for Talk's icon: \(board.buttons.allElementsBoundByIndex.map(\.label))")
             // From the second page to the first.
+            home()
             hub("home")
             settings.press(forDuration: 1.2)
             XCTAssertTrue(split.waitForExistence(timeout: 20), "no Open in Split View for Settings either")
