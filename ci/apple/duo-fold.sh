@@ -69,6 +69,15 @@ home() {
   # The tool at times sees nothing of a Home Screen that is there (its
   # pictures showed it): what comes next says so when it is not.
 }
+# The app NAME beside Settings. A hold on the icon is lost now and then (run
+# 52758157183); the tool is then back at the Home Screen, and it is tried again.
+beside() {
+  for _ in 1 2 3; do
+    home
+    "$tool" "$udid" split "$1" com.apple.Preferences && return
+  done
+  return 1
+}
 while sleep 0.3; do
   if [ -s "$dir/look" ]; then
     name=$(tr -cd 'a-z0-9-' < "$dir/look")
@@ -85,7 +94,7 @@ while sleep 0.3; do
     case $verb in
       right|left) quarter "$verb" ;;
       closed) if $open; then hinge closed && open=false; fi ;;
-      split) home && "$tool" "$udid" split "$name" com.apple.Preferences ;;
+      split) beside "$name" ;;
       home) "$tool" "$udid" press Home; sleep 2 ;;
       board) xcrun simctl launch "$udid" com.apple.springboard; sleep 2 ;;
       hold) "$tool" "$udid" longpress "$name" 1.0; sleep 1 ;;
