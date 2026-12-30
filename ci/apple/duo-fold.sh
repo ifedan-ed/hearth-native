@@ -7,7 +7,7 @@
 # alone (DIR/look-NAME-inner.png ...). DIR/do is one thing done by Device
 # Hub's own buttons: "right" and "left" turn the phone a quarter, "split NAME"
 # puts the app NAME beside Settings, "closed" closes it if it is open,
-# "home" presses Home, "start ID" starts an app. Runs until it is stopped.
+# "home" goes to the Home Screen, "start ID" starts an app. Runs until it is stopped.
 set -uo pipefail
 tool=$1 dir=$2
 open=false n=0
@@ -83,7 +83,7 @@ while sleep 0.3; do
       right|left) quarter "$verb" ;;
       closed) if $open; then hinge closed && open=false; fi ;;
       split) home && "$tool" "$udid" split "$name" com.apple.Preferences ;;
-      home) "$tool" "$udid" press Home; sleep 2 ;;
+      home) home ;;
       start) xcrun simctl launch "$udid" "$name" ;;
     esac && rm -f "$dir/do" || mv "$dir/do" "$dir/do-failed"
     screencapture -x "$dir/mac-$verb-after.png"
