@@ -753,6 +753,7 @@ final class TalkUITests: XCTestCase {
     /// Home Screen's icons.
     func testDuoBeside() throws {
         try XCTSkipUnless(env["HN_FOLD"] != nil)
+        hub("closed")
         executionTimeAllowance = 1200
         openAda(turns: true)
         turn()
@@ -771,7 +772,7 @@ final class TalkUITests: XCTestCase {
         try XCTSkipUnless(env["HN_FOLD"] != nil)
         // Device Hub takes its time over each turn.
         executionTimeAllowance = 1200
-        // The test before this one leaves it open.
+        // The test before this one may leave it open.
         hub("closed")
         openAda(turns: true)
         turn()
@@ -794,6 +795,7 @@ final class TalkUITests: XCTestCase {
     /// no room for the wide frame, the iPhone Duo's has.
     func testTurnKeepsTheChat() throws {
         try XCTSkipUnless(device == "ipad" || env["HN_FOLD"] != nil)
+        hub("closed")
         openAda(turns: true)
         // How far apart the newest two messages stand: the same in both.
         func apart() -> CGFloat {
@@ -825,6 +827,7 @@ final class TalkUITests: XCTestCase {
     /// list, the recording gone).
     func testTurnsKeepTheRecording() throws {
         try XCTSkipUnless(device == "ipad" || env["HN_FOLD"] != nil)
+        hub("closed")
         openAda(turns: true)
         let mic = element("composer.mic")
         XCTAssertTrue(mic.waitForExistence(timeout: 10))

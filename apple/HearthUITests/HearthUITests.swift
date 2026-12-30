@@ -3998,6 +3998,7 @@ final class HearthUITests: XCTestCase {
     /// Home Screen's icons.
     func testDuoBeside() throws {
         try XCTSkipUnless(env["HN_FOLD"] != nil)
+        hub("closed")
         executionTimeAllowance = 1200
         try requireStandin()
         app = XCUIApplication()
@@ -4024,7 +4025,7 @@ final class HearthUITests: XCTestCase {
         try XCTSkipUnless(env["HN_FOLD"] != nil)
         // Device Hub takes its time over each turn.
         executionTimeAllowance = 1200
-        // The test before this one leaves it open.
+        // The test before this one may leave it open.
         hub("closed")
         try requireStandin()
         app = XCUIApplication()
@@ -4068,6 +4069,7 @@ final class HearthUITests: XCTestCase {
     /// being typed in with its keyboard, a sheet with what is typed in it,
     /// the Library, the Copilot's half-written question.
     func testTurnKeepsThePlace() throws {
+        hub("closed")
         try requireStandin()
         app = XCUIApplication()
         app.launchEnvironment["HEARTH_TEST_TURNS"] = "1"
