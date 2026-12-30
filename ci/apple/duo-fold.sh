@@ -57,8 +57,9 @@ home() {
         echo "Home by $way"; return 0
       fi
     done
+    echo "no Home by $way ($(date +%H:%M:%S))"
+    xcrun simctl io "$udid" screenshot --display=3 "$dir/no-home-$way-inner.png"
   done
-  xcrun simctl io "$udid" screenshot --display=3 "$dir/no-home-inner.png"
   return 1
 }
 # The app NAME and Settings side by side: by NAME's icon, else by Settings'

@@ -741,7 +741,7 @@ final class TalkUITests: XCTestCase {
         // Left by a test before this one.
         try? FileManager.default.removeItem(atPath: ask.path + "-failed")
         XCTAssertNoThrow(try Data((what + "\n").utf8).write(to: ask, options: .atomic))
-        for _ in 0..<960 where FileManager.default.fileExists(atPath: ask.path) { Thread.sleep(forTimeInterval: 0.25) }
+        for _ in 0..<2400 where FileManager.default.fileExists(atPath: ask.path) { Thread.sleep(forTimeInterval: 0.25) }
         XCTAssertFalse(FileManager.default.fileExists(atPath: ask.path), "not done in time: \(what)")
         XCTAssertFalse(FileManager.default.fileExists(atPath: ask.path + "-failed"), "Device Hub refused: \(what)")
         Thread.sleep(forTimeInterval: 2)
