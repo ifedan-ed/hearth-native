@@ -765,21 +765,35 @@ final class TalkUITests: XCTestCase {
         let board = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         let split = board.descendants(matching: .any)
             .matching(identifier: "com.apple.springboardhome.application-shortcut-item.open-in-split").firstMatch
-        let talk = board.icons["Hearth Talk"].firstMatch, settings = board.icons["Settings"].firstMatch
+        let settings = board.icons["Settings"].firstMatch
+        // Where Talk's icon stands on the page shown: held there, as the test
+        // calls it out of reach though it is seen (run 52715888531).
+        func place() -> CGRect? {
+            board.icons.matching(NSPredicate(format: "label == 'Hearth Talk'")).allElementsBoundByIndex
+                .map(\.frame).first { !$0.isEmpty && board.frame.contains($0) }
+        }
         hub("home")
         XCTAssertTrue(settings.waitForExistence(timeout: 30), "no Home Screen")
-        if !talk.isHittable {
+        if place() == nil {
             board.pageIndicators.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
-            _ = eventually(timeout: 10) { talk.exists && talk.isHittable }
+            _ = eventually(timeout: 10) { place() != nil }
+            Thread.sleep(forTimeInterval: 1)
         }
-        if talk.exists && talk.isHittable { talk.press(forDuration: 1.2) }
+        let icon = place()
+        print("Talk's icon at \(String(describing: icon)) on \(board.frame)")
+        if let icon {
+            // Above its name, at the icon's own middle.
+            board.coordinate(withNormalizedOffset: .zero)
+                .withOffset(CGVector(dx: icon.midX - board.frame.minX, dy: icon.minY + icon.width / 2 - board.frame.minY))
+                .press(forDuration: 1.2)
+        }
         let own = split.waitForExistence(timeout: 15)
         look("split-0-menu")
         if own {
             split.tap()
             hub("start com.apple.Preferences")
         } else {
-            print("Talk's icon: \(board.buttons.allElementsBoundByIndex.map(\.label))")
+            print("No Open in Split View for Talk's icon: \(board.buttons.allElementsBoundByIndex.map(\.label))")
             hub("home")
             hub("home")
             settings.press(forDuration: 1.2)
