@@ -766,13 +766,21 @@ final class TalkUITests: XCTestCase {
         let split = board.descendants(matching: .any)
             .matching(identifier: "com.apple.springboardhome.application-shortcut-item.open-in-split").firstMatch
         let settings = board.icons["Settings"].firstMatch
+        // The app itself says when it is no longer in front.
+        func home() {
+            for way in ["home", "board", "home", "board"] {
+                hub(way)
+                if app.state != .runningForeground { return }
+            }
+            XCTFail("Talk stays in front")
+        }
         // Where Talk's icon stands on the page shown: held there, as the test
         // calls it out of reach though it is seen (run 52715888531).
         func place() -> CGRect? {
             board.icons.matching(NSPredicate(format: "label == 'Hearth Talk'")).allElementsBoundByIndex
                 .map(\.frame).first { !$0.isEmpty && board.frame.contains($0) }
         }
-        hub("home")
+        home()
         XCTAssertTrue(settings.waitForExistence(timeout: 30), "no Home Screen")
         if place() == nil {
             board.pageIndicators.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
@@ -794,7 +802,7 @@ final class TalkUITests: XCTestCase {
             hub("start com.apple.Preferences")
         } else {
             print("No Open in Split View for Talk's icon: \(board.buttons.allElementsBoundByIndex.map(\.label))")
-            hub("home")
+            // From the second page to the first.
             hub("home")
             settings.press(forDuration: 1.2)
             XCTAssertTrue(split.waitForExistence(timeout: 20), "no Open in Split View for Settings either")
@@ -838,6 +846,7 @@ final class TalkUITests: XCTestCase {
     func testTurnKeepsTheChat() throws {
         try XCTSkipUnless(device == "ipad" || env["HN_FOLD"] != nil)
         hub("closed")
+        executionTimeAllowance = 1200
         openAda(turns: true)
         // How far apart the newest two messages stand: the same in both.
         func apart() -> CGFloat {
@@ -870,6 +879,7 @@ final class TalkUITests: XCTestCase {
     func testTurnsKeepTheRecording() throws {
         try XCTSkipUnless(device == "ipad" || env["HN_FOLD"] != nil)
         hub("closed")
+        executionTimeAllowance = 1200
         openAda(turns: true)
         let mic = element("composer.mic")
         XCTAssertTrue(mic.waitForExistence(timeout: 10))

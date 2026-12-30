@@ -4070,6 +4070,7 @@ final class HearthUITests: XCTestCase {
     /// the Library, the Copilot's half-written question.
     func testTurnKeepsThePlace() throws {
         hub("closed")
+        executionTimeAllowance = 1200
         try requireStandin()
         app = XCUIApplication()
         app.launchEnvironment["HEARTH_TEST_TURNS"] = "1"

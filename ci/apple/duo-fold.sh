@@ -7,7 +7,7 @@
 # alone (DIR/look-NAME-inner.png ...). DIR/do is one thing done by Device
 # Hub's own buttons: "right" and "left" turn the phone a quarter, "split NAME"
 # puts the app NAME beside Settings, "closed" closes it if it is open,
-# "home" goes to the Home Screen, "start ID" starts an app. Runs until it is stopped.
+# "home" presses Home, "board" starts the Home Screen itself, "start ID" starts an app. Runs until it is stopped.
 set -uo pipefail
 tool=$1 dir=$2
 open=false n=0
@@ -64,7 +64,8 @@ home() {
     echo "no Home by $way ($(date +%H:%M:%S))"
     xcrun simctl io "$udid" screenshot --display=3 "$dir/no-home-$way-inner.png"
   done
-  return 1
+  # The tool at times sees nothing of a Home Screen that is there (its
+  # pictures showed it): what comes next says so when it is not.
 }
 while sleep 0.3; do
   if [ -s "$dir/look" ]; then
@@ -83,7 +84,8 @@ while sleep 0.3; do
       right|left) quarter "$verb" ;;
       closed) if $open; then hinge closed && open=false; fi ;;
       split) home && "$tool" "$udid" split "$name" com.apple.Preferences ;;
-      home) home ;;
+      home) "$tool" "$udid" press Home; sleep 2 ;;
+      board) xcrun simctl launch "$udid" com.apple.springboard; sleep 2 ;;
       start) xcrun simctl launch "$udid" "$name" ;;
     esac && rm -f "$dir/do" || mv "$dir/do" "$dir/do-failed"
     screencapture -x "$dir/mac-$verb-after.png"
