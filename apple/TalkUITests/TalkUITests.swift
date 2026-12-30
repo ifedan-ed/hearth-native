@@ -832,6 +832,9 @@ final class TalkUITests: XCTestCase {
         app.typeText("message")
         turn()
         XCTAssertEqual(element("composer.field").value as? String, "Half a message")
+        // Closing the phone puts the keyboard away at times (run 52769906374);
+        // the message stays.
+        if !hasKeyboardFocus(element("composer.field")) { press("composer.field") }
         element("composer.field").typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 14))
         lowerKeyboard()
 
