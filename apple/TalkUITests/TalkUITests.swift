@@ -1340,8 +1340,14 @@ final class TalkUITests: XCTestCase {
         app.terminate()
         let safari = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari")
         safari.launch()
-        safari.open(URL(string: env["HN_STANDIN_ORIGIN"]! + "/standin/link")!)
-        try await Task.sleep(for: .seconds(3))
+        // Asked again when a Safari still starting lost the address and
+        // stayed on its start page (run 52634482467): "A walk" is the page's text.
+        let page = safari.webViews.staticTexts["A walk"]
+        for _ in 0..<3 where !page.exists {
+            safari.open(URL(string: env["HN_STANDIN_ORIGIN"]! + "/standin/link")!)
+            _ = page.waitForExistence(timeout: 20)
+        }
+        XCTAssertTrue(page.exists, "Safari did not open the page")
         try openShareSheet(in: safari)
         let talk = try XCTUnwrap(shareTarget(in: safari), "the share sheet offers no Hearth Talk")
         talk.tap()
