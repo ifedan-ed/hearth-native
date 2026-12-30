@@ -363,11 +363,11 @@ final class HearthUITests: XCTestCase {
         let allow = springboard.alerts.buttons["Allow"].firstMatch
         if allow.waitForExistence(timeout: centre ? 2 : 15) {
             allow.tap()
-            // The app hands the system its notification once it hears the
-            // answer: put behind at once, it was suspended before that and
-            // nothing came. The notification itself is due 6 s later.
-            Thread.sleep(forTimeInterval: 3)
         }
+        // The app hands the system its notification once it has started and
+        // knows it may: put behind at once, it was suspended before that and
+        // nothing came. The notification itself is due 6 s later.
+        Thread.sleep(forTimeInterval: 3)
         XCUIDevice.shared.press(.home)
         let shown = springboard.descendants(matching: .any)
             .matching(NSPredicate(format: "label CONTAINS 'Test notification'")).firstMatch
@@ -3552,7 +3552,8 @@ final class HearthUITests: XCTestCase {
             if !systemButton(photos, ["Close", "Cancel", "Back", "All Photos"], timeout: 2) { break }
         }
         let pictures = photos.images.matching(NSPredicate(format: "label BEGINSWITH 'Photo'"))
-        let films = photos.images.matching(NSPredicate(format: "label BEGINSWITH[c] 'Video' OR label CONTAINS[c] 'video,'"))
+        // Not the iPad's sidebar, whose "Videos" has a picture as well.
+        let films = photos.images.matching(NSPredicate(format: "label != 'Videos' AND (label BEGINSWITH[c] 'Video' OR label CONTAINS[c] 'video,')"))
         if !films.firstMatch.waitForExistence(timeout: 20) { shot("share", "failed-no-video") }
         XCTAssertTrue(films.firstMatch.exists, "Photos shows no film")
         selectInPhotos(photos)
