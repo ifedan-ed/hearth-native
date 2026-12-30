@@ -35,11 +35,12 @@ quarter() {
 # Opens or closes the phone by Device Hub's own button, so that its hinge
 # and the phone's are one: opened by the system's test sweep alone, Device
 # Hub still held it closed, and its next button closed the phone (run
-# 52670129294). By the sweep only when the button does not do it.
+# 52670129294). By the sweep only when
+# the button, pressed twice, does not do it.
 hinge() {
   local angle=0
   [ "$1" = closed ] || angle=180
-  "$tool" "$udid" pose "$1" || "$tool" "$udid" hinge $angle 1
+  "$tool" "$udid" pose "$1" || "$tool" "$udid" pose "$1" || "$tool" "$udid" hinge $angle 1
 }
 # The Home Screen: by Device Hub's button, then by its key; the tool's list
 # of what is on the screen says whether the Home Screen came.
