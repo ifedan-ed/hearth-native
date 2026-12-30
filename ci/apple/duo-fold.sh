@@ -13,8 +13,7 @@ open=false n=0
 udid=$(xcrun simctl list devices available -j |
   jq -r '.devices["com.apple.CoreSimulator.SimRuntime.iOS-27-1"][]|select(.name=="iPhone Duo")|.udid' | head -1)
 [ -n "$udid" ] || { echo "no iPhone Duo"; exit 1; }
-# Device Hub's window is wanted for DIR/do alone, not to open and close, and
-# takes its time: it is started first.
+# Device Hub's window takes its time: it is started first.
 # This Xcode's own: by its name alone the Mac opens another Xcode's.
 hub="$(xcode-select -p)/../Applications/DeviceHub.app"
 open "$hub"
@@ -33,14 +32,20 @@ quarter() {
   if [ "$1" = right ]; then "$dir/mouse" key 124; else "$dir/mouse" key 123; fi
   sleep 3
 }
-# The Home Screen, with Device Hub's own hinge opened first: with it closed
-# (duo-fold's own opening does not move it) its Home button did not leave
-# the app. By its button, then by its key; the tool's list of what is on the
-# screen says whether the Home Screen came.
+# Opens or closes the phone by Device Hub's own button, so that its hinge
+# and the phone's are one: opened by the system's test sweep alone, Device
+# Hub still held it closed, and its next button closed the phone (run
+# 52670129294). By the sweep only when the button does not do it.
+hinge() {
+  local angle=0
+  [ "$1" = closed ] || angle=180
+  "$tool" "$udid" pose "$1" || "$tool" "$udid" hinge $angle 1
+}
+# The Home Screen: by Device Hub's button, then by its key; the tool's list
+# of what is on the screen says whether the Home Screen came.
 home() {
-  "$tool" "$udid" pose open; sleep 3
   local way
-  for way in button key button key; do
+  for way in button key; do
     if [ "$way" = button ]; then "$tool" "$udid" press Home
     else open "$hub"; sleep 1; "$dir/mouse" key 4 shift; fi
     for _ in 1 2 3; do
@@ -68,7 +73,7 @@ while sleep 0.3; do
     # once: a second turn would be one too many.
     case $verb in
       right|left) quarter "$verb" ;;
-      closed) if $open; then "$tool" "$udid" hinge 0 1 && open=false; fi ;;
+      closed) if $open; then hinge closed && open=false; fi ;;
       split) home && "$tool" "$udid" split "$name" com.apple.Preferences ;;
     esac && rm -f "$dir/do" || mv "$dir/do" "$dir/do-failed"
     screencapture -x "$dir/mac-$verb-after.png"
@@ -77,10 +82,10 @@ while sleep 0.3; do
   fi
   [ -e "$dir/fold" ] || continue
   n=$((n + 1))
-  if $open; then open=false angle=0 state=closed; else open=true angle=180 state=open; fi
+  if $open; then open=false state=closed; else open=true state=open; fi
   echo "== $n: $state ($(date +%H:%M:%S))"
   # Not the file taken away when it fails: the test then says so.
-  "$tool" "$udid" hinge $angle 1 || continue
+  hinge $state || continue
   sleep 2
   xcrun simctl io "$udid" screenshot --display=1 "$dir/$(printf %02d $n)-$state-outer.png"
   xcrun simctl io "$udid" screenshot --display=3 "$dir/$(printf %02d $n)-$state-inner.png"
