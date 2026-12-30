@@ -33,6 +33,26 @@ quarter() {
   if [ "$1" = right ]; then "$dir/mouse" key 124; else "$dir/mouse" key 123; fi
   sleep 3
 }
+# The Home Screen, with Device Hub's own hinge opened first: with it closed
+# (duo-fold's own opening does not move it) its Home button did not leave
+# the app. By its button, then by its key; the tool's list of what is on the
+# screen says whether the Home Screen came.
+home() {
+  "$tool" "$udid" pose open; sleep 3
+  local way
+  for way in button key button key; do
+    if [ "$way" = button ]; then "$tool" "$udid" press Home
+    else open "$hub"; sleep 1; "$dir/mouse" key 4 shift; fi
+    for _ in 1 2 3; do
+      sleep 2
+      if "$tool" "$udid" tree 2>/dev/null | grep -q spotlight-search-button; then
+        echo "Home by $way"; return 0
+      fi
+    done
+  done
+  xcrun simctl io "$udid" screenshot --display=3 "$dir/no-home-inner.png"
+  return 1
+}
 while sleep 0.3; do
   if [ -s "$dir/look" ]; then
     name=$(tr -cd 'a-z0-9-' < "$dir/look")
@@ -48,9 +68,10 @@ while sleep 0.3; do
     # once: a second turn would be one too many.
     case $verb in
       right|left) quarter "$verb" ;;
-      split) "$tool" "$udid" press Home && sleep 2 && "$tool" "$udid" split "$name" com.apple.Preferences ;;
+      split) home && "$tool" "$udid" split "$name" com.apple.Preferences ;;
     esac && rm -f "$dir/do" || mv "$dir/do" "$dir/do-failed"
     screencapture -x "$dir/mac-$verb-after.png"
+    xcrun simctl io "$udid" screenshot --display=3 "$dir/after-$verb-inner.png"
     "$tool" "$udid" state
   fi
   [ -e "$dir/fold" ] || continue

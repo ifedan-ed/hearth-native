@@ -757,6 +757,7 @@ final class TalkUITests: XCTestCase {
         // upright with the phone on its side.
         hub("right")
         look("upright-1-chat")
+        XCTAssertGreaterThan(app.frame.height, app.frame.width, "Talk did not turn with the phone")
         XCTAssertTrue(element("composer.field").isHittable)
         compose("Half a message")
         look("upright-2-typing")

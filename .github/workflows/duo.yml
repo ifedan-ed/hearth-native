@@ -92,28 +92,3 @@ jobs:
             .work/duo/logs
             .work/duo/fold.log
           retention-days: 14
-
-  probe:
-    runs-on: xcode-27
-    timeout-minutes: 40
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - run: sudo xcode-select -s "$XCODE"
-      - name: The tool that opens and closes the phone
-        run: |
-          git clone -q https://github.com/ChrisThoma/devicehubctl.git "$RUNNER_TEMP/devicehubctl"
-          cd "$RUNNER_TEMP/devicehubctl"
-          git checkout -q 698df0560293cdb16023b2e3d8a0039d6d347e31
-          swift build -c release 2>&1 | tail -3
-      - run: ci/apple/duo-probe.sh "$RUNNER_TEMP/devicehubctl/.build/release/devicehubctl" .work/probe 2>&1 | tee probe.log
-      - if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: duo-probe
-          path: |
-            .work/probe
-            probe.log
-          include-hidden-files: true
-          retention-days: 14
