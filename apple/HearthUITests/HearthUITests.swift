@@ -327,10 +327,17 @@ final class HearthUITests: XCTestCase {
         app = XCUIApplication()
         app.launchEnvironment["HEARTH_TEST_NOTIFICATION"] = "/files/all/Documents/Letters"
         launchPrepared(reset: false)
-        behindWithNotification().tap()
+        let notification = behindWithNotification()
+        notification.tap()
         // Letters is empty: its "No files" shows it opened.
         let empty = app.staticTexts["No files"].firstMatch
-        let opened = empty.waitForExistence(timeout: 20)
+        var opened = empty.waitForExistence(timeout: 20)
+        if !opened && notification.exists && notification.isHittable {
+            // Stacked with another app's, the first tap only spread the
+            // stack: the notification itself is tapped now.
+            notification.tap()
+            opened = empty.waitForExistence(timeout: 20)
+        }
         shot("notification", "02-tapped")
         XCTAssertTrue(opened, "the tapped notification's folder did not open")
         app.terminate()
@@ -355,7 +362,13 @@ final class HearthUITests: XCTestCase {
     /// Notification Centre.
     private func behindWithNotification(centre: Bool = false) -> XCUIElement {
         let allow = springboard.alerts.buttons["Allow"].firstMatch
-        if allow.waitForExistence(timeout: centre ? 2 : 15) { allow.tap() }
+        if allow.waitForExistence(timeout: centre ? 2 : 15) {
+            allow.tap()
+        }
+        // The app hands the system its notification once it has started and
+        // knows it may: put behind at once, it was suspended before that and
+        // nothing came. The notification itself is due 3 s after Home.
+        Thread.sleep(forTimeInterval: 3)
         XCUIDevice.shared.press(.home)
         let shown = springboard.descendants(matching: .any)
             .matching(NSPredicate(format: "label CONTAINS 'Test notification'")).firstMatch
@@ -363,8 +376,12 @@ final class HearthUITests: XCTestCase {
         if centre || !came {
             // Its banner gone, the row is Notification Centre's.
             if centre { _ = shown.waitForNonExistence(timeout: 15) }
-            springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.01))
-                .press(forDuration: 0.1, thenDragTo: springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.7)))
+            // Pulled down again when the system took no notice of it.
+            for _ in 0..<3 {
+                springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.01))
+                    .press(forDuration: 0.1, thenDragTo: springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.7)))
+                if shown.waitForExistence(timeout: 5) { break }
+            }
         }
         XCTAssertTrue(shown.waitForExistence(timeout: 10), "the system shows no notification")
         shot("notification", centre ? "03-centre" : "01-banner")
@@ -3541,16 +3558,24 @@ final class HearthUITests: XCTestCase {
         XCTAssertTrue(films.firstMatch.exists, "Photos shows no film")
         selectInPhotos(photos)
         let screen = photos.frame
-        let onScreen = { (q: XCUIElementQuery) in
-            q.allElementsBoundByIndex.filter { !$0.frame.isEmpty && screen.contains(CGPoint(x: $0.frame.midX, y: $0.frame.midY)) }
-                .sorted { ($0.frame.minY, $0.frame.minX) < ($1.frame.minY, $1.frame.minX) }
+        // Both places are read before the first tap: Photos may name its
+        // pictures anew once one is picked, and an element found before
+        // that is then gone.
+        let lastOnScreen = { (q: XCUIElementQuery) -> CGPoint? in
+            q.allElementsBoundByIndex.map(\.frame)
+                // Not the small pictures of the iPad's sidebar (Videos).
+                .filter { $0.width > 50 && $0.height > 50 && screen.contains(CGPoint(x: $0.midX, y: $0.midY)) }
+                .max { ($0.minY, $0.minX) < ($1.minY, $1.minX) }
+                .map { CGPoint(x: $0.midX, y: $0.midY) }
         }
-        let film = onScreen(films).last
-        let photo = onScreen(pictures).last
+        let film = lastOnScreen(films)
+        let photo = lastOnScreen(pictures)
         XCTAssertNotNil(film, "the film is not on screen")
         XCTAssertNotNil(photo, "no photo on screen")
-        film?.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-        photo?.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        for place in [film, photo].compactMap({ $0 }) {
+            photos.coordinate(withNormalizedOffset: .zero)
+                .withOffset(CGVector(dx: place.x - screen.minX, dy: place.y - screen.minY)).tap()
+        }
         shot("share", "00-picked-video")
         XCTAssertTrue(systemButton(photos, ["Share"], timeout: 15), "no Share in Photos")
         let target = shareTarget(in: photos)

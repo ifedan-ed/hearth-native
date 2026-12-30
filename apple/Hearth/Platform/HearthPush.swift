@@ -46,7 +46,9 @@ enum HearthPush {
     #if HEARTH_TEST_SEAMS
     /// The UI tests' notification (HEARTH_TEST_NOTIFICATION): the first of
     /// the stand-in's bell with this link, shown by the system itself some
-    /// seconds after the person allows notifications, as Hearth's push is.
+    /// seconds after the app went behind, as Hearth's push is. Not counted
+    /// from the start: on a slow simulator it then came with the app still
+    /// in front, where the system shows none.
     static func showTestNotification(link: String) async {
         guard (try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .badge, .sound])) == true else { return }
         let content = UNMutableNotificationContent()
@@ -55,7 +57,10 @@ enum HearthPush {
         content.categoryIdentifier = "bell"
         content.userInfo = ["id": 3, "link": link]
         let request = UNNotificationRequest(identifier: "test", content: content,
-                                            trigger: UNTimeIntervalNotificationTrigger(timeInterval: 6, repeats: false))
+                                            trigger: UNTimeIntervalNotificationTrigger(timeInterval: 3, repeats: false))
+        while UIApplication.shared.applicationState != .background {
+            try? await Task.sleep(for: .milliseconds(200))
+        }
         UNUserNotificationCenter.current().add(request, withCompletionHandler: nil)
     }
     #endif
