@@ -758,7 +758,22 @@ final class TalkUITests: XCTestCase {
         openAda(turns: true)
         turn()
         compose("Half a message")
-        hub("split Hearth Talk")
+        // By the test's own touches: the ones by Device Hub did not open the
+        // menu of Talk's icon.
+        let board = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let icon = board.icons["Hearth Talk"].firstMatch
+        for _ in 0..<3 where !(icon.exists && icon.isHittable) {
+            hub("home")
+            if icon.waitForExistence(timeout: 10), !icon.isHittable { board.swipeLeft() }
+        }
+        icon.press(forDuration: 1.2)
+        let split = board.descendants(matching: .any)
+            .matching(identifier: "com.apple.springboardhome.application-shortcut-item.open-in-split").firstMatch
+        let offered = split.waitForExistence(timeout: 20)
+        look("split-0-menu")
+        XCTAssertTrue(offered, "no Open in Split View: \(board.buttons.allElementsBoundByIndex.map(\.label))")
+        split.tap()
+        hub("settings")
         look("split-1-chat")
         XCTAssertTrue(element("composer.field").waitForExistence(timeout: 10), "the chat went")
         XCTAssertEqual(element("composer.field").value as? String, "Half a message")

@@ -6,7 +6,8 @@
 # boots closed. DIR/look, with a name in it, is a picture of both screens
 # alone (DIR/look-NAME-inner.png ...). DIR/do is one thing done by Device
 # Hub's own buttons: "right" and "left" turn the phone a quarter, "split NAME"
-# puts the app NAME beside Settings, "closed" closes it if it is open. Runs until it is stopped.
+# puts the app NAME beside Settings, "closed" closes it if it is open,
+# "home" presses Home, "settings" starts Settings. Runs until it is stopped.
 set -uo pipefail
 tool=$1 dir=$2
 open=false n=0
@@ -53,7 +54,10 @@ home() {
     esac
     for _ in 1 2 3; do
       sleep 2
-      if "$tool" "$udid" tree 2>/dev/null | grep -q spotlight-search-button; then
+      # Read to its end first: a grep that stops early breaks the tool off,
+      # which with pipefail counted as no Home Screen (run 52700180425).
+      "$tool" "$udid" tree > "$dir/tree.txt" 2>&1
+      if grep -q spotlight-search-button "$dir/tree.txt"; then
         echo "Home by $way"; return 0
       fi
     done
@@ -61,19 +65,6 @@ home() {
     xcrun simctl io "$udid" screenshot --display=3 "$dir/no-home-$way-inner.png"
   done
   return 1
-}
-# The app NAME and Settings side by side: by NAME's icon, else by Settings'
-# own, with NAME brought into the other half. What a hold on NAME's icon
-# shows is then pictured (held-inner.png) and listed.
-beside() {
-  "$tool" "$udid" split "$1" com.apple.Preferences && return
-  "$tool" "$udid" longpress "$1" 1.0; sleep 1
-  xcrun simctl io "$udid" screenshot --display=3 "$dir/held-inner.png"
-  "$tool" "$udid" tree
-  home || return
-  local id=com.danvics.hearth
-  [ "$1" = Hearth ] || id=com.danvics.hearth.talk
-  "$tool" "$udid" split Settings "$id"
 }
 while sleep 0.3; do
   if [ -s "$dir/look" ]; then
@@ -91,7 +82,9 @@ while sleep 0.3; do
     case $verb in
       right|left) quarter "$verb" ;;
       closed) if $open; then hinge closed && open=false; fi ;;
-      split) home && beside "$name" ;;
+      split) home && "$tool" "$udid" split "$name" com.apple.Preferences ;;
+      home) "$tool" "$udid" press Home; sleep 2 ;;
+      settings) xcrun simctl launch "$udid" com.apple.Preferences ;;
     esac && rm -f "$dir/do" || mv "$dir/do" "$dir/do-failed"
     screencapture -x "$dir/mac-$verb-after.png"
     xcrun simctl io "$udid" screenshot --display=3 "$dir/after-$verb-inner.png"
