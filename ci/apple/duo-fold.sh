@@ -15,8 +15,24 @@ udid=$(xcrun simctl list devices available -j |
 [ -n "$udid" ] || { echo "no iPhone Duo"; exit 1; }
 # Device Hub's window is wanted for DIR/do alone, not to open and close, and
 # takes its time: it is started first.
-hub="$(xcode-select -p)/Applications/DeviceHub.app"
-if [ -d "$hub" ]; then open "$hub"; else open -a DeviceHub; fi
+# This Xcode's own: by its name alone the Mac opens another Xcode's.
+hub="$(xcode-select -p)/../Applications/DeviceHub.app"
+open "$hub"
+swiftc -O "$(dirname "$0")/duo-mouse.swift" -o "$dir/mouse"
+
+# A quarter turn of the open phone: by the tool when it sees Device Hub's
+# buttons, else by Device Hub's keys (Command and an arrow). Its own hinge
+# is opened first (the last button of its bar), or its turn closes the phone.
+quarter() {
+  if "$tool" "$udid" controls 2>/dev/null | grep -qi rotate; then
+    if [ "$1" = right ]; then "$tool" "$udid" rotate 1; else "$tool" "$udid" rotate 3; fi
+    return
+  fi
+  open "$hub"; sleep 1
+  "$dir/mouse" 743 679; sleep 3
+  if [ "$1" = right ]; then "$dir/mouse" key 124; else "$dir/mouse" key 123; fi
+  sleep 3
+}
 while sleep 0.3; do
   if [ -s "$dir/look" ]; then
     name=$(tr -cd 'a-z0-9-' < "$dir/look")
@@ -27,20 +43,14 @@ while sleep 0.3; do
   if [ -s "$dir/do" ]; then
     read -r verb name < "$dir/do" || true
     echo "== $verb $name ($(date +%H:%M:%S))"
-    # Its buttons may come long after its window on a busy Mac; the first
-    # look at them opens the window.
-    for _ in 1 2 3 4 5 6 7 8; do
-      [ -z "$("$tool" "$udid" controls 2>&1 | tee /dev/stderr | grep -i rotate)" ] || break
-      sleep 5
-    done
     screencapture -x "$dir/mac-$verb.png"
     # Not the file taken away when it fails: the test then says so. Tried
     # once: a second turn would be one too many.
     case $verb in
-      right) "$tool" "$udid" rotate 1 ;;
-      left) "$tool" "$udid" rotate 3 ;;
+      right|left) quarter "$verb" ;;
       split) "$tool" "$udid" press Home && sleep 2 && "$tool" "$udid" split "$name" com.apple.Preferences ;;
     esac && rm -f "$dir/do" || mv "$dir/do" "$dir/do-failed"
+    screencapture -x "$dir/mac-$verb-after.png"
     "$tool" "$udid" state
   fi
   [ -e "$dir/fold" ] || continue
