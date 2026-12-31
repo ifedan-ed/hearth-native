@@ -41,6 +41,9 @@ class TalkApplication : Application() {
     /** The secret store: the session's token and the kept account. */
     private val secrets by lazy { SealedSecretStore(File(noBackupFilesDir, "secrets.bin"), KeystoreSealer()) }
 
+    /** Somebody is signed in, as kept on the device. */
+    fun hasKeptSession(): Boolean = secrets.get("session") != null
+
     /** The core for [origin], made on first use; made again for another server. */
     @Synchronized
     fun services(origin: String): TalkCore {

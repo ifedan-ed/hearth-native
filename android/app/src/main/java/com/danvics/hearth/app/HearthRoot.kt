@@ -177,6 +177,7 @@ fun HearthRoot(services: CoreServices, passkeys: PasskeyPrompt, links: LinkModel
                     withContext(Dispatchers.IO) {
                         com.danvics.hearth.platform.AppData.webSession()
                         com.danvics.hearth.platform.AppData.sessionEnded(app)
+                        com.danvics.hearth.platform.SessionEnd.run(app)
                         // Signed out (by the person, or by Hearth): Hearth's
                         // contacts and calendars leave the device too. Off
                         // the main thread: a removal may wait for a sync

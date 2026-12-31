@@ -36,7 +36,13 @@ class PushService : FirebaseMessagingService() {
         super.handleIntent(intent)
     }
 
+    /**
+     * Nobody signed in: a push still on its way when the session ended, or
+     * of a session that ended with Hearth out of reach. It is for whoever
+     * was signed in, and is not shown.
+     */
     override fun onMessageReceived(message: RemoteMessage) {
+        if (!(applicationContext as HearthApplication).hasKeptSession()) return
         Notifications.badgeCount(message.data)?.let { changedElsewhere(it); return }
         val title = message.data[TITLE] ?: return
         // Hearth's id of the notification keeps one from showing twice
