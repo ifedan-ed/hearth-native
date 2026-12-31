@@ -211,6 +211,8 @@ impl Notes {
                     self.store().remove_note_out(o.n)?
                 }
                 Err(Error::Api(ApiError::Offline)) => return Err(Error::Api(ApiError::Offline)),
+                // Hearth cannot take it now: it stays for the next round.
+                Err(e) if crate::passing(&e) => {}
                 Err(Error::Api(e @ (ApiError::SignedOut | ApiError::Wiped | ApiError::UpdateRequired))) => {
                     return Err(e.into());
                 }
@@ -298,15 +300,20 @@ impl Notes {
     }
 
     /// A session opened for a change is closed and run to the end (the
-    /// change sent and saved); an editor's own goes on.
+    /// change sent and saved); an editor's own goes on. Kept on the device
+    /// either way, the change is done: when Hearth cannot take it now it
+    /// goes with the page later, and making it again would double it.
     async fn done_with(&self, api: &Client, s: std::sync::Arc<crate::PageSession>, mine: bool) -> Result<(), Error> {
         if mine {
             // Closing keeps the page; a failed keep is the change's error,
             // not one to drop on the floor.
             s.close()?;
-            s.run(api.clone(), None).await?;
+            match s.run(api.clone(), None).await {
+                Err(e) if !crate::passing(&e) => return Err(e),
+                _ => return Ok(()),
+            }
         }
-        Ok(())
+        s.persist()
     }
 
     /// A page's queued parts and their files go with it.
