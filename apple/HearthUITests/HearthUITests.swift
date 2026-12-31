@@ -24,7 +24,10 @@ final class HearthUITests: XCTestCase {
     private let env = ProcessInfo.processInfo.environment
     private var app: XCUIApplication!
     private var device: String { env["HN_DEVICE"] ?? "local" }
-    private var split: Bool { device != "iphone" }
+    /// The sidebar beside the content: the iPad, the Mac, and the open
+    /// iPhone Duo (`opened`, set by testStoreShots).
+    private var split: Bool { device != "iphone" || opened }
+    private var opened = false
 
     override func setUp() async throws {
         continueAfterFailure = false
@@ -4881,6 +4884,7 @@ final class HearthUITests: XCTestCase {
             hub("closed")
             storeShots(live: live, user: user, password: password, open: false)
             turn()
+            opened = true
             storeShots(live: live, user: user, password: password, open: true)
             return
         }
