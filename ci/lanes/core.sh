@@ -53,7 +53,8 @@ cargo clippy --workspace --all-targets --locked -j "$jobs" -- -D warnings
 # The FFI with the speed lane's test switch too (the Android lane builds it).
 cargo clippy -p hearth-core-ffi --all-targets --features speed-lane --locked -j "$jobs" -- -D warnings
 step tests
-cargo test --workspace --locked -j "$jobs"
+# All of them: a speed check missed on a busy machine hides no other test.
+cargo test --workspace --no-fail-fast --locked -j "$jobs"
 # HN_MEASURE_BIN=1: the transfers crate's tests built for release and
 # handed back as $HN_OUT/transfer-measure, to run the rig measurement
 # (measure_against_a_real_hearth, docs/development.md, "Transfer speed, measured")
