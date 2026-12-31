@@ -48,7 +48,7 @@ on:
         type: boolean
         default: false
       talk_tests:
-        description: Talk's UI tests on the iPhone in a run narrowed by tests, e.g. "testChat testTyping"
+        description: Talk's UI tests on the iPhone (the iPad when devices begins with it) in a run narrowed by tests, e.g. "testChat testTyping"
         default: ""
       talk_modes:
         description: Their modes, e.g. "light:default light:xxxl"
@@ -354,7 +354,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        device: ${{ fromJSON(inputs.talk_tests && '["iphone"]' || '["iphone", "ipad"]') }}
+        device: ${{ fromJSON(inputs.talk_tests && (startsWith(inputs.devices, '["ipad"') && '["ipad"]' || '["iphone"]') || '["iphone", "ipad"]') }}
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/readium

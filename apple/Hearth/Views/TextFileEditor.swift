@@ -19,7 +19,21 @@ struct TextFileEditor: View {
         NavigationStack {
             Group {
                 if model.loaded, !model.editing {
+                    #if os(macOS)
+                    // A sheet on the Mac shows no toolbar buttons but Done.
+                    VStack(spacing: 0) {
+                        HStack {
+                            Spacer()
+                            shareButton
+                            editButton
+                        }
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                        shown
+                    }
+                    #else
                     shown
+                    #endif
                 } else if model.loaded {
                     TextEditor(text: $model.text)
                         .font(.body.monospaced())
@@ -43,21 +57,12 @@ struct TextFileEditor: View {
                     Button("Done") { Task { if await model.finish() { done() } } }
                         .accessibilityIdentifier("text.done")
                 }
+                #if os(iOS)
                 if model.loaded, !model.editing {
-                    if let local = model.local {
-                        ToolbarItem(placement: .primaryAction) {
-                            ShareLink(item: local).accessibilityIdentifier("text.share")
-                        }
-                    }
-                    if model.mayEdit {
-                        ToolbarItem(placement: .primaryAction) {
-                            Button("Edit", systemImage: "pencil") {
-                                model.edit()
-                            }
-                            .accessibilityIdentifier("text.edit")
-                        }
-                    }
+                    if model.local != nil { ToolbarItem(placement: .primaryAction) { shareButton } }
+                    if model.mayEdit { ToolbarItem(placement: .primaryAction) { editButton } }
                 }
+                #endif
             }
             .alert("Not saved", isPresented: Binding(get: { model.loaded && model.error != nil }, set: { if !$0 { model.clearError() } })) {
                 Button("OK") { model.clearError() }
@@ -74,6 +79,21 @@ struct TextFileEditor: View {
         #if os(macOS)
         .frame(minWidth: 520, minHeight: 420)
         #endif
+    }
+
+    /// The file to another app, once it is on the device.
+    @ViewBuilder private var shareButton: some View {
+        if let local = model.local {
+            ShareLink(item: local).accessibilityIdentifier("text.share")
+        }
+    }
+
+    /// Opens the source, where the file may be changed.
+    @ViewBuilder private var editButton: some View {
+        if model.mayEdit {
+            Button("Edit", systemImage: "pencil") { model.edit() }
+                .accessibilityIdentifier("text.edit")
+        }
     }
 
     /// The words to read: Markdown formatted, its web links opening in the

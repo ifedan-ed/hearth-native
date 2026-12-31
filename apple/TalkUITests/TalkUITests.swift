@@ -11,6 +11,7 @@
 //   HN_TEXT            default or xxxl (the largest accessibility size)
 
 import UIKit
+import notify
 import XCTest
 
 @MainActor
@@ -705,6 +706,149 @@ final class TalkUITests: XCTestCase {
         let words = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'transcript.'")).firstMatch
         XCTAssertTrue(words.waitForExistence(timeout: 10), "the words under the bubble")
         shot("voice", "02-transcript")
+    }
+
+    /// The iPhone Duo's simulator really opened or closed (HN_FOLD: the
+    /// folder ci/apple/duo-fold.sh watches); elsewhere the app told to take
+    /// its other width (TestTurn).
+    private func turn() {
+        if let dir = env["HN_FOLD"] {
+            let ask = URL(fileURLWithPath: dir).appendingPathComponent("fold")
+            XCTAssertNoThrow(try Data().write(to: ask))
+            for _ in 0..<480 where FileManager.default.fileExists(atPath: ask.path) { Thread.sleep(forTimeInterval: 0.25) }
+            XCTAssertFalse(FileManager.default.fileExists(atPath: ask.path), "the phone was not opened or closed")
+        } else {
+            notify_post("com.danvics.hearth.test.turn")
+        }
+        Thread.sleep(forTimeInterval: 2.5)
+    }
+
+    /// A picture of both of the iPhone Duo's screens (duo-fold.sh's look).
+    private func look(_ name: String) {
+        guard let dir = env["HN_FOLD"] else { return }
+        Thread.sleep(forTimeInterval: 1.5)
+        let ask = URL(fileURLWithPath: dir).appendingPathComponent("look")
+        XCTAssertNoThrow(try Data(name.utf8).write(to: ask, options: .atomic))
+        for _ in 0..<240 where FileManager.default.fileExists(atPath: ask.path) { Thread.sleep(forTimeInterval: 0.25) }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: ask.path), "no picture was taken")
+    }
+
+    /// Something only Device Hub's own buttons do to the open iPhone Duo
+    /// (duo-fold.sh's do): turned a quarter, or an app beside Settings.
+    private func hub(_ what: String) {
+        guard let dir = env["HN_FOLD"] else { return }
+        let ask = URL(fileURLWithPath: dir).appendingPathComponent("do")
+        // Left by a test before this one.
+        try? FileManager.default.removeItem(atPath: ask.path + "-failed")
+        XCTAssertNoThrow(try Data((what + "\n").utf8).write(to: ask, options: .atomic))
+        for _ in 0..<2400 where FileManager.default.fileExists(atPath: ask.path) { Thread.sleep(forTimeInterval: 0.25) }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: ask.path), "not done in time: \(what)")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: ask.path + "-failed"), "Device Hub refused: \(what)")
+        Thread.sleep(forTimeInterval: 2)
+    }
+
+    /// Talk beside another app on the open iPhone Duo: the chat with its
+    /// half-written message, typed on (pictured). Before testDuoUpright, on
+    /// a phone not turned yet: after a turn Device Hub's touches miss the
+    /// Home Screen's icons.
+    func testDuoBeside() throws {
+        try XCTSkipUnless(env["HN_FOLD"] != nil)
+        hub("closed")
+        executionTimeAllowance = 1200
+        openAda(turns: true)
+        turn()
+        compose("Half a message")
+        // By Device Hub, as Hearth's: the test is told the closed screen's
+        // size here, and its own touches miss the icon and the page's dots
+        // (runs 52745789092, 52884643671).
+        hub("split Hearth Talk")
+        look("split-1-chat")
+        XCTAssertTrue(element("composer.field").waitForExistence(timeout: 10), "the chat went")
+        XCTAssertEqual(element("composer.field").value as? String, "Half a message")
+        element("composer.field").tap()
+        look("split-2-typing")
+    }
+
+    /// The open iPhone Duo held upright: a chat with its field in reach
+    /// (and pictured).
+    func testDuoUpright() throws {
+        try XCTSkipUnless(env["HN_FOLD"] != nil)
+        // Device Hub takes its time over each turn.
+        executionTimeAllowance = 1200
+        // The test before this one may leave it open.
+        hub("closed")
+        openAda(turns: true)
+        turn()
+        // Wider than high as an upright phone is held, the inner screen is
+        // upright with the phone on its side.
+        hub("right")
+        look("upright-1-chat")
+        XCTAssertGreaterThan(app.frame.height, app.frame.width, "Talk did not turn with the phone")
+        XCTAssertTrue(element("composer.field").isHittable)
+        compose("Half a message")
+        look("upright-2-typing")
+        hub("left")
+        look("sideways-chat")
+        XCTAssertEqual(element("composer.field").value as? String, "Half a message")
+    }
+
+    /// Opened and closed (TestTurn), a chat goes on: the message half
+    /// written with its keyboard, a voice note being recorded, a sheet over
+    /// it, and how far it is scrolled. On iPad: an iPhone's simulator has
+    /// no room for the wide frame, the iPhone Duo's has.
+    func testTurnKeepsTheChat() throws {
+        try XCTSkipUnless(device == "ipad" || env["HN_FOLD"] != nil)
+        hub("closed")
+        executionTimeAllowance = 1200
+        openAda(turns: true)
+        // How far apart the newest two messages stand: the same in both.
+        func apart() -> CGFloat {
+            let lines = chatLines().suffix(2).map(\.frame.maxY)
+            return lines.count == 2 ? lines[1] - lines[0] : .nan
+        }
+        let before = apart()
+        compose("Half a ")
+        turn()
+        // At the largest text a message has two lines in the one frame and
+        // one in the other (the iPad's narrow frame is the wider one).
+        if env["HN_TEXT"] != "xxxl" { XCTAssertEqual(apart(), before, accuracy: 4, "the messages' heights changed") }
+        shot("turn", "01-narrow")
+        XCTAssertTrue(eventually(timeout: 5) { hasKeyboardFocus(element("composer.field")) }, "the keyboard went")
+        app.typeText("message")
+        turn()
+        XCTAssertEqual(element("composer.field").value as? String, "Half a message")
+        XCTAssertTrue(eventually(timeout: 5) { hasKeyboardFocus(element("composer.field")) }, "the keyboard went on the way back")
+        element("composer.field").typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 14))
+        lowerKeyboard()
+
+        finger(element("chat.title"))
+        wait("details.mute")
+        shot("turn", "03-details")
+        turn()
+        XCTAssertTrue(element("details.mute").exists, "the sheet went")
+        shot("turn", "04-details-narrow")
+    }
+
+    /// A voice note being recorded goes on, its chat open, however often the
+    /// phone is opened and closed (once in a few times it fell back to the
+    /// list, the recording gone).
+    func testTurnsKeepTheRecording() throws {
+        try XCTSkipUnless(device == "ipad" || env["HN_FOLD"] != nil)
+        hub("closed")
+        executionTimeAllowance = 1200
+        openAda(turns: true)
+        let mic = element("composer.mic")
+        XCTAssertTrue(mic.waitForExistence(timeout: 10))
+        let start = mic.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        start.press(forDuration: 0.8, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -160)), withVelocity: .slow, thenHoldForDuration: 0.6)
+        wait("composer.locked")
+        for n in 1...4 {
+            turn()
+            wait("composer.locked")
+            if n == 1 { shot("turn", "02-voice") }
+        }
+        tap("composer.discard")
+        XCTAssertTrue(element("composer.locked").waitForNonExistence(timeout: 5))
     }
 
     /// Voice notes back to back play one after another (Grace's two): the
@@ -1597,8 +1741,8 @@ final class TalkUITests: XCTestCase {
     }
 
     /// Signed in (the stand-in's demo) on the sample chats, Ada's chat open.
-    private func openAda(trouble: String? = nil) {
-        launch(reset: true, trouble: trouble)
+    private func openAda(trouble: String? = nil, turns: Bool = false) {
+        launch(reset: true, trouble: trouble, turns: turns)
         wait("signin.login")
         type("signin.login", "demo")
         type("signin.password", "demo")
@@ -1611,7 +1755,7 @@ final class TalkUITests: XCTestCase {
     /// Starts the app on the stand-in; `samples`: the mockups' chats
     /// instead of the core's Talk; `extra`: more of the app's test settings.
     private func launch(reset: Bool, samples: Bool = true, breakout: Int = 0, manualAnswer: Bool = false, trouble: String? = nil,
-                        extra: [String: String] = [:]) {
+                        turns: Bool = false, extra: [String: String] = [:]) {
         app = XCUIApplication()
         app.launchEnvironment.merge(extra) { $1 }
         app.launchEnvironment["HEARTH_TEST_ORIGIN"] = env["HN_STANDIN_ORIGIN"]
@@ -1619,6 +1763,7 @@ final class TalkUITests: XCTestCase {
         if breakout > 0 { app.launchEnvironment["HEARTH_TEST_BREAKOUT"] = String(breakout) }
         if manualAnswer { app.launchEnvironment["HEARTH_TEST_MANUAL_ANSWER"] = "1" }
         if let trouble { app.launchEnvironment["HEARTH_TEST_TROUBLE"] = trouble }
+        if turns { app.launchEnvironment["HEARTH_TEST_TURNS"] = "1" }
         if reset { app.launchEnvironment["HEARTH_TEST_RESET"] = "1" }
         if env["HN_TEXT"] == "xxxl" {
             app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
@@ -1848,8 +1993,10 @@ final class TalkUITests: XCTestCase {
         // whole loaded chat. Read the six controls in a single frame.
         // Fall back to the direct queries during a hierarchy transition.
         if let root = try? app.snapshot(), let band = chatBand(in: root) { return band }
+        // (An iPhone Duo has no bar at the top: the buttons stand at the side.)
         let bar = app.navigationBars.containing(.any, identifier: "chat.video").firstMatch
-        let top = [bar.frame.maxY, element("chat.title").frame.maxY, element("chat.video").frame.maxY].max()!
+        var top = element("chat.title").frame.maxY
+        if bar.exists { top = max(top, bar.frame.maxY, element("chat.video").frame.maxY) }
         var bottom = composerTop()
         if let frame = keyboardFrame() { bottom = min(bottom, frame.minY) }
         let margin: CGFloat = 8
@@ -1876,9 +2023,16 @@ final class TalkUITests: XCTestCase {
             for child in node.children { visit(child, bar: y) }
         }
         visit(root, bar: nil)
-        guard let top, let title, let video, let attach, let stickers, let field,
-              ![title, video, attach, stickers, field].contains(where: { $0.isEmpty }) else { return nil }
-        let first = max(top, title.maxY, video.maxY) + 8
+        guard let title, let attach, let stickers, let field,
+              ![title, attach, stickers, field].contains(where: { $0.isEmpty }) else { return nil }
+        var first = title.maxY + 8
+        // With no bar at the top (an iPhone Duo) the title alone is over
+        // the chat; a bar still coming is read by the direct queries.
+        if let top, let video, !video.isEmpty {
+            first = max(top, title.maxY, video.maxY) + 8
+        } else if env["HN_FOLD"] == nil {
+            return nil
+        }
         var last = min(attach.minY, stickers.minY, field.minY)
         if let keyboard = keyboardFrame() { last = min(last, keyboard.minY) }
         return CGRect(x: root.frame.minX, y: first, width: root.frame.width, height: max(0, last - 8 - first))

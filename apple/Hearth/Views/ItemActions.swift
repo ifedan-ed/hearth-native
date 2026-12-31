@@ -26,6 +26,8 @@ final class Presenter {
     var exporting: ExportedFile?
     /// The transfers sheet.
     var transfersShown = false
+    /// What is typed in Files' search (kept as the frame changes).
+    @ObservationIgnored var filesQuery = ""
     /// Hearth's notifications (the bar's bell).
     var notificationsShown = false
     /// A new folder's name, while its alert is up.

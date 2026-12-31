@@ -187,6 +187,8 @@ private struct LinkRows: View {
     /// The password being typed for this link alone.
     @State private var password = ""
     @State private var confirmDelete = false
+    /// More options is open.
+    @State private var more = false
     /// The password's field has the keyboard.
     @FocusState private var typing: Bool
 
@@ -244,10 +246,14 @@ private struct LinkRows: View {
         }
         // The name on the label alone: on the group it replaced the names
         // of all the rows inside.
-        DisclosureGroup {
+        DisclosureGroup(isExpanded: $more) {
             LinkMore(model: model, link: link, id: id)
         } label: {
             Text("More options").accessibilityIdentifier(id("sharing.link.more"))
+                #if os(macOS)
+                // The Mac opens it by its arrow alone; its words do too.
+                .onTapGesture { more.toggle() }
+                #endif
         }
         // Asked once, as on the web: whoever has the address loses it, and
         // a new link has another.

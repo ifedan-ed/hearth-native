@@ -15,6 +15,7 @@
 
 import XCTest
 #if os(iOS)
+import notify
 import UIKit
 #endif
 
@@ -102,7 +103,7 @@ final class HearthUITests: XCTestCase {
         // to Notes' list first (Done, then the bar's back), so Files'
         // tab is there to tap.
         if element("note.done").exists { tap("note.done") }
-        if !split { app.navigationBars.buttons.element(boundBy: 0).tap() }
+        if !split { back() }
         #endif
         // New's New text file: Text.txt made in the folder and open in the
         // app's editor; its words saved to Hearth; a second is Text (2).txt.
@@ -326,10 +327,17 @@ final class HearthUITests: XCTestCase {
         app = XCUIApplication()
         app.launchEnvironment["HEARTH_TEST_NOTIFICATION"] = "/files/all/Documents/Letters"
         launchPrepared(reset: false)
-        behindWithNotification().tap()
+        let notification = behindWithNotification()
+        notification.tap()
         // Letters is empty: its "No files" shows it opened.
         let empty = app.staticTexts["No files"].firstMatch
-        let opened = empty.waitForExistence(timeout: 20)
+        var opened = empty.waitForExistence(timeout: 20)
+        if !opened && notification.exists && notification.isHittable {
+            // Stacked with another app's, the first tap only spread the
+            // stack: the notification itself is tapped now.
+            notification.tap()
+            opened = empty.waitForExistence(timeout: 20)
+        }
         shot("notification", "02-tapped")
         XCTAssertTrue(opened, "the tapped notification's folder did not open")
         app.terminate()
@@ -354,7 +362,13 @@ final class HearthUITests: XCTestCase {
     /// Notification Centre.
     private func behindWithNotification(centre: Bool = false) -> XCUIElement {
         let allow = springboard.alerts.buttons["Allow"].firstMatch
-        if allow.waitForExistence(timeout: centre ? 2 : 15) { allow.tap() }
+        if allow.waitForExistence(timeout: centre ? 2 : 15) {
+            allow.tap()
+        }
+        // The app hands the system its notification once it has started and
+        // knows it may: put behind at once, it was suspended before that and
+        // nothing came. The notification itself is due 3 s after Home.
+        Thread.sleep(forTimeInterval: 3)
         XCUIDevice.shared.press(.home)
         let shown = springboard.descendants(matching: .any)
             .matching(NSPredicate(format: "label CONTAINS 'Test notification'")).firstMatch
@@ -362,8 +376,12 @@ final class HearthUITests: XCTestCase {
         if centre || !came {
             // Its banner gone, the row is Notification Centre's.
             if centre { _ = shown.waitForNonExistence(timeout: 15) }
-            springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.01))
-                .press(forDuration: 0.1, thenDragTo: springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.7)))
+            // Pulled down again when the system took no notice of it.
+            for _ in 0..<3 {
+                springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.01))
+                    .press(forDuration: 0.1, thenDragTo: springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.7)))
+                if shown.waitForExistence(timeout: 5) { break }
+            }
         }
         XCTAssertTrue(shown.waitForExistence(timeout: 10), "the system shows no notification")
         shot("notification", centre ? "03-centre" : "01-banner")
@@ -581,7 +599,7 @@ final class HearthUITests: XCTestCase {
         Thread.sleep(forTimeInterval: 1)
         shot("notes", "09-done")
         // Back to the list; a new note with a title and a line.
-        if !split { app.navigationBars.buttons.element(boundBy: 0).tap() }
+        if !split { back() }
         #endif
         tap("notes.new")
         wait("note.text")
@@ -590,7 +608,7 @@ final class HearthUITests: XCTestCase {
         Thread.sleep(forTimeInterval: 1)
         shot("notes", "10-new")
         #if os(iOS)
-        if !split { app.navigationBars.buttons.element(boundBy: 0).tap() }
+        if !split { back() }
         #endif
         find("note.row.Packing")
         shot("notes", "11-list-after")
@@ -786,7 +804,7 @@ final class HearthUITests: XCTestCase {
     /// Back from a day to the diary (beside it on iPad).
     private func leaveDay() {
         if element("note.done").exists { tap("note.done") }
-        if !split { app.navigationBars.buttons.element(boundBy: 0).tap() }
+        if !split { back() }
         find("diary.today")
     }
     #endif
@@ -936,7 +954,7 @@ final class HearthUITests: XCTestCase {
     /// tablet).
     private func leaveNote() {
         if element("note.done").exists { tap("note.done") }
-        if !split { app.navigationBars.buttons.element(boundBy: 0).tap() }
+        if !split { back() }
         find("note.row.Groceries")
     }
 
@@ -959,7 +977,7 @@ final class HearthUITests: XCTestCase {
         launch(reset: true)
         signIn("demo", "demo")
         wait("home")
-        app.tabBars.buttons["Notes"].tap()
+        tab("Notes")
         wait("notes.folders")
         XCTAssertFalse(element("notes.list").exists, "Notes opened on a list, not the folders")
         shot("notes-nav", "01-folders")
@@ -3540,16 +3558,24 @@ final class HearthUITests: XCTestCase {
         XCTAssertTrue(films.firstMatch.exists, "Photos shows no film")
         selectInPhotos(photos)
         let screen = photos.frame
-        let onScreen = { (q: XCUIElementQuery) in
-            q.allElementsBoundByIndex.filter { !$0.frame.isEmpty && screen.contains(CGPoint(x: $0.frame.midX, y: $0.frame.midY)) }
-                .sorted { ($0.frame.minY, $0.frame.minX) < ($1.frame.minY, $1.frame.minX) }
+        // Both places are read before the first tap: Photos may name its
+        // pictures anew once one is picked, and an element found before
+        // that is then gone.
+        let lastOnScreen = { (q: XCUIElementQuery) -> CGPoint? in
+            q.allElementsBoundByIndex.map(\.frame)
+                // Not the small pictures of the iPad's sidebar (Videos).
+                .filter { $0.width > 50 && $0.height > 50 && screen.contains(CGPoint(x: $0.midX, y: $0.midY)) }
+                .max { ($0.minY, $0.minX) < ($1.minY, $1.minX) }
+                .map { CGPoint(x: $0.midX, y: $0.midY) }
         }
-        let film = onScreen(films).last
-        let photo = onScreen(pictures).last
+        let film = lastOnScreen(films)
+        let photo = lastOnScreen(pictures)
         XCTAssertNotNil(film, "the film is not on screen")
         XCTAssertNotNil(photo, "no photo on screen")
-        film?.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-        photo?.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        for place in [film, photo].compactMap({ $0 }) {
+            photos.coordinate(withNormalizedOffset: .zero)
+                .withOffset(CGVector(dx: place.x - screen.minX, dy: place.y - screen.minY)).tap()
+        }
         shot("share", "00-picked-video")
         XCTAssertTrue(systemButton(photos, ["Share"], timeout: 15), "no Share in Photos")
         let target = shareTarget(in: photos)
@@ -3926,6 +3952,193 @@ final class HearthUITests: XCTestCase {
         XCTAssertTrue(element("text.editor").waitForNonExistence(timeout: 10), "Done left the file open")
     }
 
+    #if os(iOS)
+    /// The iPhone Duo's simulator really opened or closed (HN_FOLD: the
+    /// folder ci/apple/duo-fold.sh watches); elsewhere the app told to take
+    /// its other width (TestTurn).
+    private func turn() {
+        if let dir = env["HN_FOLD"] {
+            let ask = URL(fileURLWithPath: dir).appendingPathComponent("fold")
+            XCTAssertNoThrow(try Data().write(to: ask))
+            for _ in 0..<480 where FileManager.default.fileExists(atPath: ask.path) { Thread.sleep(forTimeInterval: 0.25) }
+            XCTAssertFalse(FileManager.default.fileExists(atPath: ask.path), "the phone was not opened or closed")
+        } else {
+            notify_post("com.danvics.hearth.test.turn")
+        }
+        Thread.sleep(forTimeInterval: 2.5)
+    }
+
+    /// A picture of both of the iPhone Duo's screens (duo-fold.sh's look).
+    private func look(_ name: String) {
+        guard let dir = env["HN_FOLD"] else { return }
+        Thread.sleep(forTimeInterval: 1.5)
+        let ask = URL(fileURLWithPath: dir).appendingPathComponent("look")
+        XCTAssertNoThrow(try Data(name.utf8).write(to: ask, options: .atomic))
+        for _ in 0..<240 where FileManager.default.fileExists(atPath: ask.path) { Thread.sleep(forTimeInterval: 0.25) }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: ask.path), "no picture was taken")
+    }
+
+    /// Something only Device Hub's own buttons do to the open iPhone Duo
+    /// (duo-fold.sh's do): turned a quarter, or an app beside Settings.
+    private func hub(_ what: String) {
+        guard let dir = env["HN_FOLD"] else { return }
+        let ask = URL(fileURLWithPath: dir).appendingPathComponent("do")
+        // Left by a test before this one.
+        try? FileManager.default.removeItem(atPath: ask.path + "-failed")
+        XCTAssertNoThrow(try Data((what + "\n").utf8).write(to: ask, options: .atomic))
+        for _ in 0..<2400 where FileManager.default.fileExists(atPath: ask.path) { Thread.sleep(forTimeInterval: 0.25) }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: ask.path), "not done in time: \(what)")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: ask.path + "-failed"), "Device Hub refused: \(what)")
+        Thread.sleep(forTimeInterval: 2)
+    }
+
+    /// The app beside another one on the open iPhone Duo, with a note open:
+    /// its text in reach, and typed in (pictured). Before testDuoUpright, on
+    /// a phone not turned yet: after a turn Device Hub's touches miss the
+    /// Home Screen's icons.
+    func testDuoBeside() throws {
+        try XCTSkipUnless(env["HN_FOLD"] != nil)
+        hub("closed")
+        executionTimeAllowance = 1200
+        try requireStandin()
+        app = XCUIApplication()
+        launchPrepared(reset: true)
+        signIn("demo", "demo")
+        wait("home")
+        toNotes()
+        find("note.row.Groceries")
+        tap("note.row.Groceries")
+        let text = element("note.text")
+        XCTAssertTrue(text.waitForExistence(timeout: 10))
+        turn()
+        hub("split Hearth")
+        look("split-1-note")
+        XCTAssertTrue(text.waitForExistence(timeout: 10), "the note went")
+        XCTAssertTrue(text.isHittable)
+        text.tap()
+        look("split-2-typing")
+    }
+
+    /// The open iPhone Duo held upright: Home, a folder and a note with its
+    /// keyboard, each with its controls in reach (and pictured).
+    func testDuoUpright() throws {
+        try XCTSkipUnless(env["HN_FOLD"] != nil)
+        // Device Hub takes its time over each turn.
+        executionTimeAllowance = 1200
+        // The test before this one may leave it open.
+        hub("closed")
+        try requireStandin()
+        app = XCUIApplication()
+        launchPrepared(reset: true)
+        signIn("demo", "demo")
+        wait("home")
+        // Held as an upright phone is, the open iPhone Duo is wider than
+        // high; it is upright with the phone on its side. The way to each
+        // place is gone with the phone closed, where the tabs are.
+        turn()
+        hub("right")
+        look("upright-1-home")
+        hub("left")
+        turn()
+        files()
+        find("file.Documents")
+        tap("file.Documents")
+        wait("file.Contract.pdf")
+        turn()
+        hub("right")
+        look("upright-2-folder")
+        XCTAssertTrue(element("file.Contract.pdf").isHittable)
+        hub("left")
+        turn()
+        toNotes()
+        find("note.row.Groceries")
+        tap("note.row.Groceries")
+        let text = element("note.text")
+        XCTAssertTrue(text.waitForExistence(timeout: 10))
+        turn()
+        hub("right")
+        text.tap()
+        look("upright-3-note")
+        XCTAssertTrue(text.isHittable)
+        hub("left")
+        look("sideways-note")
+        XCTAssertTrue(text.isHittable)
+    }
+
+    /// Opened and closed, the app goes on where it was: a folder, a note
+    /// being typed in with its keyboard, a sheet with what is typed in it,
+    /// the Library, the Copilot's half-written question.
+    func testTurnKeepsThePlace() throws {
+        hub("closed")
+        executionTimeAllowance = 1200
+        try requireStandin()
+        app = XCUIApplication()
+        app.launchEnvironment["HEARTH_TEST_TURNS"] = "1"
+        launchPrepared(reset: true)
+        signIn("demo", "demo")
+        files()
+        find("file.Documents")
+        tap("file.Documents")
+        wait("file.Contract.pdf")
+        for n in 1...2 {
+            turn()
+            wait("file.Contract.pdf")
+            shot("turn", "01-folder-\(n)")
+        }
+
+        // A sheet over it, with a name half typed.
+        openMenu("Contract.pdf")
+        choose("action.rename", "Rename")
+        let field = element("rename.field")
+        XCTAssertTrue(field.waitForExistence(timeout: 10))
+        field.tap()
+        field.typeText("Half")
+        let typed = field.value as? String
+        for n in 1...2 {
+            turn()
+            XCTAssertTrue(field.exists, "the rename sheet went")
+            XCTAssertEqual(field.value as? String, typed)
+            shot("turn", "02-sheet-\(n)")
+        }
+        app.buttons["Cancel"].firstMatch.tap()
+        XCTAssertTrue(field.waitForNonExistence(timeout: 10))
+
+        // A note, with letters typed before and after.
+        toNotes()
+        find("note.row.Groceries")
+        tap("note.row.Groceries")
+        let text = element("note.text")
+        XCTAssertTrue(text.waitForExistence(timeout: 10))
+        text.tap()
+        text.typeText("Before ")
+        turn()
+        wait("note.text")
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5), "the keyboard went")
+        app.typeText("after ")
+        shot("turn", "03-note")
+        turn()
+        XCTAssertTrue(((text.value as? String) ?? "").contains("Before after "), "what was typed: \(text.value ?? "")")
+        XCTAssertTrue(text.isHittable, "the note's text is not on the screen")
+        shot("turn", "03-note-back")
+        // (A closed iPhone Duo keeps Done under the bar's More.)
+        if element("note.done").exists { tap("note.done") }
+
+        // The Copilot's question. (A new application: the old one keeps the
+        // order to start signed out.)
+        app.terminate()
+        app = XCUIApplication()
+        launchPrepared(reset: false)
+        wait("home")
+        tap("copilot.open")
+        type("copilot.field", "Half a question")
+        for n in 1...2 {
+            turn()
+            XCTAssertEqual(element("copilot.field").value as? String, "Half a question")
+            shot("turn", "04-copilot-\(n)")
+        }
+    }
+    #endif
+
     /// What ends typing in a sheet's field: Return puts an iPhone's
     /// keyboard away; on the Mac it presses the sheet's Done.
     private var fieldEnd: String {
@@ -4132,7 +4345,7 @@ final class HearthUITests: XCTestCase {
         // the book opened once (kept with its chapters' text and bytes).
         #if os(iOS)
         if element("note.done").exists { tap("note.done") }
-        if !split { app.navigationBars.buttons.element(boundBy: 0).tap() }
+        if !split { back() }
         #endif
         toLibrary()
         find("library.row.Harbour Lights")
@@ -4940,8 +5153,26 @@ final class HearthUITests: XCTestCase {
         #if os(macOS)
         app.staticTexts["My files"].firstMatch.tap()
         #else
-        app.navigationBars[title].buttons.element(boundBy: 0).tap()
+        if env["HN_FOLD"] != nil { back() } else { app.navigationBars[title].buttons.element(boundBy: 0).tap() }
         #endif
+    }
+
+    /// The bar's back button. An iPhone Duo has its bars' buttons at the
+    /// side, outside any navigation bar.
+    private func back() {
+        let side = app.buttons["BackButton"].firstMatch
+        if env["HN_FOLD"] != nil, side.waitForExistence(timeout: 5) {
+            side.tap()
+        } else {
+            app.navigationBars.buttons.element(boundBy: 0).tap()
+        }
+    }
+
+    /// A phone's tab by its name: in the tab bar, or at an iPhone Duo's
+    /// side, where there is no tab bar.
+    private func tab(_ name: String) {
+        let inBar = app.tabBars.buttons[name]
+        if env["HN_FOLD"] == nil || inBar.exists { inBar.tap() } else { app.buttons[name].firstMatch.tap() }
     }
 
     /// Taps where the element is drawn. After the browser sheet closes, the
@@ -5319,7 +5550,7 @@ final class HearthUITests: XCTestCase {
         if split {
             goTo("myFiles")
         } else {
-            app.tabBars.buttons["Files"].tap()
+            tab("Files")
         }
     }
 
@@ -5331,7 +5562,7 @@ final class HearthUITests: XCTestCase {
         if split {
             sidebar("nav.reader")
         } else {
-            app.tabBars.buttons["Library"].tap()
+            tab("Library")
         }
         wait("library.list")
     }
@@ -5367,7 +5598,7 @@ final class HearthUITests: XCTestCase {
         if split {
             sidebar("nav.notes")
         } else {
-            app.tabBars.buttons["Notes"].tap()
+            tab("Notes")
             wait("notes.folders")
             revealBelowBar("notes.folder.All Notes")
             tap("notes.folder.All Notes")
@@ -5378,7 +5609,7 @@ final class HearthUITests: XCTestCase {
     /// Back from a folder's list to the folders (iPhone): the system's
     /// back button at the bar's start.
     private func toFolders() {
-        app.navigationBars.buttons.element(boundBy: 0).tap()
+        back()
         wait("notes.folders")
     }
 
@@ -5386,7 +5617,7 @@ final class HearthUITests: XCTestCase {
         if split {
             sidebar("nav.home")
         } else {
-            app.tabBars.buttons["Home"].tap()
+            tab("Home")
         }
         wait("home")
     }

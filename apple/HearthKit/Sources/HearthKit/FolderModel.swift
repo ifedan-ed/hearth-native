@@ -36,6 +36,10 @@ public final class FolderModel {
     /// change redraws them.
     private var generation = 0
 
+    /// How far the list is scrolled, for the app's other frame to go on
+    /// from (FrameTurn).
+    @ObservationIgnored public var scrolledTo: CGFloat = 0
+
     @ObservationIgnored private var pages: [Int: [FileEntry]] = [:]
     @ObservationIgnored private let core: any HearthProtocol
     @ObservationIgnored private let budgets: Budgets

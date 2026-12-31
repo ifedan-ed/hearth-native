@@ -15,6 +15,8 @@ import TalkKit
 
 struct ComposerBar: View {
     @Bindable var chat: ChatModel
+    /// Holds the voice note and the keyboard.
+    let place: ChatPlace
     let attach: () -> Void
     let camera: () -> Void
     /// Opens the picker at a tab, with words to look for.
@@ -23,13 +25,7 @@ struct ComposerBar: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.horizontalSizeClass) private var width
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-    @State private var recorder = VoiceRecorder()
-    /// Where the held microphone's finger went.
-    @State private var slide: VoiceSlide = .holding
-    /// The microphone is held (the recording may still be starting).
-    @State private var pressing = false
-    /// Slid up: the recording goes on without the finger.
-    @State private var locked = false
+    private var recorder: VoiceRecorder { place.recorder }
     @ScaledMetric(relativeTo: .body) private var scaled: CGFloat = 44
     /// At accessibility sizes on a phone, put the two shortcuts above
     /// Attach and Record so the whole middle is available for typing.
@@ -46,7 +42,7 @@ struct ComposerBar: View {
             if let editing = chat.editing { editBar(editing) }
             if let reply = chat.replyingTo { replyBar(reply) }
             if let card = chat.linkPreview { previewBar(card) }
-            if locked && recorder.recording {
+            if place.locked && recorder.recording {
                 lockedBar
             } else {
                 HStack(alignment: .bottom, spacing: 10) {
@@ -133,13 +129,13 @@ struct ComposerBar: View {
                         HearthIcon(name: "ic_lock_open", size: 18).foregroundStyle(.secondary)
                             .accessibilityIdentifier("composer.lockHint")
                         HearthIcon(name: "ic_delete", size: 20)
-                            .foregroundStyle(slide == .discarding ? danger : .secondary)
+                            .foregroundStyle(place.slide == .discarding ? danger : .secondary)
                     }
                 }
                 .frame(minHeight: side)
                 .accessibilityIdentifier("composer.recording")
             } else {
-                ComposerField(text: Binding { chat.draft } set: { chat.write($0) }, format: { mark, sel in chat.format(mark, selection: sel) })
+                ComposerField(text: Binding { chat.draft } set: { chat.write($0) }, format: { mark, sel in chat.format(mark, selection: sel) }, keyboard: place.keyboard)
                     .frame(minHeight: side - 2)
                 if !paired {
                     stickersButton
@@ -198,9 +194,9 @@ struct ComposerBar: View {
     /// The locked bar is done: the microphone's next press starts afresh
     /// (the press that locked ended with its view, never told).
     private func unlock() {
-        locked = false
-        pressing = false
-        slide = .holding
+        place.locked = false
+        place.pressing = false
+        place.slide = .holding
     }
 
     private func sendRecording() {
@@ -283,22 +279,22 @@ struct ComposerBar: View {
     private var hold: some Gesture {
         DragGesture(minimumDistance: 0)
             .onChanged { value in
-                guard !locked else { return }
-                slide = VoiceSlide.of(dx: value.translation.width, dy: value.translation.height)
-                if slide == .locked, recorder.recording { locked = true }
-                guard !pressing else { return }
-                pressing = true
+                guard !place.locked else { return }
+                place.slide = VoiceSlide.of(dx: value.translation.width, dy: value.translation.height)
+                if place.slide == .locked, recorder.recording { place.locked = true }
+                guard !place.pressing else { return }
+                place.pressing = true
                 Task {
                     _ = await recorder.start()
                     // Let go before the microphone was ready: nothing to send.
-                    if !pressing && !locked { _ = recorder.stop(discard: true) }
+                    if !place.pressing && !place.locked { _ = recorder.stop(discard: true) }
                 }
             }
             .onEnded { _ in
-                pressing = false
-                defer { slide = .holding }
-                guard !locked else { return }
-                if let note = recorder.stop(discard: slide == .discarding) {
+                place.pressing = false
+                defer { place.slide = .holding }
+                guard !place.locked else { return }
+                if let note = recorder.stop(discard: place.slide == .discarding) {
                     chat.sendVoice(path: note.url.path, durationMs: note.durationMs, waveform: note.waveform)
                 }
             }

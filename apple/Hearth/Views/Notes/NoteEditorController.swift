@@ -45,6 +45,8 @@ final class NoteTextView: UITextView {
     /// The keyboard was asked for before the view was in its window (a
     /// new note): it takes it on arriving there.
     var focusOnWindow = false
+    /// The screens' frames made for it (NoteTextFrame): it is in one.
+    let frames = NSHashTable<NoteTextFrame>.weakObjects()
 
     override func paste(_ sender: Any?) {
         if pasteHandler?(false) != true { super.paste(sender) }
@@ -375,6 +377,17 @@ final class NoteEditorController: NSObject {
         textView.window?.endEditing(true)
         #else
         textView.window?.makeFirstResponder(nil)
+        #endif
+    }
+
+    /// The keyboard again where the caret is (the note moved to the app's
+    /// other frame).
+    func focusAgain() {
+        guard session.canEdit else { return }
+        #if os(iOS)
+        if textView.window == nil { textView.focusOnWindow = true } else { textView.becomeFirstResponder() }
+        #else
+        textView.window?.makeFirstResponder(textView)
         #endif
     }
 
@@ -1182,6 +1195,8 @@ final class NoteEditorController: NSObject {
 
     /// Lays the tags' bar under the title.
     func show(tagBar bar: NoteTagBar) {
+        // The one of the screen before (the app's frame changed).
+        tagBar?.view.removeFromSuperview()
         let root = AnyView(bar.environment(\.colours, colours))
         #if os(iOS)
         let host = UIHostingController(rootView: root)

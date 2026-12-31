@@ -13,31 +13,19 @@ import UIKit
 
 struct ChatView: View {
     let chat: ChatModel
+    /// What stays as the app's frame changes: the sheets, the voice note,
+    /// the scrolling.
+    let place: ChatPlace
     @Environment(TalkAppModel.self) private var app
     @Environment(\.colours) private var colours
     @Environment(\.calls) private var calls
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.scenePhase) private var phase
     @State private var onScreen = false
-    @State private var attaching = false
-    @State private var camera = false
-    @State private var shown: ChatMessage?
-    /// A file of the chat open in the system's viewer.
-    @State private var opened: URL?
-    @State private var forwarding: ChatMessage?
+    /// This screen, among those that show the chat (ChatPlace.screen).
+    @State private var screen = UUID()
     @State private var deleting: ChatMessage?
-    @State private var forwardingSelected = false
-    @State private var showingDetails = false
-    /// Details' Scheduled messages: the list opens once details closed.
-    @State private var listAfterDetails = false
-    @Environment(\.dismiss) private var close
     @State private var deletingSelected = false
-    /// A message's web link open in the browser inside Talk.
-    @State private var browsing: BrowsedLink?
-    /// The picker sheet over the composer, at a tab and with words.
-    @State private var picking: PickerModel?
-    /// The chat's one voice player: notes play one after another.
-    @State private var voicePlayer = VoicePlayer()
     @Environment(\.joinMeeting) private var joinMeeting
     @Environment(\.hearthOrigin) private var origin
     /// How far the title's photo and capsule hang below the bar (ChatTitle;
@@ -46,7 +34,6 @@ struct ChatView: View {
 
     var body: some View {
         column
-            .opensMessageLinks($browsing)
             .background(TalkTheme.ground.ignoresSafeArea())
             // A soft wash of the ground under the floating top, so the photo,
             // the name and the buttons read over any message behind them.
@@ -72,21 +59,6 @@ struct ChatView: View {
                         Color.clear.frame(height: Self.titleOverhang + (typeSize.isAccessibilitySize ? 34 : 0))
                             .allowsHitTesting(false)
                     }
-                }
-            }
-            .sheet(isPresented: $showingDetails, onDismiss: {
-                if listAfterDetails { listAfterDetails = false; chat.laterSheet = .list }
-            }) {
-                if let talk = app.talk {
-                    DetailsView(model: DetailsModel(talk: talk, roomId: chat.roomId), left: { close() },
-                                scheduled: { listAfterDetails = true; showingDetails = false })
-                }
-            }
-            .sheet(item: Bindable(chat).laterSheet) { sheet in
-                switch sheet {
-                case .custom: LaterTimeSheet(zone: chat.zone) { at in Task { await chat.schedule(at: at) } }
-                case .list:
-                    if let talk = app.talk { ScheduledSheet(model: LaterModel(talk: talk, roomId: chat.roomId), zone: chat.zone) }
                 }
             }
             // "Scheduled for ..." for a moment after Send later.
@@ -124,10 +96,10 @@ struct ChatView: View {
             }
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 if chat.selected != nil {
-                    SelectionBar(chat: chat, forward: { forwardingSelected = true }, delete: { deletingSelected = true })
+                    SelectionBar(chat: chat, forward: { place.forwardingSelected = true }, delete: { deletingSelected = true })
                 } else {
-                    ComposerBar(chat: chat, attach: { attaching = true }, camera: { camera = true }) { tab, query in
-                        if let talk = app.talk { picking = PickerModel(talk: talk, roomId: chat.roomId, tab: tab, query: query) }
+                    ComposerBar(chat: chat, place: place, attach: { place.attaching = true }, camera: { place.camera = true }) { tab, query in
+                        if let talk = app.talk { place.picking = PickerModel(talk: talk, roomId: chat.roomId, tab: tab, query: query) }
                     }
                 }
             }
@@ -138,46 +110,20 @@ struct ChatView: View {
                 await ChatPushes.clear(room: chat.roomId)
                 await chat.opened()
             }
-            .onAppear { onScreen = true }
+            .onAppear {
+                onScreen = true
+                place.screen = screen
+            }
             .onChange(of: app.shares.waiting?.id) { if app.shares.waiting != nil { closeAll() } }
             .onDisappear {
                 onScreen = false
-                chat.showing(nil)
-                voicePlayer.pause()
-                app.closed(chat: chat)
-            }
-            .sheet(item: $picking) { model in
-                PickerSheet(model: model) { picking = nil }
-                    .presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.medium, .large])
-                    .presentationDragIndicator(.visible)
-            }
-            .sheet(isPresented: $attaching) {
-                AttachSheet(chat: chat, camera: { attaching = false; camera = true })
-            }
-            .fullScreenCover(isPresented: $camera) {
-                CameraPicker { file in chat.sendFile(path: file.path, mime: file.mime, name: file.name, width: file.width, height: file.height) }
-                    .ignoresSafeArea()
-            }
-            .fullScreenCover(item: $shown) { message in
-                MediaViewer(roomId: chat.roomId, message: message) { shown = nil }
-            }
-            .quickLookPreview($opened)
-            .sheet(item: $forwarding) { message in
-                ForwardSheet { rooms in
-                    forwarding = nil
-                    Task { await chat.forward(message, to: rooms) }
-                }
-            }
-            .sheet(isPresented: $forwardingSelected) {
-                ForwardSheet { rooms in
-                    forwardingSelected = false
-                    Task { await chat.forwardSelected(to: rooms) }
-                }
-            }
-            .sheet(item: Bindable(chat).thread) { root in
-                if let model = app.thread(roomId: chat.roomId, rootKey: root.key) {
-                    ThreadView(model: model, chatName: chat.chat?.name ?? "")
-                        .presentationDragIndicator(.visible)
+                // Looked at once the change on the screen is done: the
+                // app's other frame may show the chat now.
+                Task {
+                    guard place.screen == screen else { return }
+                    chat.showing(nil)
+                    place.player.pause()
+                    app.closed(chat: chat)
                 }
             }
             .confirmationDialog(chat.selectedMessages.count == 1 ? "Delete message?" : "Delete \(chat.selectedMessages.count) messages?",
@@ -227,8 +173,8 @@ struct ChatView: View {
     /// opens it in the system's viewer (a page or an SVG drawing as its
     /// text: the core keeps those under `.txt`).
     private func open(_ message: ChatMessage) {
-        guard UndrawnPictures.shared.opensAsFile(message) else { return shown = message }
-        Task { opened = try? await app.talk?.attachment(roomId: chat.roomId, key: message.key) }
+        guard UndrawnPictures.shared.opensAsFile(message) else { return place.shown = message }
+        Task { place.opened = try? await app.talk?.attachment(roomId: chat.roomId, key: message.key) }
     }
 
     /// What is open over the chat closes: something shared from another app
@@ -236,18 +182,9 @@ struct ChatView: View {
     /// closes when the share comes to this chat (ChatModel.shared), but a
     /// sheet of it would stand over Send to, so it goes now.
     private func closeAll() {
-        attaching = false
-        camera = false
-        shown = nil
-        opened = nil
-        forwarding = nil
+        place.closeAll()
         deleting = nil
-        forwardingSelected = false
         deletingSelected = false
-        listAfterDetails = false
-        showingDetails = false
-        browsing = nil
-        picking = nil
         chat.thread = nil
         chat.laterSheet = nil
     }
@@ -255,10 +192,8 @@ struct ChatView: View {
     // MARK: The column
 
     private var reading: Bool {
-        onScreen && phase == .active && !attaching && !camera && shown == nil && opened == nil &&
-        forwarding == nil && deleting == nil && !forwardingSelected && !showingDetails &&
-        !deletingSelected && browsing == nil && picking == nil && chat.thread == nil &&
-        chat.finding == nil && chat.laterSheet == nil && app.shares.waiting == nil
+        onScreen && phase == .active && !place.covered && deleting == nil && !deletingSelected &&
+        chat.thread == nil && chat.finding == nil && chat.laterSheet == nil && app.shares.waiting == nil
     }
 
     /// The messages, lazily: only the rows on screen exist (MessageColumn
@@ -271,18 +206,18 @@ struct ChatView: View {
             // A bubble is at most four fifths of the column (and no wider
             // than a comfortable line on an iPad).
             let bubbleMax = min(geo.size.width * 0.8, 560)
-            let opener = MessageLinks.action(origin: origin, joinMeeting: joinMeeting) { browsing = BrowsedLink(url: $0) }
+            let opener = MessageLinks.action(origin: origin, joinMeeting: joinMeeting) { place.browsing = BrowsedLink(url: $0) }
             MessageColumn(items: chat.items, room: geo.safeAreaInsets, epoch: RowEpoch(bubbleMax: bubbleMax, colours: colours, typeSize: typeSize, selecting: chat.selected != nil,
                                                                                         undrawn: UndrawnPictures.shared.keys),
                           hasOlder: chat.hasOlder, loadOlder: { Task { await chat.loadOlder() } },
-                          reading: reading, showing: chat.showing, reveal: chat.playingVoice) { item in
-                MessageRow(item: item, chat: chat, openMedia: open, forward: { forwarding = $0 }, delete: { deleting = $0 },
+                          reading: reading, showing: chat.showing, reveal: chat.playingVoice, place: place.column) { item in
+                MessageRow(item: item, chat: chat, openMedia: open, forward: { place.forwarding = $0 }, delete: { deleting = $0 },
                         openLink: { opener($0) })
                     .environment(app)
                     .environment(\.colours, colours)
                     .environment(\.bubbleMax, bubbleMax)
                     .environment(\.openURL, opener)
-                    .environment(\.voicePlayer, voicePlayer)
+                    .environment(\.voicePlayer, place.player)
             }
             // Under the bars above and below (their room is the column's
             // inset), never beside it: on an iPad the chat list floats over
@@ -318,7 +253,7 @@ struct ChatView: View {
                 // The photo and name open the chat's details.
                 // ChatTitle names itself (chat.title): an identifier here
                 // would hide it.
-                Button { showingDetails = true } label: { ChatTitle(chat: chat) }
+                Button { place.showingDetails = true } label: { ChatTitle(chat: chat) }
                     .buttonStyle(.plain)
             }
             .sharedBackgroundVisibility(.hidden)
