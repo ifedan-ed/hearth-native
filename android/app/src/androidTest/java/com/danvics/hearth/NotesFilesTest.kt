@@ -6,6 +6,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
@@ -95,7 +96,8 @@ class NotesFilesTest {
             newNote()
             Device.network(false)
             photo()
-            Thread.sleep(2_000)
+            compose.waitUntil(20_000) { compose.onAllNodes(hasText("Added when connected")).fetchSemanticsNodes().isNotEmpty() }
+            compose.waitForIdle()
             Device.shot("note-new-offline")
             check(count("picture:") == 0) { "the photo shows before Hearth has it" }
             Device.network(true)
