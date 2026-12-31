@@ -72,19 +72,23 @@ home() {
 # The app NAME beside Settings. A hold on the icon is lost now and then (run
 # 52758157183); the tool is then back at the Home Screen, and it is tried again.
 beside() {
-  local try
+  local try hold
   for try in 1 2 3; do
     home
     "$tool" "$udid" split "$1" com.apple.Preferences && return
-    # Its steps one by one, on the Home Screen page it left: on some Macs
-    # split never sees the menu, six holds in a row (run 52901194118), where
-    # a hold alone opened it.
-    "$tool" "$udid" longpress "$1" 1.0; sleep 3
-    xcrun simctl io "$udid" screenshot --display=3 "$dir/split-menu-$try-inner.png"
-    if "$tool" "$udid" tap com.apple.springboardhome.application-shortcut-item.open-in-split; then
-      sleep 2
-      xcrun simctl launch "$udid" com.apple.Preferences && { echo "split by its steps"; return; }
-    fi
+    # Its steps one by one, on the Home Screen page it left, with shorter
+    # holds: on a busy Mac the finger is lifted late, and its hold of a
+    # second had the icons moved about instead (run 52909514423).
+    for hold in 0.7 0.5 0.35 0.2; do
+      "$tool" "$udid" longpress "$1" $hold; sleep 3
+      xcrun simctl io "$udid" screenshot --display=3 "$dir/split-menu-$try-$hold-inner.png"
+      if "$tool" "$udid" tap com.apple.springboardhome.application-shortcut-item.open-in-split; then
+        sleep 2
+        xcrun simctl launch "$udid" com.apple.Preferences && { echo "split by its steps, held $hold"; return; }
+      fi
+      # Ends the moving of icons, or leaves the app a short hold opened.
+      "$tool" "$udid" press Home; sleep 2
+    done
   done
   return 1
 }
