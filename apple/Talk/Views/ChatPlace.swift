@@ -7,6 +7,7 @@
 
 import Foundation
 import HearthKit
+import OSLog
 import SwiftUI
 import TalkKit
 import UIKit
@@ -98,37 +99,68 @@ final class ColumnPlace {
     var held: ColumnView.Held?
 }
 
-/// Whether the composer had the keyboard, and where its caret was, as its
-/// field went: the other frame's field goes on with it. That field may come
-/// before the old one has gone (closing the phone) or after (opening it),
-/// so whichever happens last passes the keyboard on.
+/// The composer's keyboard as the app's frame changes: the field of the
+/// frame that goes had it, the one of the frame that comes goes on with it.
+/// The new field may come before the old one has gone or after, and iOS may
+/// make several, some of them never shown: the one that came last of those
+/// in the window gets it.
 @MainActor
 final class KeyboardPlace {
-    private var ended: (at: ContinuousClock.Instant, caret: NSRange)?
-    /// The field that came last into the window.
-    private weak var newest: UITextView?
+    private struct Field { weak var view: UITextView? }
+
+    /// The fields in the window, the newest last.
+    private var fields: [Field] = []
+    /// When a field lost the keyboard, and where its caret was.
+    private var ended: (at: ContinuousClock.Instant, caret: Int)?
+    private var passing: Task<Void, Never>?
 
     /// A field came into the window.
     func comes(_ field: UITextView) {
-        newest = field
+        fields.removeAll { $0.view == nil || $0.view === field }
+        fields.append(Field(view: field))
+        note("comes")
         pass()
     }
 
-    /// The keyboard left `field`: taken down with it, or put away.
+    /// A field went from the window.
+    func goes(_ field: UITextView) {
+        fields.removeAll { $0.view == nil || $0.view === field }
+        note("goes")
+    }
+
+    /// The keyboard left a field: taken down with it, or put away.
     func ends(_ field: UITextView) {
-        ended = (.now, field.selectedRange)
-        if field !== newest { pass() }
+        ended = (.now, field.selectedRange.location)
+        note("ends")
+        if fields.contains(where: { $0.view != nil && $0.view !== field }) { pass() }
     }
 
     /// Gives the newest field the keyboard, unless it was put away before.
+    /// For a second, as iOS takes it back while the new frame settles.
     private func pass() {
-        guard let field = newest, let ended, ended.at.duration(to: .now) < .seconds(3) else { return }
-        self.ended = nil
-        // Once the change of frames is done with.
-        DispatchQueue.main.async { [weak field] in
-            guard let field, field.becomeFirstResponder() else { return }
-            field.selectedRange = NSRange(location: min(ended.caret.location, (field.text as NSString).length), length: 0)
+        guard let ended, ended.at.duration(to: .now) < .seconds(3) else { return }
+        passing?.cancel()
+        passing = Task { [weak self] in
+            for _ in 0..<10 {
+                try? await Task.sleep(for: .milliseconds(100))
+                guard let self, !Task.isCancelled else { return }
+                guard let field = self.fields.last(where: { $0.view != nil })?.view, !field.isFirstResponder else { continue }
+                let took = field.becomeFirstResponder()
+                self.note("asked, \(took)")
+                if took {
+                    field.selectedRange = NSRange(location: min(ended.caret, (field.text as NSString).length), length: 0)
+                }
+            }
+            self?.ended = nil
         }
+    }
+
+    /// For the UI tests' log (ci/apple/talk-tests.sh: logs/turn-*).
+    private func note(_ what: String) {
+        #if HEARTH_TEST_SEAMS
+        Logger(subsystem: "com.danvics.hearth.test", category: "turn")
+            .notice("keyboard \(what, privacy: .public), fields \(self.fields.count, privacy: .public)")
+        #endif
     }
 }
 

@@ -157,6 +157,7 @@ for c in ${HN_UI_MODES:-light:default dark:default light:xxxl dark:xxxl}; do
   xcrun simctl ui "$udid" appearance "$theme"
   fresh_standin
   allow
+  began=$(date '+%Y-%m-%d %H:%M:%S')
   step "UI tests $name"
   env TEST_RUNNER_HN_STANDIN_ORIGIN="$origin" TEST_RUNNER_HN_SHOTS="$out/shots" TEST_RUNNER_HN_DEVICE="$device" \
     TEST_RUNNER_HN_THEME="$theme" TEST_RUNNER_HN_TEXT="$text" \
@@ -179,6 +180,9 @@ for c in ${HN_UI_MODES:-light:default dark:default light:xxxl dark:xxxl}; do
   fi
   [ $r = 0 ] || { echo "  FAILED ($name)"; rc=1; }
   crash_reports "$name"
+  # What the app says of the keyboard and the open chat as its frame turns.
+  xcrun simctl spawn "$udid" log show --start "$began" --style compact \
+    --predicate 'subsystem == "com.danvics.hearth.test"' >"$out/logs/turn-$name.log" 2>&1
   xcrun simctl io "$udid" screenshot "$out/shots/talk-end-$name.png" >/dev/null 2>&1
 done
 [ "$ran" = 1 ] || { echo "No completed Talk UI mode" >&2; rc=1; }
