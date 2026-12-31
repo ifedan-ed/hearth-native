@@ -573,7 +573,7 @@ impl Hearth {
     /// did.
     pub async fn refresh_folder(&self, path: String) -> Result<bool, CoreError> {
         let files = self.files()?;
-        let r = files.refresh(self.session.api(), &path).await.map_err(CoreError::from);
+        let r = files.refresh(&self.session.api(), &path).await.map_err(CoreError::from);
         let changed = self.signed_out_check(r)?;
         if changed {
             self.observer.folder_changed(files::normal(&path));
@@ -597,7 +597,7 @@ impl Hearth {
     /// number); None when it is gone or not shared with the person.
     pub async fn file_path_by_id(&self, id: i64) -> Result<Option<String>, CoreError> {
         let files = self.files()?;
-        let r = files.path_by_id(self.session.api(), id).await.map_err(CoreError::from);
+        let r = files.path_by_id(&self.session.api(), id).await.map_err(CoreError::from);
         self.signed_out_check(r)
     }
 
@@ -638,7 +638,7 @@ impl Hearth {
     /// Finds by name on Hearth; the answer is the Search list.
     pub async fn search_hearth(&self, q: String) -> Result<bool, CoreError> {
         let f = self.files()?;
-        let r = f.search_hearth(self.session.api(), &q).await.map_err(CoreError::from);
+        let r = f.search_hearth(&self.session.api(), &q).await.map_err(CoreError::from);
         self.signed_out_check(r)
     }
 
@@ -680,14 +680,14 @@ impl Hearth {
     /// Reads a list from Hearth. Answers whether it changed.
     pub async fn refresh_list(&self, list: FileList) -> Result<bool, CoreError> {
         let f = self.files()?;
-        let r = f.refresh_list(self.session.api(), list.into()).await.map_err(CoreError::from);
+        let r = f.refresh_list(&self.session.api(), list.into()).await.map_err(CoreError::from);
         self.signed_out_check(r)
     }
 
     /// Makes a folder.
     pub async fn make_folder(&self, dir: String, name: String) -> Result<FileEntry, CoreError> {
         let f = self.files()?;
-        let r = f.mkdir(self.session.api(), &dir, &name).await.map_err(CoreError::from);
+        let r = f.mkdir(&self.session.api(), &dir, &name).await.map_err(CoreError::from);
         let e = self.signed_out_check(r)?;
         self.observer.folder_changed(e.parent.clone());
         row(&f, e)
@@ -696,7 +696,7 @@ impl Hearth {
     /// Renames.
     pub async fn rename(&self, path: String, name: String) -> Result<(), CoreError> {
         let f = self.files()?;
-        let r = f.rename(self.session.api(), &path, &name).await.map_err(CoreError::from);
+        let r = f.rename(&self.session.api(), &path, &name).await.map_err(CoreError::from);
         self.signed_out_check(r)?;
         self.observer.folder_changed(store::parent_of(&files::normal(&path)));
         Ok(())
@@ -708,7 +708,7 @@ impl Hearth {
         let from = files::normal(&path);
         let name = from.rsplit('/').next().unwrap_or_default().to_string();
         let to = store::join(&files::normal(&dir), &name);
-        let r = f.move_to(self.session.api(), &from, &to).await.map_err(CoreError::from);
+        let r = f.move_to(&self.session.api(), &from, &to).await.map_err(CoreError::from);
         self.signed_out_check(r)?;
         self.observer.folder_changed(store::parent_of(&from));
         self.observer.folder_changed(files::normal(&dir));
@@ -724,7 +724,7 @@ impl Hearth {
         let dir = files::normal(&dir);
         let name = from.rsplit('/').next().unwrap_or_default();
         let name = if store::parent_of(&from) == dir { copy_name(name) } else { name.to_string() };
-        let r = f.copy_to(self.session.api(), &from, &store::join(&dir, &name)).await.map_err(CoreError::from);
+        let r = f.copy_to(&self.session.api(), &from, &store::join(&dir, &name)).await.map_err(CoreError::from);
         let e = self.signed_out_check(r)?;
         self.observer.folder_changed(dir);
         row(&f, e)
@@ -733,7 +733,7 @@ impl Hearth {
     /// Hearth's trash, newest first. Needs Hearth.
     pub async fn trash_items(&self) -> Result<Vec<TrashEntry>, CoreError> {
         let f = self.files()?;
-        let r = f.trash(self.session.api()).await.map_err(CoreError::from);
+        let r = f.trash(&self.session.api()).await.map_err(CoreError::from);
         Ok(self
             .signed_out_check(r)?
             .into_iter()
@@ -752,7 +752,7 @@ impl Hearth {
     /// Puts a deleted item back where it was. Answers it.
     pub async fn trash_restore(&self, id: i64) -> Result<FileEntry, CoreError> {
         let f = self.files()?;
-        let r = f.trash_restore(self.session.api(), id).await.map_err(CoreError::from);
+        let r = f.trash_restore(&self.session.api(), id).await.map_err(CoreError::from);
         let e = self.signed_out_check(r)?;
         self.observer.folder_changed(e.parent.clone());
         row(&f, e)
@@ -761,21 +761,21 @@ impl Hearth {
     /// Deletes one item of the trash for good.
     pub async fn trash_delete(&self, id: i64) -> Result<(), CoreError> {
         let f = self.files()?;
-        let r = f.trash_delete(self.session.api(), id).await.map_err(CoreError::from);
+        let r = f.trash_delete(&self.session.api(), id).await.map_err(CoreError::from);
         self.signed_out_check(r)
     }
 
     /// Empties the trash.
     pub async fn trash_empty(&self) -> Result<(), CoreError> {
         let f = self.files()?;
-        let r = f.trash_empty(self.session.api()).await.map_err(CoreError::from);
+        let r = f.trash_empty(&self.session.api()).await.map_err(CoreError::from);
         self.signed_out_check(r)
     }
 
     /// Deletes to Hearth's trash.
     pub async fn delete(&self, path: String) -> Result<(), CoreError> {
         let f = self.files()?;
-        let r = f.delete(self.session.api(), &path).await.map_err(CoreError::from);
+        let r = f.delete(&self.session.api(), &path).await.map_err(CoreError::from);
         self.signed_out_check(r)?;
         self.observer.folder_changed(store::parent_of(&files::normal(&path)));
         Ok(())
@@ -784,7 +784,7 @@ impl Hearth {
     /// Marks or unmarks a favourite.
     pub async fn set_favourite(&self, path: String, on: bool) -> Result<(), CoreError> {
         let f = self.files()?;
-        let r = f.favourite(self.session.api(), &path, on).await.map_err(CoreError::from);
+        let r = f.favourite(&self.session.api(), &path, on).await.map_err(CoreError::from);
         self.signed_out_check(r)?;
         self.observer.folder_changed(store::parent_of(&files::normal(&path)));
         Ok(())
@@ -811,8 +811,9 @@ impl Hearth {
     /// Drops a queued change; the folders it touched are listed again.
     pub async fn drop_pending(&self, n: i64) -> Result<(), CoreError> {
         let f = self.files()?;
+        let api = self.session.api();
         for dir in f.drop_pending(n)? {
-            let r = f.refresh(self.session.api(), &dir).await.map_err(CoreError::from);
+            let r = f.refresh(&api, &dir).await.map_err(CoreError::from);
             if self.signed_out_check(r).unwrap_or(false) {
                 self.observer.folder_changed(dir);
             }
@@ -826,7 +827,7 @@ impl Hearth {
         let f = self.files()?;
         let obs = self.observer.clone();
         let r = f
-            .open(self.session.api(), &path, &move |m: &Moving| {
+            .open(&self.session.api(), &path, &move |m: &Moving| {
                 obs.transfer_progress(m.transfer, m.done, m.size, m.per_second)
             })
             .await
@@ -918,7 +919,7 @@ impl Hearth {
     /// observer hears every folder that changed.
     pub async fn catch_up(&self, budget_ms: u64) -> Result<TransfersRun, CoreError> {
         let f = self.files()?;
-        let r = f.catch_up(self.session.api()).await.map_err(CoreError::from);
+        let r = f.catch_up(&self.session.api()).await.map_err(CoreError::from);
         for dir in self.signed_out_check(r)? {
             self.observer.folder_changed(dir);
         }
@@ -1020,11 +1021,13 @@ impl Hearth {
     /// Sends due transfers for about `budget_ms` (all, or `only` these).
     pub async fn run_transfers(&self, budget_ms: u64, only: Option<Vec<i64>>) -> Result<TransfersRun, CoreError> {
         let f = self.files()?;
+        // One session for the whole run: it never goes on as the next's.
+        let api = self.session.api();
         let obs = self.observer.clone();
         let progress = move |m: &Moving| obs.transfer_progress(m.transfer, m.done, m.size, m.per_second);
         let r = f
             .transfers()
-            .run(self.session.api(), Duration::from_millis(budget_ms), only.as_deref(), &progress)
+            .run(&api, Duration::from_millis(budget_ms), only.as_deref(), &progress)
             .await
             .map_err(CoreError::from);
         self.tell_notices(&f);
@@ -1034,14 +1037,14 @@ impl Hearth {
         }
         // A download Hearth answered 404: its folder listed again, and the
         // download let go when the file left it.
-        let gone = f.settle_gone(self.session.api(), false).await.map_err(CoreError::from);
+        let gone = f.settle_gone(&api, false).await.map_err(CoreError::from);
         for dir in self.signed_out_check(gone)? {
             self.observer.folder_changed(dir);
         }
         // Uploads the person stopped: Hearth drops the chunks it has. Not
         // when one file is waited for (opened): that comes first.
         if only.is_none() && !report.offline {
-            let dropped = f.transfers().drop_cancelled(self.session.api()).await.map_err(CoreError::from);
+            let dropped = f.transfers().drop_cancelled(&api).await.map_err(CoreError::from);
             self.signed_out_check(dropped)?;
         }
         if !report.finished.is_empty() || !report.changed.is_empty() || report.offline {
@@ -1059,7 +1062,7 @@ impl Hearth {
     pub fn next_transfer_steps(&self, max: u32) -> Result<Vec<TransferStep>, CoreError> {
         let f = self.files()?;
         Ok(f.transfers()
-            .next_steps(self.session.api(), max as usize)?
+            .next_steps(&self.session.api(), max as usize)?
             .into_iter()
             .map(|s| TransferStep {
                 step: s.step,
@@ -1120,7 +1123,7 @@ impl Hearth {
     /// A thumbnail of `path` at `px`, on the device (none: no preview).
     pub async fn thumbnail(&self, path: String, px: u32) -> Result<Option<String>, CoreError> {
         let f = self.files()?;
-        let r = f.thumbnail(self.session.api(), &path, px).await.map_err(CoreError::from);
+        let r = f.thumbnail(&self.session.api(), &path, px).await.map_err(CoreError::from);
         Ok(self.signed_out_check(r)?.map(|p| p.display().to_string()))
     }
 
@@ -1135,7 +1138,7 @@ impl Hearth {
     /// The shares of a file or folder.
     pub async fn shares_of(&self, path: String) -> Result<Vec<ShareEntry>, CoreError> {
         let f = self.files()?;
-        let r = f.shares_of(self.session.api(), &files::normal(&path)).await.map_err(CoreError::from);
+        let r = f.shares_of(&self.session.api(), &files::normal(&path)).await.map_err(CoreError::from);
         Ok(self.signed_out_check(r)?.into_iter().map(Into::into).collect())
     }
 
@@ -1156,7 +1159,7 @@ impl Hearth {
     ) -> Result<ShareEntry, CoreError> {
         let f = self.files()?;
         let e = cached(&f, &path)?;
-        let r = f.share_link(self.session.api(), &e, role.into(), password.as_deref()).await.map_err(CoreError::from);
+        let r = f.share_link(&self.session.api(), &e, role.into(), password.as_deref()).await.map_err(CoreError::from);
         let s = self.signed_out_check(r)?;
         self.observer.folder_changed(e.parent);
         Ok(s.into())
@@ -1166,7 +1169,7 @@ impl Hearth {
     pub async fn share_with(&self, path: String, to: ShareRecipient, role: ShareRole) -> Result<ShareEntry, CoreError> {
         let f = self.files()?;
         let e = cached(&f, &path)?;
-        let r = f.share_with(self.session.api(), &e, &to.into(), role.into()).await.map_err(CoreError::from);
+        let r = f.share_with(&self.session.api(), &e, &to.into(), role.into()).await.map_err(CoreError::from);
         let s = self.signed_out_check(r)?;
         self.observer.folder_changed(e.parent);
         Ok(s.into())
@@ -1181,14 +1184,14 @@ impl Hearth {
     ) -> Result<ShareEntry, CoreError> {
         let f = self.files()?;
         let e = cached(&f, &path)?;
-        let r = f.set_role(self.session.api(), &e, &share.into(), role.into()).await.map_err(CoreError::from);
+        let r = f.set_role(&self.session.api(), &e, &share.into(), role.into()).await.map_err(CoreError::from);
         Ok(self.signed_out_check(r)?.into())
     }
 
     /// Turns "may share on" on or off.
     pub async fn set_share_reshare(&self, share: ShareEntry, on: bool) -> Result<ShareEntry, CoreError> {
         let f = self.files()?;
-        let r = f.set_reshare(self.session.api(), &share.into(), on).await.map_err(CoreError::from);
+        let r = f.set_reshare(&self.session.api(), &share.into(), on).await.map_err(CoreError::from);
         Ok(self.signed_out_check(r)?.into())
     }
 
@@ -1196,7 +1199,7 @@ impl Hearth {
     /// (`YYYY-MM-DD` or `none`); `None` leaves each.
     pub async fn set_link_options(&self, share: ShareEntry, to: LinkChange) -> Result<ShareEntry, CoreError> {
         let f = self.files()?;
-        let r = f.set_link_options(self.session.api(), &share.into(), to.into()).await.map_err(CoreError::from);
+        let r = f.set_link_options(&self.session.api(), &share.into(), to.into()).await.map_err(CoreError::from);
         Ok(self.signed_out_check(r)?.into())
     }
 
@@ -1204,21 +1207,21 @@ impl Hearth {
     /// link's password).
     pub async fn mail_link(&self, share: ShareEntry, to: String) -> Result<(), CoreError> {
         let f = self.files()?;
-        let r = f.mail_link(self.session.api(), &share.into(), &to).await.map_err(CoreError::from);
+        let r = f.mail_link(&self.session.api(), &share.into(), &to).await.map_err(CoreError::from);
         self.signed_out_check(r)
     }
 
     /// Stops a share.
     pub async fn unshare(&self, share: ShareEntry) -> Result<(), CoreError> {
         let f = self.files()?;
-        let r = f.unshare(self.session.api(), &share.into()).await.map_err(CoreError::from);
+        let r = f.unshare(&self.session.api(), &share.into()).await.map_err(CoreError::from);
         self.signed_out_check(r)
     }
 
     /// Adds something shared with one to one's files.
     pub async fn add_to_my_files(&self, share_id: i64) -> Result<FileEntry, CoreError> {
         let f = self.files()?;
-        let r = f.place_share(self.session.api(), share_id).await.map_err(CoreError::from);
+        let r = f.place_share(&self.session.api(), share_id).await.map_err(CoreError::from);
         let e = self.signed_out_check(r)?;
         self.observer.folder_changed(e.parent.clone());
         row(&f, e)
@@ -1227,7 +1230,7 @@ impl Hearth {
     /// Whom one can share with, for the text typed.
     pub async fn share_recipients(&self, q: String) -> Result<Vec<ShareRecipient>, CoreError> {
         let f = self.files()?;
-        let r = f.recipients(self.session.api(), &q).await.map_err(CoreError::from);
+        let r = f.recipients(&self.session.api(), &q).await.map_err(CoreError::from);
         Ok(self.signed_out_check(r)?.into_iter().map(Into::into).collect())
     }
 }

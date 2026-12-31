@@ -5,6 +5,7 @@
 //! The logic is hearth-core-notes'.
 
 use super::{CoreError, Hearth};
+use hearth_core_api::Client;
 use hearth_core_notes::blocks::Kind;
 use hearth_core_notes::lines::{self, Cell, Line, Run};
 use hearth_core_notes::list::{self, Group, Stamp};
@@ -757,6 +758,8 @@ pub fn ink_is_dark(color: String) -> bool {
 #[derive(uniffi::Object)]
 pub struct NoteEditor {
     session: Arc<PageSession>,
+    /// The person's session it was opened in.
+    api: Client,
     hearth: Arc<Hearth>,
 }
 
@@ -854,7 +857,7 @@ impl NoteEditor {
     /// Sends the tags put on or taken off. Hearth out of reach: they wait,
     /// and no error. One refused is taken back, and the error answered.
     pub async fn send_tags(&self) -> Result<(), CoreError> {
-        let r = self.session.send_tags(self.hearth.session.api()).await;
+        let r = self.session.send_tags(&self.api).await;
         self.hearth.signed_out_check(r)
     }
 
@@ -870,7 +873,7 @@ impl NoteEditor {
     /// that trying at once will not change; Hearth being out of reach
     /// never ends it. A run while one is going answers at once.
     pub async fn run(&self) -> Result<(), CoreError> {
-        let api = self.hearth.session.api().clone();
+        let api = self.api.clone();
         let live = self.hearth.live_subscribe()?;
         let r = self.session.clone().run(api, Some(live)).await;
         match r {
@@ -988,7 +991,7 @@ impl Hearth {
         utc_offset_min: i32,
     ) -> Result<Vec<NoteRow>, CoreError> {
         let n = self.notes()?;
-        let r = n.search_hearth(self.session.api(), &query).await;
+        let r = n.search_hearth(&self.session.api(), &query).await;
         let rows = self.signed_out_check(r)?;
         Ok(rows.into_iter().map(|l| row_of(l, now_ms, utc_offset_min)).collect())
     }
@@ -1002,13 +1005,13 @@ impl Hearth {
     /// `note_paste`.
     pub async fn notes_read_paste(&self, text: String, html: String, plain: bool) -> Vec<NoteLine> {
         let clip = notes::paste::Clip { text: &text, html: &html, plain };
-        notes::paste::lines(self.session.api(), &clip).await.into_iter().map(line_out).collect()
+        notes::paste::lines(&self.session.api(), &clip).await.into_iter().map(line_out).collect()
     }
 
     /// Brings Notes up to date with Hearth (changes waiting first).
     pub async fn notes_refresh(&self) -> Result<(), CoreError> {
         let n = self.notes()?;
-        let r = n.refresh(self.session.api()).await;
+        let r = n.refresh(&self.session.api()).await;
         self.signed_out_check(r)
     }
 
@@ -1027,7 +1030,7 @@ impl Hearth {
             (None, true) => n.inbox_now()?,
             (None, false) => match n.notes_folder()? {
                 Some(s) => s,
-                None => match n.ensure_notes_folder(self.session.api()).await {
+                None => match n.ensure_notes_folder(&self.session.api()).await {
                     Ok(s) => s,
                     Err(e) => match n.default_section(None)? {
                         Some(s) => s,
@@ -1068,27 +1071,27 @@ impl Hearth {
     /// for the next time.
     pub async fn notes_send_pending(&self) -> Result<(), CoreError> {
         let n = self.notes()?;
-        let r = n.send_pending(self.session.api()).await;
+        let r = n.send_pending(&self.session.api()).await;
         self.signed_out_check(r)
     }
 
     /// Opens a page from the device; run its `run` for the rest.
     pub fn notes_open(self: Arc<Self>, id: String) -> Result<Arc<NoteEditor>, CoreError> {
         let session = self.notes()?.open(&id)?;
-        Ok(Arc::new(NoteEditor { session, hearth: self }))
+        Ok(Arc::new(NoteEditor { session, api: self.session.api(), hearth: self }))
     }
 
     /// Deletes a page (to Hearth's trash).
     pub async fn notes_delete(&self, id: String) -> Result<(), CoreError> {
         let n = self.notes()?;
-        let r = n.delete(self.session.api(), &id).await;
+        let r = n.delete(&self.session.api(), &id).await;
         self.signed_out_check(r)
     }
 
     /// Moves a page into another section.
     pub async fn notes_move(&self, id: String, section: i64) -> Result<(), CoreError> {
         let n = self.notes()?;
-        let r = n.move_to(self.session.api(), &id, section).await;
+        let r = n.move_to(&self.session.api(), &id, section).await;
         self.signed_out_check(r)
     }
 
@@ -1099,7 +1102,7 @@ impl Hearth {
     #[uniffi::method(default(diary = false))]
     pub async fn notes_create_notebook(&self, name: String, diary: bool) -> Result<i64, CoreError> {
         let n = self.notes()?;
-        let r = n.create_notebook(self.session.api(), &name, diary).await;
+        let r = n.create_notebook(&self.session.api(), &name, diary).await;
         self.signed_out_check(r)
     }
 
@@ -1108,7 +1111,7 @@ impl Hearth {
     /// `notes_open`.
     pub async fn notes_open_day(&self, section: i64, day: String) -> Result<String, CoreError> {
         let n = self.notes()?;
-        let r = n.open_day(self.session.api(), section, &day).await;
+        let r = n.open_day(&self.session.api(), section, &day).await;
         self.signed_out_check(r)
     }
 
@@ -1146,14 +1149,14 @@ impl Hearth {
     /// `notes_create_notebook`).
     pub async fn notes_create_section(&self, notebook: i64, name: String) -> Result<i64, CoreError> {
         let n = self.notes()?;
-        let r = n.create_section(self.session.api(), notebook, &name).await;
+        let r = n.create_section(&self.session.api(), notebook, &name).await;
         self.signed_out_check(r)
     }
 
     /// Renames a notebook or section.
     pub async fn notes_rename_folder(&self, kind: NoteFolderKind, id: i64, name: String) -> Result<(), CoreError> {
         let n = self.notes()?;
-        let r = n.rename_folder(self.session.api(), kind.into(), id, &name).await;
+        let r = n.rename_folder(&self.session.api(), kind.into(), id, &name).await;
         self.signed_out_check(r)
     }
 
@@ -1161,7 +1164,7 @@ impl Hearth {
     /// notebook: just after `after` (a sibling's id), first with 0.
     pub async fn notes_move_folder(&self, kind: NoteFolderKind, id: i64, after: i64) -> Result<(), CoreError> {
         let n = self.notes()?;
-        let r = n.move_folder(self.session.api(), kind.into(), id, after).await;
+        let r = n.move_folder(&self.session.api(), kind.into(), id, after).await;
         self.signed_out_check(r)
     }
 
@@ -1169,7 +1172,7 @@ impl Hearth {
     /// leaves a notebook shared with the person.
     pub async fn notes_delete_folder(&self, kind: NoteFolderKind, id: i64) -> Result<(), CoreError> {
         let n = self.notes()?;
-        let r = n.delete_folder(self.session.api(), kind.into(), id).await;
+        let r = n.delete_folder(&self.session.api(), kind.into(), id).await;
         self.signed_out_check(r)
     }
 
@@ -1181,7 +1184,7 @@ impl Hearth {
     /// Brings a tag's pages from Hearth, for `NoteScopeArg::Tag`'s list.
     pub async fn notes_load_tag(&self, tag: String) -> Result<(), CoreError> {
         let n = self.notes()?;
-        let r = n.load_tag(self.session.api(), &tag).await;
+        let r = n.load_tag(&self.session.api(), &tag).await;
         self.signed_out_check(r)
     }
 
@@ -1195,7 +1198,7 @@ impl Hearth {
     /// change. Needs Hearth.
     pub async fn notes_rename_tag(&self, from: String, to: String) -> Result<NoteTagRenamed, CoreError> {
         let n = self.notes()?;
-        let r = n.rename_tag(self.session.api(), &from, &to).await;
+        let r = n.rename_tag(&self.session.api(), &from, &to).await;
         let r = self.signed_out_check(r)?;
         Ok(NoteTagRenamed { tag: r.tag, changed: r.changed as u32, skipped: r.skipped as u32 })
     }
@@ -1209,7 +1212,7 @@ impl Hearth {
     /// Answers the src a line points at.
     pub async fn notes_add_file(&self, page: String, local: String, name: String) -> Result<String, CoreError> {
         let n = self.notes()?;
-        let r = n.add_file(self.session.api(), &page, std::path::Path::new(&local), &name).await;
+        let r = n.add_file(&self.session.api(), &page, std::path::Path::new(&local), &name).await;
         self.signed_out_check(r)
     }
 
@@ -1217,7 +1220,7 @@ impl Hearth {
     /// from before, else fetched now. Answers the local path.
     pub async fn notes_file(&self, path: String) -> Result<String, CoreError> {
         let n = self.notes()?;
-        let r = n.file(self.session.api(), &path).await;
+        let r = n.file(&self.session.api(), &path).await;
         Ok(self.signed_out_check(r)?.display().to_string())
     }
 
@@ -1225,14 +1228,14 @@ impl Hearth {
     /// src.
     pub async fn notes_new_ink(&self, page: String, column: f64) -> Result<String, CoreError> {
         let n = self.notes()?;
-        let r = n.new_ink(self.session.api(), &page, column).await;
+        let r = n.new_ink(&self.session.api(), &page, column).await;
         self.signed_out_check(r)
     }
 
     /// A drawing's strokes (its file's path in Files).
     pub async fn notes_read_ink(&self, path: String) -> Result<InkDrawing, CoreError> {
         let n = self.notes()?;
-        let r = n.read_ink(self.session.api(), &path).await;
+        let r = n.read_ink(&self.session.api(), &path).await;
         Ok(ink_out(self.signed_out_check(r)?))
     }
 
@@ -1249,7 +1252,7 @@ impl Hearth {
         let n = self.notes()?;
         let (added, erased): (HashSet<String>, HashSet<String>) =
             (added.into_iter().collect(), erased.into_iter().collect());
-        let r = n.save_ink(self.session.api(), &path, &ink_in(drawing), &added, &erased).await;
+        let r = n.save_ink(&self.session.api(), &path, &ink_in(drawing), &added, &erased).await;
         Ok(ink_out(self.signed_out_check(r)?))
     }
 }

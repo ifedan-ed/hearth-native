@@ -567,7 +567,8 @@ impl PageSession {
                 Err(e) if passing(&e) => {
                     self.persist()?;
                     live.caught_up = false;
-                    if closing {
+                    // Signed out: nothing of it can be sent any more.
+                    if closing || api.is_over() {
                         return Err(e);
                     }
                     tokio::select! {

@@ -3,6 +3,7 @@
 
 use super::*;
 use std::collections::HashMap;
+use std::time::Duration;
 use wiremock::matchers::path;
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
@@ -223,6 +224,162 @@ async fn talks_keys_go_with_the_session_when_talk_was_never_opened() {
     h2.sign_in("ada".into(), "pw".into()).await.unwrap();
     h2.sign_out().await;
     assert!(secrets.get("talk.unlock.8".into()).is_some());
+}
+
+/// Two people sign in after each other on one device: a Hearth that gives
+/// the first (id 7) the token `one` and the second (id 8) `two`.
+async fn two_people(s: &MockServer) {
+    for (token, id, name) in [("one", 7, "ada"), ("two", 8, "bob")] {
+        Mock::given(path("/api/v1/auth/signin"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "signedIn": true, "apps": [], "unread": 0, "mailUnread": 0, "confirmed": false, "copilot": false,
+            "token": token, "user": {"id": id, "username": name}})))
+            .up_to_n_times(1)
+            .mount(s)
+            .await;
+    }
+    Mock::given(path("/api/v1/auth/signout")).respond_with(ResponseTemplate::new(204)).mount(s).await;
+}
+
+/// A process over the device's data folder and secret store.
+fn process(s: &MockServer, dir: &std::path::Path, secrets: &Arc<Mem>, seen: &Arc<Seen>) -> Arc<Hearth> {
+    let config = CoreConfig {
+        origin: s.uri(),
+        data_dir: dir.display().to_string(),
+        platform: "ios".into(),
+        build: 1,
+        version: "0.1.0".into(),
+        device_name: "Test".into(),
+    };
+    Hearth::new(config, secrets.clone(), seen.clone()).unwrap()
+}
+
+/// Hearth's refusal of a session that ended.
+fn ended() -> ResponseTemplate {
+    ResponseTemplate::new(401)
+        .set_body_json(serde_json::json!({"status": 401, "code": "unauthorized", "message": "x"}))
+}
+
+/// Uploads one person queued, still being sent as they sign out, are never
+/// sent as the person who signs in next.
+#[tokio::test(flavor = "multi_thread")]
+async fn one_persons_uploads_never_go_as_the_next() {
+    let s = MockServer::start().await;
+    two_people(&s).await;
+    Mock::given(wiremock::matchers::method("PUT"))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(item("/x.txt", false)).set_delay(Duration::from_millis(600)),
+        )
+        .mount(&s)
+        .await;
+    let (dir, mine) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let h = process(&s, dir.path(), &Default::default(), &Default::default());
+    h.sign_in("ada".into(), "pw".into()).await.unwrap();
+    // More than go at once, so some are begun after the change of person.
+    for i in 0..12 {
+        let f = mine.path().join(format!("{i}.txt"));
+        std::fs::write(&f, "ada's").unwrap();
+        h.upload(f.display().to_string(), false, "/".into(), format!("{i}.txt"), false).unwrap();
+    }
+    let run = tokio::spawn({
+        let h = h.clone();
+        async move { h.run_transfers(20_000, None).await }
+    });
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    h.sign_out().await;
+    h.sign_in("bob".into(), "pw".into()).await.unwrap();
+    let _ = run.await.unwrap();
+    let puts: Vec<_> = s.received_requests().await.unwrap().into_iter().filter(|r| r.method.as_str() == "PUT").collect();
+    assert!(!puts.is_empty(), "the first went");
+    let as_bob = puts.iter().filter(|r| r.headers.get("authorization").is_some_and(|v| v == "Bearer two")).count();
+    assert_eq!(as_bob, 0, "ada's files sent as bob");
+    assert_eq!(h.account().map(|a| a.user_id), Some(8));
+}
+
+/// Hearth's word that the first person's session is over, coming when the
+/// next has signed in, does not sign the next one out.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_late_refusal_of_one_person_leaves_the_next_signed_in() {
+    let s = MockServer::start().await;
+    two_people(&s).await;
+    Mock::given(path("/api/v1/files/list"))
+        .respond_with(ended().set_delay(Duration::from_millis(600)))
+        .mount(&s)
+        .await;
+    let dir = tempfile::tempdir().unwrap();
+    let (secrets, seen) = (Arc::new(Mem::default()), Arc::new(Seen::default()));
+    let h = process(&s, dir.path(), &secrets, &seen);
+    h.sign_in("ada".into(), "pw".into()).await.unwrap();
+    let late = tokio::spawn({
+        let h = h.clone();
+        async move { h.refresh_folder("/".into()).await }
+    });
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    h.sign_out().await;
+    h.sign_in("bob".into(), "pw".into()).await.unwrap();
+    assert!(late.await.unwrap().is_err());
+    assert_eq!(h.account().map(|a| a.user_id), Some(8), "bob is still signed in");
+    assert_eq!(secrets.get("session".into()).as_deref(), Some("two"));
+    assert!(dir.path().join("account-8.sqlite").exists(), "and has what is on the device");
+    assert!(seen.0.lock().unwrap().is_empty(), "the app is told nothing");
+}
+
+/// The Files extension, a process of its own that still holds the first
+/// person's session, hears that it is over after the next signed in: what
+/// the next keeps on the device stays.
+#[tokio::test]
+async fn another_process_of_one_person_leaves_the_next_signed_in() {
+    let s = MockServer::start().await;
+    two_people(&s).await;
+    Mock::given(path("/api/v1/files/list")).respond_with(ended()).mount(&s).await;
+    let dir = tempfile::tempdir().unwrap();
+    let secrets = Arc::new(Mem::default());
+    let app = process(&s, dir.path(), &secrets, &Default::default());
+    app.sign_in("ada".into(), "pw".into()).await.unwrap();
+    let extension = process(&s, dir.path(), &secrets, &Default::default());
+    assert_eq!(extension.restore_kept().unwrap().map(|a| a.user_id), Some(7));
+    app.sign_out().await;
+    app.sign_in("bob".into(), "pw".into()).await.unwrap();
+    secrets.set("talk.unlock.8".into(), "bob's".into());
+    assert!(matches!(extension.refresh_folder("/".into()).await, Err(CoreError::SignedOut)));
+    assert!(extension.account().is_none(), "the extension's own session is over");
+    assert_eq!(secrets.get("session".into()).as_deref(), Some("two"), "bob's session stays");
+    assert!(secrets.get("account".into()).is_some_and(|a| a.contains("bob")));
+    assert!(secrets.get("talk.unlock.8".into()).is_some());
+    assert!(dir.path().join("account-8.sqlite").exists(), "and bob's store");
+}
+
+/// The start's check of the kept session, answered after the person signed
+/// out, brings nothing of theirs back.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_late_check_does_not_undo_a_sign_out() {
+    let s = MockServer::start().await;
+    two_people(&s).await;
+    Mock::given(path("/api/v1/auth/me"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_json(serde_json::json!({
+                "signedIn": true, "apps": [], "unread": 0, "mailUnread": 0, "confirmed": false, "copilot": false,
+                "user": {"id": 7, "username": "ada"}}))
+                .set_delay(Duration::from_millis(600)),
+        )
+        .mount(&s)
+        .await;
+    let dir = tempfile::tempdir().unwrap();
+    let secrets = Arc::new(Mem::default());
+    process(&s, dir.path(), &secrets, &Default::default()).sign_in("ada".into(), "pw".into()).await.unwrap();
+    let h = process(&s, dir.path(), &secrets, &Default::default());
+    assert!(h.restore_kept().unwrap().is_some());
+    let check = tokio::spawn({
+        let h = h.clone();
+        async move { h.restore().await }
+    });
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    h.sign_out().await;
+    assert!(!matches!(check.await.unwrap(), Ok(Restored { account: Some(_), .. })), "ada is not signed in again");
+    assert!(h.account().is_none());
+    assert!(secrets.get("account".into()).is_none(), "nothing of ada is kept");
+    assert!(!dir.path().join("account-7.sqlite").exists());
 }
 
 /// Wiped while the app was closed: the start's check with Hearth answers

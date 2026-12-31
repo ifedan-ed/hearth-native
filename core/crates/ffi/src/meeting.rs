@@ -124,7 +124,11 @@ impl Hearth {
     /// A meeting on this core's Hearth by its token, signed in or not.
     /// `guest`: a guest's token kept from before (or None).
     pub fn meeting(&self, token: String, guest: Option<String>) -> Arc<TalkMeeting> {
-        Arc::new(TalkMeeting { inner: core_talk::Meeting::new(self.session.api().clone(), &token, guest) })
+        let api = self.session.api();
+        // A visitor signed in to nothing stays in the meeting when somebody
+        // signs in meanwhile.
+        let api = if api.has_token() { api } else { api.with_session(None) };
+        Arc::new(TalkMeeting { inner: core_talk::Meeting::new(api, &token, guest) })
     }
 }
 

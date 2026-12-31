@@ -60,7 +60,7 @@ pub enum DavAccountState {
 impl Session {
     /// Makes the app password of the device's system account.
     pub async fn dav_account(&self, device: &str) -> Result<DavAccount, Error> {
-        let r = self.api.native_dav_account_create(&types::DavDeviceInputBody { device: device_name(device) }).await;
+        let r = self.api().native_dav_account_create(&types::DavDeviceInputBody { device: device_name(device) }).await;
         let a = self.guard(r)?;
         Ok(DavAccount { id: a.id, dav_url: a.dav_url, username: a.login_name, password: a.password })
     }
@@ -68,7 +68,7 @@ impl Session {
     /// The Hearth Mail mailboxes a profile may carry (none when Hearth
     /// has mail in profiles switched off).
     pub async fn dav_profile_mailboxes(&self) -> Result<Vec<ProfileMailbox>, Error> {
-        let r = self.api.native_dav_profile_mailboxes().await;
+        let r = self.api().native_dav_profile_mailboxes().await;
         let out = self.guard(r)?;
         Ok(out
             .mailboxes
@@ -81,8 +81,7 @@ impl Session {
     /// profile's one-time address; each of `mailboxes` (ids from
     /// `dav_profile_mailboxes`) goes into the profile as a mail account.
     pub async fn dav_profile(&self, device: &str, mailboxes: &[i64]) -> Result<DavProfile, Error> {
-        let r = self
-            .api
+        let r = self.api()
             .native_dav_profile(&types::DavProfileInputBody {
                 device: device_name(device),
                 mailboxes: (!mailboxes.is_empty()).then(|| mailboxes.to_vec()),
@@ -95,7 +94,7 @@ impl Session {
     /// Whether the app password still works (it may have been revoked on
     /// the web).
     pub async fn dav_account_exists(&self, id: i64) -> Result<bool, Error> {
-        match self.api.native_dav_account(id).await {
+        match self.api().native_dav_account(id).await {
             Ok(_) => Ok(true),
             Err(Error::Api { status: 404, .. }) => Ok(false),
             Err(e) => self.guard(Err(e)),
@@ -108,7 +107,7 @@ impl Session {
     /// Contacts or Calendar reached Hearth, so "used" is the honest sign
     /// that the accounts are on the device.
     pub async fn dav_account_state(&self, id: i64) -> Result<DavAccountState, Error> {
-        match self.api.native_dav_account(id).await {
+        match self.api().native_dav_account(id).await {
             Ok(a) if a.last_used_at.is_some() => Ok(DavAccountState::Used),
             Ok(_) => Ok(DavAccountState::Unused),
             Err(Error::Api { status: 404, .. }) => Ok(DavAccountState::Gone),
@@ -118,7 +117,7 @@ impl Session {
 
     /// Revokes the app password; one already gone is fine.
     pub async fn dav_account_revoke(&self, id: i64) -> Result<(), Error> {
-        match self.api.native_dav_account_revoke(id).await {
+        match self.api().native_dav_account_revoke(id).await {
             Ok(_) | Err(Error::Api { status: 404, .. }) => Ok(()),
             Err(e) => self.guard(Err(e)),
         }

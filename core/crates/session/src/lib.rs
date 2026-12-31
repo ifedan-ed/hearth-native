@@ -36,6 +36,7 @@ pub use web::{NativeInfo, ProblemReport, WebTicket};
 
 use hearth_core_api::{Client, Error, types};
 use serde::{Deserialize, Serialize};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 
 /// The platform's secret store. The apps implement it over the Keychain
@@ -206,7 +207,11 @@ pub enum CodeMethod {
 
 /// One person's session with one Hearth.
 pub struct Session {
-    api: Client,
+    /// The client of who is signed in now (or of nobody): changed whole at
+    /// each sign-in and end (`turn`), so work holds the one it began with.
+    api: RwLock<Client>,
+    /// The kept session was found to be another's ([`Session::forget`]).
+    passed_on: AtomicBool,
     secrets: Arc<dyn Secrets>,
     /// The pending sign-in's token (memory only: it lives five minutes).
     pending: Mutex<Option<String>>,
@@ -217,12 +222,24 @@ pub struct Session {
 impl Session {
     /// A session over `api`, keeping its credentials in `secrets`.
     pub fn new(api: Client, secrets: Arc<dyn Secrets>) -> Self {
-        Session { api, secrets, pending: Mutex::new(None), account: RwLock::new(None), grant: grant::Grants::default() }
+        Session { api: RwLock::new(api), passed_on: AtomicBool::new(false), secrets, pending: Mutex::new(None), account: RwLock::new(None), grant: grant::Grants::default() }
     }
 
-    /// The client, carrying the session's token once signed in.
-    pub fn api(&self) -> &Client {
-        &self.api
+    /// The client, carrying the session's token once signed in. It stays
+    /// this session's: once that ends, its calls answer
+    /// [`Error::Offline`]. Work of several calls takes it once.
+    pub fn api(&self) -> Client {
+        self.api.read().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    /// Another session from here on (`None`: nobody's); the one before is
+    /// over.
+    fn turn(&self, token: Option<String>) {
+        let mut api = self.api.write().unwrap_or_else(|e| e.into_inner());
+        if !api.carries(token.as_deref()) {
+            let next = api.with_session(token);
+            std::mem::replace(&mut *api, next).end();
+        }
     }
 
     /// The signed-in account, if any.
@@ -235,9 +252,10 @@ impl Session {
     /// signed in with its cache.
     pub async fn restore(&self) -> Result<Restored, Error> {
         let Some(token) = self.kept_token() else { return Ok(Restored::SignedOut) };
-        self.api.set_token(Some(token));
+        self.turn(Some(token));
         let kept = self.kept_account();
-        match self.api.me().await {
+        let api = self.api();
+        match api.me().await {
             Ok(boot) => match Account::from_boot(&boot) {
                 Some(a) => {
                     self.keep(&a);
@@ -256,6 +274,9 @@ impl Session {
                 self.forget();
                 Ok(Restored::Wiped)
             }
+            // Signed out (or in again) while Hearth was asked: what was
+            // kept then is nobody's now.
+            Err(e) if api.is_over() => Err(e),
             // Hearth not reachable, or refusing this build: open with what
             // was kept, still signed in; the error is for the app to show.
             Err(e) => match kept {
@@ -280,7 +301,7 @@ impl Session {
     pub fn restore_kept(&self) -> Option<Account> {
         let token = self.kept_token()?;
         let account = self.kept_account()?;
-        self.api.set_token(Some(token));
+        self.turn(Some(token));
         *self.account.write().unwrap_or_else(|e| e.into_inner()) = Some(account.clone());
         Some(account)
     }
@@ -294,7 +315,7 @@ impl Session {
             return Some(a.user_id);
         }
         match self.secrets.get(keys::ORIGIN) {
-            Some(kept) if kept != self.api.origin() => None,
+            Some(kept) if kept != self.api().origin() => None,
             _ => self.kept_account().map(|a| a.user_id),
         }
     }
@@ -307,7 +328,7 @@ impl Session {
     /// now, once.
     fn kept_token(&self) -> Option<String> {
         let token = self.secrets.get(keys::SESSION)?;
-        let here = self.api.origin();
+        let here = self.api().origin();
         match self.secrets.get(keys::ORIGIN) {
             Some(kept) if kept == here => Some(token),
             Some(_) => None,
@@ -326,7 +347,7 @@ impl Session {
     /// Step one: username or email, and password.
     pub async fn sign_in(&self, login: &str, password: &str) -> Result<Step, Error> {
         self.cancel();
-        let boot = self.api.signin(&types::SigninInputBody { login: login.into(), password: password.into() }).await?;
+        let boot = self.api().signin(&types::SigninInputBody { login: login.into(), password: password.into() }).await?;
         self.finish(boot)
     }
 
@@ -357,7 +378,7 @@ impl Session {
     /// A passkey alone: the prompt's options.
     pub async fn passkey_begin(&self) -> Result<PasskeyRequest, Error> {
         self.cancel();
-        let out = self.api.passkey_begin().await?;
+        let out = self.api().passkey_begin().await?;
         let id = out.get("id").and_then(|v| v.as_str()).unwrap_or_default().to_string();
         let opts = out.get("options").cloned().unwrap_or_default();
         Ok(PasskeyRequest { id, request_json: self.own_prompt(&opts)? })
@@ -366,7 +387,7 @@ impl Session {
     /// A passkey alone: the platform's answer.
     pub async fn passkey_finish(&self, id: &str, credential_json: &str) -> Result<Step, Error> {
         let cred = parse_credential(credential_json)?;
-        let boot = self.api.passkey_finish(Some(id), &cred).await?;
+        let boot = self.api().passkey_finish(Some(id), &cred).await?;
         self.finish(boot)
     }
 
@@ -381,7 +402,7 @@ impl Session {
             device_name: device_name.into(),
             platform: platform.into(),
         };
-        let out = self.guard(self.api.app_handoff(&body).await)?;
+        let out = self.guard(self.api().app_handoff(&body).await)?;
         Ok((out.code, out.expires_in.max(0) as u64))
     }
 
@@ -389,7 +410,7 @@ impl Session {
     /// session of this app's own, kept like any sign-in.
     pub async fn sign_in_handoff(&self, code: &str) -> Result<Step, Error> {
         self.cancel();
-        let boot = self.api.app_handoff_exchange(&types::AppHandoffExchangeInputBody { code: code.into() }).await?;
+        let boot = self.api().app_handoff_exchange(&types::AppHandoffExchangeInputBody { code: code.into() }).await?;
         self.finish(boot)
     }
 
@@ -413,7 +434,7 @@ impl Session {
     /// that asked for it here would have the person's Talk key.
     fn own_prompt(&self, options: &serde_json::Value) -> Result<String, Error> {
         let pk = options.get("publicKey").unwrap_or(options);
-        let origin = self.api.origin();
+        let origin = self.api().origin();
         let here = url::Url::parse(&origin).ok().and_then(|u| u.host_str().map(str::to_ascii_lowercase));
         let asked = pk.get("rpId").and_then(|v| v.as_str()).unwrap_or_default();
         if asked.is_empty() || here.as_deref() != Some(asked.to_ascii_lowercase().as_str()) {
@@ -437,7 +458,7 @@ impl Session {
 
     /// Reads the account again (apps, theming).
     pub async fn refresh(&self) -> Result<Account, Error> {
-        let boot = self.guard(self.api.me().await)?;
+        let boot = self.guard(self.api().me().await)?;
         let a = Account::from_boot(&boot).ok_or_else(|| Error::Decode("no user in the answer".into()))?;
         self.keep(&a);
         Ok(a)
@@ -446,7 +467,7 @@ impl Session {
     /// The rules for links, as Hearth has them now (an administrator may
     /// have changed them since the app started).
     pub async fn link_rules(&self) -> Result<LinkRules, Error> {
-        let rules = self.guard(self.api.me().await)?.sharing.unwrap_or_default();
+        let rules = self.guard(self.api().me().await)?.sharing.unwrap_or_default();
         Ok(LinkRules {
             allowed: !rules.no_links.unwrap_or_default(),
             password: rules.link_password.unwrap_or_default(),
@@ -457,8 +478,8 @@ impl Session {
     /// pushes); signed out here even when Hearth cannot be reached, as
     /// the session then ends by itself when unused.
     pub async fn sign_out(&self) {
-        if self.api.has_token() {
-            let _ = self.api.signout().await;
+        if self.api().has_token() {
+            let _ = self.api().signout().await;
         }
         self.forget();
     }
@@ -476,7 +497,7 @@ impl Session {
     fn pending_client(&self) -> Result<Client, Error> {
         let t = self.pending.lock().unwrap_or_else(|e| e.into_inner()).clone();
         // No pending sign-in (it was cancelled): as Hearth would answer.
-        t.map(|t| self.api.with_token(&t)).ok_or(Error::Api {
+        t.map(|t| self.api().with_token(&t)).ok_or(Error::Api {
             status: 401,
             code: "pending_expired".into(),
             message: "Sign in again".into(),
@@ -495,9 +516,9 @@ impl Session {
         }
         self.cancel();
         let account = Account::from_boot(&boot).ok_or_else(|| Error::Decode("no user in the answer".into()))?;
-        self.secrets.set(keys::ORIGIN, &self.api.origin());
+        self.secrets.set(keys::ORIGIN, &self.api().origin());
         self.secrets.set(keys::SESSION, &token);
-        self.api.set_token(Some(token));
+        self.turn(Some(token));
         self.keep(&account);
         Ok(Step::SignedIn(account))
     }
@@ -510,14 +531,31 @@ impl Session {
     }
 
     /// Forgets every credential of this person on the device (Hearth is
-    /// not asked: for when it already said the session is gone).
+    /// not asked: for when it already said the session is gone). When
+    /// another process of the app signed somebody in meanwhile (an
+    /// extension of Apple's still holds the session before), what is kept
+    /// is theirs and stays ([`Session::passed_on`]).
     pub fn forget(&self) {
         self.cancel();
-        self.api.set_token(None);
+        let own = self.api();
+        if own.has_token() {
+            let kept = self.secrets.get(keys::SESSION);
+            self.passed_on.store(kept.is_some() && !own.carries(kept.as_deref()), Ordering::SeqCst);
+        }
+        self.turn(None);
+        *self.account.write().unwrap_or_else(|e| e.into_inner()) = None;
+        if self.passed_on.load(Ordering::SeqCst) {
+            return;
+        }
         for k in [keys::SESSION, keys::ORIGIN, keys::ACCOUNT, keys::SYNC_TOKEN, keys::SYNC_DEVICE] {
             self.secrets.delete(k);
         }
-        *self.account.write().unwrap_or_else(|e| e.into_inner()) = None;
+    }
+
+    /// Whether the session that ended here had been followed on the device
+    /// by another, which another process of the app holds.
+    pub fn passed_on(&self) -> bool {
+        self.passed_on.load(Ordering::SeqCst)
     }
 }
 
