@@ -1,6 +1,8 @@
 # The App Store's screenshots: ci/apple/store-shots.sh on the three
-# display sizes App Store Connect asks for, light mode.
+# display sizes App Store Connect asks for and the iPhone Duo's two
+# screens (Xcode 27.1, on its own runner), light mode.
 #   shots       against the stand-in's example data (a check of the flow)
+#   talk-duo    Hearth Talk's on the iPhone Duo, its sample chats
 #   live-shots  dispatched from main with live=true: Hearth's review
 #               account, whose content is made up, in the `release`
 #               environment (main only); its HN_STORE_* secrets are set for
@@ -21,6 +23,9 @@ on:
         description: the review account on Hearth instead of the stand-in (main only)
         required: true
         default: "false"
+      sizes:
+        description: the sizes taken, as JSON ("[]" for Talk's alone)
+        default: '["iphone69", "iphone65", "ipad13", "duo"]'
 
 concurrency:
   group: store-shots-${{ github.ref }}
@@ -29,7 +34,6 @@ concurrency:
 env:
   CARGO_TERM_COLOR: never
   CARGO_INCREMENTAL: "0"
-  XCODE: /Applications/Xcode_26.6.app
 
 # The core another run kept (ci/apple/find-core.sh).
 permissions:
@@ -38,12 +42,14 @@ permissions:
 
 jobs:
   shots:
-    if: inputs.live != 'true'
-    runs-on: macos-26
+    if: inputs.live != 'true' && inputs.sizes != '[]'
+    runs-on: ${{ matrix.size == 'duo' && 'xcode-27' || 'macos-26' }}
+    env:
+      XCODE: /Applications/${{ matrix.size == 'duo' && 'Xcode_27.1' || 'Xcode_26.6' }}.app
     strategy:
       fail-fast: false
       matrix:
-        size: [iphone69, iphone65, ipad13]
+        size: ${{ fromJSON(inputs.sizes || '["iphone69", "iphone65", "ipad13", "duo"]') }}
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/pdf-engine
@@ -68,6 +74,14 @@ jobs:
           ci/apple/use-core.sh
           brew install xcodegen
           (cd apple && xcodegen generate)
+      - if: matrix.size == 'duo'
+        name: The tool that opens and closes the phone
+        run: |
+          git clone -q https://github.com/ChrisThoma/devicehubctl.git "$RUNNER_TEMP/devicehubctl"
+          cd "$RUNNER_TEMP/devicehubctl"
+          git checkout -q 698df0560293cdb16023b2e3d8a0039d6d347e31
+          swift build -c release 2>&1 | tail -3
+          echo "DEVICEHUBCTL=$RUNNER_TEMP/devicehubctl/.build/release/devicehubctl" >> "$GITHUB_ENV"
       - name: Screenshots
         run: ci/apple/store-shots.sh ${{ matrix.size }}
       - if: always()
@@ -82,12 +96,14 @@ jobs:
 
   live-shots:
     if: inputs.live == 'true' && github.ref == 'refs/heads/main'
-    runs-on: macos-26
+    runs-on: ${{ matrix.size == 'duo' && 'xcode-27' || 'macos-26' }}
+    env:
+      XCODE: /Applications/${{ matrix.size == 'duo' && 'Xcode_27.1' || 'Xcode_26.6' }}.app
     environment: release
     strategy:
       fail-fast: false
       matrix:
-        size: [iphone69, iphone65, ipad13]
+        size: ${{ fromJSON(inputs.sizes || '["iphone69", "iphone65", "ipad13", "duo"]') }}
     steps:
       - uses: ifedan-ed/app-release/actions/mask@c0d6c1b0c9fb50b68ddaea68d2c4d3ed257bb06f
         with:
@@ -115,6 +131,14 @@ jobs:
           ci/apple/use-core.sh
           brew install xcodegen
           (cd apple && xcodegen generate)
+      - if: matrix.size == 'duo'
+        name: The tool that opens and closes the phone
+        run: |
+          git clone -q https://github.com/ChrisThoma/devicehubctl.git "$RUNNER_TEMP/devicehubctl"
+          cd "$RUNNER_TEMP/devicehubctl"
+          git checkout -q 698df0560293cdb16023b2e3d8a0039d6d347e31
+          swift build -c release 2>&1 | tail -3
+          echo "DEVICEHUBCTL=$RUNNER_TEMP/devicehubctl/.build/release/devicehubctl" >> "$GITHUB_ENV"
       - name: Screenshots
         env:
           HN_LIVE_ORIGIN: ${{ secrets.HN_STORE_ORIGIN }}
@@ -127,4 +151,59 @@ jobs:
         with:
           name: store-shots-${{ matrix.size }}
           path: .work/store-shots/${{ matrix.size }}
+          retention-days: 1
+
+  talk-duo:
+    if: inputs.live != 'true'
+    runs-on: xcode-27
+    env:
+      XCODE: /Applications/Xcode_27.1.app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/pdf-engine
+      - uses: ./.github/actions/readium
+      - id: kept
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ci/apple/find-core.sh "$(ci/apple/build-core.sh --hash)" >> "$GITHUB_OUTPUT"
+      - name: Set up
+        run: |
+          sudo xcode-select -s "$XCODE"
+          [ "${{ steps.kept.outputs.found }}" = true ] || ci/apple/build-core.sh
+          chmod +x .work/apple-core/hearth-standin
+          ci/apple/use-core.sh
+          brew install xcodegen
+          (cd apple && xcodegen generate)
+      - name: The tool that opens and closes the phone
+        run: |
+          git clone -q https://github.com/ChrisThoma/devicehubctl.git "$RUNNER_TEMP/devicehubctl"
+          cd "$RUNNER_TEMP/devicehubctl"
+          git checkout -q 698df0560293cdb16023b2e3d8a0039d6d347e31
+          swift build -c release 2>&1 | tail -3
+          echo "DEVICEHUBCTL=$RUNNER_TEMP/devicehubctl/.build/release/devicehubctl" >> "$GITHUB_ENV"
+      - name: Screenshots
+        env:
+          HN_SIM: iPhone Duo
+          HN_IOS: "27.1"
+          HN_OUT: ${{ github.workspace }}/.work/duo
+          HN_UI_TESTS: testStoreShots
+          HN_UI_MODES: light:default
+          TEST_RUNNER_HN_STORE: "1"
+          TEST_RUNNER_HN_FOLD: ${{ github.workspace }}/.work/duo/fold
+        run: |
+          mkdir -p "$TEST_RUNNER_HN_FOLD"
+          ci/apple/duo-fold.sh "$DEVICEHUBCTL" "$TEST_RUNNER_HN_FOLD" > .work/duo/fold.log 2>&1 &
+          folding=$!
+          code=0; ci/apple/talk-tests.sh iphone || code=$?
+          kill $folding
+          exit $code
+      # look-store-NN-name-outer.png closed, look-store-open-NN-name-inner.png open.
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: store-shots-talk-duo
+          path: |
+            .work/duo/fold/look-store-*
+            .work/duo/fold.log
+            .work/duo/logs/*.log
           retention-days: 1

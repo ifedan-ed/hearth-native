@@ -769,6 +769,34 @@ final class TalkUITests: XCTestCase {
         look("split-2-typing")
     }
 
+    /// The App Store's pictures on the iPhone Duo, its closed screen, then
+    /// its open one (HN_STORE=1, .github/workflows/store-shots.yml): the
+    /// chats, a chat, and the chat's details.
+    func testStoreShots() throws {
+        try XCTSkipUnless(env["HN_STORE"] == "1" && env["HN_FOLD"] != nil)
+        executionTimeAllowance = 1200
+        hub("closed")
+        for open in [false, true] {
+            if open { turn() }
+            let screen = open ? "store-open-" : "store-"
+            launch(reset: true, turns: true)
+            wait("signin.login")
+            type("signin.login", "demo")
+            type("signin.password", "demo")
+            tap("signin.submit")
+            wait("pinned.Ada")
+            Thread.sleep(forTimeInterval: 2)
+            look(screen + "01-chats")
+            tap("pinned.Ada")
+            wait("composer.field")
+            Thread.sleep(forTimeInterval: 2)
+            look(screen + "02-chat")
+            tap("chat.title")
+            wait("details.mute")
+            look(screen + "03-details")
+        }
+    }
+
     /// The open iPhone Duo held upright: a chat with its field in reach
     /// (and pictured).
     func testDuoUpright() throws {

@@ -56,6 +56,10 @@ xcrun simctl bootstatus "$udid" -b >/dev/null
 # (testZMicrophoneIsAskedForAtSignIn).
 allow() { for p in microphone camera; do xcrun simctl privacy "$udid" grant "$p" com.danvics.hearth.talk 2>/dev/null || true; done; }
 
+# Apple's usual status bar for the App Store's pictures (testStoreShots).
+[ "${TEST_RUNNER_HN_STORE:-}" != 1 ] || xcrun simctl status_bar "$udid" override --time "9:41" --dataNetwork wifi \
+  --wifiMode active --wifiBars 3 --cellularMode active --cellularBars 4 --batteryState charged --batteryLevel 100
+
 port=18992
 origin="http://127.0.0.1:$port"
 standin=
