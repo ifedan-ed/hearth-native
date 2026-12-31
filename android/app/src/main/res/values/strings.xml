@@ -67,6 +67,7 @@
     <string name="new_">New</string>
     <string name="new_folder">New folder</string>
     <string name="name">Name</string>
+    <string name="note_file_waits">Added when connected</string>
     <string name="take_photo">Take photo</string>
     <string name="photos_videos">Photos and videos</string>
     <string name="upload_files">Upload files</string>

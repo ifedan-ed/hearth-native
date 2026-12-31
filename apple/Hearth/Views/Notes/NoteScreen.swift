@@ -112,6 +112,7 @@ struct NoteScreen: View {
             let session = try notes.open(id)
             let c = NoteEditorController(session: session, colours: colours)
             c.show(tagBar: NoteTagBar(controller: c, notes: notes, open: openTag))
+            c.onProblem = { [notes] in notes.failed($0) }
             controller = c
             FrameTurn.shared.shows(c, id: id, screen: screen) { [notes] in notes.reload() }
             defer { opened = true }

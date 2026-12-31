@@ -542,7 +542,7 @@ final class FakeCore: HearthProtocol, @unchecked Sendable {
         calls.append("notes paste \(plain)")
         return text.split(separator: "\n", omittingEmptySubsequences: false).map { .make(.paragraph, runs: [.plain(String($0))]) }
     }
-    func notesAddFile(page: String, local: String, name: String) async throws -> String { "../_resources/\(name)" }
+    func notesAddFile(page: String, local: String, name: String, picture: Bool) async throws -> String? { "../_resources/\(name)" }
     func notesFile(path: String) async throws -> String { "/tmp\(path)" }
     func notesNewInk(page: String, column: Double) async throws -> String { "../_resources/ink.ink.svg" }
     func notesReadInk(path: String) async throws -> InkDrawing { InkDrawing(width: 400, height: 280, strokes: []) }

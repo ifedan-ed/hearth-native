@@ -53,6 +53,8 @@ public final class NoteSession {
 
     /// The page was left (``close()``): its work is not started again.
     @ObservationIgnored private var left = false
+    /// The page was left.
+    public var isLeft: Bool { left }
 
     init(editor: any NoteEditorProtocol, core: any HearthProtocol) {
         self.editor = editor
@@ -251,10 +253,11 @@ public final class NoteSession {
         editor.filePath(src: src)
     }
 
-    /// Stores a local file beside the page; answers the src a line points
-    /// at.
-    public func addFile(local: String, name: String) async throws -> String {
-        try await core.notesAddFile(page: id, local: local, name: name)
+    /// Adds a local file to the page (a new note is made on Hearth first);
+    /// answers the src the line to put in points at. Nil: the core puts
+    /// the line in itself, once Hearth can be reached.
+    public func addFile(local: String, name: String, picture: Bool) async throws -> String? {
+        try await core.notesAddFile(page: id, local: local, name: name, picture: picture)
     }
 
     /// The clipboard as lines of a page, read by the core as the web

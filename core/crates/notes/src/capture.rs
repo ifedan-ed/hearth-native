@@ -174,6 +174,24 @@ impl Notes {
         Ok(())
     }
 
+    /// Queues a copy of a file added to a page while Hearth could not be
+    /// reached (the caller's own file stays the caller's).
+    pub(crate) fn queue_copy(&self, page: &str, from: &Path, name: &str, picture: bool) -> Result<(), Error> {
+        let staged = self.dir().join("notes-staging").join(format!("{:016x}", rand::random::<u64>()));
+        std::fs::create_dir_all(&staged).map_err(|e| Error::Internal(e.to_string()))?;
+        let copy = staged.join("file");
+        std::fs::copy(from, &copy).map_err(|e| Error::Internal(format!("{}: {e}", from.display())))?;
+        let local = self.keep(&copy, "file")?;
+        let _ = std::fs::remove_dir_all(&staged);
+        self.store().push_note_out(page, "file", &json(&FileItem { local, name: name.to_string(), picture }))?;
+        Ok(())
+    }
+
+    /// Whether files or links wait for a page.
+    pub fn has_captures(&self, page: &str) -> Result<bool, Error> {
+        Ok(self.store().note_outbox()?.iter().any(|o| o.page == page && !o.refused && is_capture(&o.kind)))
+    }
+
     /// Moves a captured file into the core's folder and queues it.
     fn queue_file(&self, page: &str, from: &Path, picture: bool) -> Result<(), Error> {
         let name = from.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "capture".into());
@@ -199,12 +217,23 @@ impl Notes {
     /// Answers Offline when Hearth could not be reached (the rest waits).
     pub(crate) async fn send_captures(&self, api: &Client) -> Result<(), Error> {
         for o in self.store().note_outbox()? {
-            if o.refused || !is_capture(&o.kind) || o.page.starts_with("local-") {
+            if o.refused || !is_capture(&o.kind) {
                 continue;
             }
+            let mut page = o.page.clone();
+            if page.starts_with("local-") {
+                // A file added offline to a new note still open: the note
+                // is made on Hearth now. Not open: its own send failed.
+                let Some(s) = self.open_session(&page) else { continue };
+                page = match s.on_hearth(api).await {
+                    Ok(id) => id,
+                    Err(e) if crate::passing(&e) => return Err(e),
+                    Err(_) => continue,
+                };
+            }
             let r = match o.kind.as_str() {
-                "file" => self.send_file(api, &o.page, &o.arg).await,
-                _ => self.send_link(api, &o.page, &o.arg).await,
+                "file" => self.send_file(api, &page, &o.arg).await,
+                _ => self.send_link(api, &page, &o.arg).await,
             };
             match r {
                 Ok(()) | Err(Error::NotFound) | Err(Error::Api(ApiError::Api { status: 404, .. })) => {
@@ -270,17 +299,30 @@ impl Notes {
     /// dropped the picture as gone.
     async fn attach(&self, api: &Client, page: &str, local: &Path, name: &str, picture: bool) -> Result<(), Error> {
         let src = self.add_file(api, page, local, name).await?;
+        self.put_line(api, page, local, name, picture, &src).await
+    }
+
+    /// Adds the line of a file stored as `src` at the page's end.
+    pub(crate) async fn put_line(
+        &self,
+        api: &Client,
+        page: &str,
+        local: &Path,
+        name: &str,
+        picture: bool,
+        src: &str,
+    ) -> Result<(), Error> {
         let (s, mine) = self.session_for(page)?;
         let line = Line {
             kind: if picture { Kind::Image } else { Kind::Attachment },
-            src: src.clone(),
+            src: src.to_string(),
             name: if picture { String::new() } else { name.to_string() },
             ..Default::default()
         };
         s.append(vec![lines::block_of(&line)])?;
         let path = s.path();
         if !path.is_empty() {
-            let cached = self.cached(&crate::sync::resolve_src(&path, &src))?;
+            let cached = self.cached(&crate::sync::resolve_src(&path, src))?;
             if std::fs::hard_link(local, &cached).is_err() {
                 let _ = std::fs::copy(local, &cached);
             }

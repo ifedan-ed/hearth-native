@@ -478,6 +478,97 @@ fn file_of(dir: &std::path::Path, name: &str, bytes: &[u8]) -> String {
     p.display().to_string()
 }
 
+/// How many picture lines an open page shows.
+fn pictures(e: &NoteEditor) -> usize {
+    e.lines().iter().filter(|l| l.kind == NoteLineKind::Image).count()
+}
+
+/// A photo, a file and a drawing added to a new note with nothing written
+/// in it: the note is made on Hearth for the first (once, however many
+/// come together) and they are stored beside it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_new_empty_note_takes_files_and_a_drawing() {
+    let s = standin();
+    let dir = tempfile::tempdir().unwrap();
+    let picked = tempfile::tempdir().unwrap();
+    let (h, _) = device(&s.1, dir.path(), false).await;
+    let photo = file_of(picked.path(), "Photo 1.jpg", b"\xFF\xD8 one");
+    let scan = file_of(picked.path(), "Scan.pdf", b"%PDF-1.7");
+    let before = h.notes_count(NoteScopeArg::Section { id: 4102 }).unwrap();
+    let id = h.notes_new(Some(4102), false).await.unwrap();
+    let (e, run) = open(&h, &id);
+    let (a, b) = tokio::join!(
+        h.notes_add_file(id.clone(), photo.clone(), "Photo 1.jpg".into(), true),
+        h.notes_add_file(id.clone(), scan, "Scan.pdf".into(), false),
+    );
+    let (a, b) = (a.unwrap().expect("stored now"), b.unwrap().expect("stored now"));
+    assert!(!e.id().starts_with("local-"), "made on Hearth");
+    assert!(std::path::Path::new(&photo).exists(), "the app's own file stays the app's");
+    let line = |kind, src: String| NoteLine { kind, src, ..para("") };
+    e.edit(0, 1, vec![line(NoteLineKind::Image, a), line(NoteLineKind::Attachment, b)]).unwrap();
+    e.close();
+    finish(run).await;
+    h.notes_refresh().await.unwrap();
+    assert_eq!(h.notes_count(NoteScopeArg::Section { id: 4102 }).unwrap(), before + 1, "made once");
+    let (other, _) = device(&s.1, tempfile::tempdir().unwrap().path(), false).await;
+    other.notes_refresh().await.unwrap();
+    let (o, orun) = open(&other, &e.id());
+    until("the picture on another device", || pictures(&o) == 1).await;
+    let src = o.lines().into_iter().find(|l| l.kind == NoteLineKind::Image).unwrap().src;
+    let got = other.notes_file(o.file_path(src)).await.unwrap();
+    assert_eq!(std::fs::read(got).unwrap(), b"\xFF\xD8 one");
+    o.close();
+    finish(orun).await;
+    // A drawing alone.
+    let id = h.notes_new(Some(4102), false).await.unwrap();
+    let (e, run) = open(&h, &id);
+    let src = h.notes_new_ink(id, 390.0).await.unwrap();
+    until("the page from Hearth", || !e.path().is_empty()).await;
+    assert!(h.notes_read_ink(e.file_path(src)).await.unwrap().strokes.is_empty());
+    e.close();
+    finish(run).await;
+}
+
+/// The same with Hearth out of reach: the photo waits, the empty note is
+/// kept for it when left, and both arrive when Hearth is back, with the
+/// note still open or left (and the app started anew).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_photo_added_offline_to_a_new_note_arrives_later() {
+    let s = standin();
+    let dir = tempfile::tempdir().unwrap();
+    let picked = tempfile::tempdir().unwrap();
+    let photo = file_of(picked.path(), "Photo 1.jpg", b"\xFF\xD8 one");
+    let (h, _) = device(&s.1, dir.path(), false).await;
+    let before = h.notes_count(NoteScopeArg::Section { id: 4102 }).unwrap();
+    post(&s.1, "/standin/network", r#"{"up":false}"#).await;
+    // Left before Hearth is back.
+    let left = h.notes_new(Some(4102), false).await.unwrap();
+    let (e, run) = open(&h, &left);
+    let r = h.notes_add_file(left.clone(), photo.clone(), "Photo 1.jpg".into(), true).await.unwrap();
+    assert!(r.is_none(), "waits");
+    assert!(!e.close(), "kept for its photo");
+    finish(run).await;
+    // Still open when Hearth is back.
+    let shown = h.notes_new(Some(4102), false).await.unwrap();
+    let (e, run) = open(&h, &shown);
+    let r = h.notes_add_file(shown, photo.clone(), "Photo 1.jpg".into(), true).await.unwrap();
+    assert!(r.is_none(), "waits");
+    post(&s.1, "/standin/network", r#"{"up":true}"#).await;
+    until("the photo in the open note", || pictures(&e) == 1).await;
+    e.close();
+    finish(run).await;
+    h.notes_refresh().await.unwrap();
+    let rows = h.notes_list(NoteScopeArg::Section { id: 4102 }, 50, 0, now(), 0).unwrap();
+    assert_eq!(rows.len() as u32, before + 2);
+    assert!(rows.iter().all(|r| !r.id.starts_with("local-")));
+    let other = rows.iter().filter(|r| r.title.starts_with("New note") && r.id != e.id()).collect::<Vec<_>>();
+    assert_eq!(other.len(), 1, "{:?}", rows.iter().map(|r| &r.title).collect::<Vec<_>>());
+    let (o, run) = open(&h, &other[0].id);
+    until("the photo in the note left", || pictures(&o) == 1).await;
+    o.close();
+    finish(run).await;
+}
+
 /// Quick capture offline, before the inbox exists: the page is listed at
 /// once under Quick Notes; when Hearth is back the inbox is made, the
 /// page goes up, the picture is stored beside it, and the link's page

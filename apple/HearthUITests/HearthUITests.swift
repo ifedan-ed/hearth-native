@@ -675,6 +675,61 @@ final class HearthUITests: XCTestCase {
     }
     #endif
 
+    #if os(iOS)
+    /// A photo taken, a document scanned and a drawing, each the first
+    /// thing in a new note (iPhone and iPad; the cameras stood in): the
+    /// note takes it at once. With Hearth out of reach the photo waits and
+    /// comes into the note when Hearth is back.
+    func testNotesFilesInANewNote() throws {
+        try requireStandin()
+        continueAfterFailure = true
+        app = XCUIApplication()
+        app.launchEnvironment["HEARTH_TEST_CAMERA"] = "1"
+        app.launchEnvironment["HEARTH_TEST_SCAN"] = "1"
+        launchPrepared(reset: true)
+        defer { _ = standinCall("POST", "/standin/network", #"{"up":true}"#) }
+        signIn("demo", "demo")
+        wait("home")
+        toNotes()
+        func newNote() {
+            tap("notes.new")
+            wait("note.text")
+            Thread.sleep(forTimeInterval: 1)
+        }
+        func leave() { if !split { back() } }
+        newNote()
+        tap("note.bar.attach")
+        choose("note.attach.camera", "Take Photo")
+        wait("note.block.image", timeout: 20)
+        shot("notes-new-files", "01-photo")
+        leave()
+        newNote()
+        tap("note.bar.attach")
+        choose("note.attach.scan", "Scan Documents")
+        wait("note.block.file", timeout: 20)
+        shot("notes-new-files", "02-scan")
+        leave()
+        newNote()
+        tap("note.bar.draw")
+        wait("ink.canvas", timeout: 20)
+        tap("ink.done")
+        wait("note.block.ink", timeout: 20)
+        shot("notes-new-files", "03-drawing")
+        leave()
+        newNote()
+        _ = standinCall("POST", "/standin/network", #"{"up":false}"#)
+        tap("note.bar.attach")
+        choose("note.attach.camera", "Take Photo")
+        Thread.sleep(forTimeInterval: 2)
+        shot("notes-new-files", "04-offline")
+        XCTAssertFalse(element("note.block.image").exists, "the photo shows before Hearth has it")
+        _ = standinCall("POST", "/standin/network", #"{"up":true}"#)
+        if app.alerts.buttons.firstMatch.exists { app.alerts.buttons.firstMatch.tap() }
+        wait("note.block.image", timeout: 90)
+        shot("notes-new-files", "05-back")
+    }
+    #endif
+
     /// A checklist started on an empty line (iPhone and iPad): after the
     /// title and Return, the bar's Checklist makes the empty line an
     /// item, and what is typed then, Return and all, are items, on

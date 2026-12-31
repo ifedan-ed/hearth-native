@@ -484,7 +484,10 @@ impl Notes {
     fn session_of(&self, id: &str) -> Option<Arc<PageSession>> {
         let mut open = self.open.lock().unwrap_or_else(|e| e.into_inner());
         open.retain(|_, w| w.upgrade().is_some_and(|s| !s.is_closed()));
-        open.values().filter_map(Weak::upgrade).find(|s| s.id() == id)
+        let now = open.values().filter_map(Weak::upgrade).find(|s| s.id() == id);
+        // A page made on the device may be asked for by the id it was
+        // opened with, just after it got Hearth's.
+        now.or_else(|| open.get(id).and_then(Weak::upgrade))
     }
 
     /// A page closed with nothing in it: a page made on the device is
@@ -493,7 +496,7 @@ impl Notes {
         let id = s.id();
         let empty =
             s.title().trim().is_empty() && s.blocks().iter().all(|b| b.kind.has_text() && b.plain().trim().is_empty());
-        if id.starts_with("local-") && empty {
+        if id.starts_with("local-") && empty && !s.is_wanted() && !self.has_captures(&id)? {
             self.store.remove_note_page(&id)?;
             self.sink.list_changed();
             return Ok(true);
@@ -563,6 +566,49 @@ impl Notes {
     /// Drops a refused change.
     pub fn drop_refused(&self, n: i64) -> Result<(), Error> {
         Ok(self.store.remove_note_out(n)?)
+    }
+
+    /// Adds a file the person chose (a picture, an attachment, a scan) to
+    /// a page: stored beside it, the page made on Hearth first when it is
+    /// not there yet. Answers what the line put in at the caret points at.
+    /// None: the core puts the line in itself, at the page's end, later
+    /// when Hearth cannot be reached now (the file waits as a capture's
+    /// does), or at once when the page was left meanwhile.
+    pub async fn attach_file(
+        &self,
+        api: &Client,
+        page: &str,
+        local: &std::path::Path,
+        name: &str,
+        picture: bool,
+    ) -> Result<Option<String>, Error> {
+        let open = self.session_of(page);
+        let mut page = page.to_string();
+        let sent = async {
+            if let Some(s) = &open {
+                page = s.on_hearth(api).await?;
+            }
+            self.add_file(api, &page, local, name).await
+        }
+        .await;
+        match sent {
+            Ok(src) if open.as_ref().is_some_and(|s| s.is_closed()) => {
+                self.put_line(api, &page, local, name, picture, &src).await?;
+                Ok(None)
+            }
+            Ok(src) => Ok(Some(src)),
+            Err(Error::Api(ApiError::Offline) | Error::NotOnHearth) => {
+                // The id may have changed while the file was on its way.
+                let page = open.as_ref().map_or(page, |s| s.id());
+                self.queue_copy(&page, local, name, picture)?;
+                if let Some(s) = self.session_of(&page) {
+                    // An empty new note is kept too, for the file.
+                    s.persist()?;
+                }
+                Ok(None)
+            }
+            Err(e) => Err(e),
+        }
     }
 
     /// Stores a file for a page (a picture, an attachment, a scan) beside
@@ -641,8 +687,13 @@ impl Notes {
     /// A new, empty drawing for a page, `column` units wide (the column
     /// it is drawn in). Answers its src.
     pub async fn new_ink(&self, api: &Client, page: &str, column: f64) -> Result<String, Error> {
+        // A drawing in a new note: the note is made on Hearth first.
+        let page = match self.session_of(page) {
+            Some(s) => s.on_hearth(api).await?,
+            None => page.to_string(),
+        };
         let file = self.stage(&ink::to_svg(&Ink::new_for_column(column)))?;
-        let src = self.add_file(api, page, &file, "ink.ink.svg").await;
+        let src = self.add_file(api, &page, &file, "ink.ink.svg").await;
         let _ = std::fs::remove_file(&file);
         src
     }

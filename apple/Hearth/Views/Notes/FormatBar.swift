@@ -70,9 +70,13 @@ enum NoteDrawings {
     static func new(_ c: NoteEditorController) {
         let column = Double(max(240, c.textView.bounds.width - 40))
         Task {
-            guard let src = try? await c.session.newInk(column: column) else { return }
-            c.insertBlock(.make(.ink, src: src))
-            c.drawing = src
+            do {
+                let src = try await c.session.newInk(column: column)
+                c.insertBlock(.make(.ink, src: src))
+                c.drawing = src
+            } catch {
+                c.onProblem?(CoreErrors.message(error))
+            }
         }
     }
 }
@@ -87,9 +91,11 @@ struct AttachMenu: View {
         #if os(iOS)
         if CameraPicker.supported {
             Button { attach = .camera } label: { Label { Text("Take Photo") } icon: { Image("ic_camera") } }
+                .accessibilityIdentifier("note.attach.camera")
         }
         if DocumentCamera.supported {
             Button { attach = .scan } label: { Label { Text("Scan Documents") } icon: { Image("ic_scan") } }
+                .accessibilityIdentifier("note.attach.scan")
         }
         #endif
         Button { attach = .file } label: { Label { Text("Choose File") } icon: { Image("ic_file") } }
@@ -302,8 +308,11 @@ struct NoteAttachments: ViewModifier {
     /// A file stored beside the page and put in at the caret.
     private func add(_ url: URL, name: String) async {
         do {
-            let src = try await controller.session.addFile(local: url.path, name: name)
             let image = UTType(filenameExtension: url.pathExtension)?.conforms(to: .image) ?? false
+            guard let src = try await controller.session.addFile(local: url.path, name: name, picture: image) else {
+                if !controller.session.isLeft { notes.failed("Added when connected") }
+                return
+            }
             controller.insertBlock(image ? .make(.image, src: src) : .make(.attachment, src: src, name: name))
         } catch {
             notes.failed(CoreErrors.message(error))

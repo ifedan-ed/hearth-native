@@ -234,6 +234,7 @@ private fun Editor(
                 val made = withContext(Dispatchers.IO) { addFile(context, notes, editor, uri) }
                 when (made) {
                     is Added.Line -> page.insertBlock(after, made.line.copy(key = page.newKey()))
+                    Added.Waits -> onProblem(context.getString(R.string.note_file_waits))
                     is Added.Failed -> if (made.words.isNotEmpty()) onProblem(made.words)
                 }
             }
@@ -266,11 +267,12 @@ private fun Editor(
     val photos = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia()) { attachUris(it) }
     val documents = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { attachUris(it) }
     var shot by rememberCameraShot()
-    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
-        val f = shot ?: return@rememberLauncherForActivityResult
+    val taken: (Boolean) -> Unit = taken@{ ok ->
+        val f = shot ?: return@taken
         shot = null
         if (ok && f.length() > 0) attachUris(listOf(Uri.fromFile(f))) else f.delete()
     }
+    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture(), taken)
     // A scan in a note: its pages as one PDF (the core's), attached.
     val scanner = rememberScanner(
         onScanned = { scan ->
@@ -402,7 +404,8 @@ private fun Editor(
             onCamera = {
                 val dir = File(context.cacheDir, "camera").apply { mkdirs() }
                 val f = File(dir, "IMG_${System.currentTimeMillis()}.jpg").also { shot = it }
-                camera.launch(FileProvider.getUriForFile(context, context.packageName + ".camera", f))
+                val seam = com.danvics.hearth.files.TestSeams.takePhoto
+                if (seam != null) taken(seam(f)) else camera.launch(FileProvider.getUriForFile(context, context.packageName + ".camera", f))
             },
             onScan = scanner,
             onFile = { documents.launch(arrayOf("*/*")) },
@@ -519,6 +522,8 @@ private fun TitleField(state: TextFieldState, editor: NoteEditorInterface, page:
 /** What adding a file gave: the line to put in, or why not. */
 private sealed interface Added {
     data class Line(val line: com.danvics.hearth.notes.Line) : Added
+    /** Hearth is out of reach: the core puts the line in itself later. */
+    data object Waits : Added
     data class Failed(val words: String) : Added
 }
 
@@ -534,8 +539,8 @@ private suspend fun addFile(context: Context, notes: NotesModel, editor: NoteEdi
     val local = File(dir, "${System.nanoTime()}-${name.replace('/', '_')}")
     return try {
         (resolver.openInputStream(uri) ?: return Added.Failed("")).use { input -> local.outputStream().use { input.copyTo(it) } }
-        val src = notes.core.notesAddFile(editor.id(), local.path, name)
         val image = mime.startsWith("image/")
+        val src = notes.core.notesAddFile(editor.id(), local.path, name, image) ?: return Added.Waits
         Added.Line(Line(0, if (image) NoteLineKind.IMAGE else NoteLineKind.ATTACHMENT, src = src, name = name))
     } catch (e: CoreException) {
         Added.Failed(e.words())

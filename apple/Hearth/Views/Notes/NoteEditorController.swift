@@ -183,6 +183,8 @@ final class NoteEditorController: NSObject {
     private(set) var caretMarks: NoteMarks = []
     /// A drawing to open in the drawing editor (its line's src).
     var drawing: String?
+    /// Says why something asked for could not be done.
+    @ObservationIgnored var onProblem: (@MainActor (String) -> Void)?
     /// Add tag was asked for: its sheet is shown over the note.
     var addingTag = false
     /// The tags' bar, laid under the title.
