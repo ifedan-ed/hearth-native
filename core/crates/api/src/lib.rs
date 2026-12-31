@@ -82,6 +82,18 @@ impl Error {
     fn encode(e: serde_json::Error) -> Self {
         Error::Decode(format!("encoding a request: {e}"))
     }
+
+    /// Whether the error is one that passes: Hearth could not be reached,
+    /// or could not answer now (a server error, too many requests, a
+    /// timeout). What was being sent is kept and tried again; anything
+    /// else is an answer that trying again will not change.
+    pub fn passing(&self) -> bool {
+        match self {
+            Error::Offline => true,
+            Error::Api { status, .. } => *status >= 500 || matches!(status, 408 | 429),
+            _ => false,
+        }
+    }
 }
 
 /// Who is calling: written into `X-Hearth-App`.

@@ -154,8 +154,7 @@ pub(crate) fn snippet_of(plain: &str) -> String {
 /// refusal that trying again at once will not change.
 pub(crate) fn passing(e: &Error) -> bool {
     match e {
-        Error::Api(hearth_core_api::Error::Offline) => true,
-        Error::Api(hearth_core_api::Error::Api { status, .. }) => *status >= 500 || *status == 429 || *status == 408,
+        Error::Api(e) => e.passing(),
         _ => false,
     }
 }
