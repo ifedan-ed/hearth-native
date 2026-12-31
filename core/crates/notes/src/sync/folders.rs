@@ -14,7 +14,7 @@
 //! back as Hearth's error and the device's tree is read again from
 //! Hearth, so it never shows what Hearth did not do.
 
-use super::{Change, DAYS_SECTION, DIARY, Notes, Sent};
+use super::{Change, DAYS_SECTION, DIARY, Notes};
 use crate::Error;
 use hearth_core_api::{Client, Error as ApiError, types};
 use hearth_core_store::{NoteBook, NoteOut, NoteSection};
@@ -114,8 +114,8 @@ impl Notes {
         });
         self.store.put_note_tree(&books, &sections)?;
         let arg = FolderArg { name: Some(name), first: Some(first), diary, ..FolderArg::default() };
-        let sent = self.queue(api, NOTEBOOK_NEW, id, &arg).await?;
-        Ok(sent.id_of(id))
+        self.queue(api, NOTEBOOK_NEW, id, &arg).await?;
+        Ok(self.id_of(id))
     }
 
     /// Makes a section at the end of a notebook. Answers its id (as
@@ -138,8 +138,8 @@ impl Notes {
         sections.insert(at, NoteSection { id, book, name: name.clone(), color: String::new(), default: false });
         self.store.put_note_tree(&books, &sections)?;
         let arg = FolderArg { name: Some(name), book: Some(book), ..FolderArg::default() };
-        let sent = self.queue(api, SECTION_NEW, id, &arg).await?;
-        Ok(sent.id_of(id))
+        self.queue(api, SECTION_NEW, id, &arg).await?;
+        Ok(self.id_of(id))
     }
 
     /// Renames a notebook of one's own or a section one may change.
@@ -175,7 +175,7 @@ impl Notes {
         }
         self.store.put_note_tree(&books, &sections)?;
         let arg = FolderArg { name: Some(name), ..FolderArg::default() };
-        self.queue(api, change_kind(kind), id, &arg).await.map(|_| ())
+        self.queue(api, change_kind(kind), id, &arg).await
     }
 
     /// Moves a notebook among one's own notebooks, or a section within its
@@ -198,7 +198,7 @@ impl Notes {
         }
         self.store.put_note_tree(&books, &sections)?;
         let arg = FolderArg { after: Some(after), ..FolderArg::default() };
-        self.queue(api, change_kind(kind), id, &arg).await.map(|_| ())
+        self.queue(api, change_kind(kind), id, &arg).await
     }
 
     /// Deletes a notebook or section with its pages (to Hearth's trash);
@@ -224,7 +224,7 @@ impl Notes {
             Folder::Notebook => NOTEBOOK_DELETE,
             Folder::Section => SECTION_DELETE,
         };
-        self.queue(api, kind, id, &FolderArg::default()).await.map(|_| ())
+        self.queue(api, kind, id, &FolderArg::default()).await
     }
 
     /// Refuses a change to a section of a notebook the person may only
@@ -240,15 +240,19 @@ impl Notes {
     /// Queues a folder change made on the device and sends the queue now.
     /// Hearth's refusal of this change comes back as its error, with the
     /// tree read again from Hearth; offline, it waits in the queue.
-    async fn queue(&self, api: &Client, kind: &str, id: i64, arg: &FolderArg) -> Result<Sent, Error> {
+    async fn queue(&self, api: &Client, kind: &str, id: i64, arg: &FolderArg) -> Result<(), Error> {
         let arg = serde_json::to_string(arg).map_err(|e| Error::Internal(e.to_string()))?;
+        if kind.ends_with("-new") {
+            // A placeholder's id is used again once Hearth made its folder.
+            self.made.lock().unwrap_or_else(|e| e.into_inner()).remove(&id);
+        }
         let n = self.store.push_note_out(&id.to_string(), kind, &arg)?;
         self.sink.list_changed();
         let mut sent = self.send_queue(api).await?;
         if let Some(i) = sent.refused.iter().position(|(m, _)| *m == n) {
             let (_, e) = sent.refused.swap_remove(i);
             self.store.remove_note_out(n)?;
-            if !sent.offline {
+            if sent.waits.is_none() {
                 match self.load_tree(api).await {
                     Ok(_) | Err(Error::Api(ApiError::Offline)) => {}
                     Err(e) => return Err(e),
@@ -256,12 +260,17 @@ impl Notes {
             }
             return Err(Error::Api(e));
         }
-        Ok(sent)
+        Ok(())
+    }
+
+    /// A folder's id now: Hearth's when it made it, whichever pass sent it.
+    fn id_of(&self, id: i64) -> i64 {
+        self.made.lock().unwrap_or_else(|e| e.into_inner()).get(&id).copied().unwrap_or(id)
     }
 
     /// Sends one queued folder change. A notebook or section made answers
-    /// Hearth's ids and is recorded in `sent`.
-    pub(super) async fn send_folder(&self, api: &Client, o: &NoteOut, sent: &mut Sent) -> Result<(), Error> {
+    /// Hearth's ids.
+    pub(super) async fn send_folder(&self, api: &Client, o: &NoteOut) -> Result<(), Error> {
         let id: i64 = o.page.parse().map_err(|_| Error::Internal(format!("folder id {}", o.page)))?;
         let a: FolderArg = serde_json::from_str(&o.arg).map_err(|e| Error::Internal(e.to_string()))?;
         let style = || types::NoteStyle { name: a.name.clone(), after: a.after, color: None };
@@ -272,13 +281,13 @@ impl Notes {
                 if let (Some(first), Some(s)) = (a.first, nb.sections.first()) {
                     made.push((first, s.id));
                 }
-                return self.made(o.n, &made, Some((nb.id, &nb.path)), sent);
+                return self.made(o.n, &made, Some((nb.id, &nb.path)));
             }
             SECTION_NEW => {
                 let book = a.book.ok_or_else(|| Error::Internal("a section without its notebook".into()))?;
                 let name = a.name.clone().unwrap_or_default();
                 let s = api.notes_section_create(book, &types::NSectionCreateInputBody { name }).await?;
-                return self.made(o.n, &[(id, s.id)], None, sent);
+                return self.made(o.n, &[(id, s.id)], None);
             }
             NOTEBOOK_CHANGE => api.notes_notebook_update(id, &style()).await?,
             SECTION_CHANGE => api.notes_section_update(id, &style()).await?,
@@ -307,13 +316,13 @@ impl Notes {
     /// store takes Hearth's ids everywhere at once (the queued making
     /// goes, later queued changes naming them are rewritten), then the
     /// app is told.
-    fn made(&self, n: i64, made: &[(i64, i64)], book_path: Option<(i64, &str)>, sent: &mut Sent) -> Result<(), Error> {
+    fn made(&self, n: i64, made: &[(i64, i64)], book_path: Option<(i64, &str)>) -> Result<(), Error> {
         let rewritten: Vec<NoteOut> =
             self.store.note_outbox()?.into_iter().filter(|o| o.n != n).filter_map(|o| rewrite(o, made)).collect();
         self.store.note_folders_made(n, made, book_path, &rewritten)?;
         for &(from, to) in made {
             self.sink.folder_made(from, to);
-            sent.made.push((from, to));
+            self.made.lock().unwrap_or_else(|e| e.into_inner()).insert(from, to);
         }
         self.sink.list_changed();
         Ok(())
@@ -327,7 +336,9 @@ impl Notes {
         let first = serde_json::from_str::<FolderArg>(&o.arg).ok().and_then(|a| a.first);
         let (books, sections) = self.tree()?;
         let diary = |s: &NoteSection| books.iter().any(|b| b.id == s.book && b.diary);
-        let Some(home) = sections.iter().find(|s| s.id > 0 && !diary(s)).map(|s| s.id) else { return Ok(()) };
+        // None known here: the inbox, which Hearth makes when it must. Left
+        // where they were, they waited for good and held up all of Notes.
+        let home = sections.iter().find(|s| s.id > 0 && !diary(s)).map_or(super::INBOX_PENDING, |s| s.id);
         for placeholder in [Some(id), first].into_iter().flatten() {
             self.store.move_note_pages(placeholder, home)?;
         }
