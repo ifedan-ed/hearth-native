@@ -34,6 +34,11 @@ final class ChatPushes: NSObject, UIApplicationDelegate, UNUserNotificationCente
         return true
     }
 
+    /// Upright on an iPhone, turning on the open iPhone Duo and on iPad.
+    func application(_ application: UIApplication, supportedInterfaceOrientationsFor window: UIWindow?) -> UIInterfaceOrientationMask {
+        OpenScreen.ways(for: window)
+    }
+
     /// The window's scene hears of a pick in the Home Screen's menu.
     func application(_ application: UIApplication, configurationForConnecting connectingSceneSession: UISceneSession,
                      options: UIScene.ConnectionOptions) -> UISceneConfiguration {

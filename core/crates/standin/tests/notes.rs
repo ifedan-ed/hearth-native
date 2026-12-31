@@ -914,6 +914,8 @@ async fn a_diary_has_one_page_a_day() {
     let s = standin();
     let dir = tempfile::tempdir().unwrap();
     let (h, _) = device(&s.1, dir.path(), false).await;
+    // Known before the first diary is made: its today is the account's.
+    assert_eq!(h.notes_time_zone().unwrap(), "Africa/Lagos");
     let id = h.notes_create_notebook("Diary".into(), true).await.unwrap();
     assert!(id > 0);
     let (_, sections) = book(&h, "Diary");

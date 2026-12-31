@@ -88,6 +88,9 @@ public enum Navigation {
         ("reader", "files", .library, "Library"),
     ]
 
+    /// Notes' place id.
+    public static let notes = "notes"
+
     /// The Library's place id.
     public static let library = "reader"
 

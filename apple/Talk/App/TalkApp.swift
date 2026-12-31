@@ -81,6 +81,7 @@ struct TalkApp: App {
                     ContentUnavailableView("Hearth Talk cannot start", image: "ic_error", description: Text(message))
                 }
             }
+            .modifier(TurnsWhenOpen())
             // Hearth's app answered the handoff Talk asked for: its server is
             // kept (the app starts again over it when it is another), then
             // its code signs Talk in. Signed in, or with no request of

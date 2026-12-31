@@ -36,9 +36,10 @@ dd=$root/.work/derived-talk
 step() { echo "== $* ($(date +%H:%M:%S))"; }
 
 # The simulators of the runner image (macos-26: Xcode 26.6, iOS 26.5).
-ios=26.5
+# HN_SIM and HN_IOS name another iPhone (.github/workflows/duo.yml).
+ios=${HN_IOS:-26.5}
 case "$device" in
-  iphone) sim="iPhone 17" ;;
+  iphone) sim=${HN_SIM:-iPhone 17} ;;
   ipad) sim="iPad Air 11-inch (M4)" ;;
   *) echo "unknown device $device" >&2; exit 2 ;;
 esac
@@ -54,6 +55,10 @@ xcrun simctl bootstatus "$udid" -b >/dev/null
 # each mode: the last test of one refuses the microphone
 # (testZMicrophoneIsAskedForAtSignIn).
 allow() { for p in microphone camera; do xcrun simctl privacy "$udid" grant "$p" com.danvics.hearth.talk 2>/dev/null || true; done; }
+
+# Apple's usual status bar for the App Store's pictures (testStoreShots).
+[ "${TEST_RUNNER_HN_STORE:-}" != 1 ] || xcrun simctl status_bar "$udid" override --time "9:41" --dataNetwork wifi \
+  --wifiMode active --wifiBars 3 --cellularMode active --cellularBars 4 --batteryState charged --batteryLevel 100
 
 port=18992
 origin="http://127.0.0.1:$port"
@@ -145,6 +150,9 @@ PY
   done
 }
 
+# The longest one test may take, in seconds. An iPhone Duo's waits on Device
+# Hub's buttons (duo-fold.sh).
+longest=300; [ -z "${TEST_RUNNER_HN_FOLD:-}" ] || longest=1200
 rc=0
 ran=0
 for c in ${HN_UI_MODES:-light:default dark:default light:xxxl dark:xxxl}; do
@@ -153,11 +161,12 @@ for c in ${HN_UI_MODES:-light:default dark:default light:xxxl dark:xxxl}; do
   xcrun simctl ui "$udid" appearance "$theme"
   fresh_standin
   allow
+  began=$(date '+%Y-%m-%d %H:%M:%S')
   step "UI tests $name"
   env TEST_RUNNER_HN_STANDIN_ORIGIN="$origin" TEST_RUNNER_HN_SHOTS="$out/shots" TEST_RUNNER_HN_DEVICE="$device" \
     TEST_RUNNER_HN_THEME="$theme" TEST_RUNNER_HN_TEXT="$text" \
     "${xcb[@]}" test-without-building -test-timeouts-enabled YES -default-test-execution-time-allowance 480 \
-    -maximum-test-execution-time-allowance 300 -resultBundlePath "$out/results/$name.xcresult" ${ui_only[@]+"${ui_only[@]}"} >"$out/logs/$name.log" 2>&1 &
+    -maximum-test-execution-time-allowance "$longest" -resultBundlePath "$out/results/$name.xcresult" ${ui_only[@]+"${ui_only[@]}"} >"$out/logs/$name.log" 2>&1 &
   tests=$!
   watch_stalls "$out/logs/$name.log" "$name" &
   watcher=$!
@@ -175,6 +184,9 @@ for c in ${HN_UI_MODES:-light:default dark:default light:xxxl dark:xxxl}; do
   fi
   [ $r = 0 ] || { echo "  FAILED ($name)"; rc=1; }
   crash_reports "$name"
+  # What the app says of the keyboard and the open chat as its frame turns.
+  xcrun simctl spawn "$udid" log show --start "$began" --style compact \
+    --predicate 'subsystem == "com.danvics.hearth.test"' >"$out/logs/turn-$name.log" 2>&1
   xcrun simctl io "$udid" screenshot "$out/shots/talk-end-$name.png" >/dev/null 2>&1
 done
 [ "$ran" = 1 ] || { echo "No completed Talk UI mode" >&2; rc=1; }

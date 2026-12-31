@@ -53,8 +53,7 @@ struct ServerView: View {
             #if os(iOS)
             .toolbarVisibility(.hidden, for: .navigationBar)
             #endif
-            .frame(maxWidth: 520)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .signInColumn()
         }
         .onAppear { focused = true }
     }
