@@ -140,7 +140,12 @@ impl Talk {
 
     /// Uploads a sealed file to the room: its attachment id.
     pub(crate) async fn upload(&self, room: i64, sealed: &Path) -> Result<i64> {
-        let len = std::fs::metadata(sealed).map_err(|e| Error::Local(e.to_string()))?.len();
+        let len = std::fs::metadata(sealed)
+            .map_err(|e| match e.kind() {
+                std::io::ErrorKind::NotFound => Error::Missing("the file"),
+                _ => Error::Local(e.to_string()),
+            })?
+            .len();
         let mut req: RawRequest = self.api.talk_put_attachment_request(room);
         req.headers.push(("Content-Type".into(), "application/octet-stream".into()));
         let ans = self.api.send_file(&req, sealed, 0, len).await?;

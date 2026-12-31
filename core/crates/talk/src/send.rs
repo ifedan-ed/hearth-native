@@ -61,6 +61,8 @@ enum Posted {
     Done,
     /// Hearth is not reachable or has no time for it: stop, try again.
     Later,
+    /// Hearth failed at this one: its chat waits, the others go on.
+    Held,
     /// The session is over: stop.
     Over,
     /// Refused; marked failed.
@@ -194,14 +196,22 @@ impl Talk {
     /// The outbox's part of [Self::flush].
     async fn flush_sends(&self) -> bool {
         let Ok(waiting) = self.store.talk_outbox(None) else { return false };
+        // The chats that wait (in each, the order written is kept).
+        let mut held = std::collections::HashSet::new();
         for row in waiting.into_iter().filter(|o| o.failed.is_none()) {
+            if held.contains(&row.room) {
+                continue;
+            }
             match self.post(&row).await {
                 Posted::Done | Posted::Refused => {}
+                Posted::Held => {
+                    held.insert(row.room);
+                }
                 Posted::Later => return true,
                 Posted::Over => return false,
             }
         }
-        false
+        !held.is_empty()
     }
 
     /// Posts one send.
@@ -220,6 +230,7 @@ impl Talk {
                 self.observer.session_ended(e == ApiError::Wiped);
                 Posted::Over
             }
+            Err(Error::Api(ApiError::Api { .. })) => Posted::Held,
             Err(Error::Crypto | Error::Missing(_)) => {
                 let _ = self.store.set_talk_outbox_failed(&row.client, Some("Not sent"));
                 self.observer.room_changed(row.room);
@@ -230,11 +241,19 @@ impl Talk {
     }
 
     async fn try_post(&self, row: &TalkOutboxRow) -> Result<()> {
+        // Deleted by the person while the ones before it went.
+        if self.store.talk_outbox_one(&row.client)?.is_none() {
+            return Ok(());
+        }
         let mut payload: Payload = serde_json::from_slice(&self.open_local(&row.draft)?).map_err(|_| Error::Crypto)?;
         if let Some(file) = &row.file {
             // The file goes first; its id is written into the draft, so a
             // stop after the upload never uploads it twice.
             let id = self.upload(row.room, std::path::Path::new(file)).await?;
+            // Deleted while its file was on its way: not put back.
+            if self.store.talk_outbox_one(&row.client)?.is_none() {
+                return Ok(());
+            }
             crate::media::set_id(&mut payload, id);
             let mut done = row.clone();
             done.draft = self.seal_local(&serde_json::to_vec(&payload).unwrap_or_default());
