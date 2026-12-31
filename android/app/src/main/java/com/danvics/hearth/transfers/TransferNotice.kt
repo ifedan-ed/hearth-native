@@ -63,8 +63,8 @@ data class TransferNotice(
         /**
          * The notification of [notice] (null: nothing is known yet): its
          * progress, Cancel, and a tap that opens the app. An upload shows
-         * at once, as someone has just started it; Android shows the rest
-         * only when it lasts ten seconds.
+         * at once, as someone has just started it; before Android 14 the
+         * rest show only when they last ten seconds.
          */
         fun build(context: Context, notice: TransferNotice?): Notification {
             context.getSystemService(NotificationManager::class.java).createNotificationChannel(

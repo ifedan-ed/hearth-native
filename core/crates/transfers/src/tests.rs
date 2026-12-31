@@ -801,6 +801,47 @@ async fn an_error_leaves_the_rounds_other_transfers_free() {
     assert_eq!(fake.0.lock().unwrap().files["/p.bin"].0, data);
 }
 
+/// A run dropped in the middle of a round (Android ending the work, the app
+/// living on) gives its transfers back: the next run goes on at once.
+#[tokio::test]
+async fn a_run_dropped_under_way_leaves_its_transfers_free() {
+    let (_s, fake, api, t, dir) = setup().await;
+    fake.0.lock().unwrap().chunk_delay = Duration::from_millis(600);
+    let data = bytes(2 * CHUNK as usize + 10);
+    let f = dir.path().join("d.bin");
+    std::fs::write(&f, &data).unwrap();
+    t.upload(&f, false, "/d.bin", "", false).unwrap();
+    let begun = async {
+        while fake.0.lock().unwrap().chunk_puts.is_empty() {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    };
+    tokio::select! {
+        _ = t.run(&api, Duration::from_secs(20), None, &none) => panic!("ended before it was dropped"),
+        () = begun => {}
+    }
+    let r = t.run(&api, Duration::from_secs(20), None, &none).await.unwrap();
+    assert_eq!(r.finished.len(), 1, "sent by the next run of the same process");
+    assert_eq!(fake.0.lock().unwrap().files["/d.bin"].0, data);
+}
+
+/// The process killed while it held an upload (the person's Stop, Android
+/// short of memory): the next one sends it at once, not after the lease.
+#[tokio::test]
+async fn a_new_process_takes_over_what_a_killed_one_held() {
+    let (_s, _fake, api, t, dir) = setup().await;
+    let f = dir.path().join("k.bin");
+    std::fs::write(&f, bytes(1000)).unwrap();
+    let id = t.upload(&f, false, "/k.bin", "", false).unwrap();
+    assert!(t.store.claim_transfer(id, LEASE_MS).unwrap());
+    let next = Transfers::new(t.store.clone(), t.dir.clone());
+    let r = next.run(&api, Duration::from_secs(5), None, &none).await.unwrap();
+    assert!(r.finished.is_empty(), "held by the killed one");
+    next.take_over().unwrap();
+    let r = next.run(&api, Duration::from_secs(5), None, &none).await.unwrap();
+    assert_eq!(r.finished.len(), 1);
+}
+
 #[tokio::test]
 async fn the_platform_gets_a_64_mib_download_in_one_round() {
     let (_s, fake, api, t, dir) = setup().await;

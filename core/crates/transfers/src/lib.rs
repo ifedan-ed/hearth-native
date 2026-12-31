@@ -411,9 +411,11 @@ impl Transfers {
                 return Ok(report);
             }
             rounds += 1;
+            let mut claims = Claims { of: self, ids: Vec::new() };
             let mut claimed = Vec::new();
             for t in due {
                 if self.claim(t.id, LEASE_MS)? {
+                    claims.ids.push(t.id);
                     self.store.transfer_moves(t.id)?;
                     claimed.push(t);
                 }
@@ -428,15 +430,7 @@ impl Transfers {
             // one transfer's error ends the run, and the others of its
             // round once stayed claimed in this process, never tried
             // again until the app was started anew.
-            let mut failed = None;
-            for (id, _) in &results {
-                if let Err(e) = self.unclaim(*id) {
-                    failed.get_or_insert(e);
-                }
-            }
-            if let Some(e) = failed {
-                return Err(e);
-            }
+            claims.give_back()?;
             for (id, r) in results {
                 match r? {
                     Next::Finished(f) => report.finished.push(*f),
@@ -1462,6 +1456,14 @@ impl Transfers {
         Ok(self.store.transfers(60_000)?)
     }
 
+    /// Gives back what a process that is gone still held: one that was
+    /// killed gave nothing back, and a run within its lease found nothing
+    /// to do and ended, leaving the upload standing. Only where the app is
+    /// a single process and hands no steps to the platform (Android).
+    pub fn take_over(&self) -> Result<(), Error> {
+        Ok(self.store.release_transfers()?)
+    }
+
     /// Lets every queued transfer be tried now (the network came back).
     pub fn wake(&self) -> Result<(), Error> {
         for mut t in self.store.transfers(0)? {
@@ -1672,6 +1674,33 @@ fn copy_range(from: &Path, to: &Path, off: u64, len: u64) -> Result<(), Error> {
     let mut out = std::fs::File::create(to).map_err(|e| Error::Local(format!("{}: {e}", to.display())))?;
     std::io::copy(&mut f.take(len), &mut out).map_err(|e| Error::Local(e.to_string()))?;
     Ok(())
+}
+
+/// The transfers one round of [`Transfers::run`] holds. Given back when the
+/// round ends, and also when the run is dropped in the middle of it (the
+/// platform ended the work): held on, they were never tried again until
+/// the app was started anew.
+struct Claims<'a> {
+    of: &'a Transfers,
+    ids: Vec<i64>,
+}
+
+impl Claims<'_> {
+    /// Gives every one back; the first error, if any.
+    fn give_back(&mut self) -> Result<(), Error> {
+        let mut all = Ok(());
+        for id in self.ids.drain(..) {
+            all = all.and(self.of.unclaim(id));
+        }
+        all
+    }
+}
+
+impl Drop for Claims<'_> {
+    fn drop(&mut self) {
+        // Nobody is left to hear of an error; the lease runs out by itself.
+        let _ = self.give_back();
+    }
 }
 
 /// Runs the transfers' drives together and collects them.

@@ -26,6 +26,10 @@ on:
         description: "HN_CLASS_MODES with hearth_class, e.g. \"light large\" (default light)"
         required: false
         default: ""
+      api:
+        description: "Android's API level on the emulator (33 is Android 13)"
+        required: false
+        default: "35"
       repeat:
         description: "HN_UI_REPEAT: each UI test run this many times"
         required: false
@@ -180,6 +184,8 @@ jobs:
   emulator:
     if: ${{ !inputs.talk_pair && !inputs.talk_typing && !inputs.task_apps }}
     runs-on: ubuntu-24.04
+    env:
+      API: ${{ inputs.api || '35' }}
     strategy:
       fail-fast: false
       matrix:
@@ -229,16 +235,16 @@ jobs:
       # it installed and downloads nothing.
       - uses: actions/cache/restore@v4
         with:
-          path: /usr/local/lib/android/sdk/system-images/android-35/google_apis/x86_64
-          key: android-system-image-35-google_apis-x86_64-v1
+          path: /usr/local/lib/android/sdk/system-images/android-${{ env.API }}/google_apis/x86_64
+          key: android-system-image-${{ env.API }}-google_apis-x86_64-v1
       - name: System image
         run: |
-          image=$ANDROID_HOME/system-images/android-35/google_apis/x86_64
+          image=$ANDROID_HOME/system-images/android-$API/google_apis/x86_64
           sdk=$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager
           for attempt in 1 2 3; do
             [ -f "$image/system.img" ] && [ -f "$image/source.properties" ] && exit 0
             rm -rf "$image"
-            yes | "$sdk" --install 'system-images;android-35;google_apis;x86_64' --channel=0 >/dev/null || true
+            yes | "$sdk" --install "system-images;android-$API;google_apis;x86_64" --channel=0 >/dev/null || true
             echo "system image: attempt $attempt"
             sleep 10
           done
@@ -254,7 +260,7 @@ jobs:
           HN_CLASS_MODES: ${{ inputs.modes }}
           HN_UI_REPEAT: ${{ inputs.repeat }}
         with:
-          api-level: 35
+          api-level: ${{ env.API }}
           target: google_apis
           arch: x86_64
           profile: ${{ matrix.profile }}
@@ -281,8 +287,8 @@ jobs:
       - if: github.ref == 'refs/heads/main'
         uses: actions/cache/save@v4
         with:
-          path: /usr/local/lib/android/sdk/system-images/android-35/google_apis/x86_64
-          key: android-system-image-35-google_apis-x86_64-v1
+          path: /usr/local/lib/android/sdk/system-images/android-${{ env.API }}/google_apis/x86_64
+          key: android-system-image-${{ env.API }}-google_apis-x86_64-v1
 
   # Hearth Talk's calls with the person at the other end, on a real Hearth
   # (docs/development.md, "Talk's live check"): by hand only.

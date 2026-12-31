@@ -80,7 +80,7 @@ import com.danvics.hearth.shared.R as SharedR
  * folder under its own name while the sheet shows that it works (the
  * sender's grant ends with this activity), queues them as new files (a
  * name the folder has becomes "Name (2).ext", never a conflict) and
- * WorkManager sends them under the transfers' notification; "Uploading"
+ * they go under the transfers' notification; "Uploading"
  * is said as the sheet closes. One office document shared alone is
  * opened instead (Open: brought into the folder and opened in Office,
  * what MainActivity's own share target did; one Hearth in the share

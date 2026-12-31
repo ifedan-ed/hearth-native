@@ -115,11 +115,18 @@ Files:
 - Transfers: progress with bytes and speed, conflicts (Keep both,
   Replace, Discard), retry and cancel (at once, and for good); a waiting
   one says for what; changes made offline that Hearth refused, to drop.
-- In the background (WorkManager): uploads and downloads go on with the
-  app left or closed (a data-sync foreground service with the transfers'
-  notification, asked for while the app is still in front), and a
-  catch-up with Hearth (changes made offline, kept folders) whenever a
-  network is there and every few hours.
+- In the background: uploads and downloads the person starts go on with
+  the app left or closed, with the transfers' notification. On Android 14
+  and later they are a user-initiated data transfer job
+  (transfers/TransferJobService.kt), which Android takes only while the
+  app is on screen; before it, WorkManager's foreground service, asked for
+  while the app is still in front. What Android refuses as such a job, a
+  try again after Hearth could not take it, and kept folders' files go as
+  WorkManager's ordinary work, without a notification on Android 14 and
+  later. The app holds no permission for a data-sync service
+  (`android.sh release` and `play` check it). WorkManager also catches up
+  with Hearth (changes made offline, kept folders) whenever a network is
+  there and every few hours.
 - Report a problem (Settings): what the app's background work, its
   place in the Files app and a crash met (when, where, the error's kind
   and code; never a file's name or content), sent with one tap to the
@@ -399,7 +406,11 @@ build fails. All three are required, with no default. The lane:
                                    same run) and the transfer budgets
                                    (64 MiB down at 40 MB/s, up at 25 MB/s, or
                                    the step fails); needs /dev/kvm
-                                   (HN_ONLY=notes: Notes and folders, both devices,
+                                   (HN_ONLY=transfers: the transfers going on with
+                                   the app left, stopped, cancelled and gone on
+                                   with; GitHub's android workflow runs it on
+                                   another Android with its api input, 33 say;
+                                   HN_ONLY=notes: Notes and folders, both devices,
                                    all three modes; HN_ONLY=capture: Quick
                                    capture's and Scan's flows alone, all three;
                                    HN_ONLY=pdf: the PDF screen's flow and

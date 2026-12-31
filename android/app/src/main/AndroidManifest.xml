@@ -7,10 +7,12 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- Office kept ready only on an unmetered network (links/KeptOffice.kt). -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
-    <!-- Transfers that go on with the app closed: WorkManager's
-         data-sync foreground service and its notification. -->
+    <!-- Transfers that go on with the app closed: from Android 14 a job of
+         the person's own (transfers/TransferJobService.kt), before it
+         WorkManager's foreground service. The typed permission Android 14
+         asks for such a service is not held: none starts there. -->
+    <uses-permission android:name="android.permission.RUN_USER_INITIATED_JOBS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Read aloud goes on with the screen off: a media playback
          foreground service (aloud/AloudService.kt). -->
@@ -259,10 +261,19 @@
             <meta-data android:name="android.content.SyncAdapter" android:resource="@xml/sync_tasks" />
         </service>
 
-        <!-- WorkManager's foreground service, as a data sync (Android 14). -->
+        <!-- The person's transfers, Android 14 and later. -->
+        <service
+            android:name=".transfers.TransferJobService"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE"
+            tools:targetApi="34" />
+        <!-- WorkManager's foreground service, for transfers before Android 14
+             alone (TransferWorker), where a data sync needs no permission of
+             its own. -->
         <service
             android:name="androidx.work.impl.foreground.SystemForegroundService"
             android:foregroundServiceType="dataSync"
+            tools:ignore="ForegroundServicePermission"
             tools:node="merge" />
         <!-- ML Kit's start-up provider ran its set-up (and its usage
              reporting's) at every launch for a scanner most launches never

@@ -110,7 +110,7 @@ class HearthApplication : Application() {
             events.onWiped = { com.danvics.hearth.platform.DeviceWipe.run(this, secrets) }
             // Only on Wi-Fi: the core hears whether the network is metered;
             // kept files held back go once it is not.
-            com.danvics.hearth.platform.Metered.watch(this, hearth) { com.danvics.hearth.transfers.Work.transfers(this) }
+            com.danvics.hearth.platform.Metered.watch(this, hearth) { com.danvics.hearth.transfers.Work.follow(this) }
             // Contacts and calendars: a change on Hearth heard while the app
             // is in front has the system's adapters sync now (otherwise they
             // sync every hour).

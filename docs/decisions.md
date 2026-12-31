@@ -505,8 +505,9 @@ Note, on iPhone, iPad and Android:
   the core's staging folder in the App Group; Save queues them and hands
   the first steps to a background session of the App Group's container
   (com.danvics.hearth.share), which the app reconnects to for the answers
-  and the rest. Android: copied into staging as uploads, sent by
-  WorkManager under the transfers' notification.
+  and the rest. Android: copied into staging as uploads, sent under the
+  transfers' notification by a user-initiated job (Android 14 on) or
+  WorkManager (before it).
 - Save says what happened before the sheet closes: Apple shows a tick
   with "Uploading" or "Saved" (a spinner while it works, the error in an
   alert with the sheet left open); Android says "Uploading" or "Added to

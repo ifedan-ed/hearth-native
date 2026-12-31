@@ -812,6 +812,11 @@ impl Hearth {
         let dir = self.account_dir(user_id);
         let transfers = Arc::new(Transfers::new(store.clone(), dir.clone()));
         transfers.set_metered(self.metered.load(std::sync::atomic::Ordering::Relaxed));
+        // Android's app is one process: whoever held a transfer is gone.
+        // (Apple's has extensions beside it, and background sessions.)
+        if self.config.platform == "android" {
+            transfers.take_over().map_err(CoreError::from)?;
+        }
         let sink = Arc::new(notes::Sink(self.notes_observer.clone()));
         *self.notes.lock().unwrap_or_else(|e| e.into_inner()) =
             Some(Arc::new(hearth_core_notes::Notes::new(store.clone(), dir.clone(), sink)));
