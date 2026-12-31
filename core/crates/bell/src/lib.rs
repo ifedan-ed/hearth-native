@@ -178,8 +178,14 @@ impl Bell {
     /// Offline when Hearth cannot be reached, and the device's list stays.
     pub async fn refresh(&self, api: &Client) -> Result<(), Error> {
         let _one = self.busy.lock().await;
-        self.send_queued(api).await?;
-        self.fetch(api).await
+        let sent = self.send_queued(api).await;
+        // Hearth answered, though it could not take a change now: what it
+        // has shows all the same.
+        if !matches!(&sent, Ok(_) | Err(Error::Api(ApiError::Api { .. }))) {
+            return sent.map(|_| ());
+        }
+        self.fetch(api).await?;
+        sent.map(|_| ())
     }
 
     /// Sends what is queued and, when Hearth dropped a change, reads its
@@ -219,9 +225,10 @@ impl Bell {
             };
             match sent {
                 Ok(()) => {}
-                // Not now: the change waits (offline), or the session is
-                // gone and the app signs out.
-                Err(e @ (ApiError::Offline | ApiError::SignedOut | ApiError::Wiped | ApiError::UpdateRequired)) => {
+                // Not now: the change waits.
+                Err(e) if e.passing() => return Err(e.into()),
+                // The session is gone and the app signs out.
+                Err(e @ (ApiError::SignedOut | ApiError::Wiped | ApiError::UpdateRequired)) => {
                     return Err(e.into());
                 }
                 // Refused for good (Hearth does not know the notification,
@@ -264,7 +271,7 @@ impl Bell {
                     read = false;
                     retry = RETRY_FIRST;
                 }
-                Err(Error::Api(ApiError::Offline)) => {
+                Err(Error::Api(e)) if e.passing() => {
                     read = true;
                     tokio::select! {
                         _ = tokio::time::sleep(retry) => {}
