@@ -20,7 +20,7 @@ use crate::lines::{self, Line, Run};
 use crate::link;
 use crate::sync::Notes;
 use hearth_core_api::{Client, Error as ApiError};
-use hearth_core_store::NotePageRow;
+use hearth_core_store::{NoteOut, NotePageRow};
 use std::path::{Path, PathBuf};
 
 /// What was captured in one go.
@@ -46,13 +46,29 @@ pub struct Capture {
 
 /// What a `file` item of the outbox holds.
 #[derive(serde::Serialize, serde::Deserialize)]
-struct FileItem {
-    /// The file in the core's folder.
-    local: PathBuf,
-    /// Its name beside the page.
-    name: String,
+pub(crate) struct FileItem {
+    /// The file in the core's folder, as the folder was then
+    /// ([`Notes::kept`]).
+    pub(crate) local: PathBuf,
+    /// Its own name.
+    pub(crate) name: String,
     /// A picture (else a file line).
-    picture: bool,
+    pub(crate) picture: bool,
+    /// The name it is stored under beside the page, the same at every try
+    /// (empty in a queue an earlier version left).
+    #[serde(default)]
+    pub(crate) stored: String,
+}
+
+impl FileItem {
+    /// The item an outbox row holds.
+    pub(crate) fn read(arg: &str) -> Result<FileItem, Error> {
+        let mut item: FileItem = serde_json::from_str(arg).map_err(|e| Error::Internal(e.to_string()))?;
+        if item.stored.is_empty() {
+            item.stored = crate::pagefile::stored_name(&item.name);
+        }
+        Ok(item)
+    }
 }
 
 /// What a `link` item of the outbox holds.
@@ -174,38 +190,49 @@ impl Notes {
         Ok(())
     }
 
-    /// Queues a copy of a file added to a page while Hearth could not be
-    /// reached (the caller's own file stays the caller's).
-    pub(crate) fn queue_copy(&self, page: &str, from: &Path, name: &str, picture: bool) -> Result<(), Error> {
-        let staged = self.dir().join("notes-staging").join(format!("{:016x}", rand::random::<u64>()));
-        std::fs::create_dir_all(&staged).map_err(|e| Error::Internal(e.to_string()))?;
-        let copy = staged.join("file");
-        std::fs::copy(from, &copy).map_err(|e| Error::Internal(format!("{}: {e}", from.display())))?;
-        let local = self.keep(&copy, "file")?;
-        let _ = std::fs::remove_dir_all(&staged);
-        self.store().push_note_out(page, "file", &json(&FileItem { local, name: name.to_string(), picture }))?;
-        Ok(())
-    }
-
-    /// Whether files or links wait for a page.
-    pub fn has_captures(&self, page: &str) -> Result<bool, Error> {
-        Ok(self.store().note_outbox()?.iter().any(|o| o.page == page && !o.refused && is_capture(&o.kind)))
+    /// Queues a copy of a file added to a page (the caller's own file
+    /// stays the caller's). Answers its place in the queue.
+    pub(crate) fn queue_copy(&self, page: &str, from: &Path, name: &str, picture: bool) -> Result<i64, Error> {
+        let to = self.place("file")?;
+        std::fs::copy(from, &to).map_err(|e| Error::Internal(format!("{}: {e}", from.display())))?;
+        self.queue_item(page, to, name, picture)
     }
 
     /// Moves a captured file into the core's folder and queues it.
     fn queue_file(&self, page: &str, from: &Path, picture: bool) -> Result<(), Error> {
         let name = from.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "capture".into());
         let local = self.keep(from, &name)?;
-        self.store().push_note_out(page, "file", &json(&FileItem { local, name, picture }))?;
+        self.queue_item(page, local, &name, picture)?;
         Ok(())
+    }
+
+    fn queue_item(&self, page: &str, local: PathBuf, name: &str, picture: bool) -> Result<i64, Error> {
+        let item = FileItem { local, name: name.into(), picture, stored: crate::pagefile::stored_name(name) };
+        Ok(self.store().push_note_out(page, "file", &json(&item))?)
+    }
+
+    /// Where a waiting file is now: the account's folder may have moved
+    /// since it was queued (iOS gives an updated app another one), its own
+    /// two last names are the same.
+    pub(crate) fn kept(&self, item: &FileItem) -> PathBuf {
+        let mut last = item.local.iter().rev();
+        match (last.next(), last.next()) {
+            (Some(file), Some(dir)) => self.dir().join("notes-capture").join(dir).join(file),
+            _ => item.local.clone(),
+        }
+    }
+
+    /// A new place for a waiting file, in a folder of its own.
+    fn place(&self, name: &str) -> Result<PathBuf, Error> {
+        let dir = self.dir().join("notes-capture").join(format!("{:016x}", rand::random::<u64>()));
+        std::fs::create_dir_all(&dir).map_err(|e| Error::Internal(e.to_string()))?;
+        Ok(dir.join(name))
     }
 
     /// A file in the core's folder for a capture, `name` kept (moved when
     /// on the same volume, else copied and the original removed).
     fn keep(&self, from: &Path, name: &str) -> Result<PathBuf, Error> {
-        let dir = self.dir().join("notes-capture").join(format!("{:016x}", rand::random::<u64>()));
-        std::fs::create_dir_all(&dir).map_err(|e| Error::Internal(e.to_string()))?;
-        let to = dir.join(name);
+        let to = self.place(name)?;
         if std::fs::rename(from, &to).is_err() {
             std::fs::copy(from, &to).map_err(|e| Error::Internal(format!("{}: {e}", from.display())))?;
             let _ = std::fs::remove_file(from);
@@ -220,6 +247,7 @@ impl Notes {
             if o.refused || !is_capture(&o.kind) {
                 continue;
             }
+            let Some(_busy) = self.take(o.n, Some(&o.page)) else { continue };
             let mut page = o.page.clone();
             if page.starts_with("local-") {
                 // A file added offline to a new note still open: the note
@@ -232,14 +260,14 @@ impl Notes {
                 };
             }
             let r = match o.kind.as_str() {
-                "file" => self.send_file(api, &page, &o.arg).await,
+                "file" => self.send_file(api, &page, &o).await,
                 _ => self.send_link(api, &page, &o.arg).await,
             };
             match r {
                 Ok(()) | Err(Error::NotFound) | Err(Error::Api(ApiError::Api { status: 404, .. })) => {
                     self.store().remove_note_out(o.n)?
                 }
-                Err(Error::Api(ApiError::Offline)) => return Err(Error::Api(ApiError::Offline)),
+                Err(e) if crate::passing(&e) => return Err(e),
                 Err(Error::Api(e @ (ApiError::SignedOut | ApiError::Wiped | ApiError::UpdateRequired))) => {
                     return Err(e.into());
                 }
@@ -249,18 +277,16 @@ impl Notes {
         Ok(())
     }
 
-    /// Stores a captured file beside its page and adds its line. The file
+    /// Stores a waiting file beside its page and adds its line. The file
     /// becomes the device's copy of the stored one (never fetched again).
-    async fn send_file(&self, api: &Client, page: &str, arg: &str) -> Result<(), Error> {
-        let item: FileItem = serde_json::from_str(arg).map_err(|e| Error::Internal(e.to_string()))?;
-        if !item.local.exists() {
+    async fn send_file(&self, api: &Client, page: &str, o: &NoteOut) -> Result<(), Error> {
+        let item = FileItem::read(&o.arg)?;
+        if !self.kept(&item).exists() {
             return Err(Error::NotFound);
         }
-        self.attach(api, page, &item.local, &item.name, item.picture).await?;
-        if let Some(dir) = item.local.parent() {
-            let _ = std::fs::remove_dir_all(dir);
-        }
-        Ok(())
+        let src = self.store_file(api, page, &item).await?;
+        self.put_line(api, page, &item, &src).await?;
+        self.file_done(o.n, &item)
     }
 
     /// Reads a link's page: its title for the page (when it still has the
@@ -278,55 +304,40 @@ impl Notes {
             self.done_with(api, s, mine).await?;
         }
         if let Some(image) = found.image {
-            let staged = self.dir().join("notes-capture").join(format!("link-{:016x}", rand::random::<u64>()));
-            std::fs::create_dir_all(&staged).map_err(|e| Error::Internal(e.to_string()))?;
+            let place = self.place("picture")?;
+            let staged = place.parent().unwrap_or(&place).to_path_buf();
             let got = link::fetch_picture(web, &image, &staged).await;
             if let Ok(file) = got {
                 let name = file.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-                self.attach(api, page, &file, &name, true).await?;
+                let stored = crate::pagefile::stored_name(&name);
+                let item = FileItem { local: file, name, picture: true, stored };
+                let src = self.store_file(api, page, &item).await?;
+                self.put_line(api, page, &item, &src).await?;
             }
             let _ = std::fs::remove_dir_all(&staged);
         }
         Ok(())
     }
 
-    /// Stores `local` beside `page` as `name` and adds its line at the
-    /// end; the file is linked into the device's copies of the page's
-    /// files, so showing it never fetches it. `local` itself stays until
-    /// the caller has taken the item off the outbox: moved here, a
-    /// process ended before the page's change was kept (a share
+    /// Adds the line of a waiting file stored as `src` at the page's end,
+    /// unless an earlier try did and only its save failed. The file itself
+    /// stays until the caller has taken the item off the queue: moved
+    /// here, a process ended before the page's change was kept (a share
     /// extension the system closes) found no file on the next try and
     /// dropped the picture as gone.
-    async fn attach(&self, api: &Client, page: &str, local: &Path, name: &str, picture: bool) -> Result<(), Error> {
-        let src = self.add_file(api, page, local, name).await?;
-        self.put_line(api, page, local, name, picture, &src).await
-    }
-
-    /// Adds the line of a file stored as `src` at the page's end.
-    pub(crate) async fn put_line(
-        &self,
-        api: &Client,
-        page: &str,
-        local: &Path,
-        name: &str,
-        picture: bool,
-        src: &str,
-    ) -> Result<(), Error> {
+    pub(crate) async fn put_line(&self, api: &Client, page: &str, item: &FileItem, src: &str) -> Result<(), Error> {
         let (s, mine) = self.session_for(page)?;
-        let line = Line {
-            kind: if picture { Kind::Image } else { Kind::Attachment },
-            src: src.to_string(),
-            name: if picture { String::new() } else { name.to_string() },
-            ..Default::default()
-        };
-        s.append(vec![lines::block_of(&line)])?;
-        let path = s.path();
-        if !path.is_empty() {
-            let cached = self.cached(&crate::sync::resolve_src(&path, src))?;
-            if std::fs::hard_link(local, &cached).is_err() {
-                let _ = std::fs::copy(local, &cached);
-            }
+        let there = s.blocks().iter().any(|b| lines::line_of(b).src == src);
+        if !there {
+            let line = Line {
+                kind: if item.picture { Kind::Image } else { Kind::Attachment },
+                src: src.to_string(),
+                name: if item.picture { String::new() } else { item.name.clone() },
+                ..Default::default()
+            };
+            s.append(vec![lines::block_of(&line)])?;
         }
+        self.keep_copy(page, &self.kept(item), src)?;
         self.done_with(api, s, mine).await
     }
 
@@ -358,7 +369,7 @@ impl Notes {
                 continue;
             }
             if let Ok(item) = serde_json::from_str::<FileItem>(&o.arg)
-                && let Some(dir) = item.local.parent()
+                && let Some(dir) = self.kept(&item).parent()
             {
                 let _ = std::fs::remove_dir_all(dir);
             }

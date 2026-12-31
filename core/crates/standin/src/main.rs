@@ -67,7 +67,8 @@
 //!     every call but the stand-in's own is answered with bytes that are
 //!     no HTTP, so a client fails as it does with no network (the core's
 //!     Offline) while the test runner can still bring it back with
-//!     `{"up": true}`; the open event streams end at once (the emulator reaches the stand-in through adb's
+//!     `{"up": true}` (with `"parts": N` it goes by itself after N more
+//!     parts of files sent, in the middle of an upload); the open event streams end at once (the emulator reaches the stand-in through adb's
 //!     reverse tunnel, which airplane mode leaves up);
 //!   - remote wipe: the account `wipe` (password `wipe`) sees demo's
 //!     files; after `POST /standin/wipe` its calls answer 401
@@ -217,6 +218,14 @@ fn handle(shared: &Mutex<State>, mut req: Request) {
         keep::chunk_arrived();
     }
     let mut state = shared.lock().unwrap_or_else(|e| e.into_inner());
+    if *req.method() == Method::Put && url.path().starts_with("/api/v1/files/") {
+        // The line cut with a file under way: this part never arrived.
+        match state.parts {
+            Some(0) => (state.down, state.parts) = (true, None),
+            Some(n) => state.parts = Some(n - 1),
+            None => {}
+        }
+    }
     if state.down && !url.path().starts_with("/standin/") {
         drop(state);
         no_answer(req);
@@ -455,6 +464,9 @@ struct State {
     wiped: bool,
     /// `POST /standin/network` `{"up": false}`: no call is answered.
     down: bool,
+    /// How many more parts of files sent are taken before the network goes
+    /// (`POST /standin/network` `{"up": true, "parts": N}`).
+    parts: Option<u32>,
     /// `POST /standin/dav/lose` `{"method": "REPORT"}`: the next DAV
     /// request of that method is done but its answer never arrives (a
     /// network that goes between a write and its answer).
@@ -583,6 +595,7 @@ impl State {
             self.library = reader::Library::fixed();
             self.wiped = false;
             self.down = false;
+            self.parts = None;
             self.talk = talk::Talk::seeded();
             self.meet = meet::Meetings::default();
             self.copilot = copilot::Copilot::seeded();
@@ -600,6 +613,7 @@ impl State {
         if *m == Method::Post && url.path() == "/standin/network" {
             let up: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
             self.down = !up["up"].as_bool().unwrap_or(true);
+            self.parts = up["parts"].as_u64().and_then(|n| u32::try_from(n).ok());
             if self.down {
                 // No network ends the open event streams too, as a phone
                 // leaving its network does.

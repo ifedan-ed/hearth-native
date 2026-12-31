@@ -89,6 +89,8 @@ pub(crate) struct Notes {
     pages: BTreeMap<String, Page>,
     /// Files beside the pages, by path in Files.
     files: BTreeMap<String, Vec<u8>>,
+    /// Chunked uploads to a notebook's folder: where to, and the chunks.
+    uploads: HashMap<String, (String, BTreeMap<i64, Vec<u8>>)>,
     /// Open event streams: the session's token and where its events go.
     streams: Vec<(String, Sender<String>)>,
     /// Who has a page open (sessions' tokens).
@@ -343,6 +345,52 @@ impl Notes {
         });
     }
 
+    /// Files' folder and chunked upload calls for a place in the
+    /// notebooks (all others are the file tree's).
+    fn file_route(&mut self, m: &Method, path: &str, body: &Value, raw: &[u8]) -> Option<Answer> {
+        let dest = body["path"].as_str().filter(|p| p.starts_with("/Notebooks/")).map(String::from);
+        let path = path.strip_prefix("/api/v1/files/")?;
+        if (m, path) == (&Method::Post, "folder") {
+            dest?;
+            return Some(err(409, "exists", "A file or folder of that name exists"));
+        }
+        let rest = path.strip_prefix("uploads")?.trim_start_matches('/');
+        if rest.is_empty() {
+            let (dest, id) = (dest?, body["id"].as_str()?.to_string());
+            if self.uploads.contains_key(&id) {
+                return Some(err(409, "upload_exists", "An upload with this id was started already"));
+            }
+            self.uploads.insert(id.clone(), (dest.clone(), BTreeMap::new()));
+            let up = json!({"id": id, "path": dest, "size": body["size"], "chunks": [], "created": rfc3339(now_ms())});
+            return Some(json_answer(201, &up));
+        }
+        let (id, what) = rest.split_once('/').unwrap_or((rest, ""));
+        let (dest, chunks) = self.uploads.get_mut(id)?;
+        Some(match (m, what) {
+            (Method::Get, "") => {
+                let list: Vec<Value> = chunks.iter().map(|(n, b)| json!({"n": n, "size": b.len()})).collect();
+                let up = json!({"id": id, "path": dest, "size": -1, "chunks": list, "created": rfc3339(now_ms())});
+                json_answer(200, &up)
+            }
+            (Method::Post, "finish") => {
+                if self.files.contains_key(dest) {
+                    return Some(err(409, "exists", "A file of that name exists"));
+                }
+                let bytes = chunks.values().flatten().copied().collect::<Vec<u8>>();
+                let item = json!({"id": 1, "path": dest, "name": dest.rsplit('/').next(), "isDir": false,
+                    "size": bytes.len(), "mtime": rfc3339(now_ms()), "etag": file_etag(&bytes), "mime": ""});
+                self.files.insert(dest.clone(), bytes);
+                self.uploads.remove(id);
+                json_answer(200, &item)
+            }
+            (Method::Put, n) => {
+                chunks.insert(n.parse().ok()?, raw.to_vec());
+                empty()
+            }
+            _ => return None,
+        })
+    }
+
     /// Notes' answers, or None for any other path.
     pub(crate) fn route(
         &mut self,
@@ -395,6 +443,9 @@ impl Notes {
                 }
                 _ => err(405, "method", "Not allowed"),
             });
+        }
+        if let Some(answer) = self.file_route(m, path, &body, raw) {
+            return Some(answer);
         }
         if *m == Method::Post && path == "/standin/notes/web-edit" {
             return Some(self.web_edit(&body));

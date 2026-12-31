@@ -64,6 +64,8 @@ pub struct Notes {
     /// capture's send and a refresh at the same moment would each make
     /// the same new page on Hearth.
     sending: tokio::sync::Mutex<()>,
+    /// The queue's files being sent as they are added (pagefile.rs).
+    pub(crate) adding: Mutex<crate::pagefile::Adding>,
     /// The client that reads links' pages for their title and picture
     /// (not Hearth's: any site), made at the first link.
     pub(crate) web: std::sync::OnceLock<reqwest::Client>,
@@ -111,6 +113,7 @@ impl Notes {
             ink: tokio::sync::Mutex::new(()),
             open: Mutex::new(HashMap::new()),
             sending: tokio::sync::Mutex::new(()),
+            adding: Mutex::default(),
             web: std::sync::OnceLock::new(),
         }
     }
@@ -568,52 +571,9 @@ impl Notes {
         Ok(self.store.remove_note_out(n)?)
     }
 
-    /// Adds a file the person chose (a picture, an attachment, a scan) to
-    /// a page: stored beside it, the page made on Hearth first when it is
-    /// not there yet. Answers what the line put in at the caret points at.
-    /// None: the core puts the line in itself, at the page's end, later
-    /// when Hearth cannot be reached now (the file waits as a capture's
-    /// does), or at once when the page was left meanwhile.
-    pub async fn attach_file(
-        &self,
-        api: &Client,
-        page: &str,
-        local: &std::path::Path,
-        name: &str,
-        picture: bool,
-    ) -> Result<Option<String>, Error> {
-        let open = self.session_of(page);
-        let mut page = page.to_string();
-        let sent = async {
-            if let Some(s) = &open {
-                page = s.on_hearth(api).await?;
-            }
-            self.add_file(api, &page, local, name).await
-        }
-        .await;
-        match sent {
-            Ok(src) if open.as_ref().is_some_and(|s| s.is_closed()) => {
-                self.put_line(api, &page, local, name, picture, &src).await?;
-                Ok(None)
-            }
-            Ok(src) => Ok(Some(src)),
-            Err(Error::Api(ApiError::Offline) | Error::NotOnHearth) => {
-                // The id may have changed while the file was on its way.
-                let page = open.as_ref().map_or(page, |s| s.id());
-                self.queue_copy(&page, local, name, picture)?;
-                if let Some(s) = self.session_of(&page) {
-                    // An empty new note is kept too, for the file.
-                    s.persist()?;
-                }
-                Ok(None)
-            }
-            Err(e) => Err(e),
-        }
-    }
-
-    /// Stores a file for a page (a picture, an attachment, a scan) beside
-    /// it in its notebook. Answers what the page points at.
-    pub async fn add_file(
+    /// Stores a small file made here (a new drawing) for a page beside it
+    /// in its notebook. Answers what the page points at.
+    async fn store_small(
         &self,
         api: &Client,
         page: &str,
@@ -693,7 +653,7 @@ impl Notes {
             None => page.to_string(),
         };
         let file = self.stage(&ink::to_svg(&Ink::new_for_column(column)))?;
-        let src = self.add_file(api, &page, &file, "ink.ink.svg").await;
+        let src = self.store_small(api, &page, &file, "ink.ink.svg").await;
         let _ = std::fs::remove_file(&file);
         src
     }

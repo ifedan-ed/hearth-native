@@ -1229,20 +1229,21 @@ impl Hearth {
         Ok(self.notes()?.pin(&id, on)?)
     }
 
-    /// Adds a file on the device (`local`, which stays the caller's) to a
-    /// page as `name`; `picture`: as a picture, else a file line. A new
-    /// note is made on Hearth first. Answers the src the line to put in
-    /// points at; none when the core puts the line in itself, at the
-    /// page's end: once Hearth can be reached, or the page was left.
-    pub async fn notes_add_file(
-        &self,
-        page: String,
-        local: String,
-        name: String,
-        picture: bool,
-    ) -> Result<Option<String>, CoreError> {
+    /// Keeps a file on the device (`local`, which stays the caller's) for
+    /// a page as `name`; `picture`: as a picture, else a file line. From
+    /// here on it reaches the page, also when the app is closed. Answers
+    /// its number for `notes_add_file`. Several files are all kept first.
+    pub fn notes_keep_file(&self, page: String, local: String, name: String, picture: bool) -> Result<i64, CoreError> {
+        Ok(self.notes()?.keep_file(&page, std::path::Path::new(&local), &name, picture)?)
+    }
+
+    /// Sends a kept file to its page; a new note is made on Hearth first.
+    /// Answers the src the line to put in points at; none when the core
+    /// puts the line in itself, at the page's end: once Hearth can be
+    /// reached, or the page was left.
+    pub async fn notes_add_file(&self, kept: i64) -> Result<Option<String>, CoreError> {
         let n = self.notes()?;
-        let r = n.attach_file(self.session.api(), &page, std::path::Path::new(&local), &name, picture).await;
+        let r = n.add_file(self.session.api(), kept).await;
         self.signed_out_check(r)
     }
 

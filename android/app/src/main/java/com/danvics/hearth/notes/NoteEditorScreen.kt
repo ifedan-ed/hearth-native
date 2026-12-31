@@ -231,11 +231,13 @@ private fun Editor(
     fun attachUris(uris: List<Uri>) {
         val after = target()?.key
         scope.launch {
-            for (uri in uris) {
-                val made = withContext(Dispatchers.IO) { addFile(context, notes, editor, uri) }
-                when (made) {
+            // All kept before the first is sent: what this screen does not
+            // get to is sent later by the core.
+            val kept = withContext(Dispatchers.IO) { uris.map { keepFile(context, notes, editor, it) } }
+            for (file in kept) {
+                when (val made = if (file is Added.Kept) sendFile(notes, file) else file) {
                     is Added.Line -> page.insertBlock(after, made.line.copy(key = page.newKey()))
-                    Added.Waits -> onProblem(waits)
+                    is Added.Kept, Added.Waits -> onProblem(waits)
                     is Added.Failed -> if (made.words.isNotEmpty()) onProblem(made.words)
                 }
             }
@@ -523,31 +525,46 @@ private fun TitleField(state: TextFieldState, editor: NoteEditorInterface, page:
 /** What adding a file gave: the line to put in, or why not. */
 private sealed interface Added {
     data class Line(val line: com.danvics.hearth.notes.Line) : Added
+    /** The core has it, to be sent to the page ([number]). */
+    data class Kept(val number: Long, val name: String, val image: Boolean) : Added
     /** Hearth is out of reach: the core puts the line in itself later. */
     data object Waits : Added
     data class Failed(val words: String) : Added
 }
 
-/** Copies [uri] to the device's cache and hands it to the core beside the
+/** Copies [uri] to the device's cache and has the core keep it for the
  *  page; a picture becomes a picture line, anything else a file line. */
-private suspend fun addFile(context: Context, notes: NotesModel, editor: NoteEditorInterface, uri: Uri): Added {
+private fun keepFile(context: Context, notes: NotesModel, editor: NoteEditorInterface, uri: Uri): Added {
     val resolver = context.contentResolver
-    val name = (if (uri.scheme == "file") uri.lastPathSegment else null) ?: resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
-        if (c.moveToFirst()) c.getString(0) else null
-    } ?: "file"
-    val mime = resolver.getType(uri) ?: android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(name.substringAfterLast('.', "").lowercase()).orEmpty()
+    val unread = Added.Failed(context.getString(R.string.copilot_attach_unreadable))
     val dir = File(context.cacheDir, "notes-add").apply { mkdirs() }
-    val local = File(dir, "${System.nanoTime()}-${name.replace('/', '_')}")
+    var local: File? = null
     return try {
-        (resolver.openInputStream(uri) ?: return Added.Failed("")).use { input -> local.outputStream().use { input.copyTo(it) } }
+        val name = (if (uri.scheme == "file") uri.lastPathSegment else null) ?: resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+            if (c.moveToFirst()) c.getString(0) else null
+        } ?: "file"
+        val mime = resolver.getType(uri) ?: android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(name.substringAfterLast('.', "").lowercase()).orEmpty()
+        val copy = File(dir, "${System.nanoTime()}-${name.replace('/', '_')}").also { local = it }
+        (resolver.openInputStream(uri) ?: return unread).use { input -> copy.outputStream().use { input.copyTo(it) } }
         val image = mime.startsWith("image/")
-        val src = notes.core.notesAddFile(editor.id(), local.path, name, image) ?: return Added.Waits
-        Added.Line(Line(0, if (image) NoteLineKind.IMAGE else NoteLineKind.ATTACHMENT, src = src, name = name))
+        Added.Kept(notes.core.notesKeepFile(editor.id(), copy.path, name, image), name, image)
     } catch (e: CoreException) {
         Added.Failed(e.words())
-    } catch (e: java.io.IOException) {
-        Added.Failed(e.message.orEmpty())
+    } catch (_: java.io.IOException) {
+        unread
+    } catch (_: SecurityException) {
+        // The app it came from took the permission to read it back.
+        unread
     } finally {
-        local.delete()
+        local?.delete()
     }
+}
+
+/** Sends a kept file to its page: the line to put in, or that it waits. */
+private suspend fun sendFile(notes: NotesModel, file: Added.Kept): Added = try {
+    val src = notes.core.notesAddFile(file.number)
+    if (src == null) Added.Waits
+    else Added.Line(Line(0, if (file.image) NoteLineKind.IMAGE else NoteLineKind.ATTACHMENT, src = src, name = file.name))
+} catch (e: CoreException) {
+    Added.Failed(e.words())
 }

@@ -39,6 +39,7 @@ pub mod lines;
 pub mod link;
 pub mod list;
 pub mod merge;
+mod pagefile;
 pub mod paste;
 pub mod session;
 pub mod sync;
