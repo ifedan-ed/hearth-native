@@ -758,27 +758,10 @@ final class TalkUITests: XCTestCase {
         openAda(turns: true)
         turn()
         compose("Half a message")
-        // Held by Device Hub: the test is told the closed screen's size here,
-        // so its own touch does not find the icon (run 52745789092). The icon
-        // is on the second page, reached by the dots. Tried again when the
-        // menu does not come: a touch or a Home press is lost now and then.
-        let board = XCUIApplication(bundleIdentifier: "com.apple.springboard")
-        let split = board.descendants(matching: .any)
-            .matching(identifier: "com.apple.springboardhome.application-shortcut-item.open-in-split").firstMatch
-        for _ in 0..<3 where !split.exists {
-            hub("home")
-            hub("board")
-            let dots = board.pageIndicators.firstMatch
-            XCTAssertTrue(dots.waitForExistence(timeout: 30), "no Home Screen")
-            dots.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
-            Thread.sleep(forTimeInterval: 2)
-            hub("hold Hearth Talk")
-            _ = split.waitForExistence(timeout: 8)
-        }
-        look("split-0-menu")
-        XCTAssertTrue(split.exists, "no Open in Split View for Talk")
-        split.tap()
-        hub("start com.apple.Preferences")
+        // By Device Hub, as Hearth's: the test is told the closed screen's
+        // size here, and its own touches miss the icon and the page's dots
+        // (runs 52745789092, 52884643671).
+        hub("split Hearth Talk")
         look("split-1-chat")
         XCTAssertTrue(element("composer.field").waitForExistence(timeout: 10), "the chat went")
         XCTAssertEqual(element("composer.field").value as? String, "Half a message")
