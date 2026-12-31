@@ -697,16 +697,25 @@ final class HearthUITests: XCTestCase {
             Thread.sleep(forTimeInterval: 1)
         }
         func leave() { if !split { back() } }
+        // Once the note is in step with Hearth: what was put in is there
+        // once (it was shown twice, run 52978094714).
+        func once(_ id: String) {
+            Thread.sleep(forTimeInterval: 3)
+            let shown = app.descendants(matching: .any).matching(identifier: id).count
+            XCTAssertEqual(shown, 1, "\(id) shows \(shown) times")
+        }
         newNote()
         tap("note.bar.attach")
         choose("note.attach.camera", "Take Photo")
         wait("note.block.image", timeout: 20)
+        once("note.block.image")
         shot("notes-new-files", "01-photo")
         leave()
         newNote()
         tap("note.bar.attach")
         choose("note.attach.scan", "Scan Documents")
         wait("note.block.file", timeout: 20)
+        once("note.block.file")
         shot("notes-new-files", "02-scan")
         leave()
         newNote()
@@ -714,6 +723,7 @@ final class HearthUITests: XCTestCase {
         wait("ink.canvas", timeout: 20)
         tap("ink.done")
         wait("note.block.ink", timeout: 20)
+        once("note.block.ink")
         shot("notes-new-files", "03-drawing")
         leave()
         newNote()

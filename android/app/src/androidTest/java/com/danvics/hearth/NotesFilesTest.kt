@@ -68,6 +68,16 @@ class NotesFilesTest {
         compose.until("notes-list")
     }
 
+    /** Still there once when the note is in step with Hearth. */
+    private fun once(prefix: String) {
+        val until = System.currentTimeMillis() + 3_000
+        while (System.currentTimeMillis() < until) {
+            compose.waitForIdle()
+            check(count(prefix) == 1) { "$prefix shows ${count(prefix)} times" }
+            Thread.sleep(100)
+        }
+    }
+
     private fun photo() {
         compose.onNodeWithTag("bar-attach").performClick()
         compose.until("attach-camera")
@@ -84,6 +94,7 @@ class NotesFilesTest {
             newNote()
             photo()
             compose.waitUntil(20_000) { count("picture:") == 1 }
+            once("picture:")
             Device.shot("note-new-photo")
             leave()
             newNote()
@@ -91,6 +102,7 @@ class NotesFilesTest {
             compose.until("ink-canvas")
             compose.onNodeWithTag("ink-done").performClick()
             compose.waitUntil(20_000) { count("ink:") == 1 }
+            once("ink:")
             Device.shot("note-new-drawing")
             leave()
             newNote()

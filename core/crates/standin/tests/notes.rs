@@ -529,6 +529,46 @@ async fn a_new_empty_note_takes_files_and_a_drawing() {
     finish(run).await;
 }
 
+/// A line put in while a new note is brought up to date with Hearth is in
+/// what the editor shows once: the changes the core hands it from
+/// elsewhere never hold the editor's own line again. Tried at many moments,
+/// since the fault needs one between two answers of Hearth's.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_line_put_in_while_a_note_is_brought_up_to_date_shows_once() {
+    let s = standin();
+    let dir = tempfile::tempdir().unwrap();
+    let picked = tempfile::tempdir().unwrap();
+    let (h, _) = device(&s.1, dir.path(), false).await;
+    let photo = file_of(picked.path(), "Photo 1.jpg", b"\xFF\xD8 one");
+    for wait in 0..40u64 {
+        let id = h.notes_new(Some(4102), false).await.unwrap();
+        let (e, run) = open(&h, &id);
+        // What the editor shows, kept as the apps keep it.
+        let mut shown = e.lines();
+        let take = |shown: &mut Vec<NoteLine>| {
+            for r in e.take_remote() {
+                shown.splice(r.at as usize..(r.at + r.remove) as usize, r.insert);
+            }
+        };
+        let src = h.notes_add_file(id, photo.clone(), "Photo 1.jpg".into(), true).await.unwrap().expect("stored now");
+        tokio::time::sleep(Duration::from_micros(wait * 250)).await;
+        take(&mut shown);
+        let line = NoteLine { kind: NoteLineKind::Image, src, ..para("") };
+        shown.splice(0..1, [line.clone(), para("")]);
+        if let Some(fix) = e.edit(0, 1, vec![line, para("")]).unwrap() {
+            shown.splice(fix.at as usize..(fix.at + fix.remove) as usize, fix.insert);
+        }
+        until("the page from Hearth", || !e.path().is_empty()).await;
+        tokio::time::sleep(Duration::from_millis(150)).await;
+        take(&mut shown);
+        let count = |l: &[NoteLine]| l.iter().filter(|l| l.kind == NoteLineKind::Image).count();
+        assert_eq!((count(&e.lines()), count(&shown)), (1, 1), "in the page and shown, after {wait} x 250 us");
+        assert_eq!(e.lines().len(), shown.len(), "the editor is in step");
+        e.close();
+        finish(run).await;
+    }
+}
+
 /// The same with Hearth out of reach: the photo waits, the empty note is
 /// kept for it when left, and both arrive when Hearth is back, with the
 /// note still open or left (and the app started anew).
