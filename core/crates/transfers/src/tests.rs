@@ -52,6 +52,10 @@ struct Hearth {
     put_delay: Duration,
     /// The connection fails (502) at the next whole file's PUT.
     fail_put: bool,
+    /// The next whole file's PUT is kept but its answer lost (502).
+    lose_put: bool,
+    /// The next chunked upload's finish is kept but its answer lost (502).
+    lose_finish: bool,
 }
 
 #[derive(Clone, Default)]
@@ -113,6 +117,10 @@ impl Respond for Fake {
                 };
                 t.insert_header("ETag", format!("\"{etag}\""))
             }
+            ("GET", "/files/stat") => match h.files.get(&q["path"]) {
+                Some((b, etag)) => ResponseTemplate::new(200).set_body_json(item(&q["path"], b.len(), etag)),
+                None => problem(404, "not_found"),
+            },
             ("PUT", "/files/content") => {
                 let p = q["path"].clone();
                 let overwrite = q.get("overwrite").is_none_or(|v| v == "true");
@@ -129,6 +137,9 @@ impl Respond for Fake {
                 h.n += 1;
                 let etag = format!("e{}", h.n);
                 h.files.insert(p.clone(), (r.body.clone(), etag.clone()));
+                if std::mem::take(&mut h.lose_put) {
+                    return problem(502, "bad_gateway");
+                }
                 ResponseTemplate::new(200).set_body_json(item(&p, r.body.len(), &etag)).set_delay(h.put_delay)
             }
             ("POST", "/files/uploads") => {
@@ -195,6 +206,9 @@ impl Respond for Fake {
                 h.n += 1;
                 let etag = format!("e{}", h.n);
                 h.files.insert(dest.clone(), (bytes.clone(), etag.clone()));
+                if std::mem::take(&mut h.lose_finish) {
+                    return problem(502, "bad_gateway");
+                }
                 ResponseTemplate::new(200).set_body_json(item(&dest, bytes.len(), &etag))
             }
             _ => problem(404, "not_found"),
@@ -1020,4 +1034,90 @@ async fn a_wanted_upload_waits_in_words_and_goes_when_hearth_is_back() {
     t.run(&api, Duration::from_secs(5), None, &none).await.unwrap();
     assert_eq!((row().state, row().error.as_str()), (TransferState::Done, ""));
     assert_eq!(fake.0.lock().unwrap().files["/s.bin"].0.len(), 1000);
+}
+
+/// The platform ends a run midway (Android stops the work when the
+/// network goes): its transfers are sent by the next run. They stayed
+/// taken by the run that was gone, and nothing sent them until the app
+/// was started anew.
+#[tokio::test]
+async fn a_run_ended_midway_gives_its_transfers_back() {
+    let (_s, fake, api, t, dir) = setup().await;
+    let f = dir.path().join("a.txt");
+    std::fs::write(&f, b"hello").unwrap();
+    {
+        let mut h = fake.0.lock().unwrap();
+        h.fail_put = true;
+        h.put_delay = Duration::from_secs(5);
+    }
+    let id = t.upload(&f, false, "/a.txt", "", false).unwrap();
+    let run = t.run(&api, Duration::from_secs(10), None, &none);
+    assert!(tokio::time::timeout(Duration::from_millis(500), run).await.is_err(), "ended while it was sending");
+    {
+        let mut h = fake.0.lock().unwrap();
+        h.fail_put = false;
+        h.put_delay = Duration::ZERO;
+    }
+    t.run(&api, Duration::from_secs(10), None, &none).await.unwrap();
+    assert_eq!(t.store.transfer(id).unwrap().unwrap().state, TransferState::Done);
+    assert_eq!(fake.0.lock().unwrap().files["/a.txt"].0, b"hello");
+}
+
+/// Hearth took a file but its answer was lost: the next try meets the
+/// device's own file and is done. It was kept twice ("a (2).txt"), or
+/// shown as a conflict with somebody else's change.
+#[tokio::test]
+async fn an_upload_whose_answer_was_lost_is_not_sent_twice() {
+    let big = bytes(CHUNK as usize + 10);
+    for (new, base, data) in [
+        (true, "", b"hello".to_vec()),
+        (false, "", b"hello".to_vec()),
+        (false, "e0", b"hello".to_vec()),
+        (true, "", big),
+    ] {
+        let (_s, fake, api, t, dir) = setup().await;
+        {
+            let mut h = fake.0.lock().unwrap();
+            h.lose_put = true;
+            h.lose_finish = true;
+            if !base.is_empty() {
+                h.files.insert("/a.txt".into(), (b"older".to_vec(), base.into()));
+            }
+        }
+        let f = dir.path().join("a.txt");
+        std::fs::write(&f, &data).unwrap();
+        let id =
+            if new { t.upload_new(&f, false, "/a.txt") } else { t.upload(&f, false, "/a.txt", base, false) }.unwrap();
+        for _ in 0..4 {
+            t.run(&api, Duration::from_secs(10), None, &none).await.unwrap();
+            t.wake().unwrap();
+        }
+        let row = t.store.transfer(id).unwrap().unwrap();
+        let what = format!("new {new}, base {base:?}, {} bytes", data.len());
+        assert_eq!((row.state, row.error.as_str()), (TransferState::Done, ""), "{what}");
+        let h = fake.0.lock().unwrap();
+        assert_eq!(h.files.keys().collect::<Vec<_>>(), ["/a.txt"], "{what}");
+        assert_eq!(h.files["/a.txt"].0, data, "{what}");
+    }
+}
+
+/// After a lost answer, a file of the same size that is another's stays a
+/// conflict: only the device's own bytes count as sent.
+#[tokio::test]
+async fn anothers_file_met_after_a_lost_answer_is_still_a_conflict() {
+    let (_s, fake, api, t, dir) = setup().await;
+    fake.0.lock().unwrap().fail_put = true;
+    let f = dir.path().join("a.txt");
+    std::fs::write(&f, b"hello").unwrap();
+    let id = t.upload(&f, false, "/a.txt", "", false).unwrap();
+    t.run(&api, Duration::from_secs(10), None, &none).await.unwrap();
+    {
+        let mut h = fake.0.lock().unwrap();
+        h.fail_put = false;
+        h.files.insert("/a.txt".into(), (b"other".to_vec(), "e7".into()));
+    }
+    t.wake().unwrap();
+    t.run(&api, Duration::from_secs(10), None, &none).await.unwrap();
+    let row = t.store.transfer(id).unwrap().unwrap();
+    assert_eq!((row.state, row.error.as_str()), (TransferState::Conflict, "exists"));
 }

@@ -263,6 +263,37 @@ pub struct Transfers {
 /// files offline back from metered networks: `on` or `off`.
 pub const WIFI_ONLY: &str = "offline-wifi-only";
 
+/// The transfers a run has claimed. A run ended midway (the platform
+/// stops the app's work, and its future is dropped) gives them back here:
+/// they once stayed claimed until the app was started anew.
+struct Held<'a>(&'a Transfers, Vec<i64>);
+
+impl Drop for Held<'_> {
+    fn drop(&mut self) {
+        for id in &self.1 {
+            let _ = self.0.unclaim(*id);
+        }
+    }
+}
+
+/// Whether two files hold the same bytes.
+fn same_bytes(a: &Path, b: &Path) -> std::io::Result<bool> {
+    use std::io::{BufRead, BufReader};
+    let (mut a, mut b) = (BufReader::new(std::fs::File::open(a)?), BufReader::new(std::fs::File::open(b)?));
+    loop {
+        let (x, y) = (a.fill_buf()?, b.fill_buf()?);
+        let n = x.len().min(y.len());
+        if n == 0 {
+            return Ok(x.len() == y.len());
+        }
+        if x[..n] != y[..n] {
+            return Ok(false);
+        }
+        a.consume(n);
+        b.consume(n);
+    }
+}
+
 impl Transfers {
     /// The transfers of the account whose folder is `dir`.
     pub fn new(store: Arc<Store>, dir: PathBuf) -> Self {
@@ -412,8 +443,10 @@ impl Transfers {
             }
             rounds += 1;
             let mut claimed = Vec::new();
+            let mut held = Held(self, Vec::new());
             for t in due {
                 if self.claim(t.id, LEASE_MS)? {
+                    held.1.push(t.id);
                     self.store.transfer_moves(t.id)?;
                     claimed.push(t);
                 }
@@ -429,8 +462,8 @@ impl Transfers {
             // round once stayed claimed in this process, never tried
             // again until the app was started anew.
             let mut failed = None;
-            for (id, _) in &results {
-                if let Err(e) = self.unclaim(*id) {
+            for id in std::mem::take(&mut held.1) {
+                if let Err(e) = self.unclaim(id) {
                     failed.get_or_insert(e);
                 }
             }
@@ -583,11 +616,45 @@ impl Transfers {
             Ok(a) => a,
             Err(e) => RawAnswer::from_error(&e),
         };
+        // Tried before, and now Hearth has the name, another version or no
+        // such upload: maybe the earlier try got through and only its
+        // answer was lost.
+        let met = matches!(part, Part::Put | Part::Finish) && matches!(answer.status, 404 | 409 | 412);
+        let answer = if met && t.tries > 0 { self.sent_already(api, t).await?.unwrap_or(answer) } else { answer };
         let next = self.apply(t, part, &answer)?;
         if matches!(next, Next::Continue | Next::Finished(_)) {
             self.tell(progress, t.id, t.done_bytes, t.size);
         }
         Ok(next)
+    }
+
+    /// Whether the file on Hearth where `t` goes is `t`'s own (byte for
+    /// byte: Hearth's etag says nothing of the content): the answer then
+    /// is that it is there. None: it is not. Hearth out of reach meanwhile
+    /// is the answer too, so the upload waits instead of being a conflict.
+    async fn sent_already(&self, api: &Client, t: &Transfer) -> Result<Option<RawAnswer>, Error> {
+        let got = self.staging()?.join(format!("sent-{}", t.id));
+        let same = async {
+            let item = api.files_stat(Some(&t.remote)).await?;
+            if item.is_dir || item.size != t.size || item.etag == t.base_etag {
+                return Ok(None);
+            }
+            let a =
+                api.fetch_to(&api.files_download_request(Some(&t.remote), None, None, None, None, None), &got).await?;
+            Ok::<_, ApiError>((a.status == 200).then_some(item))
+        }
+        .await;
+        let answer = match same {
+            Ok(Some(item)) if same_bytes(&got, Path::new(&t.local)).unwrap_or(false) => Some(RawAnswer {
+                status: 200,
+                body: serde_json::to_vec(&item).unwrap_or_default(),
+                ..Default::default()
+            }),
+            Err(e) if e.passing() => Some(RawAnswer::from_error(&e)),
+            _ => None,
+        };
+        let _ = std::fs::remove_file(&got);
+        Ok(answer)
     }
 
     /// Awaits `work`, calling `tick` every [`TICK`] meanwhile (an upload's
@@ -885,7 +952,15 @@ impl Transfers {
             Ok(up) => up,
             Err(e) => {
                 let a = RawAnswer::from_error(&e);
-                return if a.status == 404 { self.restart(t) } else { self.apply(t, Part::Chunk(0), &a) };
+                if a.status != 404 {
+                    return self.apply(t, Part::Chunk(0), &a);
+                }
+                // Hearth lets an upload go once it is a file, too: one
+                // whose finish was answered into the void is done.
+                return match self.sent_already(api, t).await? {
+                    Some(sent) => self.apply(t, Part::Finish, &sent),
+                    None => self.restart(t),
+                };
             }
         };
         self.store.forget_chunks(t.id)?;
