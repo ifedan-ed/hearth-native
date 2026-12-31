@@ -408,7 +408,8 @@ build fails. All three are required, with no default. The lane:
                                    the step fails); needs /dev/kvm
                                    (HN_ONLY=transfers: the transfers going on with
                                    the app left, stopped, cancelled and gone on
-                                   with, on the phone;
+                                   with; GitHub's android workflow runs it on
+                                   another Android with its api input, 33 say;
                                    HN_ONLY=notes: Notes and folders, both devices,
                                    all three modes; HN_ONLY=capture: Quick
                                    capture's and Scan's flows alone, all three;

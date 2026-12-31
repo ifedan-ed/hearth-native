@@ -112,6 +112,9 @@ class BackgroundWorkTest {
             assertTrue("Cancel", n.actions.map { it.title.toString() } == listOf("Cancel"))
             // The app left, as a person leaves it: it goes on.
             scenario.moveToState(Lifecycle.State.CREATED)
+            val services = Device.readShell("dumpsys activity services ${ctx.packageName}")
+            assertEquals("WorkManager's service, before Android 14 alone", Build.VERSION.SDK_INT < 34, "SystemForegroundService" in services)
+            assertEquals("the person's job, from Android 14 on", Build.VERSION.SDK_INT >= 34, "TransferJobService" in services)
             UiDevice.getInstance(InstrumentationRegistry.getInstrumentation()).openNotification()
             Thread.sleep(1_500)
             Device.screencap("upload-notification")

@@ -1197,57 +1197,87 @@ transfer_budgets() {
   awk -v d="$d" -v u="$u" 'BEGIN { exit !(d >= 40 && u >= 25) }' || { failed+=(transfer-budgets); echo "transfer budgets missed" >&2; }
 }
 
-# transfers_check: an upload as a person meets it, the app started plainly
-# (Android lifts its rules on what may start when for an app under test):
-# the app opened, left at once and the upload going on in the person's job
-# with its notification; stopped as Settings' and the shade's Stop does
-# (am stop-app), it stays stopped; the app opened again, it goes on, and
-# arrives with the app left, its notification gone. No data-sync service
-# at any time. Its story is transfers-check.txt.
+# transfers_check: transfers as a person meets them, the app started plainly
+# (Android lifts its rules on what may start when for an app under test).
+# First an upload: the app opened, left at once and the upload going on with
+# its notification, in the person's job (before Android 14 in WorkManager's
+# foreground service); on Android 14 and later stopped as the shade's Stop
+# does (am stop-app), it stays stopped; the app opened again, it goes on.
+# It arrives with the app left, its notification gone. Then what was done
+# offline (a folder made, one kept, a long upload): the app left, it goes
+# by itself once there is a network. Its story is transfers-check.txt.
 transfers_check() {
   step transfers with the app left
   local log=$out/transfers-check.txt before after ok=1 web=(-fsS -H "Authorization: Bearer s-demo")
-  : > "$log"
-  instrument upload-prepare -e class com.danvics.hearth.UploadPrepare
-  adb shell pm grant $pkg android.permission.POST_NOTIFICATIONS
-  # (each check says its line; the first that fails is enough to fail)
+  local sdk service=transfers.TransferJobService
+  sdk=$(adb shell getprop ro.build.version.sdk | tr -d '\r')
+  [ "$sdk" -ge 34 ] || service=SystemForegroundService
+  echo "Android API $sdk" | tee "$log"
+  mkdir -p "$shots"
   check_() { local what=$1; shift; if "$@"; then echo "ok   $what" | tee -a "$log"; else echo "FAIL $what" | tee -a "$log"; ok=0; fi; }
   wait_() { local n=$1 i; shift; for ((i = 0; i < n; i++)); do "$@" && return 0; sleep 1; done; return 1; }
   received() { curl "${web[@]}" "$origin/standin/received" | sed 's/[^0-9]//g'; }
-  slow() { curl "${web[@]}" -X POST -H 'Content-Type: application/json' -d "{\"chunk_ms\":$1}" "$origin/standin/slow"; }
-  arrived() { curl "${web[@]}" "$origin/api/v1/files/list?path=/Documents" | grep -q Leaving.bin; }
-  noticed() { adb shell dumpsys notification --noredact | sed -n '/Notification List:/,/^  [A-Z]/p' | grep -q "Leaving.bin"; }
-  unnoticed() { ! noticed; }
-  job_runs() { adb shell dumpsys activity services $pkg | grep -q "transfers.TransferJobService"; }
-  no_service() { ! adb shell dumpsys activity services $pkg | grep -q SystemForegroundService; }
+  fetched() { curl "${web[@]}" "$origin/standin/asked?call=GET%20/api/v1/files/content" | sed 's/[^0-9]//g'; }
+  knob() { curl "${web[@]}" -X POST -H 'Content-Type: application/json' -d "$2" "$origin/standin/$1"; }
+  slow() { knob slow "{\"chunk_ms\":$1}"; }
+  arrived() { curl "${web[@]}" "$origin/api/v1/files/list?path=/Documents" | grep -q "$1"; }
+  # (Read whole before grep: a pipe closed early fails under pipefail.)
+  noticed() { local n; n=$(adb shell dumpsys notification --noredact); grep -Eq "android.title=.*$1" <<<"$n"; }
+  unnoticed() { ! noticed "$1"; }
+  serves() { local n; n=$(adb shell dumpsys activity services $pkg); grep -q "$1" <<<"$n"; }
+  serves_not() { ! serves "$1"; }
   quiet() { ! grep -E "FATAL EXCEPTION|ANR in $pkg|ForegroundServiceDidNotStart|FOREGROUND_SERVICE_DATA_SYNC" "$out/transfers-logcat.txt"; }
   more() { [ "$2" -gt "$1" ]; }
+  more_fetched() { more "$1" "$(fetched)"; }
   open_app() { adb shell am start -W -n $pkg/.app.MainActivity --es hearth.origin "$origin" >/dev/null; }
+  adb shell pm grant $pkg android.permission.POST_NOTIFICATIONS 2>/dev/null || true
+
+  instrument upload-prepare -e class com.danvics.hearth.UploadPrepare#signInAndQueue
   adb shell am force-stop $pkg
   adb logcat -c
   slow 5000
   open_app
-  check_ "the person's job runs" wait_ 40 job_runs
+  check_ "it runs in $service" wait_ 40 serves "$service"
   adb shell input keyevent KEYCODE_HOME
   before=$(received); sleep 30; after=$(received)
   check_ "with the app left it goes on ($before, then $after parts)" more "$before" "$after"
-  check_ "its notification names the file" noticed
-  check_ "no data-sync service" no_service
-  mkdir -p "$shots"
+  check_ "its notification names the file" noticed Leaving.bin
   adb shell cmd statusbar expand-notifications; sleep 2
   adb exec-out screencap -p > "$shots/phone-transfers-left.png"
   adb shell cmd statusbar collapse
   adb shell dumpsys jobscheduler $pkg > "$out/transfers-jobs.txt"
-  adb shell am stop-app $pkg
-  sleep 8; before=$(received); sleep 30; after=$(received)
-  check_ "stopped by the person it stays stopped ($before, then $after parts)" [ "$before" = "$after" ]
-  check_ "and its notification is gone" unnoticed
-  open_app
-  check_ "the app opened again, the job runs" wait_ 40 job_runs
-  adb shell input keyevent KEYCODE_HOME
+  if [ "$sdk" -ge 34 ]; then
+    check_ "no data-sync service" serves_not SystemForegroundService
+    adb shell am stop-app $pkg
+    sleep 8; before=$(received); sleep 30; after=$(received)
+    check_ "stopped by the person it stays stopped ($before, then $after parts)" [ "$before" = "$after" ]
+    check_ "and its notification is gone" unnoticed Leaving.bin
+    open_app
+    check_ "the app opened again, it runs" wait_ 40 serves "$service"
+    adb shell input keyevent KEYCODE_HOME
+  fi
   slow 1000
-  check_ "it arrives with the app left" wait_ 120 arrived
-  check_ "and its notification goes" wait_ 20 unnoticed
+  check_ "it arrives with the app left" wait_ 120 arrived Leaving.bin
+  check_ "and its notification goes" wait_ 20 unnoticed Leaving.bin
+
+  slow 0
+  instrument offline-prepare -e class com.danvics.hearth.UploadPrepare#signInAndChangeOffline
+  adb shell am force-stop $pkg
+  adb shell cmd connectivity airplane-mode enable
+  open_app; sleep 5
+  adb shell input keyevent KEYCODE_HOME; sleep 15
+  knob network '{"up":true}'
+  # Slow enough for the upload to outlast the catch-up that begins it.
+  slow 3000
+  before=$(fetched)
+  check_ "without a network nothing went" eval '! arrived "Made offline"'
+  adb shell cmd connectivity airplane-mode disable
+  check_ "a network again, the app left: the folder made offline is made" wait_ 120 arrived "Made offline"
+  check_ "the kept folder's files are fetched" wait_ 120 more_fetched "$before"
+  sleep 25
+  if noticed Offline.bin; then echo "     its upload has a notification" | tee -a "$log"; else echo "     its upload has no notification" | tee -a "$log"; fi
+  [ "$sdk" -lt 34 ] || check_ "no service of the person's and no data sync" eval 'serves_not TransferJobService && serves_not SystemForegroundService'
+  check_ "the long upload made offline arrives" wait_ 240 arrived Offline.bin
   slow 0
   adb logcat -d > "$out/transfers-logcat.txt"
   check_ "no crash and nothing refused" quiet
@@ -1444,6 +1474,17 @@ device_tests() {
   # HN_ONLY=talk: Hearth Talk's flows alone.
   if [ "${HN_ONLY:-}" = talk ]; then
     talk_tests "$name"
+    pull_shots
+    return 0
+  fi
+  # HN_ONLY=transfers: the background transfers' tests (or HN_CLASS); on
+  # the phone transfers_check too.
+  if [ "${HN_ONLY:-}" = transfers ]; then
+    adb install -r -t "$apks/debug/app-debug.apk" >/dev/null
+    adb install -r -t "$apks/androidTest/debug/app-debug-androidTest.apk" >/dev/null
+    mode light
+    instrument "$name-light" -e class "${HN_CLASS:-com.danvics.hearth.BackgroundWorkTest}"
+    [ "$name" = phone ] && transfers_check
     pull_shots
     return 0
   fi
@@ -1765,15 +1806,10 @@ emulator_() {
     emulator_end
     return
   fi
-  # HN_ONLY=transfers: the phone, the background transfers' tests (or
-  # HN_CLASS) and transfers_check alone.
+  # HN_ONLY=transfers: the phone alone (device_tests has the steps).
   if [ "${HN_ONLY:-}" = transfers ]; then
     boot phone pixel_7
-    adb install -r -t "$apks/debug/app-debug.apk" >/dev/null
-    adb install -r -t "$apks/androidTest/debug/app-debug-androidTest.apk" >/dev/null
-    instrument phone-light -e class "${HN_CLASS:-com.danvics.hearth.BackgroundWorkTest}"
-    transfers_check
-    pull_shots
+    device_tests phone
     halt
     emulator_end
     return
