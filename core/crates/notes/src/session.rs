@@ -72,6 +72,12 @@ pub struct PageSession {
     /// A run loop is going (one per session: a second would create a page
     /// made on the device twice, and send every edit twice).
     running: AtomicBool,
+    /// Held while the page is made on Hearth: its run loop and a file
+    /// added to it may both ask for that, and it is made once.
+    making: tokio::sync::Mutex<()>,
+    /// A file was added to the page: it is made on Hearth, and not dropped
+    /// when left, though nothing is written in it yet.
+    wanted: AtomicBool,
 }
 
 /// The page's state in memory.
@@ -142,6 +148,10 @@ impl PageSession {
         };
         let doc = y.read();
         let (blocks, tops) = blocks::flatten_nodes(&doc.content);
+        // Files added offline to a new note with no words in it: the note
+        // is still to be made on Hearth.
+        let wanted = row.id.starts_with("local-")
+            && store.note_outbox()?.iter().any(|o| o.page == row.id && crate::capture::is_capture(&o.kind));
         Ok(Arc::new(PageSession {
             store,
             sink,
@@ -172,6 +182,8 @@ impl PageSession {
             edited: Notify::new(),
             closed: AtomicBool::new(false),
             running: AtomicBool::new(false),
+            making: tokio::sync::Mutex::new(()),
+            wanted: AtomicBool::new(wanted),
         }))
     }
 
@@ -593,7 +605,13 @@ impl PageSession {
     /// Hearth. Every call to Hearth of a turn fails through here, so the
     /// run handles them all in one place.
     async fn round(&self, api: &Client, closing: bool, live: &mut Live) -> Result<bool, Error> {
+        let was_local = self.id().starts_with("local-");
         self.step(api, closing).await?;
+        if was_local && !self.id().starts_with("local-") && !self.lock().synced {
+            // A file added to an empty page made it on Hearth just now:
+            // the next round brings it up to date.
+            return Ok(false);
+        }
         if closing {
             self.persist()?;
             let id = self.id();
@@ -647,7 +665,7 @@ impl PageSession {
             if !self.has_content() {
                 return Ok(());
             }
-            self.create(api).await?;
+            self.make(api).await?;
         }
         if !self.lock().synced {
             self.sync(api).await?;
@@ -682,10 +700,35 @@ impl PageSession {
         Ok(())
     }
 
-    /// The page has a title or any words: a page made on the device is
-    /// made on Hearth only then (an empty new note is dropped, as Apple
-    /// Notes drops one).
+    /// The page's id on Hearth, for a file to be stored beside it: a page
+    /// made on the device is made on Hearth first, empty or not.
+    pub(crate) async fn on_hearth(&self, api: &Client) -> Result<String, Error> {
+        self.wanted.store(true, Ordering::SeqCst);
+        self.make(api).await?;
+        // The loop, waiting for a first edit, goes on with Hearth's page.
+        self.edited.notify_one();
+        Ok(self.id())
+    }
+
+    /// Whether a file was added to the page (it stays, though nothing is
+    /// written in it yet).
+    pub(crate) fn is_wanted(&self) -> bool {
+        self.wanted.load(Ordering::SeqCst)
+    }
+
+    /// Makes the page on Hearth unless it is there already.
+    async fn make(&self, api: &Client) -> Result<(), Error> {
+        let _one = self.making.lock().await;
+        if self.id().starts_with("local-") { self.create(api).await } else { Ok(()) }
+    }
+
+    /// The page has a title, any words or a file added to it: a page made
+    /// on the device is made on Hearth only then (an empty new note is
+    /// dropped, as Apple Notes drops one).
     fn has_content(&self) -> bool {
+        if self.is_wanted() {
+            return true;
+        }
         let g = self.lock();
         !g.title.trim().is_empty()
             || !g.doc.plain_text().trim().is_empty()
@@ -820,7 +863,8 @@ impl PageSession {
         };
         // In memory, at once; the state Hearth must be given first (no
         // live state yet) is answered.
-        let (init, old_blocks) = self.take_sync(&p, theirs, &server_doc)?;
+        let init = self.take_sync(&p, theirs, &server_doc)?;
+        self.sink.page_changed(&id);
         tags::keep(&self.store, &id, &p.tags)?;
         if let Some(seed) = init {
             let body = types::NYInitInputBody { etag: p.etag.clone(), state: b64::encode(&seed) };
@@ -835,16 +879,7 @@ impl PageSession {
                 Ok(()) => self.lock().live = true,
             }
         }
-        let (live, id) = {
-            let mut g = self.lock();
-            let splice = blocks::diff(&old_blocks, &g.blocks);
-            if !splice.is_empty() {
-                g.history.remote(&splice);
-                g.remote.push(splice);
-            }
-            (g.live, g.id.clone())
-        };
-        if live {
+        if self.lock().live {
             self.catch_up(api).await?;
         }
         self.persist()?;
@@ -855,13 +890,15 @@ impl PageSession {
     /// [`PageSession::sync`]'s work in memory: Hearth's page `p` (with its
     /// live state `theirs`) taken in with the device's edits kept.
     /// Answers the seed Hearth must be given when it has no live state
-    /// (and the page may be edited), and the blocks as they were before.
+    /// (and the page may be edited). What it changes goes to the editor
+    /// under the same lock: taken later, the change held what was typed
+    /// meanwhile, and the editor showed that twice.
     fn take_sync(
         &self,
         p: &types::NotePage,
         theirs: Option<(YPage, i64)>,
         server_doc: &Node,
-    ) -> Result<(Option<Vec<u8>>, Vec<Block>), Error> {
+    ) -> Result<Option<Vec<u8>>, Error> {
         let mut g = self.lock();
         g.path = p.path.clone();
         g.can_edit = p.can_edit;
@@ -937,7 +974,12 @@ impl PageSession {
         g.doc = g.y.read();
         (g.blocks, g.tops) = blocks::flatten_nodes(&g.doc.content);
         g.synced = true;
-        Ok((init, old_blocks))
+        let splice = blocks::diff(&old_blocks, &g.blocks);
+        if !splice.is_empty() {
+            g.history.remote(&splice);
+            g.remote.push(splice);
+        }
+        Ok(init)
     }
 
     /// Sends the edits Hearth's relay does not have yet as one update.

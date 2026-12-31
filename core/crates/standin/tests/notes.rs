@@ -86,6 +86,13 @@ impl NotesObserver for Told {
 /// A device signed in: `demo`, or `twofa` for a second device (another
 /// session, so Hearth relays each one's updates to the other).
 async fn device(origin: &str, dir: &std::path::Path, second: bool) -> (Arc<Hearth>, Arc<Told>) {
+    device_with(origin, dir, second, Arc::default()).await
+}
+
+/// A device whose secrets the test keeps, to start the app anew on them:
+/// signed in unless they hold a session.
+async fn device_with(origin: &str, dir: &std::path::Path, second: bool, secrets: Arc<Mem>) -> (Arc<Hearth>, Arc<Told>) {
+    let known = !secrets.0.lock().unwrap().is_empty();
     let config = CoreConfig {
         origin: origin.into(),
         data_dir: dir.display().to_string(),
@@ -94,8 +101,10 @@ async fn device(origin: &str, dir: &std::path::Path, second: bool) -> (Arc<Heart
         version: "0.1.0".into(),
         device_name: "Test phone".into(),
     };
-    let h = Hearth::new(config, Arc::new(Mem::default()), Arc::new(Quiet)).unwrap();
-    if second {
+    let h = Hearth::new(config, secrets, Arc::new(Quiet)).unwrap();
+    if known {
+        assert!(h.restore_kept().unwrap().is_some(), "the session kept");
+    } else if second {
         let SignInStep::SecondFactor { .. } = h.sign_in("twofa".into(), "twofa".into()).await.unwrap() else {
             panic!()
         };
@@ -476,6 +485,217 @@ fn file_of(dir: &std::path::Path, name: &str, bytes: &[u8]) -> String {
     let p = dir.join(name);
     std::fs::write(&p, bytes).unwrap();
     p.display().to_string()
+}
+
+/// A chosen file added to a page, as the apps add one.
+async fn add(h: &Hearth, page: &str, local: &str, name: &str, picture: bool) -> Result<Option<String>, CoreError> {
+    let kept = h.notes_keep_file(page.into(), local.into(), name.into(), picture)?;
+    h.notes_add_file(kept).await
+}
+
+/// How many picture lines an open page shows.
+fn pictures(e: &NoteEditor) -> usize {
+    e.lines().iter().filter(|l| l.kind == NoteLineKind::Image).count()
+}
+
+/// A photo, a file and a drawing added to a new note with nothing written
+/// in it: the note is made on Hearth for the first (once, however many
+/// come together) and they are stored beside it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_new_empty_note_takes_files_and_a_drawing() {
+    let s = standin();
+    let dir = tempfile::tempdir().unwrap();
+    let picked = tempfile::tempdir().unwrap();
+    let (h, _) = device(&s.1, dir.path(), false).await;
+    let photo = file_of(picked.path(), "Photo 1.jpg", b"\xFF\xD8 one");
+    let scan = file_of(picked.path(), "Scan.pdf", b"%PDF-1.7");
+    let before = h.notes_count(NoteScopeArg::Section { id: 4102 }).unwrap();
+    let id = h.notes_new(Some(4102), false).await.unwrap();
+    let (e, run) = open(&h, &id);
+    let (a, b) = tokio::join!(add(&h, &id, &photo, "Photo 1.jpg", true), add(&h, &id, &scan, "Scan.pdf", false));
+    let (a, b) = (a.unwrap().expect("stored now"), b.unwrap().expect("stored now"));
+    assert!(!e.id().starts_with("local-"), "made on Hearth");
+    assert!(std::path::Path::new(&photo).exists(), "the app's own file stays the app's");
+    let line = |kind, src: String| NoteLine { kind, src, ..para("") };
+    e.edit(0, 1, vec![line(NoteLineKind::Image, a), line(NoteLineKind::Attachment, b)]).unwrap();
+    e.close();
+    finish(run).await;
+    h.notes_refresh().await.unwrap();
+    assert_eq!(h.notes_count(NoteScopeArg::Section { id: 4102 }).unwrap(), before + 1, "made once");
+    let (other, _) = device(&s.1, tempfile::tempdir().unwrap().path(), false).await;
+    other.notes_refresh().await.unwrap();
+    let (o, orun) = open(&other, &e.id());
+    until("the picture on another device", || pictures(&o) == 1).await;
+    let src = o.lines().into_iter().find(|l| l.kind == NoteLineKind::Image).unwrap().src;
+    let got = other.notes_file(o.file_path(src)).await.unwrap();
+    assert_eq!(std::fs::read(got).unwrap(), b"\xFF\xD8 one");
+    o.close();
+    finish(orun).await;
+    // A drawing alone.
+    let id = h.notes_new(Some(4102), false).await.unwrap();
+    let (e, run) = open(&h, &id);
+    let src = h.notes_new_ink(id, 390.0).await.unwrap();
+    until("the page from Hearth", || !e.path().is_empty()).await;
+    assert!(h.notes_read_ink(e.file_path(src)).await.unwrap().strokes.is_empty());
+    e.close();
+    finish(run).await;
+}
+
+/// A line put in while a new note is brought up to date with Hearth is in
+/// what the editor shows once: the changes the core hands it from
+/// elsewhere never hold the editor's own line again. Tried at many moments,
+/// since the fault needs one between two answers of Hearth's.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_line_put_in_while_a_note_is_brought_up_to_date_shows_once() {
+    let s = standin();
+    let dir = tempfile::tempdir().unwrap();
+    let picked = tempfile::tempdir().unwrap();
+    let (h, _) = device(&s.1, dir.path(), false).await;
+    let photo = file_of(picked.path(), "Photo 1.jpg", b"\xFF\xD8 one");
+    for wait in 0..40u64 {
+        let id = h.notes_new(Some(4102), false).await.unwrap();
+        let (e, run) = open(&h, &id);
+        // What the editor shows, kept as the apps keep it.
+        let mut shown = e.lines();
+        let take = |shown: &mut Vec<NoteLine>| {
+            for r in e.take_remote() {
+                shown.splice(r.at as usize..(r.at + r.remove) as usize, r.insert);
+            }
+        };
+        let src = add(&h, &id, &photo, "Photo 1.jpg", true).await.unwrap().expect("stored now");
+        tokio::time::sleep(Duration::from_micros(wait * 250)).await;
+        take(&mut shown);
+        let line = NoteLine { kind: NoteLineKind::Image, src, ..para("") };
+        shown.splice(0..1, [line.clone(), para("")]);
+        if let Some(fix) = e.edit(0, 1, vec![line, para("")]).unwrap() {
+            shown.splice(fix.at as usize..(fix.at + fix.remove) as usize, fix.insert);
+        }
+        until("the page from Hearth", || !e.path().is_empty()).await;
+        tokio::time::sleep(Duration::from_millis(150)).await;
+        take(&mut shown);
+        let count = |l: &[NoteLine]| l.iter().filter(|l| l.kind == NoteLineKind::Image).count();
+        assert_eq!((count(&e.lines()), count(&shown)), (1, 1), "in the page and shown, after {wait} x 250 us");
+        assert_eq!(e.lines().len(), shown.len(), "the editor is in step");
+        e.close();
+        finish(run).await;
+    }
+}
+
+/// The same with Hearth out of reach: the photo waits, the empty note is
+/// kept for it when left, and both arrive when Hearth is back, with the
+/// note still open or left (and the app started anew).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_photo_added_offline_to_a_new_note_arrives_later() {
+    let s = standin();
+    let dir = tempfile::tempdir().unwrap();
+    let picked = tempfile::tempdir().unwrap();
+    let photo = file_of(picked.path(), "Photo 1.jpg", b"\xFF\xD8 one");
+    let (h, _) = device(&s.1, dir.path(), false).await;
+    let before = h.notes_count(NoteScopeArg::Section { id: 4102 }).unwrap();
+    post(&s.1, "/standin/network", r#"{"up":false}"#).await;
+    // Left before Hearth is back.
+    let left = h.notes_new(Some(4102), false).await.unwrap();
+    let (e, run) = open(&h, &left);
+    let r = add(&h, &left, &photo, "Photo 1.jpg", true).await.unwrap();
+    assert!(r.is_none(), "waits");
+    assert!(!e.close(), "kept for its photo");
+    finish(run).await;
+    // Still open when Hearth is back.
+    let shown = h.notes_new(Some(4102), false).await.unwrap();
+    let (e, run) = open(&h, &shown);
+    let r = add(&h, &shown, &photo, "Photo 1.jpg", true).await.unwrap();
+    assert!(r.is_none(), "waits");
+    post(&s.1, "/standin/network", r#"{"up":true}"#).await;
+    until("the photo in the open note", || pictures(&e) == 1).await;
+    e.close();
+    finish(run).await;
+    h.notes_refresh().await.unwrap();
+    let rows = h.notes_list(NoteScopeArg::Section { id: 4102 }, 50, 0, now(), 0).unwrap();
+    assert_eq!(rows.len() as u32, before + 2);
+    assert!(rows.iter().all(|r| !r.id.starts_with("local-")));
+    let other = rows.iter().filter(|r| r.title.starts_with("New note") && r.id != e.id()).collect::<Vec<_>>();
+    assert_eq!(other.len(), 1, "{:?}", rows.iter().map(|r| &r.title).collect::<Vec<_>>());
+    let (o, run) = open(&h, &other[0].id);
+    until("the photo in the note left", || pictures(&o) == 1).await;
+    o.close();
+    finish(run).await;
+}
+
+/// The parts of files the stand-in was sent.
+async fn parts_sent(origin: &str) -> u64 {
+    let got = reqwest::get(format!("{origin}/standin/received")).await.unwrap().text().await.unwrap();
+    got.trim_matches(|c: char| !c.is_ascii_digit()).parse().unwrap()
+}
+
+/// A page's one picture as Hearth holds it, read by another device.
+async fn picture_on_hearth(origin: &str, page: &str) -> Vec<u8> {
+    let dir = tempfile::tempdir().unwrap();
+    let (other, _) = device(origin, dir.path(), false).await;
+    other.notes_refresh().await.unwrap();
+    let (o, run) = open(&other, page);
+    until("the picture on another device", || pictures(&o) == 1).await;
+    let src = o.lines().into_iter().find(|l| l.kind == NoteLineKind::Image).unwrap().src;
+    let got = std::fs::read(other.notes_file(o.file_path(src)).await.unwrap()).unwrap();
+    o.close();
+    finish(run).await;
+    got
+}
+
+/// A slow line that ends with a large photo half sent: the photo waits on
+/// the device, goes on where it stopped when Hearth is back, with the note
+/// open or after the app was started anew, and is in the note once.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_photo_cut_off_half_way_goes_on_and_arrives_once() {
+    let s = standin();
+    let picked = tempfile::tempdir().unwrap();
+    let bytes: Vec<u8> = (0..9_000_000u32).map(|i| (i ^ (i >> 11)) as u8).collect();
+    let photo = file_of(picked.path(), "Photo 1.jpg", &bytes);
+    let dir = tempfile::tempdir().unwrap();
+    let secrets = Arc::new(Mem::default());
+    // The note stays open.
+    let (h, _) = device_with(&s.1, dir.path(), false, secrets.clone()).await;
+    let id = h.notes_new(Some(4102), false).await.unwrap();
+    let (e, run) = open(&h, &id);
+    e.edit(0, 1, vec![para("Rash, day 2")]).unwrap();
+    until("the page on Hearth", || !e.path().is_empty()).await;
+    post(&s.1, "/standin/network", r#"{"up":true,"parts":4}"#).await;
+    let before = parts_sent(&s.1).await;
+    assert!(add(&h, &e.id(), &photo, "Photo 1.jpg", true).await.unwrap().is_none(), "waits");
+    assert_eq!(pictures(&e), 0);
+    post(&s.1, "/standin/network", r#"{"up":true}"#).await;
+    until("the photo in the open note", || pictures(&e) == 1).await;
+    // Nine parts, and the one that was under way when the line ended.
+    assert_eq!(parts_sent(&s.1).await - before, 10, "the parts that had arrived are not sent again");
+    tokio::time::sleep(Duration::from_secs(6)).await;
+    assert_eq!(pictures(&e), 1, "once, also after the queue's next round");
+    e.close();
+    finish(run).await;
+    assert!(picture_on_hearth(&s.1, &e.id()).await == bytes, "whole");
+
+    // The app is ended with the photo half sent, a second one not begun.
+    let small = file_of(picked.path(), "Photo 2.jpg", b"\xFF\xD8 two");
+    let id = h.notes_new(Some(4102), false).await.unwrap();
+    let (e, run) = open(&h, &id);
+    e.edit(0, 1, vec![para("Rash, day 3")]).unwrap();
+    until("the page on Hearth", || !e.path().is_empty()).await;
+    let page = e.id();
+    post(&s.1, "/standin/network", r#"{"up":true,"parts":4}"#).await;
+    let one = h.notes_keep_file(page.clone(), photo.clone(), "Photo 1.jpg".into(), true).unwrap();
+    h.notes_keep_file(page.clone(), small, "Photo 2.jpg".into(), true).unwrap();
+    std::fs::remove_file(&photo).unwrap();
+    assert!(h.notes_add_file(one).await.unwrap().is_none(), "waits");
+    run.abort();
+    drop((e, h));
+    post(&s.1, "/standin/network", r#"{"up":true}"#).await;
+    let before = parts_sent(&s.1).await;
+    let (h, _) = device_with(&s.1, dir.path(), false, secrets).await;
+    h.notes_send_pending().await.unwrap();
+    h.notes_send_pending().await.unwrap();
+    assert_eq!(parts_sent(&s.1).await - before, 5, "goes on where it stopped");
+    let (e, run) = open(&h, &page);
+    until("both photos in the note", || pictures(&e) == 2).await;
+    e.close();
+    finish(run).await;
 }
 
 /// Quick capture offline, before the inbox exists: the page is listed at

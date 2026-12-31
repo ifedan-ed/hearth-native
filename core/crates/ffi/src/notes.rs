@@ -760,6 +760,9 @@ pub struct NoteEditor {
     hearth: Arc<Hearth>,
 }
 
+/// How often an open page's waiting files are tried again.
+const FILES_EVERY: std::time::Duration = std::time::Duration::from_secs(5);
+
 #[uniffi::export(async_runtime = "tokio")]
 impl NoteEditor {
     /// The page's id (it changes once when a page made on the device
@@ -872,7 +875,28 @@ impl NoteEditor {
     pub async fn run(&self) -> Result<(), CoreError> {
         let api = self.hearth.session.api().clone();
         let live = self.hearth.live_subscribe()?;
-        let r = self.session.clone().run(api, Some(live)).await;
+        let n = self.hearth.notes()?;
+        let ended = tokio::sync::Notify::new();
+        let page = async {
+            let r = self.session.clone().run(api.clone(), Some(live)).await;
+            ended.notify_one();
+            r
+        };
+        // Files added while Hearth was out of reach arrive while the page
+        // is still shown. A send under way is let finish, so none is
+        // stored twice.
+        let files = async {
+            loop {
+                tokio::select! {
+                    _ = ended.notified() => return,
+                    _ = tokio::time::sleep(FILES_EVERY) => {}
+                }
+                if n.has_captures(&self.session.id()).unwrap_or(false) {
+                    let _ = n.send_pending(&api).await;
+                }
+            }
+        };
+        let (r, ()) = tokio::join!(page, files);
         match r {
             Err(notes::Error::Api(hearth_core_api::Error::Offline)) => Ok(()),
             other => self.hearth.signed_out_check(other),
@@ -1205,11 +1229,21 @@ impl Hearth {
         Ok(self.notes()?.pin(&id, on)?)
     }
 
-    /// Stores a file on the device (`local`) beside a page as `name`.
-    /// Answers the src a line points at.
-    pub async fn notes_add_file(&self, page: String, local: String, name: String) -> Result<String, CoreError> {
+    /// Keeps a file on the device (`local`, which stays the caller's) for
+    /// a page as `name`; `picture`: as a picture, else a file line. From
+    /// here on it reaches the page, also when the app is closed. Answers
+    /// its number for `notes_add_file`. Several files are all kept first.
+    pub fn notes_keep_file(&self, page: String, local: String, name: String, picture: bool) -> Result<i64, CoreError> {
+        Ok(self.notes()?.keep_file(&page, std::path::Path::new(&local), &name, picture)?)
+    }
+
+    /// Sends a kept file to its page; a new note is made on Hearth first.
+    /// Answers the src the line to put in points at; none when the core
+    /// puts the line in itself, at the page's end: once Hearth can be
+    /// reached, or the page was left.
+    pub async fn notes_add_file(&self, kept: i64) -> Result<Option<String>, CoreError> {
         let n = self.notes()?;
-        let r = n.add_file(self.session.api(), &page, std::path::Path::new(&local), &name).await;
+        let r = n.add_file(self.session.api(), kept).await;
         self.signed_out_check(r)
     }
 

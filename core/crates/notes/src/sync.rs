@@ -64,6 +64,8 @@ pub struct Notes {
     /// capture's send and a refresh at the same moment would each make
     /// the same new page on Hearth.
     sending: tokio::sync::Mutex<()>,
+    /// The queue's files being sent as they are added (pagefile.rs).
+    pub(crate) adding: Mutex<crate::pagefile::Adding>,
     /// The client that reads links' pages for their title and picture
     /// (not Hearth's: any site), made at the first link.
     pub(crate) web: std::sync::OnceLock<reqwest::Client>,
@@ -111,6 +113,7 @@ impl Notes {
             ink: tokio::sync::Mutex::new(()),
             open: Mutex::new(HashMap::new()),
             sending: tokio::sync::Mutex::new(()),
+            adding: Mutex::default(),
             web: std::sync::OnceLock::new(),
         }
     }
@@ -484,7 +487,10 @@ impl Notes {
     fn session_of(&self, id: &str) -> Option<Arc<PageSession>> {
         let mut open = self.open.lock().unwrap_or_else(|e| e.into_inner());
         open.retain(|_, w| w.upgrade().is_some_and(|s| !s.is_closed()));
-        open.values().filter_map(Weak::upgrade).find(|s| s.id() == id)
+        let now = open.values().filter_map(Weak::upgrade).find(|s| s.id() == id);
+        // A page made on the device may be asked for by the id it was
+        // opened with, just after it got Hearth's.
+        now.or_else(|| open.get(id).and_then(Weak::upgrade))
     }
 
     /// A page closed with nothing in it: a page made on the device is
@@ -493,7 +499,7 @@ impl Notes {
         let id = s.id();
         let empty =
             s.title().trim().is_empty() && s.blocks().iter().all(|b| b.kind.has_text() && b.plain().trim().is_empty());
-        if id.starts_with("local-") && empty {
+        if id.starts_with("local-") && empty && !s.is_wanted() && !self.has_captures(&id)? {
             self.store.remove_note_page(&id)?;
             self.sink.list_changed();
             return Ok(true);
@@ -565,9 +571,9 @@ impl Notes {
         Ok(self.store.remove_note_out(n)?)
     }
 
-    /// Stores a file for a page (a picture, an attachment, a scan) beside
-    /// it in its notebook. Answers what the page points at.
-    pub async fn add_file(
+    /// Stores a small file made here (a new drawing) for a page beside it
+    /// in its notebook. Answers what the page points at.
+    async fn store_small(
         &self,
         api: &Client,
         page: &str,
@@ -641,8 +647,13 @@ impl Notes {
     /// A new, empty drawing for a page, `column` units wide (the column
     /// it is drawn in). Answers its src.
     pub async fn new_ink(&self, api: &Client, page: &str, column: f64) -> Result<String, Error> {
+        // A drawing in a new note: the note is made on Hearth first.
+        let page = match self.session_of(page) {
+            Some(s) => s.on_hearth(api).await?,
+            None => page.to_string(),
+        };
         let file = self.stage(&ink::to_svg(&Ink::new_for_column(column)))?;
-        let src = self.add_file(api, page, &file, "ink.ink.svg").await;
+        let src = self.store_small(api, &page, &file, "ink.ink.svg").await;
         let _ = std::fs::remove_file(&file);
         src
     }
