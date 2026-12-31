@@ -37,13 +37,6 @@ struct ComposerField: UIViewRepresentable {
         v.placeholder.text = placeholder
         v.placeholder.textColor = UIColor(context.environment.colours.muted)
         v.text = text
-        if let caret = keyboard?.returns() {
-            // Once it is in the window.
-            DispatchQueue.main.async { [weak v] in
-                guard let v, v.becomeFirstResponder() else { return }
-                v.selectedRange = NSRange(location: min(caret.location, (v.text as NSString).length), length: 0)
-            }
-        }
         return v
     }
 
@@ -78,7 +71,7 @@ struct ComposerField: UIViewRepresentable {
 
         /// Told also as the field is taken down with the keyboard up.
         func textViewDidEndEditing(_ v: UITextView) {
-            parent.keyboard?.ends(caret: v.selectedRange)
+            parent.keyboard?.ends(v)
         }
 
         func textViewDidChange(_ v: UITextView) {
@@ -174,6 +167,12 @@ struct ComposerField: UIViewRepresentable {
         }
 
         required init?(coder: NSCoder) { fatalError("made in code") }
+
+        /// The keyboard goes on here when the app's other frame had it.
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            if window != nil { coordinator?.parent.keyboard?.comes(self) }
+        }
 
         override func paste(_ sender: Any?) {
             if coordinator?.pasteFormatted(in: self) == true { return }

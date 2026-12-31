@@ -9,6 +9,7 @@ import Foundation
 import HearthKit
 import SwiftUI
 import TalkKit
+import UIKit
 
 @MainActor
 @Observable
@@ -98,19 +99,36 @@ final class ColumnPlace {
 }
 
 /// Whether the composer had the keyboard, and where its caret was, as its
-/// field went.
+/// field went: the other frame's field goes on with it. That field may come
+/// before the old one has gone (closing the phone) or after (opening it),
+/// so whichever happens last passes the keyboard on.
 @MainActor
 final class KeyboardPlace {
     private var ended: (at: ContinuousClock.Instant, caret: NSRange)?
+    /// The field that came last into the window.
+    private weak var newest: UITextView?
 
-    func ends(caret: NSRange) { ended = (.now, caret) }
+    /// A field came into the window.
+    func comes(_ field: UITextView) {
+        newest = field
+        pass()
+    }
 
-    /// The caret for a field that comes as the other goes; nil when the
-    /// keyboard was put away before.
-    func returns() -> NSRange? {
-        defer { ended = nil }
-        guard let ended, ended.at.duration(to: .now) < .seconds(1) else { return nil }
-        return ended.caret
+    /// The keyboard left `field`: taken down with it, or put away.
+    func ends(_ field: UITextView) {
+        ended = (.now, field.selectedRange)
+        if field !== newest { pass() }
+    }
+
+    /// Gives the newest field the keyboard, unless it was put away before.
+    private func pass() {
+        guard let field = newest, let ended, ended.at.duration(to: .now) < .seconds(3) else { return }
+        self.ended = nil
+        // Once the change of frames is done with.
+        DispatchQueue.main.async { [weak field] in
+            guard let field, field.becomeFirstResponder() else { return }
+            field.selectedRange = NSRange(location: min(ended.caret.location, (field.text as NSString).length), length: 0)
+        }
     }
 }
 

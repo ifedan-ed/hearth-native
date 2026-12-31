@@ -826,15 +826,15 @@ final class TalkUITests: XCTestCase {
         let before = apart()
         compose("Half a ")
         turn()
-        XCTAssertEqual(apart(), before, accuracy: 4, "the messages' heights changed")
+        // At the largest text a message has two lines in the one frame and
+        // one in the other (the iPad's narrow frame is the wider one).
+        if env["HN_TEXT"] != "xxxl" { XCTAssertEqual(apart(), before, accuracy: 4, "the messages' heights changed") }
         shot("turn", "01-narrow")
         XCTAssertTrue(eventually(timeout: 5) { hasKeyboardFocus(element("composer.field")) }, "the keyboard went")
         app.typeText("message")
         turn()
         XCTAssertEqual(element("composer.field").value as? String, "Half a message")
-        // Closing the phone puts the keyboard away at times (run 52769906374);
-        // the message stays.
-        if !hasKeyboardFocus(element("composer.field")) { press("composer.field") }
+        XCTAssertTrue(eventually(timeout: 5) { hasKeyboardFocus(element("composer.field")) }, "the keyboard went on the way back")
         element("composer.field").typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 14))
         lowerKeyboard()
 
