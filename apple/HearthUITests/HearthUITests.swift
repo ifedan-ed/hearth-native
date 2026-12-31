@@ -24,7 +24,10 @@ final class HearthUITests: XCTestCase {
     private let env = ProcessInfo.processInfo.environment
     private var app: XCUIApplication!
     private var device: String { env["HN_DEVICE"] ?? "local" }
-    private var split: Bool { device != "iphone" }
+    /// The sidebar beside the content: the iPad, the Mac, and the open
+    /// iPhone Duo (`opened`, set by testStoreShots).
+    private var split: Bool { device != "iphone" || opened }
+    private var opened = false
 
     override func setUp() async throws {
         continueAfterFailure = false
@@ -4875,7 +4878,34 @@ final class HearthUITests: XCTestCase {
             try requireStandin()
             (user, password) = ("demo", "demo")
         }
-        storeSignInShot(origin: live ? env["HN_LIVE_ORIGIN"] : nil)
+        #if os(iOS)
+        if env["HN_FOLD"] != nil {
+            // The iPhone Duo's two screens, one after the other.
+            hub("closed")
+            storeShots(live: live, user: user, password: password, open: false)
+            turn()
+            opened = true
+            storeShots(live: live, user: user, password: password, open: true)
+            return
+        }
+        #endif
+        storeShots(live: live, user: user, password: password, open: false)
+    }
+
+    /// One picture of testStoreShots: store-NN-name, or on the iPhone Duo
+    /// both its screens by duo-fold.sh (XCTest pictures the wrong one once
+    /// the phone was closed), of which store-shots.sh keeps the lit one.
+    private func storeShot(_ name: String, open: Bool) {
+        #if os(iOS)
+        if env["HN_FOLD"] != nil { return look("store-\(open ? "open-" : "")\(name)") }
+        #endif
+        shot("store", name)
+    }
+
+    /// testStoreShots' way through the app, from a fresh start; `open`: the
+    /// iPhone Duo is open.
+    private func storeShots(live: Bool, user: String, password: String, open: Bool) {
+        storeSignInShot(open: open, origin: live ? env["HN_LIVE_ORIGIN"] : nil)
         // Each field touched until it has the keyboard: on the 6.9-inch
         // phone the password field once missed its first touch while the
         // keyboard was still settling, and typing then failed.
@@ -4892,21 +4922,21 @@ final class HearthUITests: XCTestCase {
         wait("home", timeout: 30)
         // Recent's thumbnails arrive after its rows.
         Thread.sleep(forTimeInterval: 4)
-        shot("store", "01-home")
+        storeShot("01-home", open: open)
         files(timeout: 30)
         Thread.sleep(forTimeInterval: 2)
-        shot("store", "02-files")
+        storeShot("02-files", open: open)
         let (folder, file, photos) = live
             ? ("Community fair", "Fair budget.xlsx", "Photos")
             : ("Documents", "Contract.pdf", "Photos")
         tap("file.\(photos)")
         Thread.sleep(forTimeInterval: 4)
-        shot("store", "03-photos")
+        storeShot("03-photos", open: open)
         goBack(from: photos)
         tap("file.\(folder)")
         wait("file.\(file)", timeout: 30)
         Thread.sleep(forTimeInterval: 2)
-        shot("store", "04-folder")
+        storeShot("04-folder", open: open)
         if live {
             tap("file.\(file)")
             wait("web.done", timeout: 30)
@@ -4915,23 +4945,23 @@ final class HearthUITests: XCTestCase {
             // was blank): a second picture 25 s later, the one kept is
             // chosen by looking.
             Thread.sleep(forTimeInterval: 15)
-            shot("store", "05-office")
+            storeShot("05-office", open: open)
             Thread.sleep(forTimeInterval: 25)
-            shot("store", "05-office-later")
+            storeShot("05-office-later", open: open)
             tap("web.done")
             wait("file.\(file)", timeout: 30)
         }
         // The menu last: the flow ends with it open.
         openMenu(file)
         Thread.sleep(forTimeInterval: 1)
-        shot("store", "06-menu")
+        storeShot("06-menu", open: open)
     }
 
     /// The Server screen, the app's first, with an example address typed
     /// in (never continued: the real address is never pictured), then the
     /// app started again on the sign-in of `origin` (the stand-in's when
     /// nil), as the rest of the flow needs it.
-    private func storeSignInShot(origin: String?) {
+    private func storeSignInShot(open: Bool, origin: String?) {
         app = XCUIApplication()
         app.launchEnvironment["HEARTH_TEST_NO_OFFER"] = "1"
         app.launchEnvironment["HEARTH_TEST_SERVER"] = "ask"
@@ -4943,7 +4973,7 @@ final class HearthUITests: XCTestCase {
         wait("signin.server", timeout: 30)
         type("signin.server", "cloud.example.org")
         Thread.sleep(forTimeInterval: 1)
-        shot("store", "00-server")
+        storeShot("00-server", open: open)
         app.terminate()
         launch(reset: true, origin: origin)
         wait("signin.login", timeout: 30)

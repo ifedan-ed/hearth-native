@@ -1,7 +1,10 @@
 #!/bin/bash
 # ci/apple/store-shots.sh SIZE - the App Store's screenshots on a Mac
 # (.github/workflows/store-shots.yml): SIZE is iphone69, iphone65 or
-# ipad13, the three display sizes App Store Connect asks for.
+# ipad13, the three display sizes App Store Connect asks for, or duo, the
+# iPhone Duo's two screens (Xcode 27.1; DEVICEHUBCTL names the tool that
+# opens it, for ci/apple/duo-fold.sh): duo-outer-NN-name.png closed,
+# duo-inner-NN-name.png open.
 #
 #   - a simulator of that size (made from its device type when the runner
 #     has none), light mode, Apple's usual status bar (9:41, full signal
@@ -21,7 +24,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/../.."
 root=$PWD
-size=${1:?usage: ci/apple/store-shots.sh iphone69|iphone65|ipad13}
+size=${1:?usage: ci/apple/store-shots.sh iphone69|iphone65|ipad13|duo}
 out=${HN_OUT:-$root/.work/store-shots}
 dd=$root/.work/derived
 step() { echo "== $* ($(date +%H:%M:%S))"; }
@@ -35,6 +38,7 @@ case "$size" in
   iphone69) types=("iPhone 17 Pro Max" "iPhone 16 Pro Max"); kind=iphone; want="1320x2868 1290x2796" ;;
   iphone65) types=("iPhone 14 Plus" "iPhone 11 Pro Max"); kind=iphone; want="1284x2778 1242x2688" ;;
   ipad13) types=("iPad Pro 13-inch (M5)" "iPad Pro 13-inch (M4)" "iPad Air 13-inch (M3)"); kind=ipad; want="2752x2064 2732x2048" ;;
+  duo) types=("iPhone Duo"); kind=iphone; want="1398x2034 2007x2853" ios=27.1 ;;
   *) echo "unknown size $size" >&2; exit 2 ;;
 esac
 runtime="com.apple.CoreSimulator.SimRuntime.iOS-${ios//./-}"
@@ -83,6 +87,16 @@ step "build for testing ($size)"
 }
 
 rc=0
+# The iPhone Duo is opened and pictured by duo-fold.sh, at the test's asking.
+fold=
+if [ "$size" = duo ]; then
+  fold=$out/raw-duo-fold
+  rm -rf "$fold" && mkdir -p "$fold"
+  export TEST_RUNNER_HN_FOLD=$fold
+  ci/apple/duo-fold.sh "${DEVICEHUBCTL:?names devicehubctl}" "$fold" >"$out/logs/fold.log" 2>&1 &
+  folding=$!
+  trap 'kill $standin $folding 2>/dev/null' EXIT
+fi
 # run NAME VAR=VALUE...: testStoreShots once; TEST_RUNNER_X reaches the
 # test process as X.
 run() {
@@ -107,6 +121,17 @@ fi
 
 # store-NN-name-<kind>-light-default.png becomes SIZE-NN-name.png, at a
 # size App Store Connect takes for SIZE (failure pictures are kept aside).
+if [ -n "$fold" ]; then
+  # The lit screen of each: the outer one closed, the inner one open.
+  for f in "$fold"/look-store-open-*-inner.png; do
+    [ -e "$f" ] || continue
+    name=${f##*/look-store-open-}; cp "$f" "$shots/store-inner-${name%-inner.png}-$kind-light-default.png"
+  done
+  for f in "$fold"/look-store-[0-9]*-outer.png; do
+    [ -e "$f" ] || continue
+    name=${f##*/look-store-}; cp "$f" "$shots/store-outer-${name%-outer.png}-$kind-light-default.png"
+  done
+fi
 step "checking sizes"
 for f in "$shots"/store-*.png; do
   [ -e "$f" ] || { echo "  no store pictures"; rc=1; break; }
