@@ -227,6 +227,7 @@ private fun Editor(
 
     // Attachments: chosen, copied beside the page through the core, and
     // put in after the caret's line.
+    val waits = stringResource(R.string.note_file_waits)
     fun attachUris(uris: List<Uri>) {
         val after = target()?.key
         scope.launch {
@@ -234,7 +235,7 @@ private fun Editor(
                 val made = withContext(Dispatchers.IO) { addFile(context, notes, editor, uri) }
                 when (made) {
                     is Added.Line -> page.insertBlock(after, made.line.copy(key = page.newKey()))
-                    Added.Waits -> onProblem(context.getString(R.string.note_file_waits))
+                    Added.Waits -> onProblem(waits)
                     is Added.Failed -> if (made.words.isNotEmpty()) onProblem(made.words)
                 }
             }
