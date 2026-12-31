@@ -70,7 +70,7 @@ class PdfModel(
     val entry: FileEntry,
     /** The app's cache folder: where the shown copy is written. */
     private val cacheDir: File,
-    /** Starts the transfers after an upload was queued (WorkManager). */
+    /** Starts the transfers after an upload was queued. */
     private val sendQueued: () -> Unit,
     private val scope: CoroutineScope,
 ) {

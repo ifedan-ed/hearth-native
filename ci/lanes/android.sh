@@ -136,6 +136,10 @@ permissions_of() {
   esac
 }
 
+# Hearth's foreground services: read aloud's alone. Transfers have jobs of
+# the person's own from Android 14 on, so Play has no data sync to review.
+hearth_services="android.permission.FOREGROUND_SERVICE_DATA_SYNC=no android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK=yes android.permission.RUN_USER_INITIATED_JOBS=yes"
+
 # expect_permissions FILE REPORT PERMISSION=yes|no...: writes FILE's
 # permissions to REPORT and fails unless each PERMISSION is there (yes)
 # or absent (no).
@@ -282,7 +286,8 @@ release() {
   rm -rf "$out/release" && mkdir -p "$out/release"
   cp "$apks/release/app-release-unsigned.apk" "$out/release/"
   cp "$talk_apks/release/talk-release-unsigned.apk" "$out/release/"
-  expect_permissions "$out/release/app-release-unsigned.apk" "$out/release/app-permissions.txt" "$install_permission=no"
+  # shellcheck disable=SC2086
+  expect_permissions "$out/release/app-release-unsigned.apk" "$out/release/app-permissions.txt" "$install_permission=no" $hearth_services
   # shellcheck disable=SC2046
   expect_permissions "$out/release/talk-release-unsigned.apk" "$out/release/talk-permissions.txt" "$install_permission=no" $(no_photos)
   cp android/app/build/outputs/mapping/release/mapping.txt "$out/release/" 2>/dev/null || true
@@ -299,7 +304,8 @@ play() {
   rm -rf "$out/play" && mkdir -p "$out/play"
   cp android/app/build/outputs/bundle/release/app-release.aab android/talk/build/outputs/bundle/release/talk-release.aab "$out/play/"
   cp android/app/build/intermediates/merged_manifests/release/processReleaseManifest/AndroidManifest.xml "$out/play/app-merged-manifest.xml" 2>/dev/null || true
-  expect_permissions "$out/play/app-release.aab" "$out/play/app-permissions.txt" "$install_permission=no"
+  # shellcheck disable=SC2086
+  expect_permissions "$out/play/app-release.aab" "$out/play/app-permissions.txt" "$install_permission=no" $hearth_services
   # shellcheck disable=SC2046
   expect_permissions "$out/play/talk-release.aab" "$out/play/talk-permissions.txt" "$install_permission=no" $(no_photos)
   ls -l "$out/play"
@@ -1191,6 +1197,63 @@ transfer_budgets() {
   awk -v d="$d" -v u="$u" 'BEGIN { exit !(d >= 40 && u >= 25) }' || { failed+=(transfer-budgets); echo "transfer budgets missed" >&2; }
 }
 
+# transfers_check: an upload as a person meets it, the app started plainly
+# (Android lifts its rules on what may start when for an app under test):
+# the app opened, left at once and the upload going on in the person's job
+# with its notification; stopped as Settings' and the shade's Stop does
+# (am stop-app), it stays stopped; the app opened again, it goes on, and
+# arrives with the app left, its notification gone. No data-sync service
+# at any time. Its story is transfers-check.txt.
+transfers_check() {
+  step transfers with the app left
+  local log=$out/transfers-check.txt before after ok=1 web=(-fsS -H "Authorization: Bearer s-demo")
+  : > "$log"
+  instrument upload-prepare -e class com.danvics.hearth.UploadPrepare
+  adb shell pm grant $pkg android.permission.POST_NOTIFICATIONS
+  # (each check says its line; the first that fails is enough to fail)
+  check_() { local what=$1; shift; if "$@"; then echo "ok   $what" | tee -a "$log"; else echo "FAIL $what" | tee -a "$log"; ok=0; fi; }
+  wait_() { local n=$1 i; shift; for ((i = 0; i < n; i++)); do "$@" && return 0; sleep 1; done; return 1; }
+  received() { curl "${web[@]}" "$origin/standin/received" | sed 's/[^0-9]//g'; }
+  slow() { curl "${web[@]}" -X POST -H 'Content-Type: application/json' -d "{\"chunk_ms\":$1}" "$origin/standin/slow"; }
+  arrived() { curl "${web[@]}" "$origin/api/v1/files/list?path=/Documents" | grep -q Leaving.bin; }
+  noticed() { adb shell dumpsys notification --noredact | sed -n '/Notification List:/,/^  [A-Z]/p' | grep -q "Leaving.bin"; }
+  unnoticed() { ! noticed; }
+  job_runs() { adb shell dumpsys activity services $pkg | grep -q "transfers.TransferJobService"; }
+  no_service() { ! adb shell dumpsys activity services $pkg | grep -q SystemForegroundService; }
+  quiet() { ! grep -E "FATAL EXCEPTION|ANR in $pkg|ForegroundServiceDidNotStart|FOREGROUND_SERVICE_DATA_SYNC" "$out/transfers-logcat.txt"; }
+  more() { [ "$2" -gt "$1" ]; }
+  open_app() { adb shell am start -W -n $pkg/.app.MainActivity --es hearth.origin "$origin" >/dev/null; }
+  adb shell am force-stop $pkg
+  adb logcat -c
+  slow 5000
+  open_app
+  check_ "the person's job runs" wait_ 40 job_runs
+  adb shell input keyevent KEYCODE_HOME
+  before=$(received); sleep 30; after=$(received)
+  check_ "with the app left it goes on ($before, then $after parts)" more "$before" "$after"
+  check_ "its notification names the file" noticed
+  check_ "no data-sync service" no_service
+  mkdir -p "$shots"
+  adb shell cmd statusbar expand-notifications; sleep 2
+  adb exec-out screencap -p > "$shots/phone-transfers-left.png"
+  adb shell cmd statusbar collapse
+  adb shell dumpsys jobscheduler $pkg > "$out/transfers-jobs.txt"
+  adb shell am stop-app $pkg
+  sleep 8; before=$(received); sleep 30; after=$(received)
+  check_ "stopped by the person it stays stopped ($before, then $after parts)" [ "$before" = "$after" ]
+  check_ "and its notification is gone" unnoticed
+  open_app
+  check_ "the app opened again, the job runs" wait_ 40 job_runs
+  adb shell input keyevent KEYCODE_HOME
+  slow 1000
+  check_ "it arrives with the app left" wait_ 120 arrived
+  check_ "and its notification goes" wait_ 20 unnoticed
+  slow 0
+  adb logcat -d > "$out/transfers-logcat.txt"
+  check_ "no crash and nothing refused" quiet
+  [ $ok = 1 ] || failed+=(transfers-check)
+}
+
 # open_ LINK: the debug app opens LINK (an http link to the stand-in: the
 # activity is named, since the manifest's filter is for Hearth's https
 # host). Quoted for the device's shell: links carry & and #.
@@ -1452,11 +1515,11 @@ device_tests() {
   fi
   for m in light dark large; do
     mode $m
-    instrument "$name-$m" -e notClass com.danvics.hearth.StartupPrepare,com.danvics.hearth.HandoffSide,com.danvics.hearth.MailedCodeStart,com.danvics.hearth.LiveFlow,com.danvics.hearth.LiveSignOut,com.danvics.hearth.LiveFiles,com.danvics.hearth.LiveTransferSpeed,com.danvics.hearth.LiveTypst,com.danvics.hearth.TransferBudget,com.danvics.hearth.DavSyncTest,com.danvics.hearth.DavShowcase,com.danvics.hearth.LiveDav
+    instrument "$name-$m" -e notClass com.danvics.hearth.StartupPrepare,com.danvics.hearth.UploadPrepare,com.danvics.hearth.HandoffSide,com.danvics.hearth.MailedCodeStart,com.danvics.hearth.LiveFlow,com.danvics.hearth.LiveSignOut,com.danvics.hearth.LiveFiles,com.danvics.hearth.LiveTransferSpeed,com.danvics.hearth.LiveTypst,com.danvics.hearth.TransferBudget,com.danvics.hearth.DavSyncTest,com.danvics.hearth.DavShowcase,com.danvics.hearth.LiveDav
   done
   mode light
   talk_tests "$name"
-  [ "$name" = phone ] && cold_start && speed && tasks_speed && files_app_check && links_check && transfer_budgets
+  [ "$name" = phone ] && cold_start && speed && tasks_speed && files_app_check && links_check && transfer_budgets && transfers_check
   [ "$name" = phone ] && dav_check
   pull_shots
 }
@@ -1697,6 +1760,19 @@ emulator_() {
     done
     mode light
     library_speed
+    pull_shots
+    halt
+    emulator_end
+    return
+  fi
+  # HN_ONLY=transfers: the phone, the background transfers' tests (or
+  # HN_CLASS) and transfers_check alone.
+  if [ "${HN_ONLY:-}" = transfers ]; then
+    boot phone pixel_7
+    adb install -r -t "$apks/debug/app-debug.apk" >/dev/null
+    adb install -r -t "$apks/androidTest/debug/app-debug-androidTest.apk" >/dev/null
+    instrument phone-light -e class "${HN_CLASS:-com.danvics.hearth.BackgroundWorkTest}"
+    transfers_check
     pull_shots
     halt
     emulator_end

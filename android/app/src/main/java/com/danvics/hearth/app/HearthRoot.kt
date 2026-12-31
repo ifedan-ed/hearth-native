@@ -815,7 +815,7 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
                 onSignOut = { scope.launch { accounts.leave(); session.signOut() } },
                 onFilesApp = openFilesApp, onBack = onBack,
                 report = { com.danvics.hearth.settings.ReportRow(reporter, (app as HearthApplication).deviceName()) },
-                offline = { com.danvics.hearth.settings.OfflineSection(services.hearth) { com.danvics.hearth.transfers.Work.transfers(app) } },
+                offline = { com.danvics.hearth.settings.OfflineSection(services.hearth) { com.danvics.hearth.transfers.Work.follow(app) } },
                 copilot = if (copilot != null) ({ CopilotSettings(copilot) { m -> scope.launch { snackbar.showSnackbar(m) } } }) else null,
                 reader = if (library != null) ({ com.danvics.hearth.aloud.ReaderSettings(services.hearth) }) else null,
             ) { ContactsCalendarRow(accounts) { open(Places.CONTACTS_CALENDAR) } }
