@@ -863,7 +863,8 @@ impl PageSession {
         };
         // In memory, at once; the state Hearth must be given first (no
         // live state yet) is answered.
-        let (init, old_blocks) = self.take_sync(&p, theirs, &server_doc)?;
+        let init = self.take_sync(&p, theirs, &server_doc)?;
+        self.sink.page_changed(&id);
         tags::keep(&self.store, &id, &p.tags)?;
         if let Some(seed) = init {
             let body = types::NYInitInputBody { etag: p.etag.clone(), state: b64::encode(&seed) };
@@ -878,16 +879,7 @@ impl PageSession {
                 Ok(()) => self.lock().live = true,
             }
         }
-        let (live, id) = {
-            let mut g = self.lock();
-            let splice = blocks::diff(&old_blocks, &g.blocks);
-            if !splice.is_empty() {
-                g.history.remote(&splice);
-                g.remote.push(splice);
-            }
-            (g.live, g.id.clone())
-        };
-        if live {
+        if self.lock().live {
             self.catch_up(api).await?;
         }
         self.persist()?;
@@ -898,13 +890,15 @@ impl PageSession {
     /// [`PageSession::sync`]'s work in memory: Hearth's page `p` (with its
     /// live state `theirs`) taken in with the device's edits kept.
     /// Answers the seed Hearth must be given when it has no live state
-    /// (and the page may be edited), and the blocks as they were before.
+    /// (and the page may be edited). What it changes goes to the editor
+    /// under the same lock: taken later, the change held what was typed
+    /// meanwhile, and the editor showed that twice.
     fn take_sync(
         &self,
         p: &types::NotePage,
         theirs: Option<(YPage, i64)>,
         server_doc: &Node,
-    ) -> Result<(Option<Vec<u8>>, Vec<Block>), Error> {
+    ) -> Result<Option<Vec<u8>>, Error> {
         let mut g = self.lock();
         g.path = p.path.clone();
         g.can_edit = p.can_edit;
@@ -980,7 +974,12 @@ impl PageSession {
         g.doc = g.y.read();
         (g.blocks, g.tops) = blocks::flatten_nodes(&g.doc.content);
         g.synced = true;
-        Ok((init, old_blocks))
+        let splice = blocks::diff(&old_blocks, &g.blocks);
+        if !splice.is_empty() {
+            g.history.remote(&splice);
+            g.remote.push(splice);
+        }
+        Ok(init)
     }
 
     /// Sends the edits Hearth's relay does not have yet as one update.
