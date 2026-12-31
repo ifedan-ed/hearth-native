@@ -153,6 +153,23 @@ struct AppModelTests {
         run.cancel()
     }
 
+    /// A document handed over waits for its folder; the session ends
+    /// first: the next person signed in is not asked where it goes.
+    @Test(.timeLimit(.minutes(1))) func aDocumentHandedOverGoesWithTheSession() async {
+        let core = FakeCore()
+        core.kept = account()
+        core.restored = Restored(account: account(), offline: true)
+        let events = CoreEvents()
+        let app = AppModel(core: core, events: events.stream, budgets: budgets(), links: links, store: MemoryStore())
+        let run = Task { await app.run() }
+        #expect(app.open(URL(fileURLWithPath: "/x/Inbox/Letter.docx")))
+        #expect(app.handedOver != nil)
+        events.signedOut()
+        await observed { app.phase == .signedOut && app.files == nil }
+        #expect(app.handedOver == nil)
+        run.cancel()
+    }
+
     /// The core's signed_out arriving while the check with Hearth at
     /// start is still out: the sign-out stands when the check answers
     /// with the session it was asked about (a busy machine left the app

@@ -8,8 +8,9 @@
 // with it), what Spotlight holds of the account's files, the newest file
 // in the Home Screen's menu of the icon, and the web places' cookies and
 // storage. A plain 401 (`unauthorized`) is a
-// sign-out: the core's own deletion, the domain, the web session and
-// Spotlight's notes go (AppModel, Startup).
+// sign-out: the core's own deletion, the domain, the web session,
+// Spotlight's notes, the notifications shown and the caches go
+// (AppModel, Startup).
 //
 // When the File Provider extension is the process that heard of the
 // session's end, it can do none of this: it leaves a mark
@@ -17,6 +18,7 @@
 
 import Foundation
 import HearthKit
+import UserNotifications
 import WebKit
 
 @MainActor
@@ -32,6 +34,16 @@ enum DeviceWipe {
         // The share sheet's last folders (the App Group's shared values).
         GroupSettings().removeAll(prefix: ShareToFiles.storePrefix)
         forgetFilesRequests()
+        forgetShown()
+    }
+
+    /// Hearth's notifications on the lock screen and in Notification
+    /// Centre, and the number on the icon: they go at every end of a
+    /// session, with the rest of what the person was shown.
+    static func forgetShown() {
+        let notifications = UNUserNotificationCenter.current()
+        notifications.removeAllDeliveredNotifications()
+        Task { try? await notifications.setBadgeCount(0) }
     }
 
     /// Which upload answers which request of the Files app: gone at every
@@ -56,6 +68,8 @@ enum DeviceWipe {
             forgetFilesRequests()
             forgetHomeScreen()
             forgetWebData()
+            forgetShown()
+            AppDataWipe.caches()
         }
         NoteSpotlight().removeAll()
     }
