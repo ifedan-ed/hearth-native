@@ -59,7 +59,8 @@ impl Session {
         rand::rng().fill_bytes(&mut raw);
         let verifier = URL_SAFE_NO_PAD.encode(raw);
         let challenge = URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()));
-        let out = self.api()
+        let out = self
+            .api()
             .sync_grant(&types::SyncGrantInputBody {
                 name: name.chars().take(64).collect(),
                 // The grant knows no "ipados": an iPad is an iOS device.

@@ -81,7 +81,8 @@ impl Session {
     /// profile's one-time address; each of `mailboxes` (ids from
     /// `dav_profile_mailboxes`) goes into the profile as a mail account.
     pub async fn dav_profile(&self, device: &str, mailboxes: &[i64]) -> Result<DavProfile, Error> {
-        let r = self.api()
+        let r = self
+            .api()
             .native_dav_profile(&types::DavProfileInputBody {
                 device: device_name(device),
                 mailboxes: (!mailboxes.is_empty()).then(|| mailboxes.to_vec()),

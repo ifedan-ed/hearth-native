@@ -222,7 +222,14 @@ pub struct Session {
 impl Session {
     /// A session over `api`, keeping its credentials in `secrets`.
     pub fn new(api: Client, secrets: Arc<dyn Secrets>) -> Self {
-        Session { api: RwLock::new(api), passed_on: AtomicBool::new(false), secrets, pending: Mutex::new(None), account: RwLock::new(None), grant: grant::Grants::default() }
+        Session {
+            api: RwLock::new(api),
+            passed_on: AtomicBool::new(false),
+            secrets,
+            pending: Mutex::new(None),
+            account: RwLock::new(None),
+            grant: grant::Grants::default(),
+        }
     }
 
     /// The client, carrying the session's token once signed in. It stays
@@ -347,7 +354,8 @@ impl Session {
     /// Step one: username or email, and password.
     pub async fn sign_in(&self, login: &str, password: &str) -> Result<Step, Error> {
         self.cancel();
-        let boot = self.api().signin(&types::SigninInputBody { login: login.into(), password: password.into() }).await?;
+        let boot =
+            self.api().signin(&types::SigninInputBody { login: login.into(), password: password.into() }).await?;
         self.finish(boot)
     }
 

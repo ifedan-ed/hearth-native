@@ -582,7 +582,12 @@ impl Hearth {
     /// A run of read aloud through a file opened on this device.
     pub fn reader_aloud(self: Arc<Self>, file_id: i64) -> Result<Arc<ReadAloud>, CoreError> {
         let book = self.reader()?.book_kept(file_id)?.ok_or(CoreError::Offline)?;
-        Ok(Arc::new(ReadAloud { run: tokio::sync::Mutex::new(Aloud::new(book.clone())), book, api: self.session.api(), hearth: self }))
+        Ok(Arc::new(ReadAloud {
+            run: tokio::sync::Mutex::new(Aloud::new(book.clone())),
+            book,
+            api: self.session.api(),
+            hearth: self,
+        }))
     }
 
     /// Read aloud's voice and speed on this device.

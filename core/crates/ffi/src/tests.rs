@@ -256,8 +256,7 @@ fn process(s: &MockServer, dir: &std::path::Path, secrets: &Arc<Mem>, seen: &Arc
 
 /// Hearth's refusal of a session that ended.
 fn ended() -> ResponseTemplate {
-    ResponseTemplate::new(401)
-        .set_body_json(serde_json::json!({"status": 401, "code": "unauthorized", "message": "x"}))
+    ResponseTemplate::new(401).set_body_json(serde_json::json!({"status": 401, "code": "unauthorized", "message": "x"}))
 }
 
 /// Uploads one person queued, still being sent as they sign out, are never
@@ -289,7 +288,8 @@ async fn one_persons_uploads_never_go_as_the_next() {
     h.sign_out().await;
     h.sign_in("bob".into(), "pw".into()).await.unwrap();
     let _ = run.await.unwrap();
-    let puts: Vec<_> = s.received_requests().await.unwrap().into_iter().filter(|r| r.method.as_str() == "PUT").collect();
+    let puts: Vec<_> =
+        s.received_requests().await.unwrap().into_iter().filter(|r| r.method.as_str() == "PUT").collect();
     assert!(!puts.is_empty(), "the first went");
     let as_bob = puts.iter().filter(|r| r.headers.get("authorization").is_some_and(|v| v == "Bearer two")).count();
     assert_eq!(as_bob, 0, "ada's files sent as bob");
@@ -302,10 +302,7 @@ async fn one_persons_uploads_never_go_as_the_next() {
 async fn a_late_refusal_of_one_person_leaves_the_next_signed_in() {
     let s = MockServer::start().await;
     two_people(&s).await;
-    Mock::given(path("/api/v1/files/list"))
-        .respond_with(ended().set_delay(Duration::from_millis(600)))
-        .mount(&s)
-        .await;
+    Mock::given(path("/api/v1/files/list")).respond_with(ended().set_delay(Duration::from_millis(600))).mount(&s).await;
     let dir = tempfile::tempdir().unwrap();
     let (secrets, seen) = (Arc::new(Mem::default()), Arc::new(Seen::default()));
     let h = process(&s, dir.path(), &secrets, &seen);
