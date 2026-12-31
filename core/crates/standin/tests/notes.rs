@@ -91,12 +91,7 @@ async fn device(origin: &str, dir: &std::path::Path, second: bool) -> (Arc<Heart
 
 /// A device whose secrets the test keeps, to start the app anew on them:
 /// signed in unless they hold a session.
-async fn device_with(
-    origin: &str,
-    dir: &std::path::Path,
-    second: bool,
-    secrets: Arc<Mem>,
-) -> (Arc<Hearth>, Arc<Told>) {
+async fn device_with(origin: &str, dir: &std::path::Path, second: bool, secrets: Arc<Mem>) -> (Arc<Hearth>, Arc<Told>) {
     let known = !secrets.0.lock().unwrap().is_empty();
     let config = CoreConfig {
         origin: origin.into(),
@@ -517,10 +512,7 @@ async fn a_new_empty_note_takes_files_and_a_drawing() {
     let before = h.notes_count(NoteScopeArg::Section { id: 4102 }).unwrap();
     let id = h.notes_new(Some(4102), false).await.unwrap();
     let (e, run) = open(&h, &id);
-    let (a, b) = tokio::join!(
-        add(&h, &id, &photo, "Photo 1.jpg", true),
-        add(&h, &id, &scan, "Scan.pdf", false),
-    );
+    let (a, b) = tokio::join!(add(&h, &id, &photo, "Photo 1.jpg", true), add(&h, &id, &scan, "Scan.pdf", false));
     let (a, b) = (a.unwrap().expect("stored now"), b.unwrap().expect("stored now"));
     assert!(!e.id().starts_with("local-"), "made on Hearth");
     assert!(std::path::Path::new(&photo).exists(), "the app's own file stays the app's");
