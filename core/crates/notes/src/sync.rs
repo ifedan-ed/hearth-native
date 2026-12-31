@@ -186,6 +186,10 @@ impl Notes {
         let sections = self.load_tree(api).await?;
         if self.store.note_books()?.iter().any(|b| b.diary) {
             self.load_time_zone(api).await?;
+        } else if self.time_zone()?.is_empty() {
+            // For the first diary, whose today is asked before the next
+            // refresh. Notes without a diary do without it.
+            let _ = self.load_time_zone(api).await;
         }
         // Sections' pages, a few at a time.
         for chunk in sections.chunks(4) {
