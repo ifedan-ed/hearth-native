@@ -1456,6 +1456,14 @@ impl Transfers {
         Ok(self.store.transfers(60_000)?)
     }
 
+    /// Gives back what a process that is gone still held: one that was
+    /// killed gave nothing back, and a run within its lease found nothing
+    /// to do and ended, leaving the upload standing. Only where the app is
+    /// a single process and hands no steps to the platform (Android).
+    pub fn take_over(&self) -> Result<(), Error> {
+        Ok(self.store.release_transfers()?)
+    }
+
     /// Lets every queued transfer be tried now (the network came back).
     pub fn wake(&self) -> Result<(), Error> {
         for mut t in self.store.transfers(0)? {

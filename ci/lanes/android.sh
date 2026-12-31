@@ -1259,8 +1259,9 @@ transfers_check() {
   slow 1000
   check_ "it arrives with the app left" wait_ 120 arrived Leaving.bin
   check_ "and its notification goes" wait_ 20 unnoticed Leaving.bin
-
   slow 0
+  # (The next instrument run clears the device's log.)
+  adb logcat -d > "$out/transfers-logcat.txt"
   instrument offline-prepare -e class com.danvics.hearth.UploadPrepare#signInAndChangeOffline
   adb shell am force-stop $pkg
   adb shell cmd connectivity airplane-mode enable
@@ -1268,7 +1269,7 @@ transfers_check() {
   adb shell input keyevent KEYCODE_HOME; sleep 15
   knob network '{"up":true}'
   # Slow enough for the upload to outlast the catch-up that begins it.
-  slow 3000
+  slow 6000
   before=$(fetched)
   check_ "without a network nothing went" eval '! arrived "Made offline"'
   adb shell cmd connectivity airplane-mode disable
@@ -1279,7 +1280,7 @@ transfers_check() {
   [ "$sdk" -lt 34 ] || check_ "no service of the person's and no data sync" eval 'serves_not TransferJobService && serves_not SystemForegroundService'
   check_ "the long upload made offline arrives" wait_ 240 arrived Offline.bin
   slow 0
-  adb logcat -d > "$out/transfers-logcat.txt"
+  adb logcat -d >> "$out/transfers-logcat.txt"
   check_ "no crash and nothing refused" quiet
   [ $ok = 1 ] || failed+=(transfers-check)
 }

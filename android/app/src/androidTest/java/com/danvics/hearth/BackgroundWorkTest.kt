@@ -10,14 +10,11 @@ import androidx.lifecycle.Lifecycle
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.UiDevice
-import androidx.work.WorkInfo
-import androidx.work.WorkManager
 import com.danvics.hearth.core.TransferState
 import com.danvics.hearth.transfers.Uploads
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Before
@@ -29,7 +26,8 @@ import org.junit.runner.RunWith
  * Android 14 in a job of the person's own (TransferJobService), or, when
  * Android refuses it, in WorkManager's; before it in WorkManager's alone.
  * (The rule that such a job is only taken with the app on screen does not
- * hold for an app under test: the lane's transfers_check has it.)
+ * hold for an app under test: the lane's transfers_check has it, and the
+ * ordinary work that goes on when the job is refused.)
  */
 @RunWith(AndroidJUnit4::class)
 class BackgroundWorkTest {
@@ -44,29 +42,6 @@ class BackgroundWorkTest {
         val f = Uploads.stage(core, "Background.bin").apply { writeBytes(ByteArray(3 shl 20) { (it % 253).toByte() }) }
         Uploads.queueStaged(ctx, core, f, "/Documents", "Background.bin")
         awaitUploaded(core, "/Documents", "Background.bin", 3L shl 20)
-    }
-
-    /** Android refusing the person's job (here its permission is taken
-     *  away, as Settings can): WorkManager sends the upload, as a job
-     *  without a foreground service. */
-    @Test
-    fun refusedAsAJobItGoesAsOrdinaryWork() {
-        assumeTrue(Build.VERSION.SDK_INT >= 34)
-        val core = Device.signedInDemo()
-        waitFor("no job left") { job() == null }
-        Device.readShell("cmd appops set ${ctx.packageName} RUN_USER_INITIATED_JOBS ignore")
-        try {
-            slow(1_000)
-            val f = Uploads.stage(core, "Refused.bin").apply { writeBytes(ByteArray(30 shl 20)) }
-            Uploads.queueStaged(ctx, core, f, "/Documents", "Refused.bin")
-            val wm = WorkManager.getInstance(ctx)
-            waitFor("WorkManager's run") { wm.getWorkInfosForUniqueWork("transfers").get().any { it.state == WorkInfo.State.RUNNING } }
-            assertNull("no job of the person's", job())
-            awaitUploaded(core, "/Documents", "Refused.bin", 30L shl 20)
-            assertNull("no foreground service, so no notification", notice("Refused.bin"))
-        } finally {
-            Device.readShell("cmd appops set ${ctx.packageName} RUN_USER_INITIATED_JOBS default")
-        }
     }
 
     /** Android ending the job in the middle of an upload (as it does with

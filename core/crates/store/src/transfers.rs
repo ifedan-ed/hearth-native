@@ -230,6 +230,12 @@ impl Store {
         Ok(())
     }
 
+    /// Lets every transfer go that a sender held.
+    pub fn release_transfers(&self) -> Result<(), Error> {
+        self.conn().execute("UPDATE transfers SET lease = 0 WHERE lease > 0", [])?;
+        Ok(())
+    }
+
     /// Cancels every queued download for `purpose` (`keep`: all downloads
     /// were removed); answers how many.
     pub fn cancel_queued_downloads(&self, purpose: &str) -> Result<usize, Error> {
