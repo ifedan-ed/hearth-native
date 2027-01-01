@@ -35,13 +35,6 @@ struct SyncPartsTests {
         #expect(tree[1].choice == nil && tree[1].word == "something new")
     }
 
-    @Test func keepBothTakesTheFirstFreeKeptName() throws {
-        let conflict = try #require(conflictCopy(root: "/tmp/none", path: "Documents/Report (conflict laptop, 2026-12-04 09.12.30).docx", originals: []))
-        let taken: Set<String> = ["Documents/Report (laptop).docx"]
-        #expect(SyncConflictFiles.freeName(for: conflict) { taken.contains($0) } == "Documents/Report (laptop 2).docx")
-        #expect(SyncConflictFiles.freeName(for: conflict) { _ in false } == "Documents/Report (laptop).docx")
-    }
-
     @Test func pathsAreShownAsThePanelNamesThem() {
         #expect(SyncPaths.name("Documents/Budget 2027.xlsx") == "Budget 2027.xlsx")
         #expect(SyncPaths.folderName("Documents/Budget 2027.xlsx", root: "/Users/ada/Hearth") == "Documents")
@@ -79,6 +72,16 @@ struct SyncPartsTests {
         let kept = try files.keepBoth(conflict, in: account)
         #expect(kept.lastPathComponent == "Report (laptop).docx")
         #expect(trashed.isEmpty)
+        // The next takes the next name and replaces nothing.
+        try write(copyPath, "mine, later")
+        #expect(try files.keepBoth(conflict, in: account).lastPathComponent == "Report (laptop 2).docx")
+        #expect(try String(contentsOf: kept, encoding: .utf8) == "mine")
+
+        // A folder set aside is kept the same way.
+        let folderPath = "Photos (conflict laptop, 2026-12-04 09.12.30)"
+        try FileManager.default.createDirectory(at: root.appending(path: folderPath), withIntermediateDirectories: true)
+        let folder = try #require(conflictCopy(root: root.path, path: folderPath, originals: []))
+        #expect(try files.keepBoth(folder, in: account).lastPathComponent == "Photos (laptop)")
 
         try write(copyPath, "mine again")
         try files.keepCopy(conflict, in: account)

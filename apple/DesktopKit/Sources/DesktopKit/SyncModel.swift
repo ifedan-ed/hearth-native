@@ -174,7 +174,15 @@ public final class SyncModel {
     /// Asks every service for its status (off the main actor).
     public func refresh() async {
         let desktop = desktop
-        let statuses = await Blocking.run { desktop.statuses() }
+        let statuses = await Blocking.run {
+            desktop.statuses().map { s in
+                // The folder as the service has it: the one chosen at
+                // sign-in may be a link, pointed elsewhere since.
+                var s = s
+                if let root = s.report?.root { s.account.folder = root }
+                return s
+            }
+        }
         let overall = await Blocking.run { desktop.overall(statuses: statuses) }
         apply(statuses, overall)
     }

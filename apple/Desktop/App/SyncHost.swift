@@ -150,7 +150,7 @@ final class SyncHost {
         signIn = SyncSignInModel(
             desktop: model.desktop,
             server: (account?.server ?? model.desktop.lastServer()).map(SyncPaths.server) ?? "",
-            folder: account?.folder ?? SyncPaths.defaultFolder(home: NSHomeDirectory(), taken: model.accounts.map(\.folder)),
+            folder: account?.folder ?? SyncPaths.defaultFolder(home: NSHomeDirectory(), taken: model.desktop.accounts().map(\.folder)),
             deviceName: Host.current().localizedName ?? "Mac",
             openPage: Self.openPage,
             connected: { [weak self] _ in Task { await self?.signedIn() } })
