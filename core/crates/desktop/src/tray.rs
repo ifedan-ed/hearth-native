@@ -120,9 +120,10 @@ pub enum StopAction {
 }
 
 /// The action for a stopped service's report; `None` when it is not
-/// stopped.
+/// stopped, or only waits for the word on a large removal, which has its
+/// own two answers (Allow and Keep Files).
 pub fn stop_action(r: &StatusReport) -> Option<StopAction> {
-    if r.state != State::Stopped {
+    if r.state != State::Stopped || (r.stop_kind == Some(StopKind::MassChange) && !r.mass_change.is_empty()) {
         return None;
     }
     Some(match r.stop_kind {
@@ -167,6 +168,7 @@ mod tests {
             mounts: vec![],
             problems: vec![],
             conflicts: vec![],
+            originals: vec![],
             recovered: 0,
             ignored: 0,
             mass_change: vec![],
@@ -265,6 +267,16 @@ mod tests {
             r.stop_kind = Some(kind);
             assert_eq!(stop_action(&r), Some(action), "{kind:?}");
         }
+    }
+
+    #[test]
+    fn a_large_removal_is_answered_by_its_own_buttons() {
+        let mut r = report(State::Stopped);
+        r.stop_kind = Some(StopKind::MassChange);
+        assert_eq!(stop_action(&r), Some(StopAction::TryAgain));
+        r.mass_change.push(MassChangeLine { mount: "m".into(), side: "Hearth".into(), count: 500, examples: vec![] });
+        assert_eq!(stop_action(&r), None);
+        assert_eq!(state_of(&r).state, TrayState::Attention);
     }
 
     #[test]

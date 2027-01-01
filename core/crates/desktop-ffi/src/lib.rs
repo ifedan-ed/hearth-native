@@ -13,7 +13,9 @@ use hearth_core_desktop::accounts::Account;
 use hearth_core_desktop::conflict::{self, ConflictCopy};
 use hearth_core_desktop::connect::Canceller;
 use hearth_core_desktop::hub::{self, Hub, HubError, SigningIn};
-use hearth_core_desktop::protocol::{ConnectEvent, FolderChoice, FolderLine, Limit, Request, StatusReport};
+use hearth_core_desktop::protocol::{
+    ConnectEvent, FolderChoice, FolderLine, Limit, OriginalLine, Request, StatusReport,
+};
 use hearth_core_desktop::qr::{self, Qr};
 use hearth_core_desktop::service::Program;
 use hearth_core_desktop::settings::Settings;
@@ -137,6 +139,11 @@ impl Desktop {
         Ok(self.hub.done(&id, &Request::ApproveMassChange)?)
     }
 
+    /// Keeps the files the large removal that waits would take.
+    pub fn keep_files(&self, id: String) -> Result<String, DesktopError> {
+        Ok(self.hub.done(&id, &Request::KeepMassChange)?)
+    }
+
     /// The Hearth now answering is the person's.
     pub fn confirm_instance(&self, id: String) -> Result<String, DesktopError> {
         Ok(self.hub.done(&id, &Request::ConfirmInstance)?)
@@ -234,11 +241,27 @@ pub fn folder_choice(line: FolderLine) -> Option<FolderChoice> {
     line.choice()
 }
 
-/// A conflict copy read from its path (original, device, time); none
-/// for a name the engine does not make.
+/// A conflict copy read from its path (name, device, time), with its
+/// original from the same report's `originals`; none for a name the engine
+/// does not make.
 #[uniffi::export]
-pub fn conflict_copy(path: String) -> Option<ConflictCopy> {
-    conflict::parse(&path)
+pub fn conflict_copy(path: String, originals: Vec<OriginalLine>) -> Option<ConflictCopy> {
+    conflict::parse(&path, &originals)
+}
+
+/// "Keep this copy": puts `copy` in its original's place in the synced
+/// folder `root` and answers where the original is now, from `root`, for
+/// the app to put in the OS's trash. A failure leaves both files.
+#[uniffi::export]
+pub fn take_place(root: String, copy: ConflictCopy) -> Result<String, DesktopError> {
+    conflict::take_place(Path::new(&root), &copy).map_err(failed)
+}
+
+/// The folder (from the synced one) that holds what was recovered; none
+/// when there is nothing in it.
+#[uniffi::export]
+pub fn recovered_folder(report: StatusReport) -> Option<String> {
+    report.recovered_folder().map(str::to_string)
 }
 
 /// The path "Keep both" renames `copy` to; `number` above 1 when the

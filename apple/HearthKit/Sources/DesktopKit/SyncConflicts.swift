@@ -1,6 +1,7 @@
 // Conflict copies (docs/plans/desktop.md, section 3, screen 4): Keep this
-// copy puts the original in the system's Trash and gives the copy its
-// name; Keep both gives the copy a name of its own, the Finder's way
+// copy gives the copy its original's name and puts the original in the
+// system's Trash (the shared code's takePlace, only where the service says
+// which file the original is); Keep both gives the copy a name of its own, the Finder's way
 // ("Report 2.docx"), so it is an ordinary file the service syncs. The
 // copy's name is read back by the shared code (conflictCopy); the files
 // are the app's to move.
@@ -17,12 +18,10 @@ public struct SyncConflictFiles {
         self.trash = trash
     }
 
-    /// Keep this copy: the original to the Trash, the copy in its place.
+    /// Keep this copy: the copy in the original's place, the original to
+    /// the Trash. A failure leaves both files in the folder.
     public func keepCopy(_ conflict: ConflictCopy, in account: Account) throws {
-        let copy = SyncPaths.url(conflict.path, in: account)
-        let original = SyncPaths.url(conflict.original, in: account)
-        if files.fileExists(atPath: original.path) { try trash(original) }
-        try files.moveItem(at: copy, to: original)
+        try trash(SyncPaths.url(takePlace(root: account.folder, copy: conflict), in: account))
     }
 
     /// Keep both: the copy renamed to the shared code's kept name

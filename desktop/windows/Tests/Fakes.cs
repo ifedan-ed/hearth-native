@@ -23,6 +23,7 @@ internal sealed class FakeHearth : IHearth
     public string Exclude(string id, string path) => Call($"exclude {id} {path}");
     public string Include(string id, string path) => Call($"include {id} {path}");
     public string Approve(string id) => Call($"approve {id}");
+    public string KeepFiles(string id) => Call($"keep_files {id}");
     public string ConfirmInstance(string id) => Call($"confirm_instance {id}");
     public string ConfirmRoot(string id) => Call($"confirm_root {id}");
     public void SetLimits(Limit upload, Limit download) => Call($"limits {upload} {download}");
@@ -87,9 +88,12 @@ internal static class Reports
         MassChangeLine[]? massChange = null,
         ActivityLine[]? activity = null,
         TransferLine[]? transfers = null,
-        ulong inFlight = 0) =>
-        new(state, stopped, stopKind, true, "https://hearth.example", Root, "laptop", "ada", 4812, 236, inFlight, [],
-            problems ?? [], conflicts ?? [], 0, 12, massChange ?? [], 0, [], activity ?? [], transfers ?? [], null, null);
+        ulong inFlight = 0,
+        OriginalLine[]? originals = null,
+        ulong recovered = 0,
+        string root = Root) =>
+        new(state, stopped, stopKind, true, "https://hearth.example", root, "laptop", "ada", 4812, 236, inFlight, [],
+            problems ?? [], conflicts ?? [], originals ?? [], recovered, 12, massChange ?? [], 0, [], activity ?? [], transfers ?? [], null, null);
 
     public static AccountStatus Status(StatusReport? report, TrayState tray = TrayState.UpToDate, string label = "Up to date") =>
         new(new Account("a1", "https://hearth.example", "ada", "d_1", Root), new TrayView(tray, label), report);

@@ -50,7 +50,18 @@ public class AttentionTests
         Assert.Equal("1,204 items", item.Detail.Replace(' ', ',').Replace('.', ','));
         Assert.False(vm.IsClear);
         await vm.AllowAsync();
-        Assert.Equal("approve a1", hearth.Calls.Single());
+        await vm.KeepFilesAsync();
+        Assert.Equal(["approve a1", "keep_files a1"], hearth.Calls);
+    }
+
+    [Fact]
+    public async Task A_stop_that_waits_for_the_large_removal_is_said_once()
+    {
+        var change = new MassChangeLine("m_own", "Hearth", 1204, []);
+        hearth.Status.Add(Reports.Status(Reports.Make(State.Stopped, "a large number of files would be removed", StopKind.MassChange, massChange: [change]), TrayState.Attention));
+        await hub.RefreshAsync();
+        Assert.Single(vm.MassChanges);
+        Assert.False(vm.HasStop);
     }
 
     [Fact]
@@ -76,31 +87,55 @@ public class ConflictsTests
     {
         hub = new Hub(hearth);
         vm = new ConflictsViewModel(hub, shell);
-        hearth.Status.Add(Reports.Status(Reports.Make(conflicts: [Copy, "Notes/odd name.txt"])));
+        hearth.Status.Add(Reports.Status(Reports.Make(
+            conflicts: [Copy, "Notes/odd name.txt", "Plan (conflict desktop, 2026-12-04 09.12.05).md"],
+            originals: [new OriginalLine(Copy, "Documents/Report.docx")])));
     }
 
     [Fact]
     public async Task Each_copy_shows_its_original_device_and_time()
     {
         await hub.RefreshAsync();
-        Assert.Equal(2, vm.Items.Count);
+        Assert.Equal(3, vm.Items.Count);
         var item = vm.Items[0];
         Assert.Equal("Report.docx", item.Original);
         Assert.StartsWith("laptop · ", item.Made, StringComparison.Ordinal);
         Assert.True(item.CanKeep);
+        Assert.True(item.HasOriginal);
         Assert.False(vm.Items[1].CanKeep);
+        // Its name alone does not say which file is the original.
+        Assert.Equal(("Plan.md", true, false), (vm.Items[2].Original, vm.Items[2].CanKeep, vm.Items[2].HasOriginal));
     }
 
     [Fact]
-    public async Task Keep_this_copy_puts_the_original_in_the_recycle_bin()
+    public async Task Keep_this_copy_takes_the_originals_place_and_bins_the_original()
     {
-        await hub.RefreshAsync();
-        shell.Files.Add(Reports.Local("Documents/Report.docx"));
-        shell.Files.Add(Reports.Local(Copy));
-        await vm.KeepThisAsync(vm.Items[0]);
-        Assert.Equal(
-            [$"trash {Reports.Local("Documents/Report.docx")}", $"move {Reports.Local(Copy)} -> {Reports.Local("Documents/Report.docx")}"],
-            shell.Did);
+        var root = Directory.CreateTempSubdirectory("hearth-conflicts").FullName;
+        try
+        {
+            Directory.CreateDirectory(Path.Combine(root, "Documents"));
+            var original = Paths.Local(root, "Documents/Report.docx");
+            var replaced = Paths.Local(root, "Documents/Report (replaced).docx");
+            File.WriteAllText(original, "theirs");
+            File.WriteAllText(Paths.Local(root, Copy), "mine");
+            hearth.Status[0] = Reports.Status(Reports.Make(conflicts: [Copy], originals: [new OriginalLine(Copy, "Documents/Report.docx")], root: root));
+            await hub.RefreshAsync();
+            await vm.KeepThisAsync(vm.Items[0]);
+            Assert.Null(vm.Error);
+            Assert.Equal("mine", File.ReadAllText(original));
+            Assert.Equal("theirs", File.ReadAllText(replaced));
+            Assert.Equal([$"trash {replaced}"], shell.Did);
+
+            // The copy is gone now: said, and nothing else moves.
+            await vm.KeepThisAsync(vm.Items[0]);
+            Assert.NotNull(vm.Error);
+            Assert.Equal("mine", File.ReadAllText(original));
+            Assert.Single(shell.Did);
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
     }
 
     [Fact]

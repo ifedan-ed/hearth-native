@@ -1,7 +1,9 @@
 //! Conflicts (plan section 3.4): each conflict copy beside its original,
 //! with the device and time read from the copy's name; Open Both, Show in
 //! Folder, Keep This Copy (the original goes to the trash, the copy takes
-//! its name) and Keep Both (the copy loses its conflict marker).
+//! its name) and Keep Both (the copy loses its conflict marker). Where the
+//! service does not say which file the original is, the copy stands alone,
+//! with Open, Show in Folder and Keep Both.
 //!
 //! Settling is a change of files in the synced folder, which the service
 //! then syncs as any other change; the app does it with GIO (the trash is
@@ -14,15 +16,19 @@ use adw::prelude::*;
 use gtk::{gio, glib};
 use hearth_core_desktop::conflict::{self, ConflictCopy};
 use hearth_core_desktop::hub::AccountStatus;
+use hearth_core_desktop::protocol::OriginalLine;
 
 use super::rows::{Section, column, icon_button, page, row_icon};
 use crate::app::Shared;
+
+/// The copies and their originals, as the page last drew them.
+type Shown = (Vec<String>, Vec<OriginalLine>);
 
 /// The Conflicts page of the account shown.
 pub(crate) struct Conflicts {
     pub(crate) page: adw::NavigationPage,
     col: gtk::Box,
-    shown: std::cell::RefCell<Option<Vec<String>>>,
+    shown: std::cell::RefCell<Option<Shown>>,
     groups: std::cell::RefCell<Vec<adw::PreferencesGroup>>,
     shared: Weak<Shared>,
 }
@@ -52,7 +58,8 @@ impl Conflicts {
             }
             return;
         }
-        if self.shown.borrow().as_ref() == Some(&r.conflicts) {
+        let now = (r.conflicts.clone(), r.originals.clone());
+        if self.shown.borrow().as_ref() == Some(&now) {
             return;
         }
         for g in self.groups.take() {
@@ -60,7 +67,7 @@ impl Conflicts {
         }
         let root = PathBuf::from(&s.account.folder);
         for path in &r.conflicts {
-            let g = match conflict::parse(path) {
+            let g = match conflict::parse(path, &r.originals) {
                 Some(copy) => self.copy_group(&root, copy),
                 // A name the app cannot read: shown as it is, with Show in Folder.
                 None => {
@@ -74,43 +81,51 @@ impl Conflicts {
             self.col.append(&g);
             self.groups.borrow_mut().push(g);
         }
-        self.shown.replace(Some(r.conflicts.clone()));
+        self.shown.replace(Some(now));
     }
 
     /// One conflict: its original and the copy, and the two ways to settle it.
     fn copy_group(&self, root: &Path, copy: ConflictCopy) -> adw::PreferencesGroup {
-        let original = root.join(&copy.original);
-        let (folder, name) = copy.original.rsplit_once('/').unwrap_or(("", &copy.original));
+        let original = copy.original.as_ref().map(|o| root.join(o));
+        let shown = copy.original.as_ref().unwrap_or(&copy.name);
+        let (folder, name) = shown.rsplit_once('/').unwrap_or(("", shown));
         let copy_file = root.join(&copy.path);
         let group = adw::PreferencesGroup::builder()
             .title(glib::markup_escape_text(name).as_str())
             .description(glib::markup_escape_text(if folder.is_empty() { "Hearth" } else { folder }).as_str())
             .build();
-        let open_both =
-            gtk::Button::builder().label("Open Both").valign(gtk::Align::Center).css_classes(["flat"]).build();
-        let (s, a, b) = (self.shared.clone(), gio::File::for_path(&original), gio::File::for_path(&copy_file));
-        open_both.connect_clicked(move |_| {
+        let open = gtk::Button::builder()
+            .label(if original.is_some() { "Open Both" } else { "Open" })
+            .valign(gtk::Align::Center)
+            .css_classes(["flat"])
+            .build();
+        let both: Vec<gio::File> = original.iter().chain([&copy_file]).map(gio::File::for_path).collect();
+        let s = self.shared.clone();
+        open.connect_clicked(move |_| {
             if let Some(s) = s.upgrade() {
-                s.launch_file(&a, false);
-                s.launch_file(&b, false);
+                both.iter().for_each(|f| s.launch_file(f, false));
             }
         });
-        group.set_header_suffix(Some(&open_both));
-        group.add(&file_row("Original", "", &original, &self.shared));
+        group.set_header_suffix(Some(&open));
+        if let Some(original) = &original {
+            group.add(&file_row("Original", "", original, &self.shared));
+        }
         group.add(&file_row(&format!("Copy from {}", copy.device), &made_text(copy.made), &copy_file, &self.shared));
 
         let keep_both = gtk::Button::builder().label("Keep Both").css_classes(["pill"]).build();
-        let keep_copy =
-            gtk::Button::builder().label("Keep This Copy").css_classes(["pill", "suggested-action"]).build();
         let buttons = gtk::Box::builder().spacing(12).halign(gtk::Align::End).margin_top(12).build();
         buttons.append(&keep_both);
-        buttons.append(&keep_copy);
         group.add(&buttons);
 
         let (s, root2, c) = (self.shared.clone(), root.to_path_buf(), copy.clone());
         keep_both.connect_clicked(move |_| settle(&s, Settle::KeepBoth, &root2, &c));
-        let (s, root2, c) = (self.shared.clone(), root.to_path_buf(), copy);
-        keep_copy.connect_clicked(move |_| settle(&s, Settle::KeepCopy, &root2, &c));
+        if original.is_some() {
+            let keep_copy =
+                gtk::Button::builder().label("Keep This Copy").css_classes(["pill", "suggested-action"]).build();
+            let (s, root2, c) = (self.shared.clone(), root.to_path_buf(), copy);
+            keep_copy.connect_clicked(move |_| settle(&s, Settle::KeepCopy, &root2, &c));
+            buttons.append(&keep_copy);
+        }
         group
     }
 }
@@ -160,18 +175,15 @@ fn settle(shared: &Weak<Shared>, how: Settle, root: &Path, copy: &ConflictCopy) 
     });
 }
 
-/// The file changes of settling: Keep This Copy sends the original to the
-/// trash and gives the copy its name; Keep Both renames the copy after
-/// its device.
+/// The file changes of settling: Keep This Copy gives the copy its
+/// original's name and then sends the original to the trash; Keep Both
+/// renames the copy after its device.
 fn settle_files(how: Settle, root: &Path, copy: &ConflictCopy) -> Result<(), String> {
     let copy_path = root.join(&copy.path);
     match how {
         Settle::KeepCopy => {
-            let original = root.join(&copy.original);
-            if original.exists() {
-                gio::File::for_path(&original).trash(gio::Cancellable::NONE).map_err(|e| e.to_string())?;
-            }
-            std::fs::rename(&copy_path, &original).map_err(|e| e.to_string())
+            let replaced = conflict::take_place(root, copy).map_err(|e| e.to_string())?;
+            gio::File::for_path(root.join(replaced)).trash(gio::Cancellable::NONE).map_err(|e| e.to_string())
         }
         Settle::KeepBoth => {
             // The first of "(laptop)", "(laptop 2)"... not taken.
@@ -190,7 +202,9 @@ mod tests {
         std::fs::create_dir_all(root.join("Docs")).unwrap();
         std::fs::write(root.join("Docs/Report.docx"), "mine").unwrap();
         std::fs::write(root.join("Docs/Report (conflict laptop, 2026-12-04 09.12.41).docx"), "theirs").unwrap();
-        conflict::parse("Docs/Report (conflict laptop, 2026-12-04 09.12.41).docx").unwrap()
+        let path = "Docs/Report (conflict laptop, 2026-12-04 09.12.41).docx";
+        let original = OriginalLine { copy: path.into(), original: "Docs/Report.docx".into() };
+        conflict::parse(path, &[original]).unwrap()
     }
 
     #[test]
@@ -205,13 +219,14 @@ mod tests {
     #[test]
     fn keep_this_copy_puts_the_copy_in_the_originals_place() {
         let dir = tempfile::tempdir().unwrap();
-        // The original is gone already: only the rename is left to do
-        // (the trash itself is the desktop's, not tested here).
         let c = copy_in(dir.path());
-        std::fs::remove_file(dir.path().join("Docs/Report.docx")).unwrap();
-        settle_files(Settle::KeepCopy, dir.path(), &c).unwrap();
+        // The trash is the desktop's: it may refuse a test's folder, and
+        // then the original is still beside the copy that took its place.
+        let trashed = settle_files(Settle::KeepCopy, dir.path(), &c).is_ok();
         assert_eq!(std::fs::read_to_string(dir.path().join("Docs/Report.docx")).unwrap(), "theirs");
-        assert_eq!(std::fs::read_dir(dir.path().join("Docs")).unwrap().count(), 1);
+        assert!(!dir.path().join(&c.path).exists());
+        let replaced = std::fs::read_to_string(dir.path().join("Docs/Report (replaced).docx"));
+        assert_eq!(replaced.ok().as_deref(), if trashed { None } else { Some("mine") });
     }
 
     #[test]
@@ -225,7 +240,7 @@ mod tests {
 
     #[test]
     fn the_copys_time_is_the_wall_clock_it_names() {
-        let c = conflict::parse("Report (conflict laptop, 2026-12-04 09.12.41).docx").unwrap();
+        let c = conflict::parse("Report (conflict laptop, 2026-12-04 09.12.41).docx", &[]).unwrap();
         assert_eq!(made_text(c.made), "2026-12-04 09:12");
     }
 }

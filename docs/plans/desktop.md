@@ -1,14 +1,13 @@
 # Hearth Desktop
 
-State (2026-12-15): N5 under way. The real service is in: hearth-sync's
-desktop host (merged there as e6c654e, pinned in desktop/HEARTH_SYNC_REV
-and its public mirror's commit) gives asks 1, 3, 4 and 7; the
-shared crate reads its lines field for field; the end-to-end run
-(ci/desktop-e2e, core/crates/desktop/tests/live.rs) passes on the test machine
-against a throwaway Hearth. Linux is complete on the real service;
-Windows and the Mac still draw against the stand-in, since the engine
-has a file system for Linux only (ask 5). No public release before the
-sync engine's 7-day soak passes.
+State (2027-01-01): N5 under way, on hearth-sync's main of 31 December
+(desktop/HEARTH_SYNC_REV, its public copy's commit beside it). The shared
+crate reads the service's lines field for field; the end-to-end run
+(ci/desktop-e2e, core/crates/desktop/tests/live.rs) runs on the test machine
+against a throwaway Hearth. Linux is complete on the real service; Windows
+and the Mac still draw against the stand-in, since the engine on main has a
+file system for Linux only (ask 5). No public release before the sync
+engine's 7-day soak passes.
 
 Hearth's own desktop app for Windows, macOS and Linux (Maintainer,
 2026-12-04: "I need hearth desktop"; no fork of the Nextcloud client).
@@ -109,16 +108,22 @@ control only; no sentences telling the person what to do.
 2. The tray panel (Windows' flyout, the Mac's menu bar window, Linux's
    window): the state line with its icon (Up to date, Syncing N files,
    Paused, Offline, Needs attention), the transfers in progress with
-   their progress, recent activity (name, folder, what happened, when;
+   their progress, recovered items (what the engine
+   keeps in `.hearthsync/recovered`: files a crash left, the old folder of a
+   share given again; opens that folder), recent activity (name, folder, what happened, when;
    Open, Show in folder), and at the foot Open folder, Open Hearth,
    Pause/Resume, Settings, Quit.
 3. Needs attention: the service's stop reasons and the large removal
-   that waits (count, examples, "this device" or "Hearth"), with Allow
-   and, for the others, the one action each needs (Confirm server,
+   that waits (count, examples, "this device" or "Hearth"), with Keep
+   Files and Allow and, for the others, the one action each needs (Confirm server,
    Confirm folder, Try again). Items not synced, with their reasons.
-4. Conflicts: each conflict copy (its name, the original beside it, the
-   device and time from its name), Open both, Show in folder, Keep this
-   copy (the other goes to the OS's trash), Keep both.
+4. Conflicts: each conflict copy (its name, the device and time from its
+   name), Open, Show in folder, Keep both. Where the service says which
+   file the original is (`originals` in its status: the copies this device
+   made), the original beside it, Open both, and Keep this copy: the copy
+   takes the original's place, then the original goes to the OS's trash. The
+   original is never guessed from the copy's name, in which a long name is
+   cut (hearth-core-desktop's `conflict`).
 5. Settings, in the OS's own settings form:
    - Account: the person, the server, the device's name, the folder;
      Sign out (disconnect; the folder stays), Add account.

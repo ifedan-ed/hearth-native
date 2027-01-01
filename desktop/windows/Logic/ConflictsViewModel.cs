@@ -6,10 +6,10 @@ namespace Hearth.Desktop.Logic;
 
 /// <summary>
 /// Conflicts (docs/plans/desktop.md, section 3.4): each conflict copy,
-/// read back from its name by the shared code (the original beside it,
-/// the device and the time), with Open both, Show in folder, Keep this
-/// copy (the original goes to the Recycle Bin and the copy takes its
-/// name) and Keep both (the copy is renamed after its device and leaves
+/// read back from its name by the shared code (the device and the time),
+/// with its original where the service knows it: Open both, Show in folder,
+/// Keep this copy (the copy takes the original's name and the original goes
+/// to the Recycle Bin; not offered without a known original) and Keep both (the copy is renamed after its device and leaves
 /// the list). The files are the synced folder's: the service syncs what
 /// these do.
 /// </summary>
@@ -48,7 +48,7 @@ public sealed class ConflictsViewModel : Observable
     {
         var report = status?.Report;
         var root = report?.Root ?? status?.Account.Folder ?? "";
-        Lists.Sync(Items, report?.Conflicts.Select(c => ConflictItem.Of(c, root)).ToList() ?? [], i => i.Path, (_, _) => { });
+        Lists.Sync(Items, report?.Conflicts.Select(c => ConflictItem.Of(c, report.Originals, root)).ToList() ?? [], i => $"{i.Path}\n{i.Copy?.Original}", (_, _) => { });
         Raise(nameof(IsClear));
     }
 
@@ -65,18 +65,13 @@ public sealed class ConflictsViewModel : Observable
     /// <summary>Shows the copy in its folder.</summary>
     public void ShowInFolder(ConflictItem item) => shell.ShowInFolder(item.LocalCopy);
 
-    /// <summary>Keep this copy: the original to the Recycle Bin, the copy in its place.</summary>
+    /// <summary>Keep this copy: the copy in the original's place, the original to the Recycle Bin.</summary>
     public Task KeepThisAsync(ConflictItem item) => Act(() =>
     {
-        if (item.LocalOriginal is not { } original)
+        if (item.Copy is { Original: not null } copy)
         {
-            return;
+            shell.Trash(Paths.Local(item.Root, HearthDesktopMethods.TakePlace(item.Root, copy)));
         }
-        if (shell.Exists(original))
-        {
-            shell.Trash(original);
-        }
-        shell.Move(item.LocalCopy, original);
     });
 
     /// <summary>Keep both: the copy is renamed after its device, beside the original.</summary>
@@ -112,6 +107,10 @@ public sealed class ConflictsViewModel : Observable
         {
             Error = e.Message;
         }
+        catch (DesktopException e)
+        {
+            Error = Errors.Text(e);
+        }
         finally
         {
             Busy = false;
@@ -131,8 +130,8 @@ public sealed class ConflictItem
         Name = Format.Name(path);
         Folder = Format.Folder(path, root);
         LocalCopy = Paths.Local(root, path);
-        LocalOriginal = copy is null ? null : Paths.Local(root, copy.Original);
-        Original = copy is null ? "" : Format.Name(copy.Original);
+        LocalOriginal = copy?.Original is { } original ? Paths.Local(root, original) : null;
+        Original = copy is null ? "" : Format.Name(copy.Original ?? copy.Name);
         Made = copy is null ? "" : $"{copy.Device} · {Format.WallClock(copy.Made)}";
     }
 
@@ -146,17 +145,20 @@ public sealed class ConflictItem
     public string Name { get; }
     /// <summary>The folder it is in.</summary>
     public string Folder { get; }
-    /// <summary>The original's name.</summary>
+    /// <summary>The original's name; where it is not known, the copy's without its marker.</summary>
     public string Original { get; }
     /// <summary>The device and time of the copy's version: "laptop · 04/12/2026 09:12".</summary>
     public string Made { get; }
     /// <summary>The copy on disk.</summary>
     public string LocalCopy { get; }
-    /// <summary>The original on disk; null for a name the shared code does not know.</summary>
+    /// <summary>The original on disk; null where the service does not know it.</summary>
     public string? LocalOriginal { get; }
-    /// <summary>Whether the copy was read (Keep this and Keep both need it).</summary>
+    /// <summary>Whether the copy's name was read (Keep both needs it).</summary>
     public bool CanKeep => Copy is not null;
+    /// <summary>Whether the original is known (Open both and Keep this copy need it).</summary>
+    public bool HasOriginal => LocalOriginal is not null;
 
-    /// <summary>The item for a conflict copy's path under <paramref name="root"/>.</summary>
-    public static ConflictItem Of(string path, string root) => new(path, root, HearthDesktopMethods.ConflictCopy(path));
+    /// <summary>The item for a conflict copy's path under <paramref name="root"/>, with the same report's originals.</summary>
+    public static ConflictItem Of(string path, OriginalLine[] originals, string root) =>
+        new(path, root, HearthDesktopMethods.ConflictCopy(path, originals));
 }

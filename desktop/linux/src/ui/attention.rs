@@ -1,5 +1,6 @@
 //! Needs attention (plan section 3.3): the large removal that waits, with
-//! its count, a few of its items, where they would go, and Allow; the
+//! its count, a few of its items, where they would go, and its two
+//! answers, Keep Files and Allow; the
 //! service's stop, with the one action it needs; the items not synced,
 //! with their reasons. When nothing is left the page goes back to the
 //! panel by itself.
@@ -23,10 +24,19 @@ struct Stop {
     action: StopAction,
 }
 
+/// One side's part of the large removal.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Removal {
+    line: MassChangeLine,
+    /// The files removed already, counted with those that wait: said once,
+    /// on the first part.
+    before: u64,
+}
+
 /// The Needs attention page of one account.
 pub(crate) struct Attention {
     pub(crate) page: adw::NavigationPage,
-    removal: Section<MassChangeLine>,
+    removal: Section<Removal>,
     stop: Section<Stop>,
     problems: Section<(ProblemLine, String)>,
     id: String,
@@ -40,6 +50,7 @@ impl Attention {
         let problems = Section::new("Not Synced");
         let col = column();
         col.append(&removal.group);
+        removal.group.add(&removal_answers(shared, id));
         col.append(&stop.group);
         col.append(&problems.group);
         let (page, _) = page("Needs Attention", "attention", &col);
@@ -49,10 +60,16 @@ impl Attention {
     /// Shows account `s`'s report; back to the panel when nothing is left.
     pub(crate) fn update(&self, s: &AccountStatus) {
         let Some(r) = &s.report else { return };
-        let stop: Vec<Stop> = r
-            .stopped
+        // A stop that only waits for the large removal is said by it.
+        let stop: Vec<Stop> = stop_action(r)
+            .map(|action| Stop { reason: r.stopped.clone().unwrap_or_default(), action })
+            .into_iter()
+            .collect();
+        let removal: Vec<Removal> = r
+            .mass_change
             .iter()
-            .map(|reason| Stop { reason: reason.clone(), action: stop_action(r).unwrap_or(StopAction::TryAgain) })
+            .enumerate()
+            .map(|(i, m)| Removal { line: m.clone(), before: if i == 0 { r.mass_removed_before } else { 0 } })
             .collect();
         let problems: Vec<(ProblemLine, String)> =
             r.problems.iter().map(|p| (p.clone(), format!("{}/{}", s.account.folder, p.path))).collect();
@@ -64,8 +81,7 @@ impl Attention {
             }
             return;
         }
-        let (shared, id) = (self.shared.clone(), self.id.clone());
-        self.removal.show(&r.mass_change, |m| removal_rows(m, &shared, &id));
+        self.removal.show(&removal, removal_rows);
         let (shared, id) = (self.shared.clone(), self.id.clone());
         self.stop.show(&stop, |st| stop_rows(st, &shared, &id));
         let shared = self.shared.clone();
@@ -73,14 +89,19 @@ impl Attention {
     }
 }
 
-/// The large removal: the count and where, the examples, Allow. One list
-/// row holds them, so the section stays one card.
-fn removal_rows(m: &MassChangeLine, shared: &Weak<Shared>, id: &str) -> gtk::Widget {
+/// One side of the large removal: the count and where, the examples. One
+/// list row holds them, so the section stays one card.
+fn removal_rows(r: &Removal) -> gtk::Widget {
+    let m = &r.line;
     let list = gtk::Box::builder().orientation(gtk::Orientation::Vertical).build();
     let side = if m.side == "Hearth" { "On Hearth" } else { "On this computer" };
+    let subtitle = match r.before {
+        0 => side.to_string(),
+        n => format!("{side} · {} removed already", format::count(n, "item", "items")),
+    };
     let head = adw::ActionRow::builder()
         .title(format::count(m.count, "item", "items"))
-        .subtitle(side)
+        .subtitle(subtitle)
         .activatable(false)
         .build();
     head.add_prefix(&row_icon("hearth-removed-symbolic"));
@@ -93,23 +114,29 @@ fn removal_rows(m: &MassChangeLine, shared: &Weak<Shared>, id: &str) -> gtk::Wid
         list.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
         list.append(&row);
     }
-    let allow = gtk::Button::builder()
-        .label("Allow")
-        .halign(gtk::Align::End)
-        .margin_top(12)
-        .margin_bottom(12)
-        .margin_end(12)
-        .css_classes(["destructive-action", "pill"])
-        .build();
-    let (s, id) = (shared.clone(), id.to_string());
-    allow.connect_clicked(move |_| {
-        if let Some(s) = s.upgrade() {
-            s.ask(id.clone(), Request::ApproveMassChange);
-        }
-    });
-    list.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
-    list.append(&allow);
     gtk::ListBoxRow::builder().child(&list).activatable(false).build().upcast()
+}
+
+/// The two answers to the whole large removal, every side of it.
+fn removal_answers(shared: &Rc<Shared>, id: &str) -> gtk::Box {
+    let answers = gtk::Box::builder().spacing(12).halign(gtk::Align::End).margin_top(12).build();
+    for (label, class, request) in [
+        ("Keep Files", None, Request::KeepMassChange),
+        ("Allow", Some("destructive-action"), Request::ApproveMassChange),
+    ] {
+        let button = gtk::Button::builder().label(label).css_classes(["pill"]).build();
+        if let Some(class) = class {
+            button.add_css_class(class);
+        }
+        let (s, id) = (Rc::downgrade(shared), id.to_string());
+        button.connect_clicked(move |_| {
+            if let Some(s) = s.upgrade() {
+                s.ask(id.clone(), request.clone());
+            }
+        });
+        answers.append(&button);
+    }
+    answers
 }
 
 /// The stop: the service's reason and the one action it needs.

@@ -245,15 +245,17 @@ internal sealed class PanelWindow : Window
         _ => (FluentIcons.CloudDismiss, null),
     };
 
-    /// <summary>The attention and conflicts rows, and an action's failure.</summary>
+    /// <summary>The attention, conflicts and recovered rows, and an action's failure.</summary>
     private StackPanel Rows()
     {
         var panel = new StackPanel { Spacing = 4 };
         var attention = Row(FluentIcons.Warning, "SystemFillColorCautionBrush", actions.Attention);
         var conflicts = Row(FluentIcons.DocumentCopy, null, actions.Conflicts);
+        var recovered = Row(FluentIcons.FolderOpen, null, vm.OpenRecovered);
         var error = Kit.Bar(InfoBarSeverity.Error);
         panel.Children.Add(attention.Element);
         panel.Children.Add(conflicts.Element);
+        panel.Children.Add(recovered.Element);
         panel.Children.Add(error);
         Kit.Watch(panel, vm, () =>
         {
@@ -261,6 +263,8 @@ internal sealed class PanelWindow : Window
             attention.Element.Visibility = vm.HasAttention ? Visibility.Visible : Visibility.Collapsed;
             conflicts.Title.Text = vm.Conflicts ?? "";
             conflicts.Element.Visibility = vm.HasConflicts ? Visibility.Visible : Visibility.Collapsed;
+            recovered.Title.Text = vm.Recovered ?? "";
+            recovered.Element.Visibility = vm.HasRecovered ? Visibility.Visible : Visibility.Collapsed;
             error.Title = vm.Error ?? "";
             error.IsOpen = vm.HasError;
         });

@@ -21,6 +21,7 @@ const SCREENS: &[(&str, &str, &str)] = &[
     ("panel-offline", "panel", "offline"),
     ("panel-attention", "panel", "mass-change"),
     ("panel-conflicts", "panel", "conflicts"),
+    ("panel-recovered", "panel", "problems"),
     ("attention-large-removal", "attention", "mass-change"),
     ("attention-stopped", "attention", "stopped"),
     ("attention-not-synced", "attention", "problems"),
