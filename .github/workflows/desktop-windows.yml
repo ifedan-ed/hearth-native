@@ -59,9 +59,11 @@ jobs:
           if (-not (Get-Command uniffi-bindgen-cs -ErrorAction SilentlyContinue)) {
             cargo install uniffi-bindgen-cs --git https://github.com/NordSecurity/uniffi-bindgen-cs --rev $env:BINDGEN_CS_REV --locked
           }
-      - name: Shared code on Windows (tests, clippy)
+      - name: Shared code on Windows (formatting, clippy, tests)
         working-directory: core
         run: |
+          cargo fmt -p hearth-core-desktop -p hearth-core-desktop-ffi -p hearth-core-desktop-standin --check
+          if ($LASTEXITCODE) { exit 1 }
           cargo clippy -p hearth-core-desktop -p hearth-core-desktop-ffi -p hearth-core-desktop-standin --all-targets --locked -- -D warnings
           if ($LASTEXITCODE) { exit 1 }
           cargo test -p hearth-core-desktop -p hearth-core-desktop-ffi -p hearth-core-desktop-standin --locked
