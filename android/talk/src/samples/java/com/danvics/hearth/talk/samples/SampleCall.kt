@@ -113,6 +113,7 @@ class SampleCall(
     override fun flipCamera() = Unit
     private val screen = MutableStateFlow(false)
     override val sharing: StateFlow<Boolean> = screen
+    override val shares: StateFlow<Set<String>> = MutableStateFlow(emptySet())
     override suspend fun shareScreen(consent: ScreenConsent): Boolean = true.also { screen.value = it }
     override fun stopSharing() { screen.value = false }
     override fun setHeld(held: Boolean) = Unit

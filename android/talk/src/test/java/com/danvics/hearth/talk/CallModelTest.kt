@@ -61,6 +61,8 @@ class CallModelTest {
         override fun flipCamera() { asked += "flip" }
         /** LiveKit's word on the shared screen; [works] says if it starts. */
         override val sharing = MutableStateFlow(false)
+        /** The screens the others share. */
+        override val shares = MutableStateFlow<Set<String>>(emptySet())
         override suspend fun shareScreen(consent: ScreenConsent): Boolean {
             asked += "share"
             sharing.value = works
@@ -130,7 +132,7 @@ class CallModelTest {
 
     /**
      * The whiteboard drawn on here: it opens for everyone, and by itself
-     * when someone else opens it, but not again once left; a line goes to
+     * when someone else opens it; a line goes to
      * the room and its erasing after it; who came in first hands the board
      * to one who asks; a failed Save says so, and a second goes over the
      * first.
@@ -193,9 +195,79 @@ class CallModelTest {
         assertEquals(listOf(null, "/Talk/Board"), kept)
         assertEquals(BoardSaved.Again, b.ui.value.saved)
 
+        m.hangUp()
+    }
+
+    /**
+     * Who opened the board last closes it for everyone; anyone else only
+     * leaves it. Closed, a stroke still under way is taken in and brings
+     * nothing back, only opening it does. The call's end tells nobody.
+     */
+    @Test fun the_board_closes_for_everyone_with_who_opened_it() {
+        val engine = Recorder()
+        val m = CallModel(Samples.talk(), engine, 1, "Family", video = false, callId = null)
+        val b = m.board
+        fun comes(packet: String) = engine.packets.tryEmit(CallPacket(CallTopic.BOARD, packet.toByteArray(), true, "web-4"))
+        fun sent() = engine.asked.filter { it.startsWith("send hearth.board") }.drop(1).map { it.removePrefix("send hearth.board ") }
+        fun box(id: String) = """{"t":"e","els":[{"id":"$id","type":"rectangle","version":1,"versionNonce":3,"x":0,"y":0,"width":40,"height":20,"strokeColor":"#1e1e1e","index":"a0"}]}"""
+        val o = """{"t":"o"}"""
+        val c = """{"t":"c"}"""
+
+        b.open()
         b.close()
+        assertEquals(listOf(o, c), sent())
+        comes(box("a"))
+        assertFalse("a stroke under way does not reopen it", b.ui.value.open)
+        b.open()
+        assertEquals(listOf(o, c, o), sent())
+        assertEquals("the drawing stayed", 1, b.ui.value.scene?.shapes?.size)
+
+        // Somebody else opens it after: it is theirs to close.
+        comes(o)
+        b.close()
+        assertEquals(listOf(o, c, o), sent())
+        comes(box("b"))
+        assertFalse("it stays away once left", b.ui.value.open)
+        comes(c)
+        comes(o)
+        assertTrue("opened again for everyone", b.ui.value.open)
+        b.choose(BoardTool.Text)
+        b.down(BoardPoint(5.0, 5.0))
+        comes(c)
+        assertFalse(b.ui.value.open)
+        assertEquals(null, b.ui.value.writing)
+        assertEquals(2, b.ui.value.scene?.shapes?.size)
+
+        b.open()
+        m.hangUp()
+        assertEquals("the call's end closes it for nobody else", listOf(o, c, o, o), sent())
+    }
+
+    /**
+     * A screen someone else starts to share takes the board's place, on
+     * this phone alone; one already shared does not keep the board away,
+     * nor does the same one told again or after a reconnect.
+     */
+    @Test fun a_shared_screen_takes_the_boards_place_once() {
+        val engine = Recorder()
+        val m = CallModel(Samples.talk(), engine, 1, "Family", video = false, callId = null)
+        val b = m.board
+        fun sent() = engine.asked.count { it.startsWith("send hearth.board") }
+        b.open()
+        val before = sent()
+        engine.shares.value = setOf("TR_1")
+        assertFalse(b.ui.value.open)
+        assertEquals("nobody is told", before, sent())
+        b.open()
+        assertTrue("its button brings it back", b.ui.value.open)
+        engine.shares.value = emptySet()
+        engine.shares.value = setOf("TR_1")
+        assertTrue("the same share after a reconnect", b.ui.value.open)
+        engine.shares.value = setOf("TR_1", "TR_2")
+        assertFalse("another person's share", b.ui.value.open)
+        engine.packets.tryEmit(CallPacket(CallTopic.BOARD, """{"t":"c"}""".toByteArray(), true, "web-4"))
         engine.packets.tryEmit(CallPacket(CallTopic.BOARD, """{"t":"o"}""".toByteArray(), true, "web-4"))
-        assertTrue("it stays away once left", !b.ui.value.open)
+        assertTrue("the newest: the board opened after the share", b.ui.value.open)
         m.hangUp()
     }
 

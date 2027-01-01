@@ -106,6 +106,8 @@ public enum CallMediaChange: Sendable, Equatable {
     /// on the system's own control.
     case sharing(Bool)
     case sharingFailed
+    /// The screens others in the room share, by LiveKit's track ids.
+    case shares(Set<String>)
 }
 
 @MainActor
@@ -202,6 +204,9 @@ public final class CallModel {
     @ObservationIgnored private var stall = StallWatch()
     @ObservationIgnored private var stalled = false
     @ObservationIgnored private var mending = false
+    /// The others' shared screens already known: a track is new once, also
+    /// after a reconnect.
+    @ObservationIgnored private var knownShares: Set<String> = []
     @ObservationIgnored private var watching: Task<Void, Never>?
     @ObservationIgnored private var following: Task<Void, Never>?
     @ObservationIgnored private var timer: Task<Void, Never>?
@@ -538,6 +543,11 @@ public final class CallModel {
             sharing = false
             // What the call itself goes without is said first.
             if trouble == nil { trouble = .screenNotShared }
+        case .shares(let now):
+            // The newest shows: a screen someone starts to share takes the
+            // board's place here.
+            if !now.isSubset(of: knownShares) { board.hide() }
+            knownShares.formUnion(now)
         }
     }
 

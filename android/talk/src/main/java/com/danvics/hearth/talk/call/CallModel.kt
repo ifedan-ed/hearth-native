@@ -44,6 +44,8 @@ interface CallEngine {
     fun stopSharing()
     /** The screen is being shared; the system can end that by itself. */
     val sharing: StateFlow<Boolean>
+    /** The screens others in the room share, by LiveKit's track ids. */
+    val shares: StateFlow<Set<String>>
     /** On hold: nothing is heard or sent, whatever the switches say; off
      *  hold, as they say. */
     fun setHeld(held: Boolean)
@@ -209,6 +211,9 @@ class CallModel(
         active, send = { data, to -> engine.send(data, CallTopic.BOARD, to) }, keeps = engine::first,
         keep = { board, picture, saved -> talk.saveBoard(roomId, board, picture, saved) },
     )
+    /** The others' shared screens already known: a track is new once, also
+     *  after a reconnect. */
+    private val knownShares = HashSet<String>()
     private var following: Job? = null
     private var timer: Job? = null
     /** Asking Hearth for the call. */
@@ -237,6 +242,9 @@ class CallModel(
         }
         active.launch { engine.reconnecting.collect { say() } }
         active.launch { engine.sharing.collect { on -> state.update { it.copy(sharing = on) } } }
+        // The newest shows: a screen someone starts to share takes the
+        // board's place here.
+        active.launch { engine.shares.collect { now -> if (knownShares.addAll(now)) board.hide() } }
         active.launch {
             talk.events.collect { e ->
                 when (e) {

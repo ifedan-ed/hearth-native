@@ -228,7 +228,11 @@ impl Board {
     /// The person opens the board: it shows for everyone in the room, who
     /// are sent this packet (None when it is open already).
     pub fn open(&mut self) -> Option<Vec<u8>> {
-        (!std::mem::replace(&mut self.shown, true)).then(|| br#"{"t":"o"}"#.to_vec())
+        if std::mem::replace(&mut self.shown, true) {
+            return None;
+        }
+        (self.closed, self.opener) = (false, true);
+        Some(br#"{"t":"o"}"#.to_vec())
     }
 
     /// The finger came down with a tool: "freedraw" (the pen), "line",

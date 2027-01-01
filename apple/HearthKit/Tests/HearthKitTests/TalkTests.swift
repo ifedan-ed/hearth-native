@@ -677,10 +677,87 @@ struct CallModelTests {
         }
         #expect(talk.boardsSaved == [nil, "/Talk/Whiteboard.excalidraw.png"])
         #expect(board.said == "Whiteboard saved" && !FileManager.default.fileExists(atPath: file.path))
+        await call.hangUp()
+    }
 
+    /// Who opened the board last closes it for everyone; anyone else only
+    /// leaves it. Closed, a stroke still under way is taken in and brings
+    /// nothing back, only opening it does. The call's end tells nobody.
+    @Test func theBoardClosesForEveryoneWithWhoOpenedIt() async throws {
+        let media = FakeMedia()
+        let call = CallModel(talk: samples(), media: media, roomId: 17, title: "Workshop", video: false)
+        await call.start()
+        let board = call.board
+        let o = #"{"t":"o"}"#, c = #"{"t":"c"}"#
+        func comes(_ packet: String) { media.received?(CallTopic.board, Array(packet.utf8), "web-4") }
+        func box(_ id: String) -> String {
+            #"{"t":"e","els":[{"id":"\#(id)","type":"rectangle","version":1,"versionNonce":3,"x":0,"y":0,"width":40,"height":20,"strokeColor":"#1e1e1e","index":"a0"}]}"#
+        }
+        func sent() -> [String] {
+            media.log.filter { $0.hasPrefix("send hearth.board ") }.dropFirst().map { String($0.dropFirst("send hearth.board ".count)) }
+        }
+        /// What was sent once it is as much as `want`, and a little after.
+        func settled(_ want: [String]) async throws {
+            for _ in 0..<500 where sent().count < want.count { try await Task.sleep(for: .milliseconds(10)) }
+            try await Task.sleep(for: .milliseconds(50))
+            #expect(sent() == want)
+        }
+
+        board.open()
+        try await settled([o])
         board.close()
-        media.received?(CallTopic.board, Array(#"{"t":"o"}"#.utf8), "web-4")
+        #expect(!board.isOpen)
+        try await settled([o, c])
+        comes(box("a"))
+        #expect(!board.isOpen, "a stroke under way does not reopen it")
+        board.open()
+        try await settled([o, c, o])
+        #expect(board.scene?.shapes.count == 1, "the drawing stayed")
+
+        // Somebody else opens it after: it is theirs to close.
+        comes(o)
+        board.close()
+        try await settled([o, c, o])
+        comes(box("b"))
         #expect(!board.isOpen, "it stays away once left")
+        comes(c)
+        comes(o)
+        #expect(board.isOpen, "opened again for everyone")
+        board.tool = .text
+        board.down(BoardPoint(x: 5, y: 5))
+        comes(c)
+        #expect(!board.isOpen && board.writing == nil && board.scene?.shapes.count == 2)
+
+        board.open()
+        try await settled([o, c, o, o])
+        await call.hangUp()
+        try await settled([o, c, o, o])
+    }
+
+    /// A screen someone else starts to share takes the board's place, on
+    /// this device alone; one already shared does not keep the board away,
+    /// nor does the same one told again or after a reconnect.
+    @Test func aSharedScreenTakesTheBoardsPlaceOnce() async throws {
+        let media = FakeMedia()
+        let call = CallModel(talk: samples(), media: media, roomId: 17, title: "Workshop", video: false)
+        await call.start()
+        let board = call.board
+        func closings() -> Int { media.log.filter { $0.contains(#"{"t":"c"}"#) }.count }
+        board.open()
+        media.changed?(.shares(["TR_1"]))
+        #expect(!board.isOpen)
+        board.open()
+        #expect(board.isOpen, "its button brings it back")
+        media.changed?(.shares(["TR_1"]))
+        media.changed?(.shares([]))
+        media.changed?(.shares(["TR_1"]))
+        #expect(board.isOpen, "the same share after a reconnect")
+        media.changed?(.shares(["TR_1", "TR_2"]))
+        #expect(!board.isOpen, "another person's share")
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(closings() == 0, "nobody is told")
+        for packet in [#"{"t":"c"}"#, #"{"t":"o"}"#] { media.received?(CallTopic.board, Array(packet.utf8), "web-4") }
+        #expect(board.isOpen, "the newest: the board opened after the share")
         await call.hangUp()
     }
 

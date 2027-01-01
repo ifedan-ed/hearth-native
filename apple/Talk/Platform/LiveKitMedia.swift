@@ -377,6 +377,7 @@ final class LiveKitMedia: CallMedia, CallStage {
         }
         cameras = found
         changed?(.people(people))
+        changed?(.shares(Set(others.flatMap { $0.trackPublications.values }.filter { $0.source == .screenShareVideo }.map(\.sid.stringValue))))
     }
 
     fileprivate func reconnecting(_ on: Bool) {
@@ -402,6 +403,9 @@ final class LiveKitMedia: CallMedia, CallStage {
         func room(_ room: Room, participantDidConnect participant: RemoteParticipant) { report(participant) }
         func room(_ room: Room, participantDidDisconnect participant: RemoteParticipant) {
             Task { @MainActor [weak owner] in owner?.remoteChanged(room.remoteParticipants.values.first) }
+        }
+        func room(_ room: Room, participant: RemoteParticipant, didPublishTrack publication: RemoteTrackPublication) {
+            Task { @MainActor [weak owner] in owner?.peopleChanged() }
         }
         func room(_ room: Room, participant: RemoteParticipant, didSubscribeTrack publication: RemoteTrackPublication) { report(participant) }
         func room(_ room: Room, participant: RemoteParticipant, didUnsubscribeTrack publication: RemoteTrackPublication) { report(participant) }

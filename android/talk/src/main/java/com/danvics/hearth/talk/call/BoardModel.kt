@@ -34,8 +34,9 @@ data class BoardUi(
     val scene: BoardScene? = null,
     /** What the finger is drawing now. */
     val drawing: BoardShape? = null,
-    /** It is on this screen: from when someone first opens it, until the
-     *  person goes back to the call (as the web's on a phone). */
+    /** It is on this screen: from when someone opens it, until the person
+     *  goes back to the call, whoever opened it last does (it closes for
+     *  everyone), or someone else starts to share a screen. */
     val open: Boolean = false,
     val tool: BoardTool = BoardTool.Pen,
     val colour: String = BoardModel.COLOURS[0],
@@ -91,10 +92,13 @@ class BoardModel(
         }
     }
 
-    /** The board as it is now; the first time it is shown, it opens. */
-    private fun show() = state.update {
+    /** The board as it is now: opened for everyone it comes up here too,
+     *  closed for everyone it goes. */
+    private fun show() {
+        val before = state.value.scene?.shown == true
         val scene = core.scene()
-        it.copy(scene = scene, open = it.open || (scene.shown && it.scene?.shown != true))
+        state.update { it.copy(scene = scene, open = it.open || (scene.shown && !before)) }
+        if (before && !scene.shown) hide()
     }
 
     /** The person opens the board: for everyone, when nobody had. */
@@ -104,8 +108,18 @@ class BoardModel(
         state.update { it.copy(open = true) }
     }
 
-    /** Back to the call; the board goes on without this screen. */
+    /** Back to the call: for everyone when this phone opened the board last,
+     *  else the board goes on without this screen. */
     fun close() {
+        hide()
+        core.closeForAll()?.let { packet ->
+            state.update { it.copy(scene = core.scene()) }
+            scope.launch { send(packet, null) }
+        }
+    }
+
+    /** Off this screen alone, nobody told; its button brings it back. */
+    fun hide() {
         up()
         state.update { it.copy(open = false, writing = null) }
     }

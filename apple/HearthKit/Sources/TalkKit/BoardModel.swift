@@ -24,8 +24,9 @@ public final class BoardModel {
     public private(set) var scene: BoardScene?
     /// What the finger is drawing now.
     public private(set) var drawing: BoardShape?
-    /// It is on this screen: from when someone first opens it, until the
-    /// person goes back to the call (as the web's on a phone).
+    /// It is on this screen: from when someone opens it, until the person
+    /// goes back to the call, whoever opened it last does (it closes for
+    /// everyone), or someone else starts to share a screen.
     public private(set) var isOpen = false
     public var tool = BoardTool.pen
     public var colour = BoardModel.colours[0]
@@ -94,11 +95,14 @@ public final class BoardModel {
         }
     }
 
-    /// The board as it is now; the first time it is shown, it opens.
+    /// The board as it is now: opened for everyone it comes up here too,
+    /// closed for everyone it goes.
     private func show() {
+        let before = scene?.shown == true
         let now = core.scene()
-        if now.shown && scene?.shown != true { isOpen = true }
         scene = now
+        if now.shown && !before { isOpen = true }
+        if before && !now.shown { hide() }
     }
 
     /// The person opens the board: for everyone, when nobody had.
@@ -108,8 +112,17 @@ public final class BoardModel {
         isOpen = true
     }
 
-    /// Back to the call; the board goes on without this screen.
+    /// Back to the call: for everyone when this device opened the board
+    /// last, else the board goes on without this screen.
     public func close() {
+        hide()
+        guard let packet = core.closeForAll() else { return }
+        scene = core.scene()
+        Task { await send([UInt8](packet), nil) }
+    }
+
+    /// Off this screen alone, nobody told; its button brings it back.
+    func hide() {
         up()
         isOpen = false
         writing = nil
