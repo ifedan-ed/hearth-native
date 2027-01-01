@@ -383,20 +383,24 @@ struct CallView: View {
     }
 
     private var controls: some View {
-        HStack {
+        // The spaces between may close up: a width they kept for themselves
+        // came on top of the one `button` leaves them, the bar outgrew the
+        // phone, was measured again and grew on (at the largest text, until
+        // End and the name were cut off at the screen's edges).
+        HStack(spacing: 0) {
             // One rule for every control: on is filled white with a dark
             // glyph, off is glass with a white one; mute and video slash
             // their glyph when the sound or the camera is off.
             control(call.muted ? "ic_mic_off" : "ic_mic_on", "Mute", on: call.muted, id: "call.mute") { Task { await call.toggleMuted() } }
-            Spacer()
+            Spacer(minLength: 0)
             control("ic_speaker", "Speaker", on: call.speaker, id: "call.speaker") { call.toggleSpeaker() }
-            Spacer()
+            Spacer(minLength: 0)
             control(call.camera ? "ic_video_on" : "ic_video_off", "Video", on: call.camera, id: "call.video") { Task { await call.toggleCamera() } }
-            Spacer()
+            Spacer(minLength: 0)
             control("ic_share_screen", call.sharing ? "Stop sharing" : "Share screen", on: call.sharing, id: "call.share") { call.toggleSharing() }
                 .disabled(!call.mayShare)
                 .opacity(call.mayShare ? 1 : 0.4)
-            Spacer()
+            Spacer(minLength: 0)
             Button { if call.phase == .ended { app.callClosed(call) } else { calls?.end() } } label: {
                 HearthIcon(name: "ic_call_end", size: 30)
                     .frame(width: button, height: button)

@@ -1042,9 +1042,14 @@ final class TalkUITests: XCTestCase {
         XCTAssertTrue(ring.waitForExistence(timeout: 10))
         XCTAssertTrue(eventually(timeout: 4) { ring.label == "playing" }, "the ringback while it rings: \(ring.label)")
         shot("call", "05-calling")
+        // The helper stands in the call screen's corner: a screen grown
+        // wider than the phone had it, and half of End, past the edge.
+        for id in ["call.mute", "call.end", "test.ringback"] {
+            XCTAssertTrue(app.frame.insetBy(dx: -1, dy: -1).contains(element(id).frame), "\(id) is on the screen: \(element(id).frame)")
+        }
         // The peer used to answer after five seconds, sometimes before
         // the simulator had queried the caller's first frame.
-        ring.tap()
+        finger(ring)
         XCTAssertTrue(eventually(timeout: 15) {
             ring.label == "stopped" && (ring.value as? String) == "answered"
         }, "the peer has joined, the clock is running and the ringback has stopped")

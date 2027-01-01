@@ -165,7 +165,7 @@ struct MessageView: View {
             bubble {
                 words(item.blocks, italic: message.refused)
                 if let card = message.preview {
-                    LinkCardView(card: card, roomId: roomId, key: message.key, own: own).fillsColumn()
+                    LinkCardView(card: card, roomId: roomId, key: message.key, sent: message.seq > 0, own: own).fillsColumn()
                 }
             }
         default:
@@ -332,22 +332,13 @@ struct AttachmentImage: View {
     let roomId: Int64
     let message: ChatMessage
     let fill: Bool
-    @Environment(TalkAppModel.self) private var app
-    @State private var url: URL?
-    private var key: String { message.key }
 
     var body: some View {
-        Group {
-            if let url {
-                FileImage(url: url, undrawn: { UndrawnPictures.shared.keys.insert(key) }, fill: fill)
-            } else {
-                Color.secondary.opacity(0.12)
-            }
-        }
         // One's own just sent is read from Hearth, which has it only once
-        // it is sent: asked for again then (the same address changes nothing).
-        .task(id: "\(key) \(message.seq > 0)") {
-            url = try? await app.talk?.attachment(roomId: roomId, key: key)
+        // it is sent: asked for again then.
+        FetchedImage(item: message.key, sent: message.seq > 0,
+                     undrawn: { UndrawnPictures.shared.keys.insert(message.key) }, fill: fill) { talk in
+            try await talk.attachment(roomId: roomId, key: message.key)
         }
     }
 }
@@ -604,11 +595,11 @@ struct LinkCardView: View {
     let card: LinkCard
     let roomId: Int64
     let key: String
+    /// Its message is on Hearth, and the picture with it.
+    let sent: Bool
     let own: Bool
-    @Environment(TalkAppModel.self) private var app
     @Environment(\.colours) private var colours
     @Environment(\.openURL) private var openURL
-    @State private var picture: URL?
 
     var body: some View {
         Button { if let u = URL(string: card.url) { openURL(u) } } label: {
@@ -621,8 +612,8 @@ struct LinkCardView: View {
                     if !card.title.isEmpty { Text(card.title).font(.subheadline.weight(.semibold)).lineLimit(2) }
                     if !card.text.isEmpty { Text(card.text).font(.subheadline).lineLimit(3) }
                     if card.hasPicture {
-                        Group {
-                            if let picture { FileImage(url: picture, fill: true) } else { Color.secondary.opacity(0.12) }
+                        FetchedImage(item: key, sent: sent, fill: true) { talk in
+                            try await talk.previewPicture(roomId: roomId, key: key)
                         }
                         .frame(height: 130)
                         .frame(maxWidth: .infinity)
@@ -640,9 +631,5 @@ struct LinkCardView: View {
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("linkcard.\(key)")
-        .task(id: key) {
-            guard card.hasPicture else { return }
-            picture = try? await app.talk?.previewPicture(roomId: roomId, key: key)
-        }
     }
 }

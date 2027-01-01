@@ -38,6 +38,10 @@ public final class TalkAppModel {
     /// Unread messages in chats not muted: the app's badge.
     public private(set) var unread: UInt32 = 0
     public private(set) var notice: String?
+    /// How many times Talk's live stream opened: one more, and the
+    /// connection is back (pictures that could not be fetched are asked
+    /// for again at once).
+    public private(set) var streams = 0
     /// What other apps shared, waiting for its chat (Send to).
     public let shares: SharesModel
 
@@ -487,6 +491,7 @@ public final class TalkAppModel {
     private func handle(_ event: TalkEvent) {
         switch event {
         case .streamResumed:
+            streams += 1
             if let chat { Task { await chat.resumed() } }
         case .roomsChanged:
             list?.reload()

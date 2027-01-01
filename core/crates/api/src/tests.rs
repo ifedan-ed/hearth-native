@@ -183,3 +183,19 @@ async fn a_stream_opens_after_a_restart() {
     assert_eq!(s.next().await.unwrap().kind, "done");
     assert_eq!(server.received_requests().await.unwrap().len(), 3);
 }
+
+/// A file somebody waits for is given up once Hearth is silent, as not
+/// reached: it is asked for again, rather than waited for for an hour.
+#[tokio::test]
+async fn a_silent_fetch_ends_as_not_reached() {
+    let server = MockServer::start().await;
+    let late = ResponseTemplate::new(200).set_body_bytes(vec![1u8; 8]).set_delay(Duration::from_secs(20));
+    Mock::given(method("GET")).respond_with(late).mount(&server).await;
+    let c = Client::new(&server.uri(), &app()).unwrap();
+    let dest = std::env::temp_dir().join(format!("hearth-silent-{}", std::process::id()));
+    let t = std::time::Instant::now();
+    let got = c.fetch_to_within(&c.talk_attachment_request(1, 7), &dest, Duration::from_millis(200)).await;
+    assert_eq!(got.unwrap_err(), Error::Offline);
+    assert!(t.elapsed() < Duration::from_secs(10), "it waited {:?}", t.elapsed());
+    assert!(!dest.exists(), "nothing came, nothing is written");
+}

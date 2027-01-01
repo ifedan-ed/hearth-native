@@ -1615,3 +1615,198 @@ fn one_chat_hearth_fails_at_holds_up_no_other() {
     assert_eq!(waiting.len(), 2);
     assert!(waiting.iter().all(|o| o.failed.is_none()));
 }
+
+/// Hearth handing out sealed files at the test's own pace, which the mock
+/// server cannot (it answers whole): each request of a file is given to
+/// `answer` with its place among all (from 0) and the file's id. Returns
+/// the address and the ids asked for, in order.
+fn slow_hearth(
+    answer: impl Fn(usize, i64, &mut std::net::TcpStream) + Send + Sync + 'static,
+) -> (String, Arc<Mutex<Vec<i64>>>) {
+    use std::io::BufRead;
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let uri = format!("http://{}", listener.local_addr().unwrap());
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    let (answer, seen) = (Arc::new(answer), asked.clone());
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let (mut stream, answer, seen) = (stream.unwrap(), answer.clone(), seen.clone());
+            std::thread::spawn(move || {
+                let mut lines = std::io::BufReader::new(stream.try_clone().unwrap()).lines();
+                let Some(Ok(first)) = lines.next() else { return };
+                while lines.next().is_some_and(|l| l.is_ok_and(|l| !l.is_empty())) {}
+                let path = first.split(' ').nth(1).unwrap();
+                let id = path.rsplit('/').next().unwrap().parse().unwrap();
+                let n = {
+                    let mut all = seen.lock().unwrap();
+                    all.push(id);
+                    all.len() - 1
+                };
+                answer(n, id, &mut stream);
+            });
+        }
+    });
+    (uri, asked)
+}
+
+/// An answer's head for `len` bytes; the connection ends with the answer.
+fn head_for(len: usize) -> Vec<u8> {
+    format!("HTTP/1.1 200 OK\r\nContent-Length: {len}\r\nConnection: close\r\n\r\n").into_bytes()
+}
+
+/// Waits (at most five seconds) until `is` holds: whether it does.
+fn held_until(is: impl Fn() -> bool) -> bool {
+    let end = Instant::now() + Duration::from_secs(5);
+    while !is() {
+        if Instant::now() > end {
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    true
+}
+
+/// A chat with Ben and his photos, megabytes each, as Hearth keeps them.
+struct Photos {
+    f: Fixture,
+    plain: Vec<u8>,
+    sealed: Arc<Vec<u8>>,
+    key: [u8; 32],
+}
+
+impl Photos {
+    fn new() -> Photos {
+        let mut f = Fixture::new();
+        f.room(1, "direct", "");
+        let plain: Vec<u8> = (0..3_000_000u32).map(|i| (i.wrapping_mul(2_654_435_761) >> 13) as u8).collect();
+        let (src, dest) = (f.dir.path().join("photo"), f.dir.path().join("sealed"));
+        std::fs::write(&src, &plain).unwrap();
+        let key = [7; 32];
+        crate::media::seal_file(&src, &dest, &key, hearth_crypt::stream::Header::random(16).unwrap()).unwrap();
+        let sealed = Arc::new(std::fs::read(&dest).unwrap());
+        Photos { f, plain, sealed, key }
+    }
+
+    /// Ben's message with the photo Hearth has under `id`: its key.
+    fn photo(&self, id: i64) -> String {
+        let file = json!({"id": id, "key": b64(&self.key), "mime": "image/jpeg", "name": "hills.jpg",
+                          "size": self.plain.len(), "w": 2000, "h": 1500});
+        let row = self.f.message(1, id, BEN, kind::MESSAGE, 0, json!({"v": 1, "file": file}));
+        self.f.store.put_talk_messages(std::slice::from_ref(&row)).unwrap();
+        row.client
+    }
+
+    /// The app's Hearth is the one at `uri`.
+    fn reach(&mut self, uri: &str) {
+        let app = hearth_core_api::AppId { platform: "android".into(), build: 1 };
+        Arc::get_mut(&mut self.f.talk).unwrap().api = hearth_core_api::Client::new(uri, &app).unwrap();
+    }
+}
+
+/// One photo asked for twice at once (a message and the quote of it, or
+/// its bubble drawn again): it is fetched once and both have it whole.
+/// Each used to fetch it into the same file: the second emptied what the
+/// first had written, the first then could not open it and removed it
+/// under the second, and neither had a picture.
+#[test]
+fn a_photo_asked_for_twice_at_once_is_fetched_once() {
+    use std::io::Write;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let mut p = Photos::new();
+    let (sealed, first_done, second_came) = (p.sealed.clone(), AtomicBool::new(false), AtomicBool::new(false));
+    let (uri, asked) = slow_hearth(move |n, _, to| {
+        let half = sealed.len() / 2;
+        let _ = to.write_all(&head_for(sealed.len()));
+        if n == 0 {
+            // Half of it, then a second's wait for the other to begin.
+            let _ = to.write_all(&sealed[..half]);
+            let end = Instant::now() + Duration::from_secs(1);
+            while !second_came.load(Ordering::SeqCst) && Instant::now() < end {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            std::thread::sleep(Duration::from_millis(200));
+            let _ = to.write_all(&sealed[half..]);
+            first_done.store(true, Ordering::SeqCst);
+        } else {
+            second_came.store(true, Ordering::SeqCst);
+            held_until(|| first_done.load(Ordering::SeqCst));
+            std::thread::sleep(Duration::from_millis(300));
+            let _ = to.write_all(&sealed);
+        }
+    });
+    let key = p.photo(7);
+    p.reach(&uri);
+    let (one, two) = p.f.rt.block_on(async {
+        let (a, b) = (p.f.talk.clone(), p.f.talk.clone());
+        let (k, l) = (key.clone(), key.clone());
+        let one = tokio::spawn(async move { a.attachment(1, &k).await });
+        let two = tokio::spawn(async move { b.attachment(1, &l).await });
+        (one.await.unwrap(), two.await.unwrap())
+    });
+    let (one, two) = (one.expect("the first has it"), two.expect("the second has it"));
+    assert_eq!(one, two);
+    assert!(std::fs::read(&one).unwrap() == p.plain, "whole");
+    assert_eq!(*asked.lock().unwrap(), [7], "fetched once");
+}
+
+/// A photo whose fetch is dropped half-way (the chat was left) is not
+/// there in half, and the next to ask for it has it whole.
+#[test]
+fn a_photo_dropped_half_way_is_fetched_by_the_next() {
+    use std::io::Write;
+    let mut p = Photos::new();
+    let sealed = p.sealed.clone();
+    let (uri, asked) = slow_hearth(move |n, _, to| {
+        let _ = to.write_all(&head_for(sealed.len()));
+        if n == 0 {
+            let _ = to.write_all(&sealed[..sealed.len() / 2]);
+            std::thread::sleep(Duration::from_secs(5));
+        } else {
+            let _ = to.write_all(&sealed);
+        }
+    });
+    let key = p.photo(7);
+    p.reach(&uri);
+    let place = p.f.dir.path().join("talk/cache/1-7.jpg");
+    let got = p.f.rt.block_on(async {
+        let left = tokio::time::timeout(Duration::from_millis(500), p.f.talk.attachment(1, &key)).await;
+        assert!(left.is_err(), "it was still coming");
+        assert!(!place.exists(), "half a photo under its name");
+        tokio::time::timeout(Duration::from_secs(20), p.f.talk.attachment(1, &key)).await
+    });
+    let got = got.expect("nobody is waited for").expect("fetched");
+    assert_eq!(std::path::Path::new(&got), place);
+    assert!(std::fs::read(&got).unwrap() == p.plain, "whole");
+    assert_eq!(*asked.lock().unwrap(), [7, 7]);
+}
+
+/// A photo that takes its time holds up no other.
+#[test]
+fn different_photos_come_at_the_same_time() {
+    use std::io::Write;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let mut p = Photos::new();
+    let go = Arc::new(AtomicBool::new(false));
+    let (sealed, gate) = (p.sealed.clone(), go.clone());
+    let (uri, asked) = slow_hearth(move |_, id, to| {
+        let _ = to.write_all(&head_for(sealed.len()));
+        if id == 7 {
+            held_until(|| gate.load(Ordering::SeqCst));
+        }
+        let _ = to.write_all(&sealed);
+    });
+    let (slow, quick) = (p.photo(7), p.photo(8));
+    p.reach(&uri);
+    p.f.rt.block_on(async {
+        let talk = p.f.talk.clone();
+        let waiting = tokio::spawn(async move { talk.attachment(1, &slow).await });
+        while asked.lock().unwrap().is_empty() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        let quick = tokio::time::timeout(Duration::from_secs(3), p.f.talk.attachment(1, &quick)).await;
+        assert!(!waiting.is_finished(), "the slow one is still coming");
+        assert!(std::fs::read(quick.expect("not held up").unwrap()).unwrap() == p.plain);
+        go.store(true, Ordering::SeqCst);
+        assert!(std::fs::read(waiting.await.unwrap().unwrap()).unwrap() == p.plain);
+    });
+}
