@@ -317,21 +317,35 @@ class DesktopTestCase: XCTestCase {
         XCTFail("\(missing) did not appear", file: file, line: line)
     }
 
-    /// Writes a picture of `window` to HN_SHOTS and attaches it.
+    /// Writes a picture of `window` to HN_SHOTS and attaches it: that part
+    /// of the screen with some of what is around it, since the panel's
+    /// element is its content, without the window's own edge.
     func shot(_ step: String, window: XCUIElement) {
-        save(window.screenshot(), step)
+        let screen = XCUIScreen.main.screenshot().image
+        let around = window.frame.insetBy(dx: -16, dy: -16)
+        let height = screen.size.height
+        let part = NSImage(size: around.size, flipped: false) { to in
+            screen.draw(in: to, from: NSRect(x: around.minX, y: height - around.maxY, width: around.width, height: around.height),
+                        operation: .copy, fraction: 1)
+            return true
+        }
+        save(XCTAttachment(image: part), part.tiffRepresentation.flatMap { NSBitmapImageRep(data: $0)?.representation(using: .png, properties: [:]) },
+             step)
     }
 
     private func save(_ picture: XCUIScreenshot, _ step: String) {
+        save(XCTAttachment(screenshot: picture), picture.pngRepresentation, step)
+    }
+
+    private func save(_ attachment: XCTAttachment, _ png: Data?, _ step: String) {
         let name = "\(step)-\(env["HN_THEME"] ?? "light")"
-        let attachment = XCTAttachment(screenshot: picture)
         attachment.name = name
         attachment.lifetime = .keepAlways
         add(attachment)
         guard let dir = env["HN_SHOTS"] else { return }
         try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
         do {
-            try picture.pngRepresentation.write(to: URL(filePath: dir).appending(path: name + ".png"))
+            try XCTUnwrap(png).write(to: URL(filePath: dir).appending(path: name + ".png"))
         } catch {
             XCTFail("the picture \(name): \(error)")
         }

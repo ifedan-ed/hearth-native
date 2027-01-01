@@ -244,7 +244,7 @@ enum SyncWordsMac {
     }
 
     static func massChange(_ change: SyncMassChange) -> String {
-        "\(change.count.formatted()) · \(side(change.side))"
+        "\(count(change.count, "item", "items")) · \(side(change.side))"
     }
 
     static func action(_ action: SyncStopAction) -> String {

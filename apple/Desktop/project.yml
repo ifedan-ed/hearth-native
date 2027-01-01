@@ -41,7 +41,8 @@ packages:
   DesktopKit:
     path: ../DesktopKit
 targets:
-  HearthDesktop:
+  # Named as its product: the UI tests look for the app by this name.
+  Hearth Desktop:
     type: application
     platform: macOS
     sources:
@@ -103,17 +104,17 @@ targets:
     sources:
       - path: ../DesktopUITests
     dependencies:
-      - target: HearthDesktop
+      - target: Hearth Desktop
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.danvics.hearth.desktop.uitests
         GENERATE_INFOPLIST_FILE: YES
-        TEST_TARGET_NAME: HearthDesktop
+        TEST_TARGET_NAME: Hearth Desktop
 schemes:
   HearthDesktop:
     build:
       targets:
-        HearthDesktop: all
+        Hearth Desktop: all
         DesktopUITests: [test]
     test:
       config: Release

@@ -70,6 +70,8 @@ struct SyncSignInView: View {
                     .disabled(!signIn.canContinue)
                     .accessibilityIdentifier("sync.signin.continue")
             }
+            // To the edge of the form's own box.
+            .padding(.horizontal, 20)
         }
     }
 

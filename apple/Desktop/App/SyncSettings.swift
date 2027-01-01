@@ -14,7 +14,7 @@ struct SyncSettingsView: View {
         if let model = host.model, let settings = host.settings {
             TabView {
                 Tab("General", systemImage: "gearshape") {
-                    SyncGeneralForm(settings: settings).frame(height: 190)
+                    SyncGeneralForm(settings: settings).frame(height: 160)
                 }
                 Tab("Account", systemImage: "person.crop.circle") {
                     SyncAccountsForm(host: host, model: model).frame(height: 360)
