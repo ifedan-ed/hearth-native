@@ -186,6 +186,23 @@ class CallRingTest {
         } }
     }
 
+    /** Someone hangs up and calls again at once: the second call is told
+     *  while the first still rings here, takes its place and rings, every
+     *  time (the system can hear of it before it hears of the first's end). */
+    @Test
+    fun calledAgainAtOnceRings() {
+        Shots.samples().use { Shots.guard("ring-again") {
+            compose.until("row:Grace Bello")
+            for (call in 941L..950L) {
+                incoming(call, 2, "Ada Okafor")
+                rings(call)
+            }
+            compose.until("ring-decline")
+            compose.onNodeWithTag("ring-decline").performClick()
+            gone()
+        } }
+    }
+
     /** A call right after one that ended here, and one a few seconds later
      *  (the phone of 2027-01-01: eight), rings aloud as any other. */
     @Test

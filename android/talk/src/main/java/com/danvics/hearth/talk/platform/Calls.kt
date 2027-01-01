@@ -219,6 +219,11 @@ object Calls {
             else MissedCalls.show(context, invite.roomId, invite.callerName, invite.video)
             return
         }
+        give(context, invite)
+    }
+
+    /** Gives [invite] to the system, which makes its connection or refuses it. */
+    private fun give(context: Context, invite: CallInvite) {
         val telecom = context.getSystemService(TelecomManager::class.java) ?: return
         val extras = Bundle().apply {
             putParcelable(TelecomManager.EXTRA_PHONE_ACCOUNT_HANDLE, handle(context))
@@ -244,6 +249,34 @@ object Calls {
      *  stop heard meanwhile clears it, and the connection is refused. */
     private var waiting: CallInvite? = null
     private var waitingSince = 0L
+
+    /** The call the system refused once already ([refused]). */
+    private var triedAgain = 0L
+
+    /**
+     * The system refused to ring [callId]. It hears of a ring's end and of
+     * the next call on two ways, and the next call can be there first (30 ms
+     * in a run of 2027-01-01: someone who hung up and called again at once):
+     * it then counts two ringing calls and refuses the new one. So it is
+     * given once more a moment later; refused again, or with another call
+     * here by then, it is a missed call.
+     */
+    internal fun refused(context: Context, callId: Long) {
+        val invite = waiting?.takeIf { it.callId == callId } ?: return
+        val missed = {
+            waiting = null
+            MissedCalls.show(context, invite.roomId, invite.callerName, invite.video)
+        }
+        if (triedAgain == callId) return missed()
+        triedAgain = callId
+        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+            // Stopped meanwhile: ringStopped has said what there is to say.
+            if (waiting !== invite) return@postDelayed
+            if (current.value != null || OnCall.room != null) missed() else give(context, invite)
+        }, TRY_AGAIN_MS)
+    }
+
+    private const val TRY_AGAIN_MS = 500L
 
     /** The system makes [callId]'s connection now; false when its ring was
      *  stopped in the meantime. */
@@ -642,10 +675,8 @@ class TalkConnectionService : ConnectionService() {
 
     override fun onCreateIncomingConnectionFailed(account: PhoneAccountHandle?, request: ConnectionRequest?) {
         Log.w("talk.calls", "the system refused the incoming call")
-        // It never rang (the phone is in another call): a missed call.
         val x = request?.extras?.getBundle(TelecomManager.EXTRA_INCOMING_CALL_EXTRAS) ?: request?.extras ?: return
-        if (!Calls.takeWaiting(x.getLong(Calls.EXTRA_CALL))) return
-        MissedCalls.show(applicationContext, x.getLong(Calls.EXTRA_ROOM), x.getString(Calls.EXTRA_NAME).orEmpty(), x.getBoolean(Calls.EXTRA_VIDEO))
+        Calls.refused(applicationContext, x.getLong(Calls.EXTRA_CALL))
     }
 }
 
