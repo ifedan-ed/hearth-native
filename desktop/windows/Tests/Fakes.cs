@@ -73,7 +73,6 @@ internal sealed class FakeShell : IShell
     public void Open(string path) => Did.Add($"open {path}");
     public void ShowInFolder(string path) => Did.Add($"show {path}");
     public void Trash(string path) { Did.Add($"trash {path}"); Files.Remove(path); }
-    public void Move(string from, string to) { Did.Add($"move {from} -> {to}"); Files.Remove(from); Files.Add(to); }
     public bool Exists(string path) => Files.Contains(path);
 }
 
