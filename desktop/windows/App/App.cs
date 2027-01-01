@@ -355,6 +355,9 @@ internal sealed partial class App : Application, IXamlMetadataProvider
         }
     }
 
+    /// <summary>The Account page's model, while Settings is open.</summary>
+    internal AccountsViewModel Accounts => accountsVm!;
+
     private SettingsWindow.Pages SettingsPages()
     {
         accountsVm = new AccountsViewModel(hub);

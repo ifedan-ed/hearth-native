@@ -111,6 +111,35 @@ final class SyncScreenTests: DesktopTestCase {
         }
     }
 
+    /// Sign Out at a Hearth that does not answer (the stand-in's
+    /// gone.example): the dialog says why, Try Again says it again, Remove
+    /// from This Mac takes the account away.
+    func testSyncSignOutFails() throws {
+        _ = signedIn(scene: "up-to-date", state: "Up to date", server: "gone.example")
+        tap("sync.settings")
+        openTab("Account")
+        tap("sync.settings.signOut")
+        press("Sign Out")
+        waitForButton("Remove from This Mac")
+        let why = NSPredicate(format: "value CONTAINS %@ OR label CONTAINS %@", "Hearth did not answer.", "Hearth did not answer.")
+        XCTAssertTrue(app.staticTexts.matching(why).firstMatch.exists, "the dialog does not say why")
+        shot("20-sign-out-failed", window: window(with: "sync.settings.account"))
+        press("Try Again")
+        Thread.sleep(forTimeInterval: 3)
+        press("Remove from This Mac")
+        XCTAssertTrue(gone("sync.settings.signOut", within: 20), "the account is still there")
+    }
+
+    /// Clicks a button of the dialog over Settings.
+    private func press(_ title: String) {
+        waitForButton(title)
+        app.sheets.buttons[title].click()
+    }
+
+    private func waitForButton(_ title: String) {
+        if !app.sheets.buttons[title].waitForExistence(timeout: 20) { fail("the button \(title)") }
+    }
+
     override func setUp() async throws {
         try await super.setUp()
         try XCTSkipIf(env["HN_SYNC_STANDIN"] == nil, "HN_SYNC_STANDIN names the stand-in sync service")
@@ -127,11 +156,11 @@ final class SyncScreenTests: DesktopTestCase {
     }
 
     /// Signed in to the stand-in in `scene`, the panel open at `state`.
-    private func signedIn(scene: String, state: String) -> XCUIElement {
+    private func signedIn(scene: String, state: String, server: String = "hearth.example") -> XCUIElement {
         launchSync(scene: scene)
         _ = openPanel()
         tap("sync.signin")
-        type("sync.signin.server", "hearth.example")
+        type("sync.signin.server", server)
         tap("sync.signin.continue")
         XCTAssertTrue(gone("sync.signin.server", within: 20), "the sign-in never ended")
         let panel = openPanel()

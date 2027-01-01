@@ -30,7 +30,8 @@ $accessibility = 'HKCU:\Software\Microsoft\Accessibility'
 New-Item -Force $personalize -ErrorAction SilentlyContinue | Out-Null
 New-Item -Force $accessibility -ErrorAction SilentlyContinue | Out-Null
 
-# The runs: the stand-in's grant and scene, and the screens each shows.
+# The runs: the stand-in's grant and scene, and the screens each shows (at
+# $server where no other is named).
 $runs = @(
     @{ Name = 'signin'; Grant = 'deny 1500'; Scene = 'up-to-date'; Screens = @('signin', 'signin-denied') },
     @{ Name = 'waiting'; Grant = 'allow 600000'; Scene = 'up-to-date'; Screens = @('signin-waiting') },
@@ -41,7 +42,8 @@ $runs = @(
     @{ Name = 'stopped'; Grant = 'allow 200'; Scene = 'stopped'; Screens = @('panel', 'attention') },
     @{ Name = 'mass-change'; Grant = 'allow 200'; Scene = 'mass-change'; Screens = @('panel', 'attention') },
     @{ Name = 'problems'; Grant = 'allow 200'; Scene = 'problems'; Screens = @('panel', 'attention') },
-    @{ Name = 'conflicts'; Grant = 'allow 200'; Scene = 'conflicts'; Screens = @('panel', 'conflicts') }
+    @{ Name = 'conflicts'; Grant = 'allow 200'; Scene = 'conflicts'; Screens = @('panel', 'conflicts') },
+    @{ Name = 'gone'; Grant = 'allow 200'; Scene = 'up-to-date'; Server = 'https://gone.example'; Screens = @('settings-sign-out-failed', 'settings-account-removed') }
 )
 $looks = @(
     @{ Name = 'light'; Light = 1; Scale = 100 },
@@ -75,7 +77,7 @@ foreach ($look in $looks) {
         $env:HEARTH_TEST_CONFIG = Join-Path $dir 'config'
         $env:HEARTH_SYNC_PROGRAM = $Standin
         $env:HEARTH_TEST_SHOTS = $shots
-        $env:HEARTH_TEST_SIGN_IN = $server
+        $env:HEARTH_TEST_SIGN_IN = if ($run.Server) { $run.Server } else { $server }
         $env:HEARTH_TEST_LOG = $log
         $env:HEARTH_STANDIN_GRANT = $run.Grant
         $env:HEARTH_STANDIN_SCENE = $run.Scene

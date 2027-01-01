@@ -157,6 +157,12 @@ fn ask_pipe(name: &str, line: &str, limit: Duration) -> Result<Asked, LinkError>
         let mut pipe = std::fs::OpenOptions::new();
         pipe.read(true).write(true).security_qos_flags(SECURITY_IDENTIFICATION);
         match pipe.open(name) {
+            Ok(pipe) if !owner::is_ours(&pipe)? => {
+                return Err(LinkError::Io(std::io::Error::new(
+                    std::io::ErrorKind::PermissionDenied,
+                    "another person's program answers in the sync service's place",
+                )));
+            }
             Ok(pipe) => return exchange_bounded(pipe, line, limit).map(Asked::Reply),
             Err(e) if e.raw_os_error() == Some(NOT_FOUND) => return Ok(Asked::NotRunning),
             Err(e) if e.raw_os_error() == Some(BUSY) && std::time::Instant::now() < deadline => {
@@ -164,6 +170,96 @@ fn ask_pipe(name: &str, line: &str, limit: Duration) -> Result<Asked, LinkError>
             }
             Err(e) => return Err(e.into()),
         }
+    }
+}
+
+/// Whose a pipe is. Any program on the computer can make a pipe of the
+/// service's name while the service is not running.
+#[cfg(windows)]
+mod owner {
+    use std::ffi::c_void;
+    use std::fs::File;
+    use std::io::{Error, Result};
+    use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+
+    use windows_sys::Win32::Security::{
+        EqualSid, GetKernelObjectSecurity, GetSecurityDescriptorOwner, GetTokenInformation, OWNER_SECURITY_INFORMATION,
+        PSID, TOKEN_INFORMATION_CLASS, TOKEN_OWNER, TOKEN_QUERY, TOKEN_USER, TokenOwner, TokenUser,
+    };
+    use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
+
+    /// Room for one account's SID (68 bytes at most) and the head of the
+    /// structure it comes in, aligned for either.
+    type Room = [u64; 32];
+
+    /// Whether the open `file` belongs to the person this process runs as.
+    /// The service names them as its pipe's owner, run as an administrator
+    /// or not. What an administrator's process makes otherwise belongs to
+    /// the Administrators group: that owner is taken only when this
+    /// process is such a one itself (its own things get the same owner).
+    pub(super) fn is_ours(file: &File) -> Result<bool> {
+        let (mut of_file, mut need) = (Room::default(), 0);
+        // SAFETY: the file is open; the room is ours and its size given.
+        check(unsafe {
+            GetKernelObjectSecurity(
+                file.as_raw_handle(),
+                OWNER_SECURITY_INFORMATION,
+                of_file.as_mut_ptr().cast(),
+                size_of::<Room>() as u32,
+                &raw mut need,
+            )
+        })?;
+        let (mut owner, mut defaulted): (PSID, _) = (std::ptr::null_mut(), 0);
+        // SAFETY: the call above filled `of_file` with a descriptor, which
+        // `owner` points into; it lives to the end of this function.
+        check(unsafe { GetSecurityDescriptorOwner(of_file.as_mut_ptr().cast(), &raw mut owner, &raw mut defaulted) })?;
+        if owner.is_null() {
+            return Ok(false);
+        }
+
+        let mut token = std::ptr::null_mut();
+        // SAFETY: the process's own handle needs no closing; the token
+        // written on success is ours, and closed by `OwnedHandle`.
+        let token = unsafe {
+            check(OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &raw mut token))?;
+            OwnedHandle::from_raw_handle(token)
+        };
+        let (user, makes) = (about(&token, TokenUser)?, about(&token, TokenOwner)?);
+        // SAFETY: each room holds the structure asked for, whose SID points
+        // into the same room; both live to the end of this function.
+        unsafe {
+            let user = (*user.as_ptr().cast::<TOKEN_USER>()).User.Sid;
+            let makes = (*makes.as_ptr().cast::<TOKEN_OWNER>()).Owner;
+            Ok(EqualSid(owner, user) != 0 || EqualSid(owner, makes) != 0)
+        }
+    }
+
+    /// What the system says of `token`. Boxed: the SID's pointer is into
+    /// the room, which must stay where it is.
+    fn about(token: &OwnedHandle, what: TOKEN_INFORMATION_CLASS) -> Result<Box<Room>> {
+        let (mut room, mut need) = (Box::<Room>::default(), 0);
+        let to: *mut c_void = room.as_mut_ptr().cast();
+        // SAFETY: the token is open; the room is ours and its size given.
+        check(unsafe {
+            GetTokenInformation(token.as_raw_handle(), what, to, size_of::<Room>() as u32, &raw mut need)
+        })?;
+        Ok(room)
+    }
+
+    fn check(ok: i32) -> Result<()> {
+        if ok == 0 { Err(Error::last_os_error()) } else { Ok(()) }
+    }
+
+    #[test]
+    fn only_what_this_person_made_is_ours() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("mine");
+        std::fs::write(&path, "").unwrap();
+        assert!(is_ours(&File::open(path).unwrap()).unwrap());
+        // A file of the system's (TrustedInstaller's), which any person, an
+        // administrator too, can only read.
+        let system = std::path::PathBuf::from(std::env::var_os("SystemRoot").unwrap()).join(r"System32\ntdll.dll");
+        assert!(!is_ours(&File::open(system).unwrap()).unwrap());
     }
 }
 

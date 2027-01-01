@@ -28,9 +28,12 @@
 //!   before the sign-out with the first computer's XDG_CONFIG_HOME, which
 //!   draws the Linux app's screens on the real service
 //!   (ci/desktop-e2e/shots.sh).
+//! - `HEARTH_DESKTOP_E2E_MOVE` (may be empty: not tried): a program that
+//!   moves the Hearth to another address and prints that one.
 //!
 //! The same test on every system; ci/windows/live.ps1 runs it on Windows.
 
+use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{Shutdown, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
@@ -119,10 +122,12 @@ fn pipe(mut from: TcpStream, mut to: TcpStream) {
 
 /// The person's browser: Allow or Cancel on Hearth's page of a grant.
 fn browser(decision: &str, verify_url: &str) {
+    // The server's address: the page's, without its path.
+    let end = verify_url.match_indices('/').nth(2).unwrap().0;
     let out = std::process::Command::new(setting("HEARTH_DESKTOP_E2E_PYTHON"))
         .arg("-I")
         .arg(setting("HEARTH_DESKTOP_E2E_WEB"))
-        .args([&setting("HEARTH_DESKTOP_E2E_URL"), &setting("HEARTH_DESKTOP_E2E_USER")])
+        .args([&verify_url[..end], &setting("HEARTH_DESKTOP_E2E_USER")])
         .arg(setting("HEARTH_DESKTOP_E2E_PASSWORD_FILE"))
         .args([decision, verify_url])
         .output()
@@ -150,14 +155,19 @@ impl Computer {
         // Not there yet, as on most computers: the app makes it.
         let folder = work.join(format!("{name}-Hearth"));
         assert!(!folder.exists());
-        let mut signing = hub.sign_in(&setting("HEARTH_DESKTOP_E2E_URL"), &folder, name).unwrap();
+        Computer::sign_in_to(&setting("HEARTH_DESKTOP_E2E_URL"), name, hub, config, folder)
+    }
+
+    /// The same, with an app and a folder that are there already.
+    fn sign_in_to(url: &str, name: &'static str, hub: Arc<Hub>, config: PathBuf, folder: PathBuf) -> Computer {
+        let mut signing = hub.sign_in(url, &folder, name).unwrap();
         let ConnectEvent::Grant { verify_url, code, .. } = signing.next_event().unwrap() else {
             panic!("no grant");
         };
         // This Hearth offers the approval in the browser: no code, and
         // the page is at the address signed in to.
         assert_eq!(code, "", "a browser grant has no code");
-        assert!(verify_url.starts_with(&setting("HEARTH_DESKTOP_E2E_URL")), "{verify_url}");
+        assert!(verify_url.starts_with(url), "{verify_url}");
         browser("allow", &verify_url);
         match signing.next_event().unwrap() {
             ConnectEvent::Connected { user, .. } => assert_eq!(user, setting("HEARTH_DESKTOP_E2E_USER")),
@@ -486,11 +496,71 @@ fn two_computers_sign_in_sync_both_ways_and_survive_a_conflict_a_pause_and_a_los
     a.hub.sign_out(&a.id).unwrap();
     assert!(a.hub.accounts().is_empty());
     assert_eq!(std::fs::read(a.path("Docs/from-laptop.txt")).unwrap(), kept);
-    b.hub.sign_out(&b.id).unwrap();
     match a.hub.done(&a.id, &Request::Status) {
         Err(HubError::NoAccount) => {}
         other => panic!("{other:?}"),
     }
+
+    let move_hearth = setting("HEARTH_DESKTOP_E2E_MOVE");
+    if move_hearth.is_empty() {
+        return b.hub.sign_out(&b.id).unwrap();
+    }
+    step("Hearth moves to another address: the account is removed here, and the same folder signs in there");
+    relay.cut();
+    let moved = std::process::Command::new(move_hearth).output().unwrap();
+    assert!(moved.status.success(), "{moved:?}");
+    let url = String::from_utf8(moved.stdout).unwrap().trim().to_string();
+    // Made while nothing answers: only this computer has it.
+    b.write("Docs/meanwhile.txt", b"meanwhile");
+    let before = files(&b.folder);
+    assert!(before.len() >= 3, "{:?}", before.keys());
+    let why = b.hub.sign_out(&b.id).unwrap_err();
+    assert_eq!(why.to_string(), "Hearth did not answer. Try again when you are connected.");
+    press(&b, "Remove from This Computer", || b.hub.remove_account(&b.id).unwrap());
+    let home = b.config.join("accounts").join(&b.id);
+    for gone in ["settings.json", "token", "state.db"] {
+        assert!(!home.join(gone).exists(), "{gone} was left");
+    }
+    assert_eq!(files(&b.folder), before);
+    // Opened anew: the app itself may have taken the account off the list.
+    let hub = Hub::open(&b.config, Program { path: PathBuf::from(setting("HEARTH_SYNC_PROGRAM")) }).unwrap();
+    assert!(hub.accounts().is_empty());
+    let b = Computer::sign_in_to(&url, "desktop", hub, b.config, b.folder);
+    b.until(State::UpToDate, SETTLE);
+    assert_eq!(files(&b.folder), before, "the folder changed when it signed in again");
+    // A new computer gets the same files, each once, and both go on syncing.
+    let config = work.join("third").join("hearth-desktop");
+    let hub = Hub::open(&config, Program { path: PathBuf::from(setting("HEARTH_SYNC_PROGRAM")) }).unwrap();
+    let c = Computer::sign_in_to(&url, "third", hub, config, work.join("third-Hearth"));
+    c.until_holds("Docs/meanwhile.txt", b"meanwhile", SETTLE);
+    c.until(State::UpToDate, SETTLE);
+    assert_eq!(files(&c.folder), before);
+    c.write("Docs/after.txt", b"after");
+    b.until_holds("Docs/after.txt", b"after", SETTLE);
+    b.until(State::UpToDate, SETTLE);
+    assert_eq!(files(&b.folder), files(&c.folder));
+    b.hub.sign_out(&b.id).unwrap();
+    c.hub.sign_out(&c.id).unwrap();
+}
+
+/// Every file in `folder` with its bytes, less the service's own.
+fn files(folder: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
+    let mut found = BTreeMap::new();
+    let mut folders = vec![folder.to_path_buf()];
+    while let Some(dir) = folders.pop() {
+        for e in std::fs::read_dir(&dir).unwrap().flatten() {
+            let path = e.path();
+            if e.file_name().to_string_lossy().starts_with(".hearthsync") {
+                continue;
+            }
+            if path.is_dir() {
+                folders.push(path);
+            } else {
+                found.insert(path.strip_prefix(folder).unwrap().to_path_buf(), std::fs::read(&path).unwrap());
+            }
+        }
+    }
+    found
 }
 
 /// Presses `button` in the Linux app on computer `c`, where the run has the

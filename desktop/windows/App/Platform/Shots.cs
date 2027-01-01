@@ -4,6 +4,10 @@ using System.Runtime.InteropServices;
 using Hearth.Desktop.Logic;
 using Hearth.Desktop.Ui;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation.Peers;
+using Microsoft.UI.Xaml.Automation.Provider;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
 using Windows.Graphics.Imaging;
 using Windows.Storage.Streams;
 using static Hearth.Desktop.Platform.Native;
@@ -16,7 +20,10 @@ namespace Hearth.Desktop.Platform;
 /// <list type="bullet">
 /// <item>HEARTH_TEST_SHOTS: "screen=path;screen=path", in order. Screens:
 /// signin, signin-waiting, signin-denied, panel, attention, conflicts,
-/// settings-account, settings-folders, settings-network, settings-general.</item>
+/// settings-account, settings-folders, settings-network, settings-general;
+/// settings-sign-out-failed (a server that does not answer) and, after it,
+/// settings-account-removed, which presses the dialog's Try again and Remove
+/// from this computer.</item>
 /// <item>HEARTH_TEST_SIGN_IN: the server to sign in to first (the
 /// stand-in's grant decides the end), or absent.</item>
 /// <item>HEARTH_TEST_LOG: a file the run writes its facts to: the text
@@ -122,12 +129,39 @@ internal sealed class Shots(App app)
                 app.ShowConflicts();
                 await Until(() => app.Conflicts.Items.Count > 0 || app.Conflicts.IsClear, "the conflicts");
                 break;
+            case "settings-sign-out-failed":
+                await SignedIn(server);
+                app.ShowSettings(SettingsPage.Account);
+                await Settle();
+                _ = app.Accounts.SignOutAsync(app.Accounts.Items.Single());
+                await Until(() => DialogButton("Remove from this computer") is not null, "the failed sign-out's dialog");
+                break;
+            case "settings-account-removed":
+                var again = DialogButton("Try again")!;
+                Press(again);
+                await Until(() => DialogButton("Try again") is { } b && b != again, "the second failure");
+                await Settle();
+                Press(DialogButton("Remove from this computer")!);
+                await Until(() => app.HubOf.Statuses.Count == 0, "the account's end");
+                break;
             default:
                 await SignedIn(server);
                 app.ShowSettings(Enum.Parse<SettingsPage>(screen["settings-".Length..], ignoreCase: true));
                 break;
         }
     }
+
+    /// <summary>The button saying <paramref name="words"/> in a dialog over Settings.</summary>
+    private Button? DialogButton(string words) =>
+        VisualTreeHelper.GetOpenPopupsForXamlRoot(app.Settings.Content.XamlRoot)
+            .SelectMany(p => Within(p.Child)).OfType<Button>().FirstOrDefault(b => b.Content as string == words);
+
+    private static IEnumerable<DependencyObject> Within(DependencyObject top) =>
+        Enumerable.Range(0, VisualTreeHelper.GetChildrenCount(top))
+            .SelectMany(i => Within(VisualTreeHelper.GetChild(top, i))).Prepend(top);
+
+    private static void Press(Button button) =>
+        ((IInvokeProvider)new ButtonAutomationPeer(button).GetPattern(PatternInterface.Invoke)).Invoke();
 
     private async Task StartSignIn(string? server)
     {

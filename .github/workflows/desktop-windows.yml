@@ -23,6 +23,10 @@ on:
       - ".github/actions/hearth-server/**"
       - ".github/workflows/desktop-windows.yml"
   workflow_dispatch:
+    inputs:
+      before:
+        description: An earlier run of this workflow, whose installer the live run installs first and then updates
+        default: ""
 
 env:
   CARGO_TERM_COLOR: never
@@ -256,10 +260,18 @@ jobs:
         with:
           distribution: Ubuntu-24.04
           additional-packages: curl ca-certificates gnupg
+      - if: inputs.before
+        uses: actions/download-artifact@v4
+        with:
+          name: windows-installer
+          path: .work/before
+          run-id: ${{ inputs.before }}
+          github-token: ${{ github.token }}
       - name: The installed app on the real service
         shell: pwsh
         run: >-
           ./ci/windows/live.ps1
+          ${{ inputs.before && '-Before .work/before/Hearth-Setup.exe' || '' }}
           -Setup .work/in/windows-installer/Hearth-Setup.exe
           -Msix .work/in/windows-msix/Hearth.msix
           -Sync .work/in/windows-engine/hearth-sync.exe
