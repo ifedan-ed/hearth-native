@@ -1,3 +1,4 @@
+using Hearth.Desktop.Core;
 using Hearth.Desktop.Core.Types;
 using Hearth.Desktop.Logic;
 
