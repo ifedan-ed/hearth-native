@@ -296,3 +296,55 @@ async fn offline_everything_waits() {
     assert!(matches!(r, Err(Error::Api(hearth_core_api::Error::Offline))), "{r:?}");
     assert_eq!(store.task_outbox().unwrap().len(), 1);
 }
+
+/// Hearth cannot take a task made offline just now (busy, or something
+/// behind it is down): the task stays and waits. It was taken off the
+/// device, gone for good.
+#[tokio::test]
+async fn a_task_waits_while_hearth_cannot_take_it() {
+    for status in [500, 429] {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .respond_with(
+                ResponseTemplate::new(status)
+                    .set_body_json(serde_json::json!({"status": status, "code": "busy", "message": "Not now"})),
+            )
+            .mount(&server)
+            .await;
+        mount_reads(&server, serde_json::json!([])).await;
+        let (t, store, told) = seeded();
+        let id = t.quick_add(quick("Buy stamps", View::All, None)).unwrap();
+        let _ = t.refresh(&api(&server.uri())).await;
+        assert!(store.task(&id).unwrap().is_some(), "{status}: the task is still on the device");
+        assert_eq!(store.task_outbox().unwrap().len(), 1, "{status}: and still to be sent");
+        assert!(!told.0.lock().unwrap().iter().any(|m| m.starts_with("refused")), "{status}");
+    }
+}
+
+/// The list a task was made in is gone on Hearth by the time it is sent:
+/// the task goes into the default list. It stayed on the device alone,
+/// never sent and nobody told.
+#[tokio::test]
+async fn a_task_whose_list_is_gone_goes_into_the_default_list() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/api/v1/tasks/quick"))
+        .respond_with(|r: &wiremock::Request| {
+            let body: serde_json::Value = serde_json::from_slice(&r.body).unwrap();
+            if body["list"].is_null() {
+                ResponseTemplate::new(201).set_body_json(task_json(1, "n.ics", "Buy stamps", "\"e1\""))
+            } else {
+                ResponseTemplate::new(404)
+                    .set_body_json(serde_json::json!({"status": 404, "code": "not_found", "message": "No such list"}))
+            }
+        })
+        .mount(&server)
+        .await;
+    mount_reads(&server, serde_json::json!([task_json(1, "n.ics", "Buy stamps", "\"e1\"")])).await;
+    let (t, store, _) = seeded();
+    let id = t.quick_add(quick("Buy stamps", View::List(2), None)).unwrap();
+    t.refresh(&api(&server.uri())).await.unwrap();
+    assert!(store.task(&id).unwrap().is_none(), "nothing stays behind under the device's own id");
+    assert_eq!(store.task("1/n.ics").unwrap().unwrap().summary, "Buy stamps");
+    assert!(store.task_outbox().unwrap().is_empty());
+}

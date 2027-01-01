@@ -1430,3 +1430,26 @@ async fn a_tag_with_many_pages_is_read_whole() {
     h.notes_load_tag("log".into()).await.unwrap();
     assert_eq!(h.notes_count(NoteScopeArg::Tag { tag: "log".into() }).unwrap(), 120);
 }
+
+/// A note's title changed with no network, the note closed (and the app
+/// started again): Hearth has the title once it is back. The title was
+/// kept in memory only, and Hearth's old one came back over it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_title_changed_offline_reaches_hearth() {
+    let s = standin();
+    let dir = tempfile::tempdir().unwrap();
+    let (h, _) = device(&s.1, dir.path(), false).await;
+    let (e, run) = open(&h, "p-books");
+    until("sync", || plain(&e.lines()).len() == 3).await;
+    post(&s.1, "/standin/network", r#"{"up":false}"#).await;
+    e.set_title("Books for the summer".into());
+    e.close();
+    finish(run).await;
+    drop(e);
+    post(&s.1, "/standin/network", r#"{"up":true}"#).await;
+    h.notes_refresh().await.unwrap();
+    assert_eq!(h.notes_row("p-books".into(), now(), 0).unwrap().unwrap().title, "Books for the summer");
+    let (other, _) = device(&s.1, tempfile::tempdir().unwrap().path(), false).await;
+    other.notes_refresh().await.unwrap();
+    assert_eq!(other.notes_row("p-books".into(), now(), 0).unwrap().unwrap().title, "Books for the summer");
+}

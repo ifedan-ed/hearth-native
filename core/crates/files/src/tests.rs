@@ -794,3 +794,94 @@ async fn a_removed_keep_download_stays_removed() {
     f.keep("/a.txt", true).unwrap();
     assert_eq!(queued(), 1, "asked for again");
 }
+
+/// A Hearth whose moves answer `status` until it is told otherwise.
+async fn hearth_moving(status: Arc<Mutex<u16>>) -> MockServer {
+    let s = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/api/v1/files/list"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(listing("/", &[item("/a.txt", false, "e1")])))
+        .mount(&s)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/api/v1/files/stat"))
+        .and(query_param("path", "/b.txt"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(item("/b.txt", false, "e2")))
+        .mount(&s)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api/v1/files/move"))
+        .respond_with(move |_: &Request| match *status.lock().unwrap() {
+            200 => ResponseTemplate::new(200).set_body_json(item("/b.txt", false, "e2")),
+            n => ResponseTemplate::new(n)
+                .set_body_json(serde_json::json!({"status": n, "code": "x", "message": "Hearth said no"})),
+        })
+        .mount(&s)
+        .await;
+    s
+}
+
+/// A change made offline meets a Hearth that cannot answer now (it is
+/// busy, or something behind it is down): the change waits and goes
+/// later. It was marked refused, and could then only be dropped.
+#[tokio::test]
+async fn a_change_waits_while_hearth_cannot_take_it() {
+    let status = Arc::new(Mutex::new(500));
+    let s = hearth_moving(status.clone()).await;
+    let dir = tempfile::tempdir().unwrap();
+    let f = files(dir.path());
+    f.refresh(&api(&s), "/").await.unwrap();
+    let offline = Client::new("http://127.0.0.1:9", &AppId { platform: "ios".into(), build: 1 }).unwrap();
+    f.rename(&offline, "/a.txt", "b.txt").await.unwrap();
+    for n in [500, 429] {
+        *status.lock().unwrap() = n;
+        f.send_pending(&api(&s)).await.unwrap();
+        let left = f.pending().unwrap();
+        assert_eq!(left.len(), 1);
+        assert!(!left[0].refused, "{n}: {}", left[0].error);
+    }
+    *status.lock().unwrap() = 200;
+    f.send_pending(&api(&s)).await.unwrap();
+    assert!(f.pending().unwrap().is_empty());
+}
+
+/// A move Hearth made whose answer was lost is sent again: Hearth no
+/// longer has the file at its old place and has it at the new one, which
+/// is the move done, not one refused.
+#[tokio::test]
+async fn a_move_whose_answer_was_lost_is_done() {
+    let s = hearth_moving(Arc::new(Mutex::new(404))).await;
+    let dir = tempfile::tempdir().unwrap();
+    let f = files(dir.path());
+    f.refresh(&api(&s), "/").await.unwrap();
+    let offline = Client::new("http://127.0.0.1:9", &AppId { platform: "ios".into(), build: 1 }).unwrap();
+    f.rename(&offline, "/a.txt", "b.txt").await.unwrap();
+    f.send_pending(&api(&s)).await.unwrap();
+    assert!(f.pending().unwrap().is_empty(), "{:?}", f.pending().unwrap());
+    assert_eq!(f.entry("/b.txt").unwrap().unwrap().etag, "e2");
+}
+
+/// An edit waits to be sent while its file is renamed on the device: it
+/// goes to the file under its new name and version (Hearth gives a moved
+/// file a new one). It was sent to the old name and met "changed".
+#[tokio::test]
+async fn a_waiting_edit_follows_its_file_when_renamed() {
+    for online in [true, false] {
+        let s = hearth_moving(Arc::new(Mutex::new(200))).await;
+        let dir = tempfile::tempdir().unwrap();
+        let f = files(dir.path());
+        f.refresh(&api(&s), "/").await.unwrap();
+        let new = dir.path().join("edited");
+        std::fs::write(&new, b"mine").unwrap();
+        let id = f.save_edit("/a.txt", &new).unwrap();
+        if online {
+            f.rename(&api(&s), "/a.txt", "b.txt").await.unwrap();
+        } else {
+            let offline = Client::new("http://127.0.0.1:9", &AppId { platform: "ios".into(), build: 1 }).unwrap();
+            f.rename(&offline, "/a.txt", "b.txt").await.unwrap();
+            f.send_pending(&api(&s)).await.unwrap();
+        }
+        let t = f.store().transfer(id).unwrap().unwrap();
+        assert_eq!((t.remote.as_str(), t.base_etag.as_str()), ("/b.txt", "e2"), "online {online}");
+    }
+}

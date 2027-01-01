@@ -65,7 +65,9 @@ impl FileItem {
     pub(crate) fn read(arg: &str) -> Result<FileItem, Error> {
         let mut item: FileItem = serde_json::from_str(arg).map_err(|e| Error::Internal(e.to_string()))?;
         if item.stored.is_empty() {
-            item.stored = crate::pagefile::stored_name(&item.name);
+            // Its folder's own random name is the same at every try.
+            let dir = item.local.parent().and_then(Path::file_name).unwrap_or_default();
+            item.stored = format!("{}-{}", dir.to_string_lossy(), crate::pagefile::plain_name(&item.name));
         }
         Ok(item)
     }
