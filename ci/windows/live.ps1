@@ -9,7 +9,7 @@
 #           a start as at sign-in to Windows, sign out, sign in again, an
 #           uninstall while it syncs.
 #  msix     the unsigned MSIX installed (Add-AppxPackage -AllowUnsigned):
-#           sign in, a file each way, its start-up task, removal while it
+#           sign in, a file each way, removal while it
 #           syncs.
 #  shared   core/crates/desktop/tests/live.rs: two computers through the
 #           shared code, with the line cut.
@@ -112,11 +112,12 @@ function SignIn([string] $shots) {
     Shot "$shots-signin"
     Press 'Continue'
     $page = BrowserPage
-    Start-Sleep -Seconds 2
+    # The browser's own window covers the app's on the runner's small screen.
+    CloseBrowser
+    Start-Sleep -Seconds 1
     Shot "$shots-waiting"
     Allow $page
     See 'Up to date' 120
-    CloseBrowser
     Shot "$shots-panel"
 }
 
@@ -261,6 +262,9 @@ function Journey {
     # The uninstaller goes on from a copy of itself for a moment.
     Until 'the program folder to go' { -not (Test-Path $app) } 60 | Out-Null
     NothingRuns 'after the uninstall'
+    # Asked to stop, not cut off: its last line says so.
+    $last = Get-Content (Join-Path $env:LOCALAPPDATA 'Hearth\accounts\a1\service.log') -Tail 1
+    if ($last -notmatch 'stopped$') { throw "the service's last line: $last" }
     if ((Get-ItemProperty $runKey).Hearth) { throw 'the Run key stayed' }
     Holds (Join-Path $folder 'again.txt') 'again'
 }
@@ -321,6 +325,8 @@ try {
         if ($hearth.HasExited) { throw 'the throwaway Hearth ended' }
         Test-Path (Join-Path $work 'ready')
     } 600 | Out-Null
+    # WSL's own welcome window would stand behind every picture.
+    Get-Process wslsettings -ErrorAction SilentlyContinue | Stop-Process -Force
     if ('journey' -in $Parts) { Journey }
     if ('msix' -in $Parts) { Package }
     if ('shared' -in $Parts) { Shared }

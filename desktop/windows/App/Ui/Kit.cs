@@ -51,13 +51,14 @@ internal static class Kit
 
     /// <summary>
     /// A Fluent System Icon (20 px design) drawn at <paramref name="size"/>
-    /// px in the text colour, or in <paramref name="brush"/>.
+    /// px (larger with larger text) in the text colour, or in <paramref name="brush"/>.
     /// </summary>
     public static PathIcon Icon(string data, double size = 16, string? brush = null)
     {
         // A geometry belongs to one element: each icon parses its own (a
         // converted string is cached and shared, and a shared geometry
         // draws in one place only).
+        size *= TextGrowth(0.5);
         var icon = (PathIcon)XamlReader.Load($"<PathIcon xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' Data='{data}'/>");
         // The paths are drawn for 20 px; other sizes scale them. At 20 the
         // geometry keeps no transform: an identity ScaleTransform left every
@@ -162,7 +163,9 @@ internal static class Kit
         texts.Children.Add(Text(title));
         if (detail is not null)
         {
-            texts.Children.Add(Caption(detail));
+            var line = Caption(detail);
+            line.TextWrapping = TextWrapping.WrapWholeWords;
+            texts.Children.Add(line);
         }
         Grid.SetColumn(texts, 1);
         grid.Children.Add(texts);
@@ -277,7 +280,7 @@ internal static class Kit
     /// How much a window or column grows with Windows' text size
     /// (Accessibility, Text size): <paramref name="share"/> of the text's
     /// own growth, so at 225 % text a share of one half makes it 1.6 times
-    /// as wide. Icons and margins do not grow; text does.
+    /// as wide. Icons grow by half too; margins do not.
     /// </summary>
     public static double TextGrowth(double share) => 1 + (Ui.TextScaleFactor - 1) * share;
 

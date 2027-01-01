@@ -227,6 +227,65 @@ def ico(pngs: list[tuple[int, bytes]]) -> bytes:
     return head + entries + blobs
 
 
+# How many numbers each path command takes.
+PATH_ARGS = {"m": 2, "l": 2, "h": 1, "v": 1, "c": 6, "s": 4, "q": 4, "t": 2, "a": 7, "z": 0}
+NUMBER = re.compile(r"[\s,]*([-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?)")
+FLAG = re.compile(r"[\s,]*([01])")
+
+
+def closed_moves(data: str) -> str:
+    """`data` with each relative move after a closed figure made absolute.
+
+    SVG measures such a move from the closed figure's start, WinUI from
+    its last point: left as they are, the figures after the first land in
+    the wrong place and fill half the icon.
+    """
+    out, at = [], 0
+    x = y = start_x = start_y = 0.0
+    closed = False
+    while at < len(data):
+        command = data[at]
+        if command.isspace():
+            at += 1
+            continue
+        if command.lower() not in PATH_ARGS:
+            sys.exit(f"not a path command: {data[at:]}")
+        begin, at = at, at + 1
+        kind, relative = command.lower(), command.islower()
+        count, rows = PATH_ARGS[kind], []
+        while count:
+            row, end = [], at
+            for i in range(count):
+                found = (FLAG if kind == "a" and i in (3, 4) else NUMBER).match(data, end)
+                if not found:
+                    break
+                row.append(float(found[1]))
+                end = found.end()
+            if len(row) < count:
+                break
+            rows.append((row, at, end))
+            at = end
+        for n, (row, _, _) in enumerate(rows):
+            if kind == "h":
+                x = row[0] + (x if relative else 0)
+            elif kind == "v":
+                y = row[0] + (y if relative else 0)
+            else:
+                x, y = row[-2] + (x if relative else 0), row[-1] + (y if relative else 0)
+            if kind == "m" and n == 0:
+                start_x, start_y = x, y
+        text = data[begin:at]
+        if kind == "m" and relative and closed:
+            text = f"M{start_x:.4g} {start_y:.4g}"
+            if len(rows) > 1:
+                text += "l" + data[rows[1][1]:at].lstrip(" ,")
+        if kind == "z":
+            x, y = start_x, start_y
+        closed = kind == "z"
+        out.append(text)
+    return "".join(out)
+
+
 def windows(icons_dir: pathlib.Path, spec: dict) -> None:
     """The Windows app's icon constants, tray icons, app icon and logos."""
     version = spec["version"]
@@ -244,7 +303,7 @@ def windows(icons_dir: pathlib.Path, spec: dict) -> None:
     for name, fluent in spec["windows"].items():
         data = path_of((icons_dir / f"{fluent}.svg").read_text(), fluent, 20)
         lines.append(f"    /// <summary>{fluent}</summary>")
-        lines.append(f'    public const string {name} = "{data}";')
+        lines.append(f'    public const string {name} = "{closed_moves(data)}";')
     lines.append("}")
     (WINDOWS_APP / "Icons").mkdir(parents=True, exist_ok=True)
     (WINDOWS_APP / "Icons/FluentIcons.g.cs").write_text("\n".join(lines) + "\n")
