@@ -19,6 +19,8 @@ final class StandInMeeting: TalkMeetingProtocol, @unchecked Sendable {
     /// Hearth's answer to End for everyone in the call; the calls ended.
     var mayEndCall = true
     var callsEnded: [Int64] = []
+    /// What ending it fails with, when the test says so.
+    var endFails: CoreError?
 
     init(_ info: MeetingInfo, answers: [MeetingCallState]) {
         current = info
@@ -45,8 +47,12 @@ final class StandInMeeting: TalkMeetingProtocol, @unchecked Sendable {
         current.door = open
         return current
     }
-    func end() async throws { ended = true }
+    func end() async throws {
+        if let endFails { throw endFails }
+        ended = true
+    }
     func endCall(callId: Int64) async throws -> Bool {
+        if let endFails { throw endFails }
         if mayEndCall { callsEnded.append(callId) }
         return mayEndCall
     }
@@ -162,5 +168,24 @@ struct MeetingModelTests {
         await stays.join(video: false)
         await stays.leave(endForEveryone: true)
         #expect(stays.stage == .inCall(callId: 901) && stays.endRefused)
+    }
+
+    /// End for everyone that did not reach Hearth: still in the call, and
+    /// told, for the organiser and for the event's other people.
+    @Test func anEndThatFailedIsNotShownAsEnded() async {
+        for organising in [true, false] {
+            let meeting = StandInMeeting(meetingInfo(me: "Demo Person", lobby: "", admits: true, organising: organising),
+                                         answers: [.joined(callId: 900, url: "wss://lk", token: "t-1")])
+            meeting.endFails = .Offline
+            let media = StandInMedia()
+            let m = MeetingModel(meeting: meeting, media: media)
+            await m.load()
+            await m.join(video: false)
+            await m.leave(endForEveryone: true)
+            #expect(m.stage == .inCall(callId: 900) && m.error != nil && media.leaves == 0 && !m.endRefused)
+            meeting.endFails = nil
+            await m.leave(endForEveryone: true)
+            #expect(m.stage == .left)
+        }
     }
 }

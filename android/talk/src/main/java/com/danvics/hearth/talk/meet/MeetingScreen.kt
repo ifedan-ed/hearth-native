@@ -74,7 +74,7 @@ fun MeetingScreen(model: MeetingModel, media: MeetingMedia, onClose: () -> Unit)
     Box(Modifier.fillMaxSize().background(if (ui.stage is MeetingStage.InCall) Color.Black else c.page).testTag("meeting")) {
         when (val s = ui.stage) {
             MeetingStage.Loading, MeetingStage.Left -> Unit
-            is MeetingStage.Gone -> Centre(stringResource(if (s.ended) R.string.meeting_ended else R.string.meeting_not_found), onClose)
+            is MeetingStage.Gone -> Centre(if (s.ended) stringResource(R.string.meeting_ended) else ui.error?.let { said(it) } ?: stringResource(R.string.meeting_not_found), onClose)
             MeetingStage.TurnedAway -> Centre(stringResource(R.string.lobby_refused), onClose)
             is MeetingStage.Elsewhere -> Elsewhere(s.page, onClose)
             is MeetingStage.InCall -> InCall(model, media, ui)
@@ -82,6 +82,10 @@ fun MeetingScreen(model: MeetingModel, media: MeetingMedia, onClose: () -> Unit)
         }
     }
 }
+
+/** A failure's words; it has none of its own when Hearth is not reachable. */
+@Composable
+private fun said(error: String): String = error.ifEmpty { stringResource(com.danvics.hearth.shared.R.string.error_offline) }
 
 /** A line alone in the middle, and Close. */
 @Composable
@@ -159,7 +163,7 @@ private fun BeforeJoining(model: MeetingModel, ui: MeetingUi) {
         }
         ui.error?.let {
             Spacer(Modifier.height(12.dp))
-            Text(it, color = MaterialTheme.colorScheme.error, fontSize = 14.sp, textAlign = TextAlign.Center)
+            Text(said(it), color = MaterialTheme.colorScheme.error, fontSize = 14.sp, textAlign = TextAlign.Center)
         }
     }
 }
@@ -179,6 +183,7 @@ private fun InCall(model: MeetingModel, media: MeetingMedia, ui: MeetingUi) {
                 )
                 Box(Modifier.size(96.dp, 128.dp).clip(RoundedCornerShape(16.dp)).background(Color.DarkGray)) { media.Self(Modifier.fillMaxSize()) }
             }
+            ui.error?.let { Text(said(it), color = Color.White, fontSize = 14.sp, modifier = Modifier.padding(top = 8.dp).testTag("meeting-error")) }
             val info = ui.info
             if (info != null && info.admits && info.waiting.isNotEmpty()) Lobby(model, info)
             if (info != null && info.organising) {

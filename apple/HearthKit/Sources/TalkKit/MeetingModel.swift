@@ -227,15 +227,23 @@ public final class MeetingModel {
     /// person in the call and takes the choice away.
     public func leave(endForEveryone: Bool = false) async {
         let organising = info?.organising == true
-        if endForEveryone, !organising, case .inCall(let callId) = stage,
-           (try? await meeting.endCall(callId: callId)) == false {
-            endRefused = true
-            return
+        if endForEveryone, case .inCall(let callId) = stage {
+            do {
+                if organising {
+                    try await meeting.end()
+                } else if try await !meeting.endCall(callId: callId) {
+                    endRefused = true
+                    return
+                }
+            } catch {
+                // Not ended: still in the call, to try again or leave.
+                self.error = CoreErrors.message(error)
+                return
+            }
         }
         polling?.cancel()
         await media.leave()
         if case .inCall(let callId) = stage { try? await meeting.leave(callId: callId) }
-        if endForEveryone && organising { try? await meeting.end() }
         stage = .left
     }
 }
