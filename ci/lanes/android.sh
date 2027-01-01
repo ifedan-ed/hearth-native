@@ -2,7 +2,7 @@
 # image: native
 # kvm: yes
 #
-# ci/lanes/android.sh [build|test|emulator|attached|maestro|release|play|play-start|live|store|walk|readium|talk-scroll|all] - the Android apps
+# ci/lanes/android.sh [build|test|emulator|attached|maestro|release|play|play-start|live|store|walk|readium|livekit|talk-scroll|all] - the Android apps
 # (Hearth, android/app; Hearth Talk, android/talk; both over android/shared):
 #   build     the debug, benchmark and test APKs of both apps for the
 #             emulator (x86_64), and lint
@@ -97,8 +97,9 @@ talk_apks=android/talk/build/outputs/apk
 # disagrees (docs/decisions.md, "The speed lane's switch").
 gradle_() {
   local abis=$1; shift
-  # No app build without the pinned Readium in place.
+  # No app build without the pinned Readium and the mended LiveKit in place.
   readium_fork || return 1
+  livekit_fork || return 1
   (cd android && gradle --no-daemon --console=plain --stacktrace -Phearth.abis="$abis" -Phearth.speedLane=on -Phearth.push="${HN_PUSH:-off}" "$@")
 }
 
@@ -106,8 +107,9 @@ gradle_() {
 # as a release ships.
 gradle_release() {
   local abis=$1; shift
-  # No app build without the pinned Readium in place.
+  # No app build without the pinned Readium and the mended LiveKit in place.
   readium_fork || return 1
+  livekit_fork || return 1
   (cd android && gradle --no-daemon --console=plain --stacktrace -Phearth.abis="$abis" -Phearth.speedLane=off -Phearth.push="${HN_PUSH:-off}" "$@")
 }
 
@@ -214,6 +216,28 @@ readium_fork() {
     :readium:readium-streamer:publishToMavenLocal \
     :readium:readium-navigator:publishToMavenLocal) || return 1
   readium_present "$repo" "$version" || { echo "readium: missing published AAR or POM for $version" >&2; return 1; }
+  echo "$rev" > "$m2/.hearth-rev"
+}
+
+# LiveKit's SDK (Hearth Talk's calls) with its offer mended: android/livekit
+# says what and why, and when to drop it. Everything comes from Maven
+# Central, checked against the sums there. Published to the local Maven
+# repository at the version android/gradle/libs.versions.toml names, and
+# again whenever a file of android/livekit changes.
+livekit_fork() {
+  local version rev m2 f
+  version=$(sed -n 's/^livekit = { strictly = "\(.*\)" }$/\1/p' android/gradle/libs.versions.toml)
+  [ -n "$version" ] || { echo "livekit: no 'livekit = { strictly = \"...\" }' in android/gradle/libs.versions.toml" >&2; return 1; }
+  rev=$(cat android/livekit/{LICENSE,offer.patch,build.gradle.kts,settings.gradle.kts} | sha256sum | cut -d' ' -f1)
+  m2=${HOME}/.m2/repository/io/livekit/livekit-android/$version
+  f=$m2/livekit-android-$version
+  if [ "$(cat "$m2/.hearth-rev" 2>/dev/null)" = "$rev" ] && [ -s "$f.aar" ] && [ -s "$f.pom" ]; then
+    return 0
+  fi
+  step "livekit $version"
+  rm -rf "$m2"
+  (cd android/livekit && gradle --no-daemon --console=plain -Phearth.livekit="$version" publishLocal) || return 1
+  [ -s "$f.aar" ] && [ -s "$f.pom" ] || { echo "livekit: missing AAR or POM for $version" >&2; return 1; }
   echo "$rev" > "$m2/.hearth-rev"
 }
 
@@ -2773,12 +2797,14 @@ case "${1:-all}" in
   walk) walk ;;
   release) release ;;
   play) play ;;
-  # Hearth's Readium in the local Maven repository alone, for a build that
-  # does not go through this lane (the release workflow's fastlane).
+  # Hearth's Readium, or the mended LiveKit, in the local Maven repository
+  # alone, for a build that does not go through this lane (the release
+  # workflow's fastlane).
   readium) readium_fork ;;
+  livekit) livekit_fork ;;
   play-start) play_start ;;
   all) build; unit; emulator_; release ;;
   # The build and the long chat's scrolling alone (HN_ONLY=talk-scroll).
   talk-scroll) build; HN_ONLY=talk-scroll emulator_ ;;
-  *) echo "usage: ci/lanes/android.sh [build|test|emulator|attached|release|play|play-start|live|store|walk|readium|talk-scroll|all]" >&2; exit 2 ;;
+  *) echo "usage: ci/lanes/android.sh [build|test|emulator|attached|release|play|play-start|live|store|walk|readium|livekit|talk-scroll|all]" >&2; exit 2 ;;
 esac
