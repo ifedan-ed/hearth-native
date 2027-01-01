@@ -90,9 +90,7 @@ public final class SyncSignInModel {
         task = Task {
             do {
                 let session = try await Blocking.run {
-                    // The service syncs a folder that is there; it makes none.
-                    try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
-                    return try desktop.signIn(server: origin, folder: folder, deviceName: name)
+                    try desktop.signIn(server: origin, folder: folder, deviceName: name)
                 }
                 self.session = session
                 try await follow(session, origin: origin)

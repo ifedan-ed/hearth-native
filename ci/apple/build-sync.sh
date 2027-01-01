@@ -9,6 +9,8 @@ out=$(mkdir -p "$(dirname "$2")" && cd "$(dirname "$2")" && pwd)/$(basename "$2"
 cd "$1"
 export MACOSX_DEPLOYMENT_TARGET=26.0
 targets=(aarch64-apple-darwin x86_64-apple-darwin)
+# The compiler its rust-toolchain.toml names.
+rustup toolchain install --no-self-update
 rustup target add "${targets[@]}"
 programs=()
 for t in "${targets[@]}"; do

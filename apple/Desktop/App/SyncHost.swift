@@ -144,13 +144,13 @@ final class SyncHost {
     // MARK: Sign-in
 
     /// Starts a new sign-in in the sync window (Sign In, Add Account, a
-    /// stop that needs signing in again).
-    func showSignIn() {
+    /// stop that needs signing in again: that account's server and folder).
+    func showSignIn(again account: SyncAccount? = nil) {
         guard let model else { return }
         signIn = SyncSignInModel(
             desktop: model.desktop,
-            server: model.desktop.lastServer().map(SyncPaths.server) ?? "",
-            folder: SyncPaths.defaultFolder(home: NSHomeDirectory(), taken: model.accounts.map(\.folder)),
+            server: (account?.server ?? model.desktop.lastServer()).map(SyncPaths.server) ?? "",
+            folder: account?.folder ?? SyncPaths.defaultFolder(home: NSHomeDirectory(), taken: model.accounts.map(\.folder)),
             deviceName: Host.current().localizedName ?? "Mac",
             openPage: Self.openPage,
             connected: { [weak self] _ in Task { await self?.signedIn() } })

@@ -104,7 +104,7 @@ step "the other device"
 mkdir -p "$b/Docs"
 echo "from the other device" > "$b/Docs/b.txt"
 echo "first" > "$b/shared.txt"
-"$sync" --home "$work/b-home" connect "$url" "$b" --name other --token-store file --events 2>&1 |
+"$sync" --home "$work/b-home" connect "$url" "$b" --name other --token-store file --events |
   while IFS= read -r line; do
     page=$(python3 -I -c 'import json,sys; print(json.loads(sys.argv[1]).get("verify_url") or "")' "$line")
     [ -z "$page" ] || "$work/browser" "$page"
@@ -170,6 +170,8 @@ rm -rf "$a"
 ui testSignIn
 ui testQuit
 until_true 60 "Quit ends the services" no_services
+# One copy of the app on the Mac, as a person has it.
+rm -rf "$app"
 mnt=$work/dmg
 hdiutil attach -quiet -nobrowse -readonly -mountpoint "$mnt" "$dmg"
 ls -la "$mnt"

@@ -165,6 +165,9 @@ impl Hub {
             let home = held.home(&id);
             (id, home)
         };
+        // The service syncs a folder that is there; the one offered
+        // (Hearth in the person's home folder) is new on most computers.
+        std::fs::create_dir_all(folder)?;
         let connecting = Connecting::start(&self.program, &home, server, folder, device_name)?;
         Ok(SigningIn {
             hub: Arc::clone(self),

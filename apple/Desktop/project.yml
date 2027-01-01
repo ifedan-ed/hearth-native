@@ -31,7 +31,8 @@ settings:
     CODE_SIGN_STYLE: Manual
     CODE_SIGN_IDENTITY: "-"
     DEVELOPMENT_TEAM: ""
-    ENABLE_HARDENED_RUNTIME: YES
+    # The sync service's script writes into the bundle.
+    ENABLE_USER_SCRIPT_SANDBOXING: NO
     # The sync service's program, universal (ci/apple/build-sync.sh), put
     # into the bundle. Empty: none, for the screens' tests, which name the
     # stand-in.
@@ -63,6 +64,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.danvics.hearth.desktop
         PRODUCT_NAME: Hearth Desktop
+        ENABLE_HARDENED_RUNTIME: YES
         PRODUCT_MODULE_NAME: HearthDesktopApp
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_CFBundleDisplayName: Hearth Desktop
@@ -92,6 +94,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.danvics.hearth.desktop.agent
         PRODUCT_NAME: hearth-sync-agent
+        ENABLE_HARDENED_RUNTIME: YES
         PRODUCT_MODULE_NAME: HearthSyncAgent
         SKIP_INSTALL: YES
   DesktopUITests:

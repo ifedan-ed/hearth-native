@@ -46,7 +46,7 @@ struct SyncPanel: View {
                         SyncAttentionCards(attention: attention, model: model) { route in
                             show(route)
                         } signInAgain: {
-                            host.showSignIn()
+                            host.showSignIn(again: attention.account)
                             dismiss()
                         }
                     }

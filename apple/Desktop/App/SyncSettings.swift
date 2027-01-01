@@ -65,7 +65,7 @@ private struct SyncAccountsForm: View {
             Section {
                 HStack {
                     Spacer()
-                    Button("Add Account…", action: host.showSignIn)
+                    Button("Add Account…", action: { host.showSignIn() })
                         .accessibilityIdentifier("sync.settings.addAccount")
                 }
             }

@@ -79,7 +79,9 @@ final class Services {
 let arguments = Array(CommandLine.arguments.dropFirst())
 if arguments == ["serve"] {
     let services = Services()
-    signal(SIGTERM, SIG_IGN)
+    // Taken by the source below; a handler, since a signal ignored here
+    // would be ignored by the services started too.
+    signal(SIGTERM) { _ in }
     let term = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)
     term.setEventHandler { MainActor.assumeIsolated { services.stop() } }
     term.activate()

@@ -47,6 +47,7 @@ export RUSTUP_TOOLCHAIN=1.100.0
 export MACOSX_DEPLOYMENT_TARGET=26.0
 export CARGO_TARGET_DIR=$root/core/target
 targets=(aarch64-apple-darwin x86_64-apple-darwin)
+rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --no-self-update
 rustup target add --toolchain "$RUSTUP_TOOLCHAIN" "${targets[@]}"
 
 cd core

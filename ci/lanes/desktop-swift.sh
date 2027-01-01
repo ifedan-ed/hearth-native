@@ -42,6 +42,11 @@ module HearthDesktopTypesFFI {
 }
 MAP
 
+# The app's own files need a Mac to compile; what can be told here is that
+# they parse, and that the LaunchAgent's program, Foundation alone, compiles.
+find apple/Desktop apple/DesktopUITests -name '*.swift' -print0 | xargs -0 swiftc -frontend -parse -swift-version 6
+swiftc -swift-version 6 -o "$root/.work/hearth-sync-agent" apple/Desktop/Agent/main.swift apple/Desktop/Shared/*.swift
+
 cd "$kit"
 export HN_SYNC_STANDIN="$target/debug/hearth-sync-standin"
 export LD_LIBRARY_PATH="$target/debug${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
