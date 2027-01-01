@@ -98,8 +98,11 @@ fun BoardScreen(model: CallModel, ui: CallUi, onMicrophone: () -> Unit) {
                 "board-mic", on = !ui.microphone, onClick = onMicrophone,
             )
         }
-        ui.said?.let { Said(it, model::dismissSaid) }
-        Drawing(board, now, dark, Modifier.weight(1f).fillMaxWidth())
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            Drawing(board, now, dark, Modifier.fillMaxSize())
+            // A host's broadcast, over the drawing.
+            ui.said?.let { Box(Modifier.align(Alignment.TopCenter).padding(start = 20.dp)) { Said(it, model::dismissSaid) } }
+        }
         Tools(board, now, dark)
     }
     if (now.writing != null) Words(board)

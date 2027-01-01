@@ -1112,7 +1112,8 @@ final class TalkUITests: XCTestCase {
         shapes(2, "the line")
         shot("board", "01-line")
         tap("board.eraser")
-        drag(0.5, 0.5, to: 0.5, 0.8)
+        // From below the other side's circle, across the line.
+        drag(0.5, 0.8, to: 0.5, 0.6)
         shapes(1, "the line erased")
 
         tap("board.shapes")

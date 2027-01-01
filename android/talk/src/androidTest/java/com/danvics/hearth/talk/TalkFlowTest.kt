@@ -95,7 +95,8 @@ class TalkFlowTest {
             assert(line.points.size > 2 && line.width > line.height) { "the line as the other side has it: $line" }
             Shots.shot("call-board-line")
             compose.onNodeWithTag("board-eraser").performClick()
-            board.performTouchInput { swipe(Offset(width * 0.5f, height * 0.5f), Offset(width * 0.5f, height * 0.8f), 300) }
+            // From below the other side's circle, across the line.
+            board.performTouchInput { swipe(Offset(width * 0.5f, height * 0.8f), Offset(width * 0.5f, height * 0.6f), 300) }
             shapes(1)
 
             compose.onNodeWithTag("board-shapes").performClick()
