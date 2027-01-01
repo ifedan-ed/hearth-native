@@ -203,24 +203,35 @@ private fun PeopleSearch(
     Box(Modifier.fillMaxSize().background(c.page).statusBarsPadding().imePadding().testTag(tag)) {
         LazyColumn(Modifier.fillMaxSize()) {
             item {
-                Row(Modifier.fillMaxWidth().padding(8.dp).height(56.dp).background(c.high, RoundedCornerShape(28.dp)), verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = onBack) {
-                        Icon(painterResource(R.drawable.ic_arrow_back), stringResource(com.danvics.hearth.shared.R.string.back), tint = c.text)
-                    }
-                    Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-                        if (query.isEmpty()) Text(stringResource(R.string.search_people), color = c.muted, fontSize = 16.sp)
-                        BasicTextField(
-                            query, { query = it }, singleLine = true,
-                            textStyle = MaterialTheme.typography.bodyLarge.copy(color = c.text),
-                            cursorBrush = SolidColor(c.accent),
-                            modifier = Modifier.fillMaxWidth().focusRequester(focus).testTag("people-search"),
-                        )
-                    }
-                    action?.invoke()
-                }
+                SearchBar(query, { query = it }, R.string.search_people, "people-search", onBack, focus, action)
             }
             content(people)
         }
+    }
+}
+
+/** A page's top bar: Back, the search field ([focus]: asks for its focus,
+ *  [tag]: its tag) with [hint] while empty, and [action] at the end. */
+@Composable
+internal fun SearchBar(
+    query: String, onQuery: (String) -> Unit, hint: Int, tag: String, onBack: () -> Unit,
+    focus: FocusRequester? = null, action: (@Composable () -> Unit)? = null,
+) {
+    val c = talkColours
+    Row(Modifier.fillMaxWidth().padding(8.dp).height(56.dp).background(c.high, RoundedCornerShape(28.dp)), verticalAlignment = Alignment.CenterVertically) {
+        IconButton(onClick = onBack) {
+            Icon(painterResource(R.drawable.ic_arrow_back), stringResource(com.danvics.hearth.shared.R.string.back), tint = c.text)
+        }
+        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+            if (query.isEmpty()) Text(stringResource(hint), color = c.muted, fontSize = 16.sp)
+            BasicTextField(
+                query, onQuery, singleLine = true,
+                textStyle = MaterialTheme.typography.bodyLarge.copy(color = c.text),
+                cursorBrush = SolidColor(c.accent),
+                modifier = Modifier.fillMaxWidth().then(if (focus != null) Modifier.focusRequester(focus) else Modifier).testTag(tag),
+            )
+        }
+        action?.invoke()
     }
 }
 

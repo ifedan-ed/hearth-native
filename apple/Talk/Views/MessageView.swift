@@ -243,7 +243,7 @@ struct MessageView: View {
 
     private var photo: some View {
         Button { openMedia(message) } label: {
-            AttachmentImage(roomId: roomId, key: message.key, fill: true)
+            AttachmentImage(roomId: roomId, message: message, fill: true)
                 .frame(width: photoSide, height: photoSide)
                 .clipShape(RoundedRectangle(cornerRadius: BubbleShape.radius, style: .continuous))
                 .overlay(alignment: .bottomTrailing) {
@@ -264,7 +264,7 @@ struct MessageView: View {
 
     private var sticker: some View {
         Button { openMedia(message) } label: {
-            AttachmentImage(roomId: roomId, key: message.key, fill: false)
+            AttachmentImage(roomId: roomId, message: message, fill: false)
                 .frame(width: stickerSide, height: stickerSide)
         }
         .buttonStyle(.plain)
@@ -329,10 +329,11 @@ extension View {
 /// kept on the device.
 struct AttachmentImage: View {
     let roomId: Int64
-    let key: String
+    let message: ChatMessage
     let fill: Bool
     @Environment(TalkAppModel.self) private var app
     @State private var url: URL?
+    private var key: String { message.key }
 
     var body: some View {
         Group {
@@ -342,7 +343,11 @@ struct AttachmentImage: View {
                 Color.secondary.opacity(0.12)
             }
         }
-        .task(id: key) { url = try? await app.talk?.attachment(roomId: roomId, key: key) }
+        // One's own just sent is read from Hearth, which has it only once
+        // it is sent: asked for again then (the same address changes nothing).
+        .task(id: "\(key) \(message.seq > 0)") {
+            url = try? await app.talk?.attachment(roomId: roomId, key: key)
+        }
     }
 }
 
@@ -367,7 +372,7 @@ struct QuoteView: View {
             }
             if let quoted, case .photo = quoted.body, !UndrawnPictures.shared.opensAsFile(quoted) {
                 Spacer(minLength: 0)
-                AttachmentImage(roomId: roomId, key: quoted.key, fill: true)
+                AttachmentImage(roomId: roomId, message: quoted, fill: true)
                     .frame(width: 36, height: 36)
                     .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
             }

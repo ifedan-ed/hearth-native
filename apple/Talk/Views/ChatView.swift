@@ -477,7 +477,7 @@ struct MediaViewer: View {
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
-            AttachmentImage(roomId: roomId, key: message.key, fill: false)
+            AttachmentImage(roomId: roomId, message: message, fill: false)
                 .padding(message.body.standsAlone ? 48 : 0)
         }
         .contentShape(Rectangle())

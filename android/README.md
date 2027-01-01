@@ -523,6 +523,14 @@ docs/design.md (Hearth Talk) has the look.
 - Attach: Camera, Photo library (the system's photo picker, so the app
   holds no permission to the phone's photos) and Files (the system's
   picker, where Hearth is one of the places).
+- Hearth Talk in the share sheet of any app (platform/Shares.kt): words, a
+  link, photos, videos and files, one or several. Send to lists the chats
+  with their search; the one chosen opens with the words in its field, to
+  be sent by the person. Files are asked about once (Send to <name>?),
+  then go as attached ones do (sent at once, one over 25 MB refused). Signed out, the sign-in comes first. The
+  files are read while the activity lives (the sender's grant ends with
+  it). A file's path, or an address of Talk's own providers, is refused:
+  another app cannot have Talk send its private files.
 - Call recovery keeps LiveKit's quick handoff retries, then waits two
   seconds between attempts and three towards the end of the minute.
 - While a call connects, mute and camera controls decide which devices

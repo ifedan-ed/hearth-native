@@ -2,9 +2,11 @@ package com.danvics.hearth.talk.app
 
 import android.content.Intent
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
 import com.danvics.hearth.platform.CredentialManagerPasskeys
 import com.danvics.hearth.signin.ServerChoice
 import com.danvics.hearth.signin.ServerScreen
@@ -14,6 +16,8 @@ import com.danvics.hearth.talk.platform.Calls
 import com.danvics.hearth.talk.platform.ChatNotifications
 import com.danvics.hearth.talk.platform.ChatShortcuts
 import com.danvics.hearth.talk.platform.LockedBlank
+import com.danvics.hearth.talk.platform.Shared
+import com.danvics.hearth.talk.platform.Shares
 import com.danvics.hearth.talk.platform.rememberLocked
 import kotlinx.coroutines.launch
 import com.danvics.hearth.talk.ui.TalkTheme
@@ -29,12 +33,16 @@ import com.danvics.hearth.talk.ui.TalkTheme
  * which nothing outside this process knows, on a message
  * notification's or a launcher shortcut's chat
  * ([ChatNotifications.EXTRA_ROOM]), which opens one of the person's own
- * chats and nothing more, and on New chat ([ChatShortcuts.NEW_CHAT]).
+ * chats and nothing more, on New chat ([ChatShortcuts.NEW_CHAT]), and on
+ * what is shared to it ([Shared]), which goes nowhere until the person
+ * chooses a chat.
  *
  * Over the lock screen it shows only while the system holds a call of
  * Talk's (ringing or live), and then only the call (LockScreen).
  */
 class TalkActivity : ComponentActivity() {
+    private val shares: Shares by viewModels()
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
@@ -46,7 +54,10 @@ class TalkActivity : ComponentActivity() {
         answered(intent)
         ChatNotifications.fromIntent(intent)
         // Not again when the activity is only made anew (a rotation).
-        if (savedInstanceState == null) ChatShortcuts.fromIntent(intent)
+        if (savedInstanceState == null) {
+            ChatShortcuts.fromIntent(intent)
+            shared(intent)
+        }
         // Over the lock screen, and the screen on, for a call and no
         // longer: set as the system's call comes and goes.
         lifecycleScope.launch {
@@ -77,6 +88,15 @@ class TalkActivity : ComponentActivity() {
         answered(intent)
         ChatNotifications.fromIntent(intent)
         ChatShortcuts.fromIntent(intent)
+        shared(intent)
+    }
+
+    /** Something shared to Talk waits for its chat (TalkShell); a file
+     *  that is not another app's to give is said to be left out. */
+    private fun shared(intent: Intent) {
+        val shared = Shared.of(this, intent) ?: return
+        if (shared.refused) Toast.makeText(this, R.string.not_sent, Toast.LENGTH_LONG).show()
+        if (!shared.isEmpty) shares.waiting.value = shared
     }
 
     /**

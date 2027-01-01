@@ -68,6 +68,12 @@
     <string name="task_done">Done</string>
     <string name="task_open">Not done</string>
     <string name="forward">Forward</string>
+    <string name="send_to">Send to</string>
+    <string name="send_to_chat">Send to %1$s?</string>
+    <plurals name="send_files_to_chat">
+        <item quantity="one">Send %1$d file to %2$s?</item>
+        <item quantity="other">Send %1$d files to %2$s?</item>
+    </plurals>
     <string name="delete">Delete</string>
     <string name="delete_message">Delete message?</string>
     <plurals name="delete_messages">
