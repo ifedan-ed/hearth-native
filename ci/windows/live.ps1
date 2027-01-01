@@ -375,6 +375,7 @@ function Shared {
     $env:HEARTH_DESKTOP_E2E_WORK = Join-Path $work 'devices'
     $env:HEARTH_DESKTOP_E2E_OUT = $Out
     $env:HEARTH_DESKTOP_E2E_SHOTS = ''
+    $env:HEARTH_DESKTOP_E2E_MOVE = ''
     New-Item -ItemType Directory -Force $env:HEARTH_DESKTOP_E2E_WORK | Out-Null
     & $LiveTest --ignored --nocapture --test-threads 1
     if ($LASTEXITCODE) { throw "the shared code's run failed" }

@@ -182,6 +182,27 @@ public class SettingsTests
 {
     private readonly FakeHearth hearth = new();
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_sign_out_that_fails_offers_to_remove_the_account_here(bool remove)
+    {
+        hearth.Status.Add(Reports.Status(Reports.Make(), TrayState.UpToDate));
+        var vm = new AccountsViewModel(new Hub(hearth));
+        var row = AccountRow.Of(hearth.Status[0]);
+        hearth.Throw = new DesktopException.Refused("Hearth could not be told");
+        await vm.SignOutAsync(row);
+        Assert.Equal("Hearth could not be told", vm.Error);
+        vm.AskRemove = () =>
+        {
+            hearth.Throw = null;
+            return Task.FromResult(remove);
+        };
+        await vm.SignOutAsync(row);
+        Assert.False(vm.HasError);
+        Assert.Equal(remove, hearth.Calls.Contains("remove a1"));
+    }
+
     [Fact]
     public async Task Folders_are_a_tree_with_checks_that_ask_the_service()
     {

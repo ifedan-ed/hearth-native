@@ -206,9 +206,31 @@ impl Hub {
         let home = self.home(id)?;
         let out = self.program.disconnect(&home).output()?;
         if !out.status.success() {
+            // Still signed in, so it goes on syncing.
+            let _ = self.start_service(id);
             return Err(HubError::Refused(String::from_utf8_lossy(&out.stderr).trim().to_string()));
         }
         Ok(self.held().remove(id)?)
+    }
+
+    /// Removes account `id` from this computer without asking Hearth, for
+    /// one whose sign-out fails (its Hearth is gone): its service is
+    /// stopped, its token and sync state deleted. The folder stays.
+    pub fn remove_account(&self, id: &str) -> Result<(), HubError> {
+        self.stop_service(id)?;
+        let home = self.home(id)?;
+        if connected(&home) {
+            self.forget(&home)?;
+        }
+        Ok(self.held().remove(id)?)
+    }
+
+    fn forget(&self, home: &Path) -> Result<(), HubError> {
+        let out = self.program.forget(home).output()?;
+        if !out.status.success() {
+            return Err(HubError::Refused(String::from_utf8_lossy(&out.stderr).trim().to_string()));
+        }
+        Ok(())
     }
 
     /// Ends account `id`'s service and waits until it has ended (before a
@@ -224,8 +246,7 @@ impl Hub {
     /// Otherwise every later sign-in would be refused as "already
     /// connected". The synced folder is not touched.
     fn clear_unlisted(&self, id: &str, home: &Path) -> Result<(), HubError> {
-        // The service's own sign of a connected device, written last.
-        if !home.join("settings.json").exists() {
+        if !connected(home) {
             return Ok(());
         }
         stop(&Endpoint::for_account(home, id), home)?;
@@ -233,11 +254,7 @@ impl Hub {
             return Ok(());
         }
         // Hearth cannot be told (its server may be gone for good).
-        let out = self.program.forget(home).output()?;
-        if !out.status.success() {
-            return Err(HubError::Refused(String::from_utf8_lossy(&out.stderr).trim().to_string()));
-        }
-        Ok(())
+        self.forget(home)
     }
 
     fn started(&self) -> MutexGuard<'_, Vec<Child>> {
@@ -290,6 +307,12 @@ fn plain_path(path: &str) -> String {
         Some(rest) => rest.strip_prefix(r"UNC\").map_or_else(|| rest.to_string(), |share| format!(r"\\{share}")),
         None => path.to_string(),
     }
+}
+
+/// Whether the service has a connected device in `home`: its settings,
+/// which it writes last and removes last.
+fn connected(home: &Path) -> bool {
+    home.join("settings.json").exists()
 }
 
 /// What a sign-in says to a folder that is not free.

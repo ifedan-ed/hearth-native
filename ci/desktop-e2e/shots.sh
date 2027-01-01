@@ -2,9 +2,10 @@
 # ci/desktop-e2e/shots.sh CONFIG_HOME [BUTTON] - the Linux app on the real
 # sync service, during the end-to-end run (the live test calls it with a
 # computer's XDG_CONFIG_HOME): its screens drawn, or, with BUTTON ("Keep
-# This Copy", "Keep Both", "Keep Files", "Allow"), that button pressed in
-# its window and the service's answer waited for. Keep This Copy must leave
-# the original in the trash.
+# This Copy", "Keep Both", "Keep Files", "Allow", "Remove from This
+# Computer" after a Sign Out that fails), that button pressed in its
+# window and the service's answer waited for. Keep This Copy must leave the
+# original in the trash.
 #
 # The app (its test-seams build, HEARTH_DESKTOP_APP) runs in the Linux
 # lane's image (HEARTH_DESKTOP_IMAGE: ci/images/desktop-linux.Dockerfile,
@@ -55,6 +56,7 @@ case "${2:-}" in
     ;;
   "Keep This Copy" | "Keep Both") run "press-${2// /-}" -e HEARTH_TEST_SHOT=conflicts -e HEARTH_TEST_LOOK=light -e HEARTH_TEST_PRESS="$2" ;;
   "Keep Files" | Allow) run "press-${2// /-}" -e HEARTH_TEST_SHOT=attention -e HEARTH_TEST_LOOK=light -e HEARTH_TEST_PRESS="$2" ;;
+  "Remove from This Computer") run "press-${2// /-}" -e HEARTH_TEST_SHOT=settings-account -e HEARTH_TEST_LOOK=light -e HEARTH_TEST_PRESS="$2" ;;
   *) echo "no button $2" >&2; exit 2 ;;
 esac
 if [ "${2:-}" = "Keep This Copy" ]; then ls "$home/data/Trash/files/"*"(replaced)"*; fi

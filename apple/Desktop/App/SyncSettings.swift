@@ -36,6 +36,8 @@ private struct SyncAccountsForm: View {
     let host: SyncHost
     let model: SyncModel
     @State private var signingOut: SyncAccount?
+    /// Its sign-out failed.
+    @State private var removing: SyncAccount?
 
     var body: some View {
         Form {
@@ -75,9 +77,18 @@ private struct SyncAccountsForm: View {
         .accessibilityIdentifier("sync.settings.account")
         .confirmationDialog("Sign out?", isPresented: Binding(get: { signingOut != nil }, set: { if !$0 { signingOut = nil } }),
                             presenting: signingOut) { account in
-            Button("Sign Out", role: .destructive) { Task { await model.signOut(account.id) } }
+            Button("Sign Out", role: .destructive) {
+                Task { if await !model.signOut(account.id) { removing = account } }
+            }
         } message: { account in
             Text(SyncPaths.shown(account.folder, home: NSHomeDirectory()))
+        }
+        .alert("Sign Out Failed", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
+               presenting: removing) { account in
+            Button("Remove from This Mac", role: .destructive) { Task { await model.removeAccount(account.id) } }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in
+            Text("The files stay in the folder. The device can still be removed in Hearth's Settings, under Devices.")
         }
     }
 }

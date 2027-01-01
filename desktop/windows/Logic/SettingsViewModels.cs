@@ -25,6 +25,9 @@ public sealed class AccountsViewModel : Observable
     /// <summary>After an account was signed out (the app shows sign-in when none is left).</summary>
     public event Action? SignedOut;
 
+    /// <summary>Asks, after a sign-out that failed, whether to remove the account from this computer alone (the app's dialog).</summary>
+    public Func<Task<bool>>? AskRemove { get; set; }
+
     /// <summary>The accounts.</summary>
     public ObservableCollection<AccountRow> Items { get; } = [];
 
@@ -56,13 +59,35 @@ public sealed class AccountsViewModel : Observable
         }
         catch (DesktopException e)
         {
-            Error = Errors.Text(e);
+            await OfferRemoveAsync(row, e);
         }
         finally
         {
             Busy = false;
         }
         await hub.RefreshAsync();
+    }
+
+    private async Task OfferRemoveAsync(AccountRow row, DesktopException failed)
+    {
+        if (AskRemove is not { } ask)
+        {
+            Error = Errors.Text(failed);
+            return;
+        }
+        if (!await ask())
+        {
+            return;
+        }
+        try
+        {
+            await Task.Run(() => hub.Hearth.RemoveAccount(row.Id));
+            SignedOut?.Invoke();
+        }
+        catch (DesktopException e)
+        {
+            Error = Errors.Text(e);
+        }
     }
 }
 

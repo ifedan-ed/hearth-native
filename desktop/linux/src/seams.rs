@@ -7,7 +7,8 @@
 //!   `settings-network`, `settings-general`), written to HEARTH_TEST_OUT.
 //! - HEARTH_TEST_PRESS: with the shot `conflicts` or `attention`, the button
 //!   pressed after the picture (`Keep Both`, `Allow`...); the app ends once
-//!   the service has nothing left to ask there.
+//!   the service has nothing left to ask there. With `settings-account`,
+//!   `Remove from This Computer`, after a Sign Out that fails.
 //! - HEARTH_TEST_BUDGET=panel: started in the background, the app is
 //!   activated once the service has answered and writes the milliseconds
 //!   from activation to the panel's first painted frame to HEARTH_TEST_OUT.
@@ -190,6 +191,17 @@ async fn drive(shared: &Rc<Shared>) -> Result<(), String> {
     pause(Duration::from_millis(400)).await;
     save(&w.window, &out)?;
     let Some(label) = &s.press else { return Ok(()) };
+    if screen == "settings-account" {
+        let a = shared.selected().ok_or("no account")?.account;
+        crate::ui::confirm_sign_out(&Rc::downgrade(shared), &a.id, &a.user);
+        until("Sign Out", || button(w.window.upcast_ref(), "Sign Out").is_some()).await?;
+        button(w.window.upcast_ref(), "Sign Out").ok_or("no Sign Out")?.emit_clicked();
+        until(label, || button(w.window.upcast_ref(), label).is_some()).await?;
+        pause(Duration::from_millis(400)).await;
+        save(&w.window, &out)?;
+        button(w.window.upcast_ref(), label).ok_or("no button")?.emit_clicked();
+        return until("the account's end", || shared.statuses().is_empty()).await;
+    }
     let button = button(w.window.upcast_ref(), label).ok_or_else(|| format!("no button {label}"))?;
     button.emit_clicked();
     until(&format!("the end of {label}"), || {

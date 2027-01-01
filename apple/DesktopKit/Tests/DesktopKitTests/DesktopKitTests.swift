@@ -243,8 +243,27 @@ struct SyncStandinTests {
         try put("#!/bin/sh\necho 'Hearth could not be told' >&2\nexit 1\n")
         #expect(await model.act(.signInAgain, account: id) == false)
         #expect(model.failure == "Hearth could not be told" && model.accounts.count == 1)
+        // From Settings the app offers to remove the account instead.
+        #expect(await model.signOut(id) == false)
+        #expect(model.failure == nil && model.accounts.count == 1)
         try put(service)
         #expect(await model.act(.signInAgain, account: id))
+        #expect(model.failure == nil && model.accounts.isEmpty)
+    }
+
+    /// A Hearth that is gone: the account is removed on this Mac alone.
+    @Test func anAccountWhoseHearthIsGoneIsRemovedHere() async throws {
+        let (program, config) = try standin(grant: "allow 10", scene: "up-to-date")
+        let desktop = try Desktop(configDir: config.path, serviceProgram: program)
+        let signIn = SyncSignInModel(desktop: desktop, server: "gone.example", folder: "/tmp/Hearth",
+                                     deviceName: "laptop", openPage: { _ in }, connected: { _ in })
+        signIn.start()
+        await signIn.finished()
+        let model = SyncModel(desktop: desktop)
+        try await until(model) { $0.primary?.report != nil }
+        let id = try #require(model.primary?.account.id)
+        #expect(await model.signOut(id) == false)
+        await model.removeAccount(id)
         #expect(model.failure == nil && model.accounts.isEmpty)
     }
 

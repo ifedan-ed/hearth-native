@@ -202,6 +202,13 @@ impl Desktop {
     pub fn sign_out(&self, id: String) -> Result<(), DesktopError> {
         Ok(self.hub.sign_out(&id)?)
     }
+
+    /// Removes account `id` from this computer without asking Hearth, for
+    /// one whose sign-out fails: its service is stopped, its token and
+    /// sync state deleted. The folder stays.
+    pub fn remove_account(&self, id: String) -> Result<(), DesktopError> {
+        Ok(self.hub.remove_account(&id)?)
+    }
 }
 
 /// A sign-in in progress: the hub's [`SigningIn`], and its canceller held

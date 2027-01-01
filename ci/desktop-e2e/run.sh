@@ -29,6 +29,7 @@ mkdir -p "$work/devices"
 pg=hd-e2e-pg-$$ kv=hd-e2e-kv-$$
 pid=
 cleanup() {
+  pid=$(cat "$work/server.pid" 2>/dev/null || echo "$pid")
   [ -n "$pid" ] && kill "$pid" 2>/dev/null && wait "$pid" 2>/dev/null
   # The services the test started (each signed-in account's hearth-sync),
   # by their exact command line under this run's folder.
@@ -61,6 +62,7 @@ export MASTER_KEY_FILE="$work/master.key" STORAGE=local STORAGE_DIR="$work/files
 export SYNC_LINEAGE_DIR="$work/lineage" LOG_LEVEL=warn
 "$server" serve > "$work/server.log" 2>&1 &
 pid=$!
+echo "$pid" > "$work/server.pid"
 until curl -fsS "http://127.0.0.1:$backend/healthz" >/dev/null 2>&1; do
   kill -0 "$pid" 2>/dev/null || { cat "$work/server.log" >&2; exit 1; }
   sleep 0.2
@@ -75,6 +77,23 @@ export HEARTH_DESKTOP_E2E_URL="http://localhost:$public" HEARTH_DESKTOP_E2E_BACK
 export HEARTH_DESKTOP_E2E_USER=deske2e HEARTH_DESKTOP_E2E_PASSWORD_FILE="$work/password"
 export HEARTH_DESKTOP_E2E_WEB="$here/web.py" HEARTH_DESKTOP_E2E_PYTHON=python3 HEARTH_SYNC_PROGRAM="$sync"
 export HEARTH_DESKTOP_E2E_WORK="$work/devices" HEARTH_DESKTOP_E2E_OUT="$out"
+# The test's last part: the same Hearth at another address, which it prints.
+moved=$(free_port)
+cat > "$work/move.sh" <<EOF
+#!/usr/bin/env bash
+set -euo pipefail
+kill "\$(cat '$work/server.pid')"
+while curl -fsS "http://127.0.0.1:$backend/healthz" >/dev/null 2>&1; do sleep 0.2; done
+PUBLIC_URL="http://localhost:$moved" LISTEN="127.0.0.1:$moved" "$server" serve >> "$work/server.log" 2>&1 &
+echo "\$!" > "$work/server.pid"
+for i in \$(seq 300); do
+  curl -fsS "http://127.0.0.1:$moved/healthz" >/dev/null 2>&1 && { echo "http://localhost:$moved"; exit 0; }
+  sleep 0.2
+done
+exit 1
+EOF
+chmod +x "$work/move.sh"
+export HEARTH_DESKTOP_E2E_MOVE="$work/move.sh"
 # HEARTH_DESKTOP_E2E_SHOTS (ci/desktop-e2e/shots.sh, or empty) is the
 # caller's: the Linux app's screens on the real service need its image.
 export HEARTH_DESKTOP_E2E_SHOTS=${HEARTH_DESKTOP_E2E_SHOTS?set it to ci/desktop-e2e/shots.sh or to nothing}

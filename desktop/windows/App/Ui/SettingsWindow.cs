@@ -134,6 +134,19 @@ internal sealed class SettingsWindow : Window
         }
         Kit.Changes(list, vm.Items, Draw);
         Draw();
+        vm.AskRemove = async () =>
+        {
+            var ask = new ContentDialog
+            {
+                XamlRoot = Content.XamlRoot,
+                Title = "Sign out failed",
+                Content = "The files stay in the folder. The device can still be removed in Hearth's Settings, under Devices.",
+                PrimaryButtonText = "Remove from this computer",
+                CloseButtonText = "Cancel",
+                DefaultButton = ContentDialogButton.Close,
+            };
+            return await ask.ShowAsync() == ContentDialogResult.Primary;
+        };
         body.Children.Add(Kit.SettingsRow(FluentIcons.Add, "Add account", null, Kit.Button("Add", pages.AddAccount)));
         Kit.Watch(error, vm, () =>
         {

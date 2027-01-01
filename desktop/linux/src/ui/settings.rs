@@ -370,7 +370,8 @@ fn limit_of((expander, spin): &(adw::ExpanderRow, adw::SpinRow)) -> Limit {
 }
 
 /// Sign Out asks first: the device is disconnected (the folder stays).
-fn confirm_sign_out(shared: &Weak<Shared>, id: &str, user: &str) {
+/// One that fails offers to remove the account from this computer alone.
+pub(crate) fn confirm_sign_out(shared: &Weak<Shared>, id: &str, user: &str) {
     let Some(s) = shared.upgrade() else { return };
     let Some(w) = s.window() else { return };
     let alert = adw::AlertDialog::builder().heading(format!("Sign Out of {user}?")).build();
@@ -382,12 +383,43 @@ fn confirm_sign_out(shared: &Weak<Shared>, id: &str, user: &str) {
     alert.connect_response(Some("out"), move |_, _| {
         let (hub, id, s3) = (s2.hub.clone(), id.clone(), s2.clone());
         glib::spawn_future_local(async move {
-            if let Ok(Err(e)) = gio::spawn_blocking(move || hub.sign_out(&id)).await {
-                s3.toast(&said(&e));
+            let to = id.clone();
+            if let Ok(Err(e)) = gio::spawn_blocking(move || hub.sign_out(&to)).await {
+                eprintln!("hearth-desktop: the sign-out failed: {e}");
+                offer_remove(&s3, &id);
             }
             s3.ask_now();
         });
     });
+    present(&alert, &w);
+}
+
+/// After a Sign Out that failed.
+fn offer_remove(shared: &Rc<Shared>, id: &str) {
+    let Some(w) = shared.window() else { return };
+    let alert = adw::AlertDialog::builder()
+        .heading("Sign Out Failed")
+        .body("The files stay in the folder. The device can still be removed in Hearth's Settings, under Devices.")
+        .build();
+    alert.add_responses(&[("cancel", "Cancel"), ("remove", "Remove from This Computer")]);
+    alert.set_response_appearance("remove", adw::ResponseAppearance::Destructive);
+    alert.set_default_response(Some("cancel"));
+    alert.set_close_response("cancel");
+    let (s, id) = (shared.clone(), id.to_string());
+    alert.connect_response(Some("remove"), move |_, _| {
+        let (hub, id, s2) = (s.hub.clone(), id.clone(), s.clone());
+        glib::spawn_future_local(async move {
+            if let Ok(Err(e)) = gio::spawn_blocking(move || hub.remove_account(&id)).await {
+                s2.toast(&said(&e));
+            }
+            s2.ask_now();
+        });
+    });
+    present(&alert, &w);
+}
+
+/// Shows `alert` over Settings when that is open, else over the window.
+fn present(alert: &adw::AlertDialog, w: &super::Window) {
     let parent: gtk::Widget = match w.settings.borrow().as_ref() {
         Some(st) => st.dialog.clone().upcast(),
         None => w.window.clone().upcast(),

@@ -23,6 +23,8 @@ pub(crate) use attention::Attention;
 pub(crate) use conflicts::Conflicts;
 pub(crate) use panel::Panel;
 pub(crate) use settings::Settings;
+#[cfg(feature = "test-seams")]
+pub(crate) use settings::confirm_sign_out;
 pub(crate) use signin::SignIn;
 
 /// The window and its pages.

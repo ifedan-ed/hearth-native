@@ -299,9 +299,19 @@ public final class SyncModel {
     }
 
     /// Signs account `id` out: its service stops, the device is
-    /// disconnected on Hearth; the folder stays.
-    public func signOut(_ id: String) async {
-        await act { d in try d.signOut(id: id) }
+    /// disconnected on Hearth; the folder stays. False when Hearth could
+    /// not be told: the app then offers `removeAccount`.
+    @discardableResult
+    public func signOut(_ id: String) async -> Bool {
+        let done = await act { d in try d.signOut(id: id) }
+        if !done { failure = nil }
+        return done
+    }
+
+    /// Removes account `id` from this Mac without asking Hearth; the folder
+    /// stays.
+    public func removeAccount(_ id: String) async {
+        await act { d in try d.removeAccount(id: id) }
     }
 
     /// Signs every account out (the UI tests' fresh start).
