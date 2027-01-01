@@ -39,7 +39,7 @@ interface CallEngine {
      *  or not turn off). */
     suspend fun setMicrophone(on: Boolean): Boolean
     /** The camera on or off; whether it is on then: another app may hold
-     *  it, or the person not allow it. */
+     *  it, or the person not allow it, or it may not turn off. */
     suspend fun setCamera(on: Boolean): Boolean
     fun flipCamera()
     /** On hold: nothing is heard or sent, whatever the switches say; off
@@ -147,8 +147,8 @@ data class CallUi(
     /** End for everyone is offered: this person hosts a group's call
      *  (Hearth's plan says so) and Hearth has not refused it. */
     val mayEndForEveryone: Boolean = false,
-    /** What Hearth or the phone did not do (End for everyone, a mute), said
-     *  once ("": Hearth out of reach). */
+    /** What Hearth or the phone did not do (End for everyone, a mute, the
+     *  camera off), said once ("": Hearth out of reach). */
     val problem: String? = null,
     /** Ended by this person's own press (hang up, End for everyone): the
      *  screen closes at once; otherwise it says why for a moment first. */
@@ -400,7 +400,10 @@ class CallModel(
     fun setCamera(on: Boolean) {
         if (state.value.phase is CallPhase.Ended) return
         if (join == null) state.update { it.copy(camera = on) }
-        else active.launch { engine.setCamera(on).let { now -> state.update { it.copy(camera = now) } } }
+        else active.launch {
+            val now = engine.setCamera(on)
+            state.update { it.copy(camera = now, problem = if (now && !on) CAMERA_STILL_ON else it.problem) }
+        }
     }
 
     /** The speaker, or back to the headset or the earpiece. */
@@ -509,6 +512,8 @@ class CallModel(
         const val NO_ANSWER = "No answer"
         /** Said when the microphone could not be turned off. */
         const val NOT_MUTED = "Could not mute"
+        /** Said when the camera could not be turned off. */
+        const val CAMERA_STILL_ON = "Could not turn the camera off"
 
         /** "12:48", "1:02:05": a call's length as the screen shows it. */
         fun duration(s: Long): String =

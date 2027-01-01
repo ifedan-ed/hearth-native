@@ -158,10 +158,10 @@ struct CallDeskTests {
         phone.push(.ring, 40)
         await phone.answer()
         try await phone.joined(40)
-        phone.media[0].mutes = false
+        phone.media[0].turnsOff = false
         #expect(await !phone.desk.performMute(phone.kit.has[0], true))
         #expect(phone.app.call?.muted == false)
-        phone.media[0].mutes = true
+        phone.media[0].turnsOff = true
         #expect(await phone.desk.performMute(phone.kit.has[0], true))
         #expect(phone.app.call?.muted == true)
         await phone.app.call?.hangUp()

@@ -290,6 +290,12 @@ final class LiveKitMedia: CallMedia, CallStage {
             effects = CameraEffects.offered(on: localTrack)
         } catch {
             guard ready, self.room === room, cameraOn == on else { return }
+            if !on, room.localParticipant.isCameraEnabled() {
+                // LiveKit's own word: one that did not turn off is on.
+                cameraOn = true
+                changed?(.cameraOffFailed)
+                return
+            }
             cameraOn = false
             localTrack = nil
             if on { changed?(.cameraFailed) }

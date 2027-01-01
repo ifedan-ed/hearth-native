@@ -92,6 +92,8 @@ public enum CallMediaChange: Sendable, Equatable {
     case microphoneFailed
     /// The microphone could not be turned off: it is still heard.
     case muteFailed
+    /// The camera could not be turned off: it is still seen.
+    case cameraOffFailed
     /// The person has not allowed it: the same.
     case notAllowed(CallDevice)
 }
@@ -130,8 +132,9 @@ public final class CallModel {
     public private(set) var onHold = false
     static let couldNotConnect = "The call could not connect"
     static let notMuted = "Could not mute"
-    /// What Hearth or the phone did not do (End for everyone, a mute), until
-    /// ``problemSaid()``.
+    static let cameraStillOn = "Could not turn the camera off"
+    /// What Hearth or the phone did not do (End for everyone, a mute, the
+    /// camera off), until ``problemSaid()``.
     public private(set) var problem: String?
     /// Hearth's id of the call, once started or joined.
     public private(set) var callId: Int64?
@@ -515,6 +518,9 @@ public final class CallModel {
         case .muteFailed:
             muted = false
             problem = Self.notMuted
+        case .cameraOffFailed:
+            camera = true
+            problem = Self.cameraStillOn
         case .notAllowed(.camera):
             camera = false
             // No microphone matters more, and is said first.

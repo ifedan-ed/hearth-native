@@ -39,7 +39,8 @@ public protocol MeetingMedia: AnyObject {
     func connect(url: String, token: String, video: Bool) async throws
     /// The microphone on or off; whether it is on then.
     func setMicrophone(_ on: Bool) async -> Bool
-    func setCamera(_ on: Bool) async
+    /// The camera on or off; whether it is on then.
+    func setCamera(_ on: Bool) async -> Bool
     func leave() async
     /// Told when the call was closed from the other side, or its
     /// connection was given up: never after `leave`.
@@ -236,9 +237,16 @@ public final class MeetingModel {
         }
     }
 
+    /// As the microphone: one that could not be turned off is still seen.
     public func toggleCamera() async {
-        camera.toggle()
-        await media.setCamera(camera)
+        let on = !camera
+        camera = on
+        camera = await media.setCamera(on)
+        if camera && !on {
+            error = CallModel.cameraStillOn
+        } else if error == CallModel.cameraStillOn {
+            error = nil
+        }
     }
 
     /// Hangs up. End for everyone: the organiser ends the meeting itself;

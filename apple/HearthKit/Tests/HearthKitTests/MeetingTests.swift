@@ -70,10 +70,10 @@ final class StandInMedia: MeetingMedia {
     var chat: [MeetChatLine] = []
     var unread = 0
     func connect(url: String, token: String, video: Bool) async throws { connected = token }
-    /// The microphone stays on whatever it is asked.
-    var mutes = true
-    func setMicrophone(_ on: Bool) async -> Bool { on || !mutes }
-    func setCamera(_ on: Bool) async {}
+    /// False: the microphone and the camera stay on whatever they are asked.
+    var turnsOff = true
+    func setMicrophone(_ on: Bool) async -> Bool { on || !turnsOff }
+    func setCamera(_ on: Bool) async -> Bool { on || !turnsOff }
     func leave() async { leaves += 1 }
     func say(_ text: String) async -> Bool { true }
     func chatSeen(_ open: Bool) {}
@@ -202,16 +202,31 @@ struct MeetingModelTests {
     /// A microphone that could not be turned off is shown on, and said.
     @Test func aMuteThatFailedIsNotShownAsMuted() async {
         let media = StandInMedia()
-        media.mutes = false
+        media.turnsOff = false
         let m = MeetingModel(meeting: StandInMeeting(meetingInfo(me: "Bo", lobby: ""),
                                                      answers: [.joined(callId: 900, url: "wss://lk", token: "t-1")]), media: media)
         await m.load()
         await m.join(video: false)
         await m.toggleMicrophone()
         #expect(m.microphone && m.error == "Could not mute")
-        media.mutes = true
+        media.turnsOff = true
         await m.toggleMicrophone()
         #expect(!m.microphone && m.error == nil)
+    }
+
+    /// The same for the camera.
+    @Test func aCameraThatDidNotTurnOffIsNotShownAsOff() async {
+        let media = StandInMedia()
+        media.turnsOff = false
+        let m = MeetingModel(meeting: StandInMeeting(meetingInfo(me: "Bo", lobby: ""),
+                                                     answers: [.joined(callId: 900, url: "wss://lk", token: "t-1")]), media: media)
+        await m.load()
+        await m.join(video: true)
+        await m.toggleCamera()
+        #expect(m.camera && m.error == "Could not turn the camera off")
+        media.turnsOff = true
+        await m.toggleCamera()
+        #expect(!m.camera && m.error == nil)
     }
 
     /// End for everyone that did not reach Hearth: still in the call, and

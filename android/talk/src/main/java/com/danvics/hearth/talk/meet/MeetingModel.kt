@@ -6,6 +6,7 @@ import com.danvics.hearth.core.CoreException
 import com.danvics.hearth.core.MeetingCallState
 import com.danvics.hearth.core.MeetingInfo
 import com.danvics.hearth.core.TalkMeetingInterface
+import com.danvics.hearth.talk.call.CallModel.Companion.CAMERA_STILL_ON
 import com.danvics.hearth.talk.call.CallModel.Companion.NOT_MUTED
 import com.danvics.hearth.talk.model.said
 import kotlinx.coroutines.Job
@@ -213,8 +214,13 @@ class MeetingModel(
         }
     }
 
+    /** As the microphone: one that could not be turned off is still seen. */
     fun toggleCamera() {
-        viewModelScope.launch { media.setCamera(!state.value.camera).let { now -> state.update { it.copy(camera = now) } } }
+        viewModelScope.launch {
+            val on = !state.value.camera
+            val now = media.setCamera(on)
+            state.update { it.copy(camera = now, error = if (now && !on) CAMERA_STILL_ON else it.error?.takeIf { e -> e != CAMERA_STILL_ON }) }
+        }
     }
 
     fun setChatOpen(open: Boolean) {

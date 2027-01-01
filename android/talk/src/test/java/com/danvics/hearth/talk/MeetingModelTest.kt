@@ -65,10 +65,10 @@ class MeetingModelTest {
         var leaves = 0
         var connectFails: Exception? = null
         override suspend fun connect(url: String, token: String, video: Boolean): MeetingDevices { connectFails?.let { throw it }; connected = token; return MeetingDevices(true, video) }
-        /** The microphone stays on whatever it is asked. */
-        var mutes = true
-        override suspend fun setMicrophone(on: Boolean) = on || !mutes
-        override suspend fun setCamera(on: Boolean) = on
+        /** False: the microphone and the camera stay on whatever they are asked. */
+        var turnsOff = true
+        override suspend fun setMicrophone(on: Boolean) = on || !turnsOff
+        override suspend fun setCamera(on: Boolean) = on || !turnsOff
         override suspend fun leave() { leaves++ }
         override val lost = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
         override val chat: StateFlow<List<ChatLine>> = MutableStateFlow(emptyList())
@@ -214,15 +214,31 @@ class MeetingModelTest {
 
     /** A microphone that could not be turned off is shown on, and said. */
     @Test fun a_mute_that_failed_is_not_shown_as_muted() {
-        val media = Media().apply { mutes = false }
+        val media = Media().apply { turnsOff = false }
         val m = MeetingModel(Meeting(info(me = "Bo", lobby = ""), ArrayDeque(listOf(MeetingCallState.Joined(900, "wss://lk", "t-1")))), media)
         m.join(video = false)
         m.toggleMic()
         assertTrue(m.ui.value.mic)
         assertEquals("Could not mute", m.ui.value.error)
-        media.mutes = true
+        media.turnsOff = true
         m.toggleMic()
         assertFalse(m.ui.value.mic)
+        assertEquals(null, m.ui.value.error)
+    }
+
+    /** The same for the camera, also to what keeps the meeting going. */
+    @Test fun a_camera_that_did_not_turn_off_is_not_shown_as_off() {
+        val media = Media().apply { turnsOff = false }
+        val held = ArrayList<MeetingUse?>()
+        val m = MeetingModel(Meeting(info(me = "Bo", lobby = ""), ArrayDeque(listOf(MeetingCallState.Joined(900, "wss://lk", "t-1")))), media, hold = { held += it })
+        m.join(video = true)
+        m.toggleCamera()
+        assertTrue(m.ui.value.camera)
+        assertEquals("Could not turn the camera off", m.ui.value.error)
+        assertEquals(true, held.last()?.camera)
+        media.turnsOff = true
+        m.toggleCamera()
+        assertFalse(m.ui.value.camera)
         assertEquals(null, m.ui.value.error)
     }
 

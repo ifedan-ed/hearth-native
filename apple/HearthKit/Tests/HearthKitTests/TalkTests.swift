@@ -409,15 +409,16 @@ final class FakeMedia: CallMedia {
     }
     func setMicrophone(_ on: Bool) async {
         log.append("mic \(on)")
-        if !on && !mutes { changed?(.muteFailed) }
+        if !on && !turnsOff { changed?(.muteFailed) }
         if on && microphone != .allowed { changed?(.notAllowed(.microphone)) }
     }
     func setCamera(_ on: Bool) async {
         log.append("cam \(on)")
+        if !on && !turnsOff { changed?(.cameraOffFailed) }
         if on && cameraAccess != .allowed { changed?(.notAllowed(.camera)) }
     }
-    /// False: the microphone stays on whatever it is asked.
-    var mutes = true
+    /// False: the microphone and the camera stay on whatever they are asked.
+    var turnsOff = true
     var microphone = CallAccess.allowed
     var cameraAccess = CallAccess.allowed
     func access(_ device: CallDevice) -> CallAccess { device == .microphone ? microphone : cameraAccess }
@@ -684,13 +685,27 @@ struct CallModelTests {
         let media = FakeMedia()
         let call = CallModel(talk: samples(), media: media, roomId: 2, title: "Ada", video: false)
         await call.start()
-        media.mutes = false
+        media.turnsOff = false
         await call.toggleMuted()
         #expect(!call.muted && call.problem == "Could not mute")
         call.problemSaid()
-        media.mutes = true
+        media.turnsOff = true
         await call.toggleMuted()
         #expect(call.muted && call.problem == nil)
+    }
+
+    /// The same for the camera.
+    @Test func aCameraThatDidNotTurnOffIsNotShownAsOff() async {
+        let media = FakeMedia()
+        let call = CallModel(talk: samples(), media: media, roomId: 2, title: "Ada", video: true)
+        await call.start()
+        media.turnsOff = false
+        await call.toggleCamera()
+        #expect(call.camera && call.problem == "Could not turn the camera off")
+        call.problemSaid()
+        media.turnsOff = true
+        await call.toggleCamera()
+        #expect(!call.camera && call.problem == nil)
     }
 
     /// Ended from elsewhere (Hearth's word, a lost connection), the screen

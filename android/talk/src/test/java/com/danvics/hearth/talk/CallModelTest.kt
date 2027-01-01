@@ -32,8 +32,8 @@ class CallModelTest {
         private val connecting: CompletableDeferred<Unit>? = null,
         /** What the microphone and the camera answer when asked for. */
         var works: Boolean = true,
-        /** The microphone stays on whatever it is asked. */
-        var mutes: Boolean = true,
+        /** False: the microphone and the camera stay on whatever they are asked. */
+        var turnsOff: Boolean = true,
     ) : CallEngine, CallAudioSwitch {
         val asked = ArrayList<String>()
         var joined: CallJoin? = null
@@ -53,8 +53,8 @@ class CallModelTest {
             asked += "connect video=$video"
             connecting?.await()
         }
-        override suspend fun setMicrophone(on: Boolean): Boolean { asked += "mic $on"; return if (mutes) on && works else true }
-        override suspend fun setCamera(on: Boolean): Boolean { asked += "camera $on"; return on && works }
+        override suspend fun setMicrophone(on: Boolean): Boolean { asked += "mic $on"; return if (turnsOff) on && works else true }
+        override suspend fun setCamera(on: Boolean): Boolean { asked += "camera $on"; return if (turnsOff) on && works else true }
         override fun flipCamera() { asked += "flip" }
         override fun setHeld(held: Boolean) { asked += "held $held" }
         override val now = MutableStateFlow<CallAudio?>(null)
@@ -318,15 +318,30 @@ class CallModelTest {
 
     /** A microphone that could not be turned off is shown on, and said. */
     @Test fun a_mute_that_failed_is_not_shown_as_muted() {
-        val engine = Recorder(mutes = false)
+        val engine = Recorder(turnsOff = false)
         val m = CallModel(Samples.talk(), engine, 2, "Ada Okafor", video = false, callId = null)
         m.toggleMicrophone()
         assertTrue(m.ui.value.microphone)
         assertEquals("Could not mute", m.ui.value.problem)
         m.problemSaid()
-        engine.mutes = true
+        engine.turnsOff = true
         m.toggleMicrophone()
         assertFalse(m.ui.value.microphone)
+        assertEquals(null, m.ui.value.problem)
+        m.hangUp()
+    }
+
+    /** The same for the camera. */
+    @Test fun a_camera_that_did_not_turn_off_is_not_shown_as_off() {
+        val engine = Recorder(turnsOff = false)
+        val m = CallModel(Samples.talk(), engine, 2, "Ada Okafor", video = true, callId = null)
+        m.toggleCamera()
+        assertTrue(m.ui.value.camera)
+        assertEquals("Could not turn the camera off", m.ui.value.problem)
+        m.problemSaid()
+        engine.turnsOff = true
+        m.toggleCamera()
+        assertFalse(m.ui.value.camera)
         assertEquals(null, m.ui.value.problem)
         m.hangUp()
     }
