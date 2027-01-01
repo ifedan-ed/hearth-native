@@ -10,7 +10,10 @@
 //!
 //! Packets: `{"t":"e","els":[...]}` elements changed, `{"t":"s",...}` the
 //! board so far for one who asked, `{"t":"q"}` asking for it ([`ask`],
-//! sent by a device coming into a room), `{"t":"o"}` someone opened it.
+//! sent by a device coming into a room), `{"t":"o"}` someone opened it,
+//! `{"t":"c"}` the one who opened it last went back to the call, and it
+//! closes for everyone. Its drawing stays, and after it only a new "o"
+//! shows the board: an "e" still under way is taken in and shows nothing.
 
 use std::collections::{HashMap, HashSet};
 
@@ -89,6 +92,10 @@ pub struct BoardScene {
 pub struct Board {
     els: HashMap<String, serde_json::Value>,
     shown: bool,
+    /// Closed for everyone: only a new "o" shows it again.
+    closed: bool,
+    /// The latest "o" was this device's: its person closes it for everyone.
+    opener: bool,
     /// What the person is drawing now (one of `els`).
     making: Option<draw::Making>,
     /// Changed here and not sent yet.
@@ -252,14 +259,32 @@ impl Board {
                     self.els.insert(id.to_string(), e.clone());
                     changed = true;
                 }
-                if t == "e" && changed {
+                if t == "e" && changed && !self.closed {
                     self.shown = true;
                 }
                 changed
             }
-            Some("o") => !std::mem::replace(&mut self.shown, true),
+            Some("o") => {
+                (self.closed, self.opener) = (false, false);
+                !std::mem::replace(&mut self.shown, true)
+            }
+            Some("c") => {
+                (self.closed, self.opener) = (true, false);
+                std::mem::replace(&mut self.shown, false)
+            }
             _ => false,
         }
+    }
+
+    /// The person goes back to the call: the packet that closes the board
+    /// for everyone in the room, or None when somebody else opened it (then
+    /// only this person's own view of it goes).
+    pub fn close(&mut self) -> Option<Vec<u8>> {
+        if !std::mem::take(&mut self.opener) {
+            return None;
+        }
+        (self.shown, self.closed) = (false, true);
+        Some(br#"{"t":"c"}"#.to_vec())
     }
 
     /// The shapes to draw: not deleted, in Excalidraw's order, with the box
@@ -341,6 +366,57 @@ mod tests {
         assert!(!board.take(br#"{"t":"q"}"#));
         assert_eq!(ask(), br#"{"t":"q"}"#.to_vec());
         assert!(asked(&ask()) && !asked(br#"{"t":"o"}"#) && !asked(b"[1]"));
+    }
+
+    /// The one who opened it last closes it for everyone, and a stroke still
+    /// under way does not bring it back, whichever comes first.
+    #[test]
+    fn closing_is_for_everyone_until_it_is_opened_again() {
+        let stroke = |id: &str| format!(r#"{{"t":"e","els":[{}]}}"#, el(id, "rectangle", 1, 1, ""));
+        for late in [false, true] {
+            let (mut mine, mut theirs) = (Board::new(), Board::new());
+            assert!(theirs.take(&mine.open().unwrap()));
+            assert_eq!(theirs.close(), None, "they did not open it");
+            assert!(theirs.scene().shown && mine.scene().shown);
+            let close = mine.close().unwrap();
+            assert_eq!(close, br#"{"t":"c"}"#.to_vec());
+            assert!(!mine.scene().shown);
+            if late {
+                assert!(theirs.take(&close));
+                assert!(theirs.take(stroke("a").as_bytes()), "taken into the drawing");
+            } else {
+                assert!(theirs.take(stroke("a").as_bytes()));
+                assert!(theirs.take(&close));
+            }
+            assert_eq!((theirs.scene().shown, theirs.scene().shapes.len()), (false, 1), "late: {late}");
+            assert!(!theirs.take(&close), "closed already");
+            assert_eq!(mine.close(), None, "once");
+            // Their stroke comes to the one who closed it too.
+            assert!(mine.take(stroke("a").as_bytes()) && !mine.scene().shown);
+            // Opened again: the packet goes again, the drawing is there.
+            assert!(theirs.take(&mine.open().unwrap()));
+            assert_eq!((theirs.scene().shown, theirs.scene().shapes.len()), (true, 1));
+            assert_eq!((mine.scene().shown, mine.scene().shapes.len()), (true, 1));
+        }
+        // With no "c" before it an "e" shows the board: in a new room too.
+        let mut fresh = Board::new();
+        assert!(fresh.take(stroke("a").as_bytes()) && fresh.scene().shown);
+        assert_eq!(fresh.close(), None, "nobody's \"o\" was this device's");
+    }
+
+    #[test]
+    fn who_opens_it_last_closes_it() {
+        let mut board = Board::new();
+        board.open().unwrap();
+        // Somebody else's "o": closing it is theirs.
+        assert!(!board.take(br#"{"t":"o"}"#), "shown already");
+        assert_eq!(board.close(), None);
+        assert!(board.scene().shown);
+        assert!(board.take(br#"{"t":"c"}"#));
+        // And back to this device with its own.
+        assert!(board.open().is_some());
+        assert_eq!(board.open(), None, "open already");
+        assert!(board.close().is_some());
     }
 
     /// The web's dark board: its ground (white) is #121212 there, and its

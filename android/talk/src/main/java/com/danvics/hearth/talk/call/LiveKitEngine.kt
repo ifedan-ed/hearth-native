@@ -111,6 +111,8 @@ class LiveKitEngine(context: Context) : CallEngine, CallVideo {
     private val remote = MutableStateFlow<VideoTrack?>(null)
     /** The full-screen picture is a shared screen (its description says so). */
     private val remoteIsScreen = MutableStateFlow(false)
+    private val theirScreens = MutableStateFlow<Set<String>>(emptySet())
+    override val shares: StateFlow<Set<String>> = theirScreens.asStateFlow()
     private val local = MutableStateFlow<LocalVideoTrack?>(null)
     private val hasRemote = MutableStateFlow(false)
     override val remoteVideo: StateFlow<Boolean> = hasRemote.asStateFlow()
@@ -152,7 +154,7 @@ class LiveKitEngine(context: Context) : CallEngine, CallVideo {
                     is RoomEvent.TrackSubscribed, is RoomEvent.ParticipantDisconnected,
                     is RoomEvent.ParticipantConnected, is RoomEvent.TrackMuted, is RoomEvent.TrackUnmuted,
                     is RoomEvent.ActiveSpeakersChanged, is RoomEvent.ParticipantNameChanged -> findRemote()
-                    is RoomEvent.TrackPublished -> if (e.participant === room.localParticipant) screen.published(e.publication)
+                    is RoomEvent.TrackPublished -> if (e.participant === room.localParticipant) screen.published(e.publication) else findRemote()
                     is RoomEvent.TrackPublicationFailed -> screen.failed(e.track)
                     is RoomEvent.Reconnecting -> mending.value = true
                     is RoomEvent.Reconnected -> mending.value = false
@@ -237,6 +239,7 @@ class LiveKitEngine(context: Context) : CallEngine, CallVideo {
             val id = p.identity?.value ?: ""
             CallPerson(id, p.name?.takeIf { it.isNotBlank() } ?: id, id in cameras.value, p.isSpeaking, p.lastSpokeAt)
         }
+        theirScreens.value = list.flatMap { p -> p.trackPublications.values.filter { it.source == Track.Source.SCREEN_SHARE }.map { it.sid } }.toSet()
         val track = list.firstNotNullOfOrNull(camera)
         remote.value = track
         remoteIsScreen.value = track != null && list.any { p -> p.videoTrackPublications.any { (pub, t) -> t === track && pub.source == Track.Source.SCREEN_SHARE } }

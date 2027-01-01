@@ -195,6 +195,14 @@ impl CallBoard {
         self.lock().open()
     }
 
+    /// The person goes back to the call: the packet that closes the board
+    /// for everyone in the room when this device opened it last, or None
+    /// (only this person's own view of it goes).
+    /// (Not `close`: Kotlin's objects have one, which frees them.)
+    pub fn close_for_all(&self) -> Option<Vec<u8>> {
+        self.lock().close()
+    }
+
     /// The finger came down with a tool: "freedraw" (the pen), "line",
     /// "arrow", "rectangle", "ellipse" or "diamond"; `colour` "#rrggbb".
     pub fn begin(&self, kind: String, colour: String, at: BoardPoint) {
