@@ -136,6 +136,8 @@
     <string name="failed">Failed</string>
     <string name="not_saved">Not saved</string>
     <string name="pictures_not_read">Some pictures could not be read</string>
+    <string name="items_not_read">Some items could not be read</string>
+    <string name="file_not_read">This file could not be read</string>
     <string name="conflict_changed">Changed on Hearth</string>
     <string name="conflict_exists">Name taken</string>
     <string name="keep_both">Keep both</string>

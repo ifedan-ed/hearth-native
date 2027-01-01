@@ -1,6 +1,8 @@
 package com.danvics.hearth.share
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.Instant
 import java.time.ZoneOffset
@@ -12,6 +14,19 @@ class ShareTargetTest {
         assertEquals(ShareDestination.FILES, ShareTarget.destination(1))
         assertEquals(ShareDestination.FILES, ShareTarget.destination(5))
         assertEquals(ShareDestination.NOTE, ShareTarget.destination(0))
+    }
+
+    /** Another app's provider alone: never a file's path, nor a provider
+     *  of Hearth's, which Hearth would read with its own rights. */
+    @Test
+    fun onlyAnotherAppsFilesAreTaken() {
+        val own = "com.danvics.hearth"
+        assertTrue(ShareTarget.takes("content", "com.google.android.apps.photos", own))
+        assertTrue("Hearth Talk is another app", ShareTarget.takes("content", "com.danvics.hearth.talk", own))
+        assertTrue("one Android does not name", ShareTarget.takes("content", null, own))
+        assertFalse(ShareTarget.takes("content", own, own))
+        assertFalse(ShareTarget.takes("file", null, own))
+        assertFalse(ShareTarget.takes(null, null, own))
     }
 
     @Test

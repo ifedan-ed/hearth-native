@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <!-- Another app's files for the share sheet's tests: the sheet
+             takes nothing from a provider of Hearth's own. -->
+        <provider
+            android:name="com.danvics.hearth.OtherAppFiles"
+            android:authorities="com.danvics.hearth.test.files"
+            android:exported="true"
+            android:grantUriPermissions="true" />
+    </application>
+</manifest>

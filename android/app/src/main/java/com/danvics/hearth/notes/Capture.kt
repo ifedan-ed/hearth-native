@@ -45,6 +45,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -79,7 +80,7 @@ import kotlinx.coroutines.withContext
  * What Quick capture holds before it is saved: words (a line that is
  * only an address is a link), shared links, pictures and a recording
  * with its transcription. The files are the app's until saved, then the
- * core's.
+ * core's. Serializable: the sheet keeps it while the phone is turned.
  */
 data class CaptureDraft(
     val text: String = "",
@@ -87,7 +88,7 @@ data class CaptureDraft(
     val pictures: List<File> = emptyList(),
     val voice: File? = null,
     val transcript: String = "",
-) {
+) : java.io.Serializable {
     /** Nothing to save. */
     val empty: Boolean get() = text.isBlank() && links.isEmpty() && pictures.isEmpty() && voice == null
 }
@@ -169,11 +170,11 @@ fun CaptureSheet(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var draft by remember { mutableStateOf(initial) }
+    var draft by rememberSaveable { mutableStateOf(initial) }
     val recorder = remember { VoiceRecorder(Captures.dir(context)) }
     var recording by remember { mutableStateOf(false) }
     var transcribing by remember { mutableStateOf(false) }
-    var shot by remember { mutableStateOf<File?>(null) }
+    var shot by rememberSaveable { mutableStateOf<File?>(null) }
     val focus = remember { FocusRequester() }
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 

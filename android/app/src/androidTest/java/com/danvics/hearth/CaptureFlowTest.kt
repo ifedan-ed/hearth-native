@@ -6,6 +6,7 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.net.Uri
+import android.os.Bundle
 import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
@@ -32,6 +33,7 @@ import com.danvics.hearth.Flows.until
 import com.danvics.hearth.core.NoteScopeArg
 import com.danvics.hearth.files.TestSeams
 import com.danvics.hearth.notes.CaptureActivity
+import java.io.ByteArrayOutputStream
 import java.io.File
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -117,14 +119,24 @@ class CaptureFlowTest {
         standsStill("capture-save")
     }
 
+    /** A file of another app's named [name], with [bytes] ([OtherAppFiles]);
+     *  null: a pipe, read until [fill] gives it its bytes. */
+    private fun another(name: String, bytes: ByteArray?): Uri {
+        val uri = Uri.parse("content://com.danvics.hearth.test.files/${System.nanoTime()}/$name")
+        if (bytes == null) context.contentResolver.call(uri, "pipe", uri.path, null) else fill(uri, bytes, "put")
+        return uri
+    }
+
+    private fun fill(uri: Uri, bytes: ByteArray, how: String = "fill") {
+        context.contentResolver.call(uri, how, uri.path, Bundle().apply { putByteArray(OtherAppFiles.BYTES, bytes) })
+    }
+
     /** [n] photos as another app shares them: small JPEGs of their own
      *  colours (the first two of one name, as edited photos are). */
     private fun photos(n: Int): ArrayList<Uri> = ArrayList((1..n).map { i ->
-        val dir = File(context.cacheDir, "share-test/$i-${System.nanoTime()}").apply { mkdirs() }
-        val f = File(dir, if (i <= 2) "FullSizeRender.jpg" else "IMG_000$i.jpg")
         val b = Bitmap.createBitmap(64, 48, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.rgb(40 * i, 120, 200 - 30 * i)) }
-        f.outputStream().use { b.compress(Bitmap.CompressFormat.JPEG, 85, it) }
-        Uri.fromFile(f)
+        val jpeg = ByteArrayOutputStream().also { b.compress(Bitmap.CompressFormat.JPEG, 85, it) }.toByteArray()
+        another(if (i <= 2) "FullSizeRender.jpg" else "IMG_000$i.jpg", jpeg)
     })
 
     /** The share sheet over [uris], as Photos or a gallery sends them. */
@@ -352,16 +364,14 @@ class CaptureFlowTest {
             compose.until("home")
         }
         val before = listed("/")
-        val dir = File(context.cacheDir, "share-test/${System.nanoTime()}").apply { mkdirs() }
-        val pipe = File(dir, "Slow.jpg")
-        android.system.Os.mkfifo(pipe.path, android.system.OsConstants.S_IRUSR or android.system.OsConstants.S_IWUSR)
-        ActivityScenario.launch<CaptureActivity>(shareIntent(arrayListOf(Uri.fromFile(pipe)))).use { sheet ->
+        val pipe = another("Slow.jpg", null)
+        ActivityScenario.launch<CaptureActivity>(shareIntent(arrayListOf(pipe))).use { sheet ->
             compose.until("share-save")
             compose.onNodeWithTag("share-save").performClick()
             compose.until("share-busy")
             sheet.recreate()
             compose.until("share-busy")
-            pipe.outputStream().use { it.write(ByteArray(2048)) }
+            fill(pipe, ByteArray(2048))
             compose.waitUntil(WAIT) { sheet.state == androidx.lifecycle.Lifecycle.State.DESTROYED }
         }
         compose.waitUntil(60_000) { (listed("/") - before) == setOf("Slow.jpg") }
@@ -405,11 +415,9 @@ class CaptureFlowTest {
             compose.password("demo", "demo")
             compose.until("home")
         }
-        val dir = File(context.cacheDir, "camera").apply { mkdirs() }
-        val f = File(dir, "Minutes.docx").apply { writeText("minutes") }
-        val uri = androidx.core.content.FileProvider.getUriForFile(context, context.packageName + ".camera", f)
+        val uri = another("Minutes.docx", "minutes".toByteArray())
         val share = Intent(context, CaptureActivity::class.java).setAction(Intent.ACTION_SEND).setType(DOCX)
-            .putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            .putExtra(Intent.EXTRA_STREAM, uri)
         ActivityScenario.launch<CaptureActivity>(share).use {
             compose.until("share-files")
             compose.waitUntilAtLeastOneExists(androidx.compose.ui.test.hasText(context.getString(R.string.open)), WAIT)
@@ -452,6 +460,48 @@ class CaptureFlowTest {
             Device.shot("capture-unread")
             compose.onNodeWithTag("capture-text").assertTextEquals("Measure the hall cupboard")
             compose.onNodeWithTag("capture-save").assertIsEnabled()
+        }
+    }
+
+    /** The phone turned over a share made a Note: the choice, the words
+     *  typed and the picture stay. All three were lost. */
+    @Test
+    fun aTurnKeepsTheNote() {
+        Device.launch().use {
+            compose.until("login")
+            compose.password("demo", "demo")
+            compose.until("home")
+        }
+        ActivityScenario.launch<CaptureActivity>(shareIntent(photos(1))).use { sheet ->
+            compose.until("share-choice-note")
+            compose.onNodeWithTag("share-choice-note").performClick()
+            compose.until("capture-picture")
+            compose.onNodeWithTag("capture-text").performTextInput("Echo")
+            sheet.recreate()
+            compose.until("capture-picture")
+            compose.onNodeWithTag("capture-text").assertTextEquals("Echo")
+        }
+    }
+
+    /** A share naming files of Hearth's own, by their path or through
+     *  Hearth's own providers: none is taken, the photo beside them is. */
+    @Test
+    fun aShareOfHearthsOwnFilesIsRefused() {
+        Device.launch().use {
+            compose.until("login")
+            compose.password("demo", "demo")
+            compose.until("home")
+        }
+        val camera = File(context.cacheDir, "camera").apply { mkdirs() }
+        val own = File(camera, "Own.jpg").apply { writeText("own") }
+        val provided = androidx.core.content.FileProvider.getUriForFile(context, context.packageName + ".camera", own)
+        val withUser = provided.buildUpon().encodedAuthority("0@" + provided.authority).build()
+        val share = shareIntent(ArrayList(listOf(Uri.fromFile(own), provided, withUser) + photos(1)))
+        ActivityScenario.launch<CaptureActivity>(share).use {
+            compose.until("share-item")
+            compose.waitForIdle()
+            Device.shot("share-own-refused")
+            assertEquals(1, compose.onAllNodes(hasTestTag("share-item")).fetchSemanticsNodes().size)
         }
     }
 

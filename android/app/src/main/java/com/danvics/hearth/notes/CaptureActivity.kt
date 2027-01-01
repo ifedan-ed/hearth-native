@@ -38,6 +38,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -103,17 +104,21 @@ class CaptureActivity : ComponentActivity() {
         }
         val core = services.hearth
         val shared = Shared.read(this, intent)
+        // Said once, not again when the phone is turned.
+        if (shared.refused && savedInstanceState == null) Toast.makeText(this, R.string.items_not_read, Toast.LENGTH_LONG).show()
         setContent {
             LaunchedEffect(files.done) { if (files.done) finish() }
             HearthTheme(primary = core.account()?.primary.orEmpty()) {
-                var destination by remember { mutableStateOf(ShareTarget.destination(shared.streams.size)) }
+                var destination by rememberSaveable { mutableStateOf(ShareTarget.destination(shared.streams.size)) }
                 val choice: @Composable () -> Unit = { DestinationChoice(destination) { destination = it } }
                 when (destination) {
                     ShareDestination.FILES ->
                         FilesShareSheet(core, shared, choice, files.busy, onSave = { dir -> files.save(core, shared, dir) }, onDismiss = { finish() })
                     ShareDestination.NOTE -> {
-                        var draft by remember { mutableStateOf<CaptureDraft?>(null) }
-                        LaunchedEffect(Unit) { draft = Shared.draft(this@CaptureActivity, shared) }
+                        // Kept while the phone is turned, with the pictures
+                        // copied already.
+                        var draft by rememberSaveable { mutableStateOf<CaptureDraft?>(null) }
+                        LaunchedEffect(Unit) { if (draft == null) draft = Shared.draft(this@CaptureActivity, shared) }
                         draft?.let { d ->
                             CaptureSheet(d, voice = false, onSave = { saveNote(core, it) }, onDismiss = { finish() }, title = choice)
                         }
@@ -254,8 +259,9 @@ internal object Shared {
      *  the time), kind and type. */
     data class Stream(val uri: Uri, val name: String, val kind: SharedKind, val mime: String?)
 
-    /** The words (subject and text), the links among them, the streams. */
-    data class Items(val text: List<String>, val links: List<String>, val streams: List<Stream>) {
+    /** The words (subject and text), the links among them, the streams;
+     *  [refused]: some were not another app's to share (ShareTarget.takes). */
+    data class Items(val text: List<String>, val links: List<String>, val streams: List<Stream>, val refused: Boolean = false) {
         /** One office document alone: Files opens it in Office. */
         val office: Boolean get() = streams.size == 1 && OfficeDocs.accepts(streams[0].name, streams[0].mime)
     }
@@ -269,15 +275,22 @@ internal object Shared {
         val (links, text) = words.partition(::isAddress)
         val now = Instant.now()
         val types = MimeTypeMap.getSingleton()
-        val streams = streams(intent).map { uri ->
+        val sent = streams(intent)
+        val taken = sent.filter { ShareTarget.takes(it.scheme, owner(context, it), context.packageName) }
+        val streams = taken.map { uri ->
             val mime = runCatching { context.contentResolver.getType(uri) }.getOrNull()
                 ?: types.getMimeTypeFromExtension(MimeTypeMap.getFileExtensionFromUrl(uri.toString()).lowercase())
             val kind = ShareTarget.kind(mime)
             val own = runCatching { Uploads.nameOf(context, uri) }.getOrNull()?.takeIf { it.isNotBlank() && it != "file" }
             Stream(uri, own ?: ShareTarget.dated(kind, mime?.let(types::getExtensionFromMimeType), now), kind, mime)
         }
-        return Items(text, links, streams)
+        return Items(text, links, streams, refused = taken.size < sent.size)
     }
+
+    /** The app whose provider [uri] names. Android reads the address
+     *  without what stands before its "@" (a user's number). */
+    private fun owner(context: Context, uri: Uri): String? =
+        uri.authority?.substringAfterLast('@')?.let { context.packageManager.resolveContentProvider(it, 0)?.packageName }
 
     /** Note's draft: the words, the links, and every picture (copied
      *  into the capture's folder: the sender's grant ends with this
