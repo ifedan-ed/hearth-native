@@ -143,6 +143,9 @@ fn ask_socket(_path: &Path, _line: &str, _limit: Duration) -> Result<Asked, Link
 
 #[cfg(windows)]
 fn ask_pipe(name: &str, line: &str, limit: Duration) -> Result<Asked, LinkError> {
+    use std::os::windows::fs::OpenOptionsExt;
+    use windows_sys::Win32::Storage::FileSystem::SECURITY_IDENTIFICATION;
+
     // ERROR_FILE_NOT_FOUND: nobody serves the pipe. ERROR_PIPE_BUSY: the
     // service is answering another ask; it serves one at a time, so wait
     // briefly and try again rather than call it not running.
@@ -150,7 +153,10 @@ fn ask_pipe(name: &str, line: &str, limit: Duration) -> Result<Asked, LinkError>
     const BUSY: i32 = 231;
     let deadline = std::time::Instant::now() + Duration::from_secs(10);
     loop {
-        match std::fs::OpenOptions::new().read(true).write(true).open(name) {
+        // The other end may learn who asks, never act as them.
+        let mut pipe = std::fs::OpenOptions::new();
+        pipe.read(true).write(true).security_qos_flags(SECURITY_IDENTIFICATION);
+        match pipe.open(name) {
             Ok(pipe) => return exchange_bounded(pipe, line, limit).map(Asked::Reply),
             Err(e) if e.raw_os_error() == Some(NOT_FOUND) => return Ok(Asked::NotRunning),
             Err(e) if e.raw_os_error() == Some(BUSY) && std::time::Instant::now() < deadline => {
