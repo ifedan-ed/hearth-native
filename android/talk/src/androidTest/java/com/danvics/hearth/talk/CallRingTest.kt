@@ -98,7 +98,7 @@ class CallRingTest {
     private fun keep(name: String) {
         Thread.sleep(2_000)
         Shots.shot("ring-$name")
-        val banner = device.hasObject(By.pkg("com.android.systemui").text("Answer"))
+        val banner = device.hasObject(By.pkg("com.android.systemui").text("Hearth Talk"))
         Shots.note("ring", "$name: banner=$banner sounds=${sounds()} dnd=${shade.currentInterruptionFilter} allowed=${shade.areNotificationsEnabled()}")
     }
 
@@ -184,6 +184,37 @@ class CallRingTest {
             }
             gone()
         } }
+    }
+
+    /** A call right after one that ended here, and one a few seconds later
+     *  (the phone of 2027-01-01: eight), rings aloud as any other. */
+    @Test
+    fun soonAfterACallItRingsAloud() {
+        val audio = checkNotNull(ctx.getSystemService(android.media.AudioManager::class.java))
+        val quiet = ArrayList<Long>()
+        Shots.samples().use { Shots.guard("ring-aloud") {
+            openAda()
+            for ((i, after) in listOf(0L, 1_000L, 3_000L, 8_000L).withIndex()) {
+                compose.waitUntil(15_000) { com.danvics.hearth.talk.app.OnCall.mayDial.value }
+                compose.onNodeWithTag("voice-call").performClick()
+                compose.until("call")
+                compose.waitUntil(20_000) { Calls.connection.value != null }
+                Thread.sleep(2_000)
+                compose.onNodeWithTag("call-end").performClick()
+                val ended = System.currentTimeMillis()
+                while (System.currentTimeMillis() < ended + after) Thread.sleep(50)
+                val mode = audio.mode
+                incoming(951L + i, 2, "Ada Okafor")
+                rings(951L + i)
+                val modes = (1..6).map { Thread.sleep(500); audio.mode }
+                if (!sounds(withinMs = 2_000)) quiet += after
+                keep("after-$after")
+                Shots.note("ring", "after-$after: audio mode $mode as it came, then $modes")
+                instrumentation.runOnMainSync { Calls.ringStopped(ctx, 951L + i, answered = true) }
+                compose.waitUntil(5_000) { Calls.connection.value == null }
+            }
+        } }
+        assertEquals("rang without a sound this long after a call (ms)", emptyList<Long>(), quiet)
     }
 
     private fun push(call: Long, name: String, room: Long) = assertTrue(
