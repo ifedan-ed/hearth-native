@@ -81,7 +81,11 @@ class LiveKitEngine(context: Context) : CallEngine, CallVideo {
     // FrameCryptorFactory, builds 1 and 2).
     private val keys = run {
         LiveKit.init(app)
-        BaseKeyProvider(ratchetSalt = "LKFrameEncryptionKey", enableSharedKey = true)
+        // No ratcheting, as on the web and the iPhone: every key comes from a
+        // notice. With LiveKit's default of 16 tries, each frame that did not
+        // open cost about 20 ms a try, on the thread the call's figures wait
+        // for too, and the app froze (Maintainer's web call of 2027-01-01).
+        BaseKeyProvider(ratchetSalt = "LKFrameEncryptionKey", ratchetWindowSize = 0, enableSharedKey = true)
     }
     // Speech without RED: LiveKit cannot strip RED from encrypted
     // audio, so a browser that takes plain audio alone heard nothing from a phone
