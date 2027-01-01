@@ -37,6 +37,24 @@ Release builds run on GitHub's runners with fastlane
 Every push to the public copy also runs `public-check`: gitleaks and a
 private denylist over the whole history. A hit fails the run.
 
+## Hearth Desktop for the Mac
+
+Hearth Desktop for the Mac is downloaded, not sold in the App Store, so it
+is signed with a Developer ID and notarised by Apple:
+
+- The Mac run (`.github/workflows/desktop-mac.yml` with `live`) builds,
+  tests and leaves `Hearth-Desktop.dmg`, which no Developer ID signed.
+- `release/mac-sign.sh` does the rest on Linux, on the machine that holds
+  the key: it signs the app, the LaunchAgent's program and the sync service
+  with the hardened runtime and without entitlements, has the app notarised
+  and staples its ticket, and does the same with a new disk image.
+- It needs the Developer ID Application certificate with its key, and a team
+  key of App Store Connect; Apple's notary service takes no individual key.
+  Without the team key it makes a trial image and never contacts Apple.
+- It signs only the image whose SHA-256 it is given: the tested run's.
+- Last, the finished image is opened on a Mac by hand, which shows what
+  Gatekeeper says.
+
 ## Checks on a device before a release
 
 The release smoke check covers startup only. Do these by hand when the

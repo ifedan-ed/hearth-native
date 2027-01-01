@@ -21,8 +21,8 @@ Self-hosters: full documentation at https://docs.hearthsuite.cloud
 - **Hearth Talk** for iPhone, iPad and Android: encrypted and standard
   chats, voice messages, voice and video calls that ring like the phone's
   own, screen sharing, a shared whiteboard, and meetings by link.
-- **Hearth Desktop** for Linux, Windows and the Mac (in development): keeps
-  a folder in sync with Hearth.
+- **Hearth Desktop** for Linux, Windows and the Mac (in testing, not
+  released yet): keeps a folder in sync with Hearth.
 
 Changes made without a connection are sent when it returns.
 
