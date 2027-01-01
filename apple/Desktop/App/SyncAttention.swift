@@ -3,7 +3,6 @@
 // one action), items not synced and conflict copies (each opening the sync
 // window); in the window, the full lists.
 
-#if os(macOS)
 import AppKit
 import DesktopKit
 import SwiftUI
@@ -249,4 +248,3 @@ enum SyncWordsMac {
         return Date(timeIntervalSince1970: TimeInterval(seconds)).formatted(style)
     }
 }
-#endif

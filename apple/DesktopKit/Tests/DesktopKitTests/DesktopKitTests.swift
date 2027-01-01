@@ -48,7 +48,9 @@ struct SyncPartsTests {
         #expect(SyncPaths.folderName("Budget.xlsx", root: "/Users/ada/Hearth") == "Hearth")
         #expect(SyncPaths.shown("/Users/ada/Hearth", home: "/Users/ada") == "~/Hearth")
         #expect(SyncPaths.shown("/Volumes/Disk/Hearth", home: "/Users/ada") == "/Volumes/Disk/Hearth")
-        #expect(SyncPaths.defaultFolder(home: "/Users/ada") == "/Users/ada/Hearth")
+        #expect(SyncPaths.defaultFolder(home: "/Users/ada", taken: []) == "/Users/ada/Hearth")
+        #expect(SyncPaths.defaultFolder(home: "/Users/ada", taken: ["/Users/ada/Hearth", "/Users/ada/Hearth 2"])
+            == "/Users/ada/Hearth 3")
     }
 
     @Test func aZeroRateIsNoLimit() {

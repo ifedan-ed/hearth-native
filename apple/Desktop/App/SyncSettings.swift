@@ -1,55 +1,33 @@
-// Settings, Sync (docs/plans/desktop.md, section 3, screen 5): Account
-// (each account: the person, the server, the device, the folder; Sign Out,
-// Add Account), Folders (selective sync as an outline of checks), Network
-// (upload and download limits) and General (start at login,
-// notifications), in the Mac's own settings form.
+// Settings (docs/plans/desktop.md, section 3, screen 5), as the Mac's
+// settings windows are made, a tab for each: General (start at login,
+// notifications), Account (each account: the person, the server, the
+// device, the folder; Sign Out, Add Account), Folders (selective sync as
+// an outline of checks) and Network (upload and download limits).
 
-#if os(macOS)
 import DesktopKit
-import HearthKit
 import SwiftUI
 
-struct SyncSettingsPane: View {
+struct SyncSettingsView: View {
     let host: SyncHost
-    @State private var page: Page = .account
-
-    /// The pane's pages, chosen with the segmented control at its top.
-    enum Page: String, CaseIterable, Identifiable {
-        case account = "Account"
-        case folders = "Folders"
-        case network = "Network"
-        case general = "General"
-        var id: String { rawValue }
-    }
 
     var body: some View {
-        VStack(spacing: 0) {
-            Picker("Page", selection: $page) {
-                ForEach(Page.allCases) { Text($0.rawValue).tag($0) }
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .fixedSize()
-            .padding(.top, 14)
-            .accessibilityIdentifier("sync.settings.section")
-            if let model = host.model, let settings = host.settings {
-                switch page {
-                case .account: SyncAccountsForm(host: host, model: model) { addAccount() }
-                case .folders: SyncFoldersForm(model: model)
-                case .network: SyncNetworkForm(settings: settings)
-                case .general: SyncGeneralForm(settings: settings)
+        if let model = host.model, let settings = host.settings {
+            TabView {
+                Tab("General", systemImage: "gearshape") {
+                    SyncGeneralForm(settings: settings).frame(height: 190)
                 }
-            } else {
-                ProgressView().frame(maxHeight: .infinity)
+                Tab("Account", systemImage: "person.crop.circle") {
+                    SyncAccountsForm(host: host, model: model).frame(height: 360)
+                }
+                Tab("Folders", systemImage: "folder") {
+                    SyncFoldersForm(model: model).frame(height: 400)
+                }
+                Tab("Network", systemImage: "network") {
+                    SyncNetworkForm(settings: settings).frame(height: 360)
+                }
             }
+            .frame(width: 480)
         }
-        .frame(width: 520, height: 460)
-        .tint(SyncTint.accent)
-    }
-
-    private func addAccount() {
-        host.beginSignIn()
-        host.showWindow(.signIn)
     }
 }
 
@@ -57,7 +35,6 @@ struct SyncSettingsPane: View {
 private struct SyncAccountsForm: View {
     let host: SyncHost
     let model: SyncModel
-    let add: () -> Void
     @State private var signingOut: SyncAccount?
 
     var body: some View {
@@ -65,12 +42,12 @@ private struct SyncAccountsForm: View {
             ForEach(model.accounts, id: \.id) { account in
                 Section {
                     LabeledContent("Person", value: account.user)
-                    LabeledContent("Server", value: ServerAddress.shown(account.server))
+                    LabeledContent("Server", value: SyncPaths.server(account.server))
                     if let device = model.statuses.first(where: { $0.account.id == account.id })?.report?.device {
                         LabeledContent("Device", value: device)
                     }
                     LabeledContent("Folder") {
-                        Text(SyncPaths.shown(account.folder, home: SyncHost.realHome))
+                        Text(SyncPaths.shown(account.folder, home: NSHomeDirectory()))
                             .lineLimit(1)
                             .truncationMode(.middle)
                     }
@@ -82,10 +59,13 @@ private struct SyncAccountsForm: View {
                     }
                 }
             }
+            if let failure = model.failure {
+                Label(failure, systemImage: "exclamationmark.circle").foregroundStyle(.red)
+            }
             Section {
                 HStack {
                     Spacer()
-                    Button("Add Account…", action: add)
+                    Button("Add Account…", action: host.showSignIn)
                         .accessibilityIdentifier("sync.settings.addAccount")
                 }
             }
@@ -97,7 +77,7 @@ private struct SyncAccountsForm: View {
                             presenting: signingOut) { account in
             Button("Sign Out", role: .destructive) { Task { await model.signOut(account.id) } }
         } message: { account in
-            Text(SyncPaths.shown(account.folder, home: SyncHost.realHome))
+            Text(SyncPaths.shown(account.folder, home: NSHomeDirectory()))
         }
     }
 }
@@ -120,7 +100,7 @@ private struct SyncFoldersForm: View {
                             Label {
                                 Text(folder.choice == nil && !folder.word.isEmpty ? "\(folder.name) (\(folder.word))" : folder.name)
                             } icon: {
-                                SyncGlyph(name: "sync_folder", size: 16).foregroundStyle(SyncTint.accent)
+                                SyncGlyph(name: "sync_folder", size: 16).foregroundStyle(Color.accentColor)
                             }
                         }
                         .toggleStyle(.checkbox)
@@ -207,7 +187,7 @@ private struct SyncGeneralForm: View {
                     .accessibilityIdentifier("sync.settings.notifications")
             }
             Section {
-                LabeledContent("Version", value: Device.version)
+                LabeledContent("Version", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")
             }
             if let failure = settings.failure {
                 Text(failure).foregroundStyle(.red)
@@ -218,4 +198,3 @@ private struct SyncGeneralForm: View {
         .accessibilityIdentifier("sync.settings.general")
     }
 }
-#endif

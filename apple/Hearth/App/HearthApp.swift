@@ -1,6 +1,4 @@
-// The app: one window over the app model; on the Mac, Settings too, and
-// Hearth Desktop's menu bar item and sync window when the build carries the
-// sync service (apple/Desktop, docs/plans/desktop.md).
+// The app: one window over the app model; on the Mac, Settings too.
 
 import HearthKit
 import SwiftUI
@@ -12,10 +10,6 @@ struct HearthApp: App {
     #endif
     @State private var startup = Startup.start()
     @Environment(\.scenePhase) private var phase
-    #if os(macOS)
-    /// Hearth Desktop: nil in a build without the sync service.
-    @State private var sync = SyncHost.make()
-    #endif
 
     var body: some Scene {
         WindowGroup {
@@ -101,49 +95,13 @@ struct HearthApp: App {
 
         #if os(macOS)
         Settings {
-            MacSettingsTabs(startup: startup, sync: sync)
+            if case .ready(let app) = startup {
+                MacSettingsView().environment(app)
+            }
         }
-        SyncScenes(host: sync)
         #endif
     }
 }
-
-#if os(macOS)
-/// The Mac's Settings: Hearth's own settings (signed in), and Sync when the
-/// build carries the sync service; the panel's Settings opens Sync.
-private struct MacSettingsTabs: View {
-    let startup: Startup
-    let sync: SyncHost?
-
-    var body: some View {
-        if let sync {
-            @Bindable var sync = sync
-            TabView(selection: $sync.settingsTab) {
-                Tab("Hearth", image: "ic_settings", value: SyncHost.SettingsTab.hearth) {
-                    if case .ready = startup {
-                        hearth
-                    } else {
-                        ContentUnavailableView("Signed out", systemImage: "person.crop.circle").frame(width: 460, height: 460)
-                    }
-                }
-                Tab("Sync", image: "sync_up_to_date", value: SyncHost.SettingsTab.sync) {
-                    SyncSettingsPane(host: sync)
-                }
-            }
-            .onAppear(perform: LaunchSettings.applyTestAppearance)
-        } else {
-            hearth
-        }
-    }
-
-    /// Hearth's own settings, as before the sync service: only signed in.
-    @ViewBuilder private var hearth: some View {
-        if case .ready(let app) = startup {
-            MacSettingsView().environment(app)
-        }
-    }
-}
-#endif
 
 /// When the bell is looked at again: the app in front, and who is signed in.
 private struct BellMoment: Equatable {

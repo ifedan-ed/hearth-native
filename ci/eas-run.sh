@@ -22,8 +22,6 @@
 #                HN_WALK_APPS, HN_WALK_FLOWS and HN_WALK_MODES; they go
 #                up in the upload's ci/eas/walk.env (the accounts are
 #                made for the run and deleted after it)
-#   desktop-mac  the desktop-mac workflow's kit and ui jobs (DesktopKit's
-#                tests, ci/apple/desktop-tests.sh)
 #   talk-adhoc   not a test: Hearth Talk's signed ad hoc IPA, the release
 #                workflow's ios job (ci/eas/ipa.sh), signed with the EAS
 #                project's secret variables. The IPA stays on EAS as the
@@ -81,7 +79,7 @@
 # an Android job per minute of its worker.
 set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
-jobs="quick|talk-iphone|talk-ipad|full-iphone|walk-iphone|desktop-mac|talk-adhoc|android-quick|android-ui|android-walk"
+jobs="quick|talk-iphone|talk-ipad|full-iphone|walk-iphone|talk-adhoc|android-quick|android-ui|android-walk"
 
 # eas-cli in a project folder of its own (it refuses to run outside one).
 in_project() {
@@ -127,7 +125,7 @@ esac
 checkout="$(cd "$1" && pwd)"
 job=$2
 case "$job" in
-  quick | talk-iphone | talk-ipad | full-iphone | walk-iphone | desktop-mac | talk-adhoc) platform=ios ;;
+  quick | talk-iphone | talk-ipad | full-iphone | walk-iphone | talk-adhoc) platform=ios ;;
   android-quick | android-ui | android-walk) platform=android ;;
   *) echo "unknown job $job ($jobs)" >&2; exit 2 ;;
 esac

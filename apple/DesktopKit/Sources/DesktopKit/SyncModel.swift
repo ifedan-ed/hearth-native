@@ -218,9 +218,7 @@ public final class SyncModel {
         await act { d in try d.startService(id: id) }
     }
 
-    /// Starts every service that is not running. Until the service is a
-    /// LaunchAgent the OS starts at login (docs/plans/desktop.md, section
-    /// 2), the app starts them when it starts.
+    /// Starts every service that is not running (when the app starts).
     public func startStopped() async {
         await each(stopped) { d, id in try d.startService(id: id) }
     }
@@ -260,7 +258,7 @@ public final class SyncModel {
 /// The service's words for a failure.
 public enum SyncWords {
     public static func of(_ error: any Error) -> String {
-        guard let e = error as? DesktopError else { return String(describing: error) }
+        guard let e = error as? DesktopError else { return error.localizedDescription }
         switch e {
         case .NotRunning: return "Not running"
         case .Refused(let reason): return reason

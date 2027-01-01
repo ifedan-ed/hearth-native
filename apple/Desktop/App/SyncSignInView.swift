@@ -4,7 +4,6 @@
 // browser and its QR code here for a phone that is signed in, Open Browser
 // Again, Cancel; denied, expired or failed shown with the form again.
 
-#if os(macOS)
 import AppKit
 import DesktopKit
 import SwiftUI
@@ -51,7 +50,7 @@ struct SyncSignInView: View {
                 }
                 LabeledContent("Folder") {
                     HStack(spacing: 8) {
-                        Text(SyncPaths.shown(signIn.folder, home: SyncHost.realHome))
+                        Text(SyncPaths.shown(signIn.folder, home: NSHomeDirectory()))
                             .lineLimit(1)
                             .truncationMode(.middle)
                             .accessibilityIdentifier("sync.signin.folder")
@@ -149,4 +148,3 @@ struct SyncQRCode: View {
         .clipShape(.rect(cornerRadius: 6))
     }
 }
-#endif

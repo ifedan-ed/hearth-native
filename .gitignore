@@ -10,7 +10,6 @@
 /apple/build/
 /apple/HearthKit/.build/
 /apple/HearthKit/Sources/HearthCoreFFI/
-/apple/HearthKit/Sources/HearthDesktopFFI/
 *.xcframework/
 core.[0-9]*
 *.core
@@ -19,8 +18,14 @@ core.[0-9]*
 .DS_Store
 # Written by ci/apple/build-core.sh and ci/lanes/swift.sh from the core.
 /apple/HearthKit/Sources/HearthCore/
-/apple/HearthKit/Sources/HearthDesktop/
 /apple/HearthKit/Frameworks/
+# Hearth Desktop for the Mac: its project, and what ci/apple/build-desktop.sh
+# and ci/lanes/desktop-swift.sh write from the desktop's shared code.
+/apple/Desktop/HearthDesktop.xcodeproj/
+/apple/DesktopKit/.build/
+/apple/DesktopKit/Frameworks/
+/apple/DesktopKit/Sources/HearthDesktop/
+/apple/DesktopKit/Sources/HearthDesktopFFI/
 release-live.apk
 fastlane/README.md
 fastlane/report.xml

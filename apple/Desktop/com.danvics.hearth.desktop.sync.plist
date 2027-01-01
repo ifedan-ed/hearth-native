@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- The sync services' LaunchAgent, registered by the app (SMAppService).
+     Started by the app (hearth-sync-agent run), not at login by itself:
+     Start at login starts the app, which starts it. -->
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>com.danvics.hearth.desktop.sync</string>
+	<key>BundleProgram</key>
+	<string>Contents/MacOS/hearth-sync-agent</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>hearth-sync-agent</string>
+		<string>serve</string>
+	</array>
+	<!-- At logout, the time a service has to end the step it is in. -->
+	<key>ExitTimeOut</key>
+	<integer>60</integer>
+</dict>
+</plist>

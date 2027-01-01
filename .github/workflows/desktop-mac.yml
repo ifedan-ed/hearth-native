@@ -1,30 +1,42 @@
 # Hearth Desktop on the Mac (docs/plans/desktop.md, section 7), on GitHub's
-# macOS runners of the public mirror:
-#   core   the core and the desktop's Mac library (ci/apple/build-core.sh,
-#          which runs ci/apple/build-desktop-core.sh), cached by the core's
-#          hash under the same key as the apple workflow's, so either
-#          workflow's build serves both
-#   kit    DesktopKit's tests on macOS against the stand-in sync service
-#          (the speed budget of a status ask among them), and the iPhone
-#          build checked to carry nothing of the desktop
-#   ui     the Mac app's sync screens against the stand-in, light and dark
-#          (ci/apple/desktop-tests.sh; the Mac has no Dynamic Type); the screenshots as
-#          the artifact apple-shots-desktop-mac (ci/apple-shots.sh RUN
-#          fetches them)
+# runners of the public mirror. Macs are few, so a push runs on Linux alone:
+#   kit     DesktopKit built and tested against the stand-in sync service
+#           (ci/lanes/desktop-swift.sh)
+# and by hand (workflow_dispatch) also:
+#   hearth  Hearth's server for macOS, built on Linux, for the live run
+#   mac     one Mac for everything that needs one: DesktopKit's tests on
+#           macOS, every screen against the stand-in in light and dark
+#           (ci/apple/desktop-tests.sh), the disk image
+#           (ci/apple/desktop-dmg.sh), and the app on the real sync service
+#           and a throwaway Hearth (ci/apple/desktop-live.sh)
+#
+# The Rust below the app and the sync service are built once for their own
+# content and kept (the caches desktop-core-HASH and hearth-sync-COMMIT).
+# The pictures are the artifact apple-shots-desktop-mac (ci/apple-shots.sh
+# RUN fetches them), the disk image the artifact Hearth-Desktop-dmg.
 name: desktop-mac
 
 on:
   push:
     paths:
-      - core/**
-      - apple/**
-      - ci/apple/**
-      - design/icons.json
+      - core/crates/desktop*/**
+      - apple/Desktop/**
+      - apple/DesktopKit/**
+      - apple/DesktopUITests/**
+      - ci/lanes/desktop-swift.sh
       - .github/workflows/desktop-mac.yml
   workflow_dispatch:
+    inputs:
+      sync:
+        description: The sync service's commit or branch on its public copy (default, desktop/HEARTH_SYNC_PUBLIC_REV)
+        default: ""
+      live:
+        description: With the sync service, the disk image and the live run
+        type: boolean
+        default: true
 
 concurrency:
-  group: desktop-mac-${{ github.ref }}
+  group: desktop-mac-${{ github.ref }}-${{ github.event_name }}
   cancel-in-progress: true
 
 env:
@@ -33,107 +45,159 @@ env:
   XCODE: /Applications/Xcode_26.6.app
 
 jobs:
-  core:
+  kit:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/pdf-engine
+      - name: DesktopKit's tests
+        run: |
+          docker build -q -t hn-swift -f ci/images/swift.Dockerfile ci/images
+          docker run --rm -v "$PWD:/src" -w /src -e CARGO_TARGET_DIR=/src/core/target-swift \
+            -e HN_OUT=/src/.work/out hn-swift ci/lanes/desktop-swift.sh
+
+  hearth:
+    if: github.event_name == 'workflow_dispatch' && inputs.live
+    runs-on: ubuntu-24.04
+    outputs:
+      sync: ${{ steps.sync.outputs.commit }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: native
+      - id: sync
+        name: The sync service's commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REF: ${{ inputs.sync }}
+        run: |
+          ref=${REF:-$(tr -d '[:space:]' < native/desktop/HEARTH_SYNC_PUBLIC_REV)}
+          echo "commit=$(gh api "repos/ifedan-ed/hearth-sync/commits/$ref" -q .sha)" | tee -a "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        with:
+          repository: ifedan-ed/hearth
+          ref: main
+          path: hearth
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: hearth/go.mod
+          cache-dependency-path: hearth/go.sum
+      - name: The server program
+        working-directory: hearth
+        run: |
+          # The server will not start without its web app's page; this run
+          # never opens it, so the page's unbuilt source (which has the
+          # markers the server fills in) stands in for the built app.
+          mkdir -p internal/web/dist ../out
+          cp web/index.html internal/web/dist/index.html
+          CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -trimpath -o ../out/hearth-arm64 ./cmd/hearth
+          git rev-parse HEAD | tee ../out/hearth.commit
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hearth-server-macos
+          path: out/
+          retention-days: 3
+
+  mac:
+    needs: hearth
+    if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && needs.hearth.result != 'failure' }}
     runs-on: macos-26
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/pdf-engine
       - id: hash
-        run: echo "hash=$(ci/apple/build-core.sh --hash)" >> "$GITHUB_OUTPUT"
-      - id: cache
-        uses: actions/cache@v4
-        with:
-          path: .work/apple-core
-          key: apple-core-${{ steps.hash.outputs.hash }}
-      - if: steps.cache.outputs.cache-hit != 'true'
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.cargo/registry
-            core/target
-          key: apple-core-target-${{ hashFiles('core/Cargo.lock', 'core/rust-toolchain.toml') }}
-          restore-keys: apple-core-target-
-      - name: Build the core
-        if: steps.cache.outputs.cache-hit != 'true'
         run: |
           sudo xcode-select -s "$XCODE"
-          ci/apple/build-core.sh
-      - uses: actions/upload-artifact@v4
+          echo "core=$(ci/apple/build-desktop.sh --hash)" >> "$GITHUB_OUTPUT"
+      - id: core
+        uses: actions/cache/restore@v4
         with:
-          name: desktop-mac-core
-          path: .work/apple-core
-          retention-days: 14
+          path: .work/desktop-core
+          key: desktop-core-${{ steps.hash.outputs.core }}
+      - if: steps.core.outputs.cache-hit != 'true'
+        run: ci/apple/build-desktop.sh
+      - if: steps.core.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: .work/desktop-core
+          key: desktop-core-${{ steps.hash.outputs.core }}
 
-  kit:
-    needs: core
-    runs-on: macos-26
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - id: sync
+        if: inputs.live
+        uses: actions/cache/restore@v4
         with:
-          name: desktop-mac-core
-          path: .work/apple-core
-      - name: Set up
-        run: |
-          sudo xcode-select -s "$XCODE"
-          ci/apple/use-core.sh
-          brew install xcodegen
-          (cd apple && xcodegen generate)
-      - name: DesktopKit tests
-        run: |
-          cd apple/HearthKit
-          HN_SYNC_STANDIN="$GITHUB_WORKSPACE/.work/apple-core/hearth-sync-standin" swift test --filter DesktopKitTests 2>&1 | tee ../../.work/desktopkit-test.txt
-          exit "${PIPESTATUS[0]}"
-      - name: The iPhone build carries nothing of the desktop
-        run: |
-          xcodebuild -project apple/Hearth.xcodeproj -scheme Hearth -configuration Debug \
-            -destination 'generic/platform=iOS' -derivedDataPath .work/derived-ios \
-            CODE_SIGNING_ALLOWED=NO build > .work/build-ios.log 2>&1 || { grep -E -A5 'error:' .work/build-ios.log | head -80; exit 1; }
-          app=.work/derived-ios/Build/Products/Debug-iphoneos/Hearth.app
-          if nm -gU "$app/Hearth" | grep -q 'hearth_desktop\|hearth_core_desktop'; then
-            echo "the iPhone app links the desktop library" >&2; exit 1
-          fi
-          if xcrun assetutil --info "$app/Assets.car" | grep -q '"sync_'; then
-            echo "the iPhone app carries the desktop's icons" >&2; exit 1
-          fi
-          echo "iPhone app: $(du -sk "$app" | cut -f1) KB, nothing of the desktop"
-      - if: always()
-        uses: actions/upload-artifact@v4
+          path: .work/hearth-sync
+          key: hearth-sync-${{ needs.hearth.outputs.sync }}-macos
+      - if: inputs.live && steps.sync.outputs.cache-hit != 'true'
+        uses: actions/checkout@v4
         with:
-          name: desktop-mac-kit-logs
-          path: |
-            .work/desktopkit-test.txt
-            .work/build-ios.log
-          retention-days: 14
+          repository: ifedan-ed/hearth-sync
+          ref: ${{ needs.hearth.outputs.sync }}
+          path: .work/hearth-sync-source
+      - name: The sync service
+        if: inputs.live && steps.sync.outputs.cache-hit != 'true'
+        run: ci/apple/build-sync.sh .work/hearth-sync-source .work/hearth-sync
+      - if: inputs.live && steps.sync.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: .work/hearth-sync
+          key: hearth-sync-${{ needs.hearth.outputs.sync }}-macos
 
-  ui:
-    needs: core
-    runs-on: macos-26
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with:
-          name: desktop-mac-core
-          path: .work/apple-core
       - name: Set up
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+          HOMEBREW_NO_INSTALL_CLEANUP: "1"
         run: |
-          sudo xcode-select -s "$XCODE"
-          ci/apple/use-core.sh
-          brew install xcodegen
-          (cd apple && xcodegen generate)
-      - name: Sync screens
-        run: ci/apple/desktop-tests.sh
+          brew install --quiet xcodegen ${{ inputs.live && 'postgresql@18 valkey' || '' }}
+          ci/apple/build-desktop.sh use
+          (cd apple/Desktop && xcodegen generate)
+      - id: build
+        name: The app and its tests
+        run: ci/apple/desktop-tests.sh build
+      - name: DesktopKit's tests
+        if: ${{ !cancelled() }}
+        run: |
+          set -o pipefail
+          mkdir -p .work/desktop-mac/logs
+          HN_SYNC_STANDIN="$PWD/.work/desktop-core/hearth-sync-standin" swift test --package-path apple/DesktopKit 2>&1 |
+            tee .work/desktop-mac/logs/kit.txt
+      - name: Every screen against the stand-in
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: ci/apple/desktop-tests.sh screens
+      - id: dmg
+        name: The disk image
+        if: ${{ !cancelled() && inputs.live && steps.build.outcome == 'success' }}
+        run: ci/apple/desktop-dmg.sh
+      - uses: actions/download-artifact@v4
+        if: ${{ !cancelled() && steps.dmg.outcome == 'success' }}
+        with:
+          name: hearth-server-macos
+          path: .work/hearth-server
+      - name: The app on the real service
+        if: ${{ !cancelled() && steps.dmg.outcome == 'success' }}
+        run: |
+          chmod +x .work/hearth-server/hearth-arm64
+          ci/apple/desktop-live.sh .work/hearth-server .work/desktop-mac/Hearth-Desktop.dmg
+
       - if: always()
         uses: actions/upload-artifact@v4
         with:
           name: apple-shots-desktop-mac
           path: .work/desktop-mac/shots
           retention-days: 14
+      - if: ${{ !cancelled() && steps.dmg.outcome == 'success' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: Hearth-Desktop-dmg
+          path: .work/desktop-mac/Hearth-Desktop.dmg
+          retention-days: 30
       - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: desktop-mac-results
+          name: desktop-mac-logs
           path: |
-            .work/desktop-mac/results
             .work/desktop-mac/logs
+            .work/desktop-mac/results
           retention-days: 14

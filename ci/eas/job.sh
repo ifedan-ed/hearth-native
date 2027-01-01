@@ -26,10 +26,6 @@
 #                         with two temporary accounts, which
 #                         ci/eas-run.sh put into ci/eas/walk.env of the
 #                         upload (made for the run, deleted after it)
-#            desktop-mac  the desktop-mac workflow's kit and ui jobs:
-#                         DesktopKit's tests against the stand-in sync
-#                         service, then the Mac app's sync screens
-#                         (ci/apple/desktop-tests.sh)
 #   pack   .work/eas-out.tgz for the artifact step: the screenshots,
 #          result bundles, logs and budgets the job left (run even
 #          after a failed job, so a failure still brings its pictures)
@@ -60,7 +56,7 @@ setup() {
   # The scripts list files with git (the core's hash); the upload is a
   # plain folder of the commit's files, so every file is added as it is.
   git init -q
-  git add -A -f core ci/apple/build-core.sh ci/apple/build-desktop-core.sh
+  git add -A -f core ci/apple/build-core.sh
 }
 
 core() {
@@ -189,16 +185,6 @@ walk_iphone() {
   ci/apple/walk.sh
 }
 
-# The desktop-mac workflow's kit and ui jobs on one worker.
-desktop_mac() {
-  project || return 1
-  local rc=0
-  (cd apple/HearthKit && HN_SYNC_STANDIN="$root/.work/apple-core/hearth-sync-standin" \
-    swift test --filter DesktopKitTests) > .work/build-desktopkit.log 2>&1 || { tail -60 .work/build-desktopkit.log; rc=1; }
-  ci/apple/desktop-tests.sh || rc=1
-  return $rc
-}
-
 run() {
   local job=${HN_EAS_JOB:?HN_EAS_JOB is not set (ci/eas/eas.json sets it per profile)}
   echo "job $job, commit $(cat ci/eas/commit.txt)"
@@ -209,7 +195,6 @@ run() {
     talk-ipad) (talk ipad) ;;
     full-iphone) (full_iphone) ;;
     walk-iphone) (walk_iphone) ;;
-    desktop-mac) (desktop_mac) ;;
     *) echo "unknown job $job" >&2; (exit 2) ;;
   esac
   rc=$?
@@ -222,7 +207,6 @@ pack() {
   local paths=() p
   for p in .work/talk-ui/shots .work/talk-ui/results .work/talk-ui/logs \
     .work/apple-ui/shots .work/apple-ui/results .work/apple-ui/logs .work/apple-ui/budgets-*.txt \
-    .work/desktop-mac/shots .work/desktop-mac/results .work/desktop-mac/logs \
     .work/walk .work/build-*.log .work/eas-status; do
     [ -e "$p" ] && paths+=("$p")
   done

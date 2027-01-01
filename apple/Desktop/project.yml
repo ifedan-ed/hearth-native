@@ -1,0 +1,117 @@
+# Hearth Desktop for the Mac (docs/plans/desktop.md) for XcodeGen:
+# `xcodegen generate` in apple/Desktop writes HearthDesktop.xcodeproj
+# (generated, never committed).
+#
+# An app of its own beside the Hearth app (apple/project.yml), as Hearth
+# Desktop is on Linux and Windows: a menu bar item, its panel, the sync
+# window and Settings. It runs outside the App Sandbox, since the sync
+# service keeps a folder of the person's choice, so it is downloaded from
+# its maker and never sold in the App Store; the Hearth app, which is, has
+# none of it.
+#
+# In the app's bundle:
+#   Contents/MacOS/Hearth Desktop      the app
+#   Contents/MacOS/hearth-sync-agent   Agent/: the LaunchAgent's program
+#   Contents/MacOS/hearth-sync         the sync service (HEARTH_SYNC_PROGRAM)
+#   Contents/Library/LaunchAgents/     the LaunchAgent (SMAppService)
+name: HearthDesktop
+options:
+  bundleIdPrefix: com.danvics
+  deploymentTarget:
+    macOS: "26.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    SWIFT_STRICT_CONCURRENCY: complete
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    # Signed to run locally (ad hoc): the public copy holds no signing key.
+    # A release gives its Developer ID on xcodebuild's command line.
+    CODE_SIGN_STYLE: Manual
+    CODE_SIGN_IDENTITY: "-"
+    DEVELOPMENT_TEAM: ""
+    ENABLE_HARDENED_RUNTIME: YES
+    # The sync service's program, universal (ci/apple/build-sync.sh), put
+    # into the bundle. Empty: none, for the screens' tests, which name the
+    # stand-in.
+    HEARTH_SYNC_PROGRAM: ""
+packages:
+  DesktopKit:
+    path: ../DesktopKit
+targets:
+  HearthDesktop:
+    type: application
+    platform: macOS
+    sources:
+      - path: App
+      - path: Shared
+      - path: Assets.xcassets
+      - path: com.danvics.hearth.desktop.sync.plist
+        buildPhase:
+          copyFiles:
+            destination: wrapper
+            subpath: Contents/Library/LaunchAgents
+    dependencies:
+      - package: DesktopKit
+      - target: hearth-sync-agent
+        embed: true
+        codeSign: true
+        copy:
+          destination: executables
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.danvics.hearth.desktop
+        PRODUCT_NAME: Hearth Desktop
+        PRODUCT_MODULE_NAME: HearthDesktopApp
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: Hearth Desktop
+        INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.productivity
+        # A menu bar app: no Dock icon, no menus of its own.
+        INFOPLIST_KEY_LSUIElement: YES
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+    postBuildScripts:
+      # Signed here, before Xcode signs the bundle around it.
+      - name: The sync service
+        basedOnDependencyAnalysis: false
+        script: |
+          to="$TARGET_BUILD_DIR/$EXECUTABLE_FOLDER_PATH/hearth-sync"
+          rm -f "$to"
+          [ -n "$HEARTH_SYNC_PROGRAM" ] || exit 0
+          cp "$HEARTH_SYNC_PROGRAM" "$to"
+          chmod 755 "$to"
+          codesign --force --options runtime --identifier com.danvics.hearth.desktop.service --sign "${EXPANDED_CODE_SIGN_IDENTITY:--}" "$to"
+  hearth-sync-agent:
+    type: tool
+    platform: macOS
+    sources:
+      - path: Agent
+      - path: Shared
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.danvics.hearth.desktop.agent
+        PRODUCT_NAME: hearth-sync-agent
+        PRODUCT_MODULE_NAME: HearthSyncAgent
+        SKIP_INSTALL: YES
+  DesktopUITests:
+    type: bundle.ui-testing
+    platform: macOS
+    sources:
+      - path: ../DesktopUITests
+    dependencies:
+      - target: HearthDesktop
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.danvics.hearth.desktop.uitests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: HearthDesktop
+schemes:
+  HearthDesktop:
+    build:
+      targets:
+        HearthDesktop: all
+        DesktopUITests: [test]
+    test:
+      config: Release
+      targets: [DesktopUITests]
