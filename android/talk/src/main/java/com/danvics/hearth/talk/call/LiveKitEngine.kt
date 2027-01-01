@@ -405,14 +405,19 @@ class LiveKitEngine(context: Context) : CallEngine, CallVideo {
     /** A LiveKit track drawn into a TextureView (it clips to the tile's corners). */
     @Composable
     private fun Renderer(track: VideoTrack, modifier: Modifier) {
-        val view = androidx.compose.runtime.remember(track) { TextureViewRenderer(app).also { room.initVideoRenderer(it) } }
-        DisposableEffect(track) {
-            track.addRenderer(view)
-            onDispose {
-                track.removeRenderer(view)
-                view.release()
+        // All of it made again for another track: AndroidView keeps the view
+        // it was first given, so a shared screen after a camera would stay
+        // behind the camera's last picture and its video never be asked for.
+        androidx.compose.runtime.key(track) {
+            val view = androidx.compose.runtime.remember(track) { TextureViewRenderer(app).also { room.initVideoRenderer(it) } }
+            DisposableEffect(track) {
+                track.addRenderer(view)
+                onDispose {
+                    track.removeRenderer(view)
+                    view.release()
+                }
             }
+            AndroidView({ view }, modifier)
         }
-        AndroidView({ view }, modifier)
     }
 }
