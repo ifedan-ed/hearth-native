@@ -20,8 +20,8 @@ import com.danvics.hearth.talk.ui.rememberAsk
 import com.danvics.hearth.talk.ui.unlocked
 
 /** The call screen's microphone and camera buttons, which ask the person
- *  first where they were never allowed. */
-class CallDevices(val microphone: () -> Unit, val camera: () -> Unit)
+ *  first where they were never allowed, and Share screen, which always asks. */
+class CallDevices(val microphone: () -> Unit, val camera: () -> Unit, val screen: () -> Unit)
 
 /**
  * The microphone, and the camera in a video call, asked for once as the
@@ -55,16 +55,19 @@ fun rememberCallDevices(call: LiveCall): CallDevices {
     }
     val microphone = rememberAsk(Manifest.permission.RECORD_AUDIO) { model.toggleMicrophone() }
     val camera = rememberAsk(Manifest.permission.CAMERA) { model.toggleCamera() }
+    val screen = rememberShareScreen(model)
     return CallDevices(
         microphone = { if (ui.microphone) model.toggleMicrophone() else microphone() },
         camera = { if (ui.camera) model.toggleCamera() else camera() },
+        screen = { if (ui.sharing) model.stopSharing() else screen() },
     )
 }
 
 /**
  * The screen during a call: off while the phone is at the ear (the sound in
  * the earpiece and no picture on the screen), so a cheek presses nothing;
- * on for as long as there is a picture to look at, or the whiteboard.
+ * on for as long as there is a picture to look at, the whiteboard is open
+ * or this screen is shared.
  */
 @Composable
 fun CallAtTheEar(model: CallModel) {
@@ -74,7 +77,7 @@ fun CallAtTheEar(model: CallModel) {
     val remote by model.remoteVideo.collectAsState()
     val board by model.board.ui.collectAsState()
     val on = ui.phase !is CallPhase.Ended
-    val picture = on && (ui.camera || remote || board.open)
+    val picture = on && (ui.camera || remote || board.open || ui.sharing)
     DisposableEffect(picture) {
         view.keepScreenOn = picture
         onDispose { view.keepScreenOn = false }

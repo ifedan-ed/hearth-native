@@ -596,6 +596,40 @@ talk_permissions() {
   for perm in RECORD_AUDIO CAMERA POST_NOTIFICATIONS; do adb shell pm grant $talk_pkg android.permission.$perm 2>/dev/null || true; done
 }
 
+# talk_share NAME: this phone's screen shared with someone else in a call
+# (ShareScreenTest), over a LiveKit server of the run's own: the release
+# Hearth runs, in the lane's container. Signalling comes through adb's tunnel,
+# media to the host as the emulator sees it (10.0.2.2).
+# LiveKit 2.29.2 now and then loses an offer on a slow device, and then
+# nothing new is published in that call (its issue 1088, mended after 2.32.0):
+# a run that failed is made once more, both kept and said. To go with the
+# LiveKit that has it mended.
+livekit_version=1.14.1
+livekit_sha256=29343c0fec9fd0ef87e68fd339eb7aae4b8c9c22217db7b5695bb0290f91eb54
+talk_share() {
+  local name=$1 dir=$target/livekit-$livekit_version lk secret
+  secret=$(od -An -N24 -tx1 /dev/urandom | tr -d ' \n')
+  if [ ! -x "$dir/livekit-server" ]; then
+    mkdir -p "$dir"
+    curl -fsSL -o "$dir/livekit.tar.gz" "https://github.com/livekit/livekit/releases/download/v$livekit_version/livekit_${livekit_version}_linux_amd64.tar.gz"
+    echo "$livekit_sha256  $dir/livekit.tar.gz" | sha256sum -c - >/dev/null
+    tar -xzf "$dir/livekit.tar.gz" -C "$dir" livekit-server
+  fi
+  "$dir/livekit-server" --config-body "$(printf '%s\n' 'port: 7880' 'rtc:' '  tcp_port: 7881' '  udp_port: 7882' '  use_external_ip: false' \
+    '  node_ip: 10.0.2.2' '  enable_loopback_candidate: true' 'keys:' "  test: $secret")" > "$out/livekit-$name.log" 2>&1 &
+  lk=$!
+  adb reverse tcp:7880 tcp:7880 >/dev/null
+  local before=${#failed[@]} share=(-e timeout_msec 300000 -e livekitSecret "$secret" -e class com.danvics.hearth.talk.ShareScreenTest)
+  use_runner=$talk_runner instrument "talk-$name-share" "${share[@]}"
+  if [ -z "${HN_UI_REPEAT:-}" ] && [ "${#failed[@]}" -gt "$before" ]; then
+    unset 'failed[-1]'
+    echo "talk-$name-share failed once; the run again" | tee -a "$out/ui-repeat.txt"
+    use_runner=$talk_runner instrument "talk-$name-share-again" "${share[@]}"
+  fi
+  kill "$lk" 2>/dev/null || true
+  wait "$lk" 2>/dev/null || true
+}
+
 # talk_tests NAME: Hearth Talk's UI tests on the device adb sees, in light,
 # dark and at the largest text, screenshots talk-NAME-<mode>-*.png.
 talk_tests() {
@@ -607,12 +641,14 @@ talk_tests() {
   # Hearth too, for the handoff flow (signed in before each round).
   # HN_TALK_CLASS: only these Talk tests (Class or Class#test, a run each), light (a
   # quick look at one while fixing it, as HN_CLASS for Hearth's);
-  # `permissions` is the runs with nothing allowed beforehand.
+  # `permissions` is the runs with nothing allowed beforehand, `share` the
+  # shared screen over a LiveKit server.
   if [ -n "${HN_TALK_CLASS:-}" ]; then
     mode light
     local c
     for c in $HN_TALK_CLASS; do
       if [ "$c" = permissions ]; then talk_permissions "$name"
+      elif [ "$c" = share ]; then talk_share "$name"
       else use_runner=$talk_runner instrument "talk-$name-${c##*[.#]}" -e class "$c"; fi
     done
     return 0
@@ -623,10 +659,11 @@ talk_tests() {
     mode $m
     instrument "handoff-$name-$m" -e class com.danvics.hearth.HandoffSide#signIn
     # LiveTalkPresence and LiveTalkMatrix run against live Hearth only (live, HN_ONLY=talk-presence, talk-call).
-    use_runner=$talk_runner instrument "talk-$name-$m" -e notClass com.danvics.hearth.talk.LiveTalkPresence,com.danvics.hearth.talk.LiveTalkMatrix,com.danvics.hearth.talk.LiveCallPair,com.danvics.hearth.talk.LiveTyping,com.danvics.hearth.talk.CallPermissionsTest
+    use_runner=$talk_runner instrument "talk-$name-$m" -e notClass com.danvics.hearth.talk.LiveTalkPresence,com.danvics.hearth.talk.LiveTalkMatrix,com.danvics.hearth.talk.LiveCallPair,com.danvics.hearth.talk.LiveTyping,com.danvics.hearth.talk.CallPermissionsTest,com.danvics.hearth.talk.ShareScreenTest
   done
   mode light
   talk_permissions "$name"
+  talk_share "$name"
   talk_scroll "$name"
 }
 

@@ -2,7 +2,9 @@
 // full screen (their photo, dimmed, while there is none), the name and the
 // call's time at the top left, switch camera at the top right, one's own
 // camera in a rounded tile, and one dark glass bar at the foot: mute
-// (white while muted), speaker, video, end (red). With two or more others
+// (white while muted), speaker, video, share screen (white while shared),
+// end (red). While this phone's screen is shared it says so under the
+// call's time, with Stop sharing. With two or more others
 // (a group's call), a grid of them in pages of four (CallGrid: whoever
 // speaks is on the first page), swiped through. In a call split into
 // breakout rooms (by the host, on the web) the room and its time left
@@ -23,13 +25,15 @@ struct CallView: View {
     @Environment(\.scenePhase) private var scene
     @Environment(\.openURL) private var openURL
     @ScaledMetric(relativeTo: .body) private var scaled: CGFloat = 62
-    /// The round controls grow with the text up to 1.3 times: four still
-    /// fit across a phone.
-    private var button: CGFloat { min(scaled, 62 * 1.3) }
+    /// The width the controls' bar has.
+    @State private var bar: CGFloat = 0
+    /// The round controls grow with the text up to 1.3 times, as far as five
+    /// fit across the phone.
+    private var button: CGFloat { min(scaled, 62 * 1.3, max(44, (bar - 28 - 4 * 6) / 5)) }
     /// Held to the ear: the screen goes dark there, so a cheek mutes and
     /// ends nothing. Not on the loudspeaker, nor with a picture to look at.
     private var toEar: Bool {
-        call.phase != .ended && !call.speaker && !call.camera && !call.remoteVideo && call.people.count < 2 && !onBoard
+        call.phase != .ended && !call.speaker && !call.camera && !call.sharing && !call.remoteVideo && call.people.count < 2 && !onBoard
     }
     private var onBoard: Bool { call.board.isOpen && call.phase != .ended }
 
@@ -230,6 +234,12 @@ struct CallView: View {
                 }
                 .accessibilityIdentifier("call.time")
                 if call.breakoutRoom > 0 { roomLine }
+                if call.sharing {
+                    Text("Sharing your screen")
+                        .font(.subheadline.weight(.semibold))
+                        .accessibilityIdentifier("call.sharing")
+                    noticeButton("Stop sharing", id: "call.stopSharing") { call.toggleSharing() }
+                }
                 if call.failed {
                     noticeButton("Try again", id: "call.retry") { calls?.retry(call) }
                 } else if call.onHold {
@@ -297,6 +307,7 @@ struct CallView: View {
         case .microphoneNotAllowed: "Your microphone is not allowed"
         case .cameraNotAllowed: "Your camera is not allowed"
         case .cameraUnavailable: "Your camera is not available"
+        case .screenNotShared: "Your screen could not be shared"
         }
         Text(words)
             .font(.subheadline.weight(.semibold))
@@ -311,7 +322,7 @@ struct CallView: View {
                     if await !call.askAgain(), let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
                 }
             }
-        case .cameraUnavailable:
+        case .cameraUnavailable, .screenNotShared:
             EmptyView()
         }
     }
@@ -382,6 +393,10 @@ struct CallView: View {
             Spacer()
             control(call.camera ? "ic_video_on" : "ic_video_off", "Video", on: call.camera, id: "call.video") { Task { await call.toggleCamera() } }
             Spacer()
+            control("ic_share_screen", call.sharing ? "Stop sharing" : "Share screen", on: call.sharing, id: "call.share") { call.toggleSharing() }
+                .disabled(!call.mayShare)
+                .opacity(call.mayShare ? 1 : 0.4)
+            Spacer()
             Button { if call.phase == .ended { app.callClosed(call) } else { calls?.end() } } label: {
                 HearthIcon(name: "ic_call_end", size: 30)
                     .frame(width: button, height: button)
@@ -392,6 +407,7 @@ struct CallView: View {
             .accessibilityIdentifier("call.end")
         }
         .padding(.horizontal, 14)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { bar = $0 }
         .frame(height: button + 26)
         // The system's glass: the video shows through, as B's bar.
         .glassEffect(.regular, in: Capsule())

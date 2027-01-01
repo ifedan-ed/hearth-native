@@ -204,6 +204,7 @@ targets:
       - package: LiveKit
         product: LiveKit
       - target: TalkShare
+      - target: TalkBroadcast
     postCompileScripts:
       # The sample chats' pictures (design/talk-samples), in test builds
       # alone (HEARTH_TEST_SEAMS): a release build never carries them.
@@ -308,6 +309,27 @@ targets:
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_CFBundleDisplayName: Hearth Talk
         CODE_SIGN_ENTITLEMENTS: TalkShare/TalkShare.entitlements
+        TARGETED_DEVICE_FAMILY: "1,2"
+        SKIP_INSTALL: YES
+  # This phone's screen for a call: the system runs it while the person
+  # shares the screen, and LiveKit's handler in it passes the pictures to
+  # Talk through the App Group. Without the core, the keys or the chats.
+  TalkBroadcast:
+    type: app-extension
+    supportedDestinations: [iOS]
+    sources: [TalkBroadcast]
+    dependencies:
+      - package: LiveKit
+        product: LiveKit
+      - sdk: ReplayKit.framework
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.danvics.hearth.talk.broadcast
+        PRODUCT_NAME: TalkBroadcast
+        INFOPLIST_FILE: TalkBroadcast/Info.plist
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: Hearth Talk
+        CODE_SIGN_ENTITLEMENTS: TalkBroadcast/TalkBroadcast.entitlements
         TARGETED_DEVICE_FAMILY: "1,2"
         SKIP_INSTALL: YES
   TalkUITests:

@@ -38,6 +38,12 @@ interface CallEngine {
      *  it, or the person not allow it. */
     suspend fun setCamera(on: Boolean): Boolean
     fun flipCamera()
+    /** Shares this phone's screen; whether it is shared then. */
+    suspend fun shareScreen(consent: ScreenConsent): Boolean
+    /** At once: nothing of the screen is sent after it. */
+    fun stopSharing()
+    /** The screen is being shared; the system can end that by itself. */
+    val sharing: StateFlow<Boolean>
     /** On hold: nothing is heard or sent, whatever the switches say; off
      *  hold, as they say. */
     fun setHeld(held: Boolean)
@@ -127,6 +133,11 @@ data class CallUi(
     /** On hold for an ordinary phone call. */
     val held: Boolean = false,
     val frontCamera: Boolean = true,
+    /** This phone's screen is shared with the call. */
+    val sharing: Boolean = false,
+    /** The screen could not be shared, though the person agreed; until the
+     *  next try. */
+    val shareFailed: Boolean = false,
     val elapsedS: Long = 0,
     /** Said in place of the time: LiveKit mending the connection, or
      *  nothing received for a few seconds ([StallWatch]). */
@@ -225,6 +236,7 @@ class CallModel(
             }
         }
         active.launch { engine.reconnecting.collect { say() } }
+        active.launch { engine.sharing.collect { on -> state.update { it.copy(sharing = on) } } }
         active.launch {
             talk.events.collect { e ->
                 when (e) {
@@ -407,9 +419,21 @@ class CallModel(
         audio.select(route)
     }
 
-    /** On hold while an ordinary phone call is on, and off it again. */
+    /** The person agreed to the system's question ([ScreenConsent]). */
+    fun shareScreen(consent: ScreenConsent) {
+        if (state.value.phase is CallPhase.Ended || state.value.held || join == null) return
+        state.update { it.copy(shareFailed = false) }
+        active.launch { engine.shareScreen(consent).let { now -> state.update { it.copy(shareFailed = !now) } } }
+    }
+
+    fun stopSharing() = engine.stopSharing()
+
+    /** On hold while an ordinary phone call is on, and off it again. A
+     *  shared screen is not taken up again by itself: it would show the
+     *  other call. */
     fun hold(on: Boolean) {
         if (state.value.phase is CallPhase.Ended || state.value.held == on) return
+        if (on) engine.stopSharing()
         engine.setHeld(on)
         state.update { it.copy(held = on) }
     }
@@ -449,8 +473,10 @@ class CallModel(
     private suspend fun end(problem: String?, hungUp: Boolean = false, endedHere: Boolean = false) {
         if (state.value.phase is CallPhase.Ended) return
         state.update {
-            it.copy(phase = CallPhase.Ended(problem), reconnecting = false, ringing = false, endedHere = hungUp || endedHere)
+            it.copy(phase = CallPhase.Ended(problem), reconnecting = false, ringing = false, endedHere = hungUp || endedHere, sharing = false)
         }
+        // Before Hearth is told, which may take two seconds.
+        engine.stopSharing()
         onOver(state.value.endedHere && problem.isNullOrEmpty())
         active.cancel()
         engine.onLost = {}

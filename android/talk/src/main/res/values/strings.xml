@@ -164,6 +164,10 @@
     <string name="speaker">Speaker</string>
     <string name="camera_on">Camera</string>
     <string name="shared_screen">Shared screen</string>
+    <string name="share_screen">Share screen</string>
+    <string name="stop_sharing">Stop sharing</string>
+    <string name="sharing_screen">Sharing your screen</string>
+    <string name="share_failed">Your screen could not be shared</string>
     <string name="flip_camera">Flip camera</string>
     <string name="connecting">Connecting…</string>
     <string name="calling">Calling…</string>

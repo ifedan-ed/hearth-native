@@ -10,7 +10,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.AndroidView
 import com.danvics.hearth.talk.ui.allowed
+import io.livekit.android.AudioOptions
 import io.livekit.android.LiveKit
+import io.livekit.android.LiveKitOverrides
 import io.livekit.android.RoomOptions
 import io.livekit.android.events.RoomEvent
 import io.livekit.android.events.collect
@@ -49,7 +51,11 @@ class LiveKitMeeting(context: Context) : MeetingMedia {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val room: Room = run {
         LiveKit.init(app)
-        LiveKit.create(app, RoomOptions(adaptiveStream = true, dynacast = true))
+        LiveKit.create(
+            app, RoomOptions(adaptiveStream = true, dynacast = true),
+            // As in a call (LiveKitEngine): no microphone ahead of its track.
+            LiveKitOverrides(audioOptions = AudioOptions(disableAudioPrewarming = true)),
+        )
     }
     private val remote = MutableStateFlow<VideoTrack?>(null)
     private val local = MutableStateFlow<LocalVideoTrack?>(null)

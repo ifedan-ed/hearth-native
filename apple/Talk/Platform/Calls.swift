@@ -397,6 +397,9 @@ final class SampleMedia: CallMedia, CallStage {
     func leave() async {}
     func setMicrophone(_ on: Bool) async {}
     func setCamera(_ on: Bool) async { camera = on }
+    /// Shared at once: a simulator has no broadcast.
+    func shareScreen() { changed?(.sharing(true)) }
+    func stopSharing() { changed?(.sharing(false)) }
     func access(_ device: CallDevice) -> CallAccess { Samples.trouble == nil ? .allowed : .refused }
     func setSpeaker(_ on: Bool) {}
     func switchCamera() async {}

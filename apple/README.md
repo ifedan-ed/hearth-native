@@ -37,6 +37,7 @@ docs/plans/desktop.md).
     apple/HearthUITests/      the UI flows, screenshots and speed budgets
     apple/Talk/               Hearth Talk (below)
     apple/TalkShare/          Hearth Talk in the share sheet (an extension)
+    apple/TalkBroadcast/      a call's shared screen (an extension)
     apple/TalkUITests/        Hearth Talk's flows and screenshots
 
 - Opens on Home: round quick actions (upload photos, upload files, scan,
@@ -495,6 +496,18 @@ waits in the share sheet's box (below).
   hold this one. The screen goes dark at the ear and stays lit
   otherwise. A chat with a call going on offers Join at its top, also
   when opened by the Hearth app's hearthtalk:///talk/r/<id> link.
+- Share screen in a call shares this phone's screen, over any app, as the
+  web's does (1080p at 15 frames a second, the call's encryption). The
+  system's broadcast sheet asks each time and runs the broadcast extension
+  (apple/TalkBroadcast, LiveKit's LKSampleHandler), which passes the
+  pictures to Talk through a socket in Talk's App Group; Talk publishes
+  them (Platform/ScreenShare.swift). The extension has no session or key.
+  The call says Sharing your screen, with Stop sharing; over other apps the
+  system shows its own sign, which also stops it. It ends with the call, on
+  hold, and on a move to or from a breakout room too. The phone's own sound
+  is not shared. Meetings from a link have no Share screen. iOS 27's own
+  capture (ScreenCaptureKit) is not used. A simulator has no broadcast: the
+  sheet, the extension and the picture are tried on a phone.
 - Meetings: a meeting's link (https://<Hearth>/meet/<token>) opens in
   Talk (a universal link: Hearth's apple-app-site-association names Talk
   for /meet/; the Talk App ID needs the Associated Domains capability for
