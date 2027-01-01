@@ -32,10 +32,10 @@ import com.danvics.hearth.talk.R
 import com.danvics.hearth.talk.ui.Avatar
 
 /**
- * A call ringing while the lock screen is up (the call notification's
- * full-screen intent brought the app there): the caller's name, the kind
- * of call, Decline and Answer, on the call screen's ground. Nothing else
- * of the account shows until the person unlocks.
+ * A call ringing, over the lock screen (the call notification's
+ * full-screen intent brought the app there) or over Talk in front: the
+ * caller's name, the kind of call, Decline and Answer, on the call
+ * screen's ground. Locked, nothing else of the account shows.
  */
 @Composable
 fun RingingScreen(name: String, video: Boolean, onAnswer: () -> Unit, onDecline: () -> Unit) {
