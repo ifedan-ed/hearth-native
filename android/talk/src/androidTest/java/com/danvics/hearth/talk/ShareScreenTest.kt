@@ -273,27 +273,27 @@ class ShareScreenTest {
     }
 
     /** The system's own control: Quick Settings' Cast tile, which ends what
-     *  captures the screen. Put first there, and the tiles put back. */
+     *  captures the screen. It is not on the first page. */
     private fun stopBySystem() {
-        val tiles = shell("settings get secure sysui_qs_tiles").trim()
-        shell("settings put secure sysui_qs_tiles cast,internet")
-        try {
-            Thread.sleep(1_000)
-            shell("cmd statusbar expand-settings")
-            val tile = find(By.desc(CAST))
-            Thread.sleep(1_000)
-            Shots.shot("share-system-stop")
-            tile.click()
-            Thread.sleep(1_000)
-            shell("cmd statusbar collapse")
-        } finally {
-            if (tiles == "null") shell("settings delete secure sysui_qs_tiles") else shell("settings put secure sysui_qs_tiles $tiles")
+        shell("cmd statusbar expand-settings")
+        val (left, right) = listOf("Internet", "Bluetooth").map { find(By.text(it)).visibleCenter }.sortedBy { it.x }
+        Thread.sleep(1_000)
+        var pages = 0
+        while (!device.hasObject(By.text(CAST)) && pages++ < 3) {
+            device.swipe(right.x, right.y, left.x, right.y, 8)
+            Thread.sleep(1_500)
         }
+        val tile = find(By.text(CAST))
+        Shots.shot("share-system-stop")
+        tile.click()
+        Thread.sleep(1_000)
+        Shots.shot("share-system-stopped")
+        shell("cmd statusbar collapse")
     }
 
     private companion object {
         const val URL = "ws://127.0.0.1:7880"
         val STOP: Pattern = Pattern.compile("(?i)stop sharing")
-        val CAST: Pattern = Pattern.compile("(?i)(screen )?cast\\b.*")
+        val CAST: Pattern = Pattern.compile("(?i)(screen )?cast")
     }
 }
