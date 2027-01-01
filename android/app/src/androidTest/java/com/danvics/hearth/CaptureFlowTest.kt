@@ -433,4 +433,43 @@ class CaptureFlowTest {
     private companion object {
         const val DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
     }
+
+    /** A picked picture the phone can no longer read (a cloud's, with no
+     *  connection) closed the app and lost the words typed. */
+    @Test
+    fun aPictureThatCannotBeReadLeavesTheCapture() {
+        TestSeams.pickPictures = { photo() + Uri.fromFile(File(context.cacheDir, "capture-test/gone.jpg")) }
+        Device.launch().use {
+            compose.until("login")
+            compose.password("demo", "demo")
+            compose.until("home")
+            compose.openCapture()
+            compose.onNodeWithTag("capture-text").performTextInput("Measure the hall cupboard")
+            compose.onNodeWithTag("capture-photos").performClick()
+            compose.until("capture-picture")
+            compose.waitForIdle()
+            Device.shot("capture-unread")
+            compose.onNodeWithTag("capture-text").assertTextEquals("Measure the hall cupboard")
+            compose.onNodeWithTag("capture-save").assertIsEnabled()
+        }
+    }
+
+    /** One office document whose app does not let Hearth read it: said,
+     *  and the sheet stays; it closed the app. */
+    @Test
+    fun aDocumentHearthMayNotReadIsSaid() {
+        Device.launch().use {
+            compose.until("login")
+            compose.password("demo", "demo")
+            compose.until("home")
+        }
+        val refused = Uri.parse("content://call_log/calls/Letter.docx")
+        ActivityScenario.launch<CaptureActivity>(shareIntent(arrayListOf(refused))).use {
+            compose.until("share-save")
+            compose.onNodeWithTag("share-save").performClick()
+            Thread.sleep(2_000)
+            Device.shot("share-refused")
+            compose.onNodeWithTag("share-save").assertIsEnabled()
+        }
+    }
 }

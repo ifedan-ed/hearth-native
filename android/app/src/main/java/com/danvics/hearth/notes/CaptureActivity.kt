@@ -283,7 +283,7 @@ internal object Shared {
      *  into the capture's folder: the sender's grant ends with this
      *  activity). */
     suspend fun draft(context: Context, items: Items): CaptureDraft {
-        val pictures = items.streams.filter { it.kind == SharedKind.PICTURE }.mapNotNull { Captures.keep(context, it.uri) }
+        val pictures = Captures.keepAll(context, items.streams.filter { it.kind == SharedKind.PICTURE }.map { it.uri })
         return CaptureDraft(text = items.text.joinToString("\n"), links = items.links, pictures = pictures)
     }
 
