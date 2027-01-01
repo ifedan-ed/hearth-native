@@ -20,7 +20,7 @@ use gtk::{gio, glib};
 use crate::config::APP_ID;
 
 /// Whether the app runs in a Flatpak sandbox.
-fn in_flatpak() -> bool {
+pub(crate) fn in_flatpak() -> bool {
     Path::new("/.flatpak-info").exists()
 }
 
