@@ -332,7 +332,7 @@ fun ChatScreen(
     val laterContext = LocalContext.current
     val laterSaid = when (val note = ui.laterNote) {
         is LaterNote.Scheduled -> stringResource(R.string.scheduled_for, laterWhen(note.atMs, ui.zone))
-        is LaterNote.Failed -> stringResource(R.string.not_scheduled, note.message)
+        is LaterNote.Failed -> stringResource(R.string.not_scheduled, note.message.ifEmpty { stringResource(com.danvics.hearth.shared.R.string.error_offline) })
         null -> null
     }
     LaunchedEffect(laterSaid) {

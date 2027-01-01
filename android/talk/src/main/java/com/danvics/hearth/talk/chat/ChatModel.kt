@@ -366,7 +366,7 @@ class ChatModel(
         viewModelScope.launch {
             runCatching { talk.schedule(roomId, text, atMs) }
                 .onSuccess { l -> state.update { it.copy(laterNote = LaterNote.Scheduled(l.atMs)) } }
-                .onFailure { e -> state.update { it.copy(draft = text, laterNote = LaterNote.Failed(e.message.orEmpty())) } }
+                .onFailure { e -> state.update { it.copy(draft = text, laterNote = LaterNote.Failed(e.said())) } }
         }
     }
 
@@ -383,7 +383,7 @@ class ChatModel(
 
     /** Pins a message for everyone in the chat, or unpins it. */
     fun pin(m: Message, on: Boolean) {
-        viewModelScope.launch { runCatching { talk.setMessagePinned(roomId, m.key, on) } }
+        viewModelScope.launch { attempt { talk.setMessagePinned(roomId, m.key, on) } }
     }
 
     /** The pinned bar was tapped: the next pin (it wraps round). */
@@ -442,7 +442,10 @@ class ChatModel(
      *  send (nothing is sent). */
     fun draft(m: Message) {
         viewModelScope.launch {
-            runCatching { talk.draftReply(roomId, m.key) }.onSuccess { text -> state.update { it.copy(draft = text, replyTo = m, editing = null) } }
+            attempt {
+                val text = talk.draftReply(roomId, m.key)
+                state.update { it.copy(draft = text, replyTo = m, editing = null) }
+            }
         }
     }
 

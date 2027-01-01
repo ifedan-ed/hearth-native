@@ -7,6 +7,7 @@ import com.danvics.hearth.talk.model.TalkEvent
 import com.danvics.hearth.talk.model.TalkService
 import com.danvics.hearth.talk.model.Times
 import com.danvics.hearth.talk.model.When
+import com.danvics.hearth.talk.model.said
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -72,26 +73,27 @@ class ChatListModel(
         state.value = fold(query)
     }
 
-    fun togglePin(room: Room) {
-        viewModelScope.launch { talk.setPinned(room.id, !room.pinned) }
+    /** [refused] is given the reason when it was not done, here and below. */
+    fun togglePin(room: Room, refused: (String) -> Unit) {
+        viewModelScope.launch { runCatching { talk.setPinned(room.id, !room.pinned) }.onFailure { e -> refused(e.said()) } }
     }
 
-    fun toggleMute(room: Room) {
-        viewModelScope.launch { runCatching { talk.setMuted(room.id, !room.muted) } }
+    fun toggleMute(room: Room, refused: (String) -> Unit) {
+        viewModelScope.launch { runCatching { talk.setMuted(room.id, !room.muted) }.onFailure { e -> refused(e.said()) } }
     }
 
     fun markRead(room: Room) = talk.markRead(room.id)
 
     /** Leaves a group; the list loses it once Hearth's list comes back. */
-    fun leave(room: Room) {
-        viewModelScope.launch { runCatching { talk.leave(room.id) } }
+    fun leave(room: Room, refused: (String) -> Unit) {
+        viewModelScope.launch { runCatching { talk.leave(room.id) }.onFailure { e -> refused(e.said()) } }
     }
 
     /** Deletes a chat; [refused] is given Hearth's reason when it is not
      *  (a call going on in it). */
     fun deleteChat(room: Room, forEveryone: Boolean, refused: (String) -> Unit) {
         viewModelScope.launch {
-            runCatching { talk.deleteChat(room.id, forEveryone) }.onFailure { e -> refused(e.message.orEmpty()) }
+            runCatching { talk.deleteChat(room.id, forEveryone) }.onFailure { e -> refused(e.said()) }
         }
     }
 

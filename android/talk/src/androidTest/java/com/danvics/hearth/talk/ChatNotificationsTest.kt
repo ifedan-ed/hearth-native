@@ -183,4 +183,18 @@ class ChatNotificationsTest {
             assertTrue(!ChatNotifications.received(ctx, """{"kind":"call","room":"7","call":"3","state":"end"}"""))
         } }
     }
+
+    /** A Talk link opened in Hearth's app: Talk is started with its
+     *  address, and opened on the list instead of that chat. */
+    @Test
+    fun aLinkFromHearthOpensItsChat() {
+        val link = android.content.Intent(android.content.Intent.ACTION_MAIN).setData(android.net.Uri.parse("https://hearth.example/talk/r/4"))
+        ChatNotifications.fromIntent(link)
+        try {
+            assertEquals(4L, ChatNotifications.opened.value)
+            assertNull("read once", link.data)
+        } finally {
+            ChatNotifications.opened.value = null
+        }
+    }
 }

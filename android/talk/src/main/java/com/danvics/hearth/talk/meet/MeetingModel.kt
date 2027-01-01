@@ -6,6 +6,7 @@ import com.danvics.hearth.core.CoreException
 import com.danvics.hearth.core.MeetingCallState
 import com.danvics.hearth.core.MeetingInfo
 import com.danvics.hearth.core.TalkMeetingInterface
+import com.danvics.hearth.talk.model.said
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.delay
@@ -105,7 +106,7 @@ class MeetingModel(
         val info = try {
             meeting.info()
         } catch (e: CoreException) {
-            state.update { it.copy(stage = MeetingStage.Gone(ended = true), error = e.message) }
+            state.update { it.copy(stage = MeetingStage.Gone(ended = false), error = e.said()) }
             return
         }
         state.update { it.copy(info = info, stage = stageOf(info)) }
@@ -127,7 +128,7 @@ class MeetingModel(
         viewModelScope.launch {
             runCatching { meeting.joinAsGuest(name) }
                 .onSuccess { info -> state.update { it.copy(info = info, stage = stageOf(info), error = null) } }
-                .onFailure { e -> state.update { it.copy(error = e.message) } }
+                .onFailure { e -> state.update { it.copy(error = e.said()) } }
         }
     }
 
@@ -141,7 +142,7 @@ class MeetingModel(
         val answer = try {
             meeting.call(state.value.video)
         } catch (e: CoreException) {
-            state.update { it.copy(error = e.message, stage = MeetingStage.Ready) }
+            state.update { it.copy(error = e.said(), stage = MeetingStage.Ready) }
             return
         }
         when (answer) {
@@ -160,7 +161,7 @@ class MeetingModel(
         state.update { it.copy(stage = MeetingStage.InCall(j.callId)) }
         runCatching { media.connect(j.url, j.token, state.value.video) }
             .onSuccess { on -> state.update { it.copy(mic = on.microphone, camera = on.camera) } }
-            .onFailure { e -> state.update { it.copy(error = e.message) } }
+            .onFailure { e -> state.update { it.copy(error = e.said()) } }
         // Those who let others in see who waits, read again every few seconds.
         if (state.value.info?.admits == true) poll { refresh() }
     }
@@ -216,8 +217,15 @@ class MeetingModel(
         val stage = state.value.stage
         val organising = state.value.info?.organising == true
         viewModelScope.launch {
-            if (endForEveryone && !organising && stage is MeetingStage.InCall) {
-                if (runCatching { meeting.endCall(stage.callId) }.getOrNull() == false) {
+            if (endForEveryone && stage is MeetingStage.InCall) {
+                val ended = try {
+                    if (organising) meeting.end().let { true } else meeting.endCall(stage.callId)
+                } catch (e: CoreException) {
+                    // Not ended: still in the call, to try again or leave.
+                    state.update { it.copy(error = e.said()) }
+                    return@launch
+                }
+                if (!ended) {
                     state.update { it.copy(endRefused = true) }
                     return@launch
                 }
@@ -225,7 +233,6 @@ class MeetingModel(
             polling?.cancel()
             media.leave()
             if (stage is MeetingStage.InCall) runCatching { meeting.leave(stage.callId) }
-            if (endForEveryone && organising) runCatching { meeting.end() }
             state.update { it.copy(stage = MeetingStage.Left) }
         }
     }

@@ -37,6 +37,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -45,6 +46,8 @@ import androidx.compose.ui.unit.sp
 import com.danvics.hearth.talk.R
 import com.danvics.hearth.talk.model.Person
 import com.danvics.hearth.talk.model.TalkService
+import com.danvics.hearth.talk.model.said
+import com.danvics.hearth.talk.model.sayNotDone
 import com.danvics.hearth.talk.ui.Avatar
 import com.danvics.hearth.talk.ui.KindPicker
 import com.danvics.hearth.talk.ui.talkColours
@@ -67,6 +70,7 @@ fun NewChatScreen(talk: TalkService, onBack: () -> Unit, onOpened: (Long) -> Uni
     val c = talkColours
     var standard by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
     var opening by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
     PeopleSearch(talk, "new-chat", onBack, action = null) { people ->
@@ -112,7 +116,7 @@ fun NewChatScreen(talk: TalkService, onBack: () -> Unit, onOpened: (Long) -> Uni
             }
         }
         items(people, key = { it.userId }) { p ->
-            PersonRow(p, Modifier.clickable { scope.launch { runCatching { talk.openDirect(p.userId, standard) }.onSuccess(onOpened) } }.testTag("person:${p.name}"))
+            PersonRow(p, Modifier.clickable { scope.launch { runCatching { talk.openDirect(p.userId, standard) }.onSuccess(onOpened).onFailure { e -> sayNotDone(context, e.said()) } } }.testTag("person:${p.name}"))
         }
     }
 }
@@ -128,11 +132,12 @@ private fun NewGroupScreen(talk: TalkService, onBack: () -> Unit, onOpened: (Lon
     var standard by remember { mutableStateOf(true) }
     var picked by remember { mutableStateOf(emptyList<Person>()) }
     var making by remember { mutableStateOf(false) }
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val create = {
         making = true
         scope.launch {
-            runCatching { talk.createGroup(name.trim(), picked.map { it.userId }, standard) }.onSuccess(onOpened)
+            runCatching { talk.createGroup(name.trim(), picked.map { it.userId }, standard) }.onSuccess(onOpened).onFailure { e -> sayNotDone(context, e.said()) }
             making = false
         }
     }

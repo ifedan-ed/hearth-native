@@ -103,8 +103,14 @@ object ChatNotifications {
         nm.createNotificationChannel(NotificationChannel(CHANNEL, context.getString(R.string.messages_channel), NotificationManager.IMPORTANCE_HIGH))
     }
 
-    /** A tap's intent: the chat it opens, read once. */
+    /** A tap's intent: the chat it opens, read once. Hearth's app names
+     *  the chat of a Talk link by its address (/talk/r/12). */
     fun fromIntent(intent: Intent) {
+        val path = intent.data?.pathSegments.orEmpty()
+        if (path.size >= 3 && path[0] == "talk" && path[1] == "r") {
+            intent.data = null
+            path[2].toLongOrNull()?.takeIf { it > 0 }?.let { opened.value = it }
+        }
         val room = intent.getLongExtra(EXTRA_ROOM, 0L)
         if (room == 0L) return
         intent.removeExtra(EXTRA_ROOM)

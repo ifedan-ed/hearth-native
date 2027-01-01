@@ -5,6 +5,7 @@ import com.danvics.hearth.talk.model.GifItem
 import com.danvics.hearth.talk.model.PickerSticker
 import com.danvics.hearth.talk.model.StickerPicker
 import com.danvics.hearth.talk.model.TalkService
+import com.danvics.hearth.talk.model.said
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -70,7 +71,7 @@ class PickerModel(
     suspend fun load() {
         runCatching { talk.stickerPicker() }
             .onSuccess { p -> state.update { it.copy(picker = p, tab = if (it.tab == PickerTab.Gifs && !p.gifs) PickerTab.Stickers else it.tab) } }
-            .onFailure { e -> state.update { it.copy(error = e.message) } }
+            .onFailure { e -> state.update { it.copy(error = e.said()) } }
         search()
         searching?.join()
     }
@@ -106,7 +107,7 @@ class PickerModel(
                     if (q.isNotEmpty()) delay(pauseMs)
                     runCatching { talk.gifSearch(s.gifStickers, q) }
                         .onSuccess { g -> state.update { it.copy(gifs = g, error = null) } }
-                        .onFailure { e -> if (e !is kotlinx.coroutines.CancellationException) state.update { it.copy(error = e.message) } }
+                        .onFailure { e -> if (e !is kotlinx.coroutines.CancellationException) state.update { it.copy(error = e.said()) } }
                 }
             }
             PickerTab.Xkcd -> {
@@ -142,7 +143,7 @@ class PickerModel(
             true
         } catch (e: Exception) {
             if (e is kotlinx.coroutines.CancellationException) throw e
-            state.update { it.copy(error = e.message) }
+            state.update { it.copy(error = e.said()) }
             false
         } finally {
             state.update { it.copy(busy = false) }
