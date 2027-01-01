@@ -201,6 +201,8 @@ struct Sched {
     room: i64,
     at: String,
     body: Vec<u8>,
+    /// The sender's own id of the message: the same one again is this one.
+    client: [u8; 16],
     reference: i64,
     generation: u32,
     stale: bool,
@@ -458,10 +460,13 @@ impl Talk {
         self.streams.retain(|(u, tx)| !users.contains(u) || tx.send(text.clone()).is_ok());
     }
 
-    /// Keeps one of demo's push tokens (push-register).
-    pub(crate) fn register_push(&mut self, kind: &str, token: &str) {
+    /// A push token registered (push-register): kept as demo's, or
+    /// another person's now and no longer demo's.
+    pub(crate) fn register_push(&mut self, kind: &str, token: &str, demos: bool) {
         self.push_tokens.retain(|(_, t)| t != token);
-        self.push_tokens.push((kind.into(), token.into()));
+        if demos {
+            self.push_tokens.push((kind.into(), token.into()));
+        }
     }
 
     /// The tokens and the call pushes sent to the VoIP ones
@@ -477,7 +482,7 @@ impl Talk {
         let tokens: Vec<String> =
             self.push_tokens.iter().filter(|(k, _)| k == "voip").map(|(_, t)| t.clone()).collect();
         for token in tokens {
-            let payload = json!({"aps": {}, "call": {"room": room, "call": call, "caller": caller, "video": video, "state": state}});
+            let payload = json!({"aps": {}, "account": DEMO, "call": {"room": room, "call": call, "caller": caller, "video": video, "state": state}});
             self.pushes.push(json!({"token": token, "payload": payload.to_string()}));
         }
     }
@@ -1569,17 +1574,17 @@ impl Talk {
             Some(b) => {
                 let bytes = B64.decode(b).ok()?;
                 let head = if standard {
-                    plain_parse(&bytes).map(|(k, r, s, reference, _, _)| (k, r, s, reference, 0u32))
+                    plain_parse(&bytes).map(|(k, r, s, reference, client, _)| (k, r, s, reference, 0u32, client))
                 } else {
-                    talk::parse_message(&bytes)
-                        .ok()
-                        .map(|(h, _, _)| (h.kind, h.room as i64, h.sender as i64, h.reference as i64, h.generation))
+                    talk::parse_message(&bytes).ok().map(|(h, _, _)| {
+                        (h.kind, h.room as i64, h.sender as i64, h.reference as i64, h.generation, h.client)
+                    })
                 };
-                let Some((k, r, s, reference, g)) = head else { return bad("Not a message") };
+                let Some((k, r, s, reference, g, client)) = head else { return bad("Not a message") };
                 if k != kind::MESSAGE || r != room || s != user {
                     return bad("Not yours");
                 }
-                Some((bytes, reference, g))
+                Some((bytes, reference, g, client))
             }
             None => None,
         };
@@ -1591,7 +1596,12 @@ impl Talk {
         let at = body["at"].as_str().map(str::to_string);
         let s = match id {
             None => {
-                let (bytes, reference, generation) = sealed.clone()?;
+                let (bytes, reference, generation, client) = sealed.clone()?;
+                // The same message again (its answer was lost): the one kept.
+                if let Some(s) = self.scheduled.iter().find(|s| s.user == user && s.room == room && s.client == client)
+                {
+                    return Some((200, Self::sched_json(s), None));
+                }
                 let id = self.next_scheduled;
                 self.next_scheduled += 1;
                 self.scheduled.push(Sched {
@@ -1600,6 +1610,7 @@ impl Talk {
                     room,
                     at: at.unwrap_or_else(|| real_text(0)),
                     body: bytes,
+                    client,
                     reference,
                     generation,
                     stale: false,
@@ -1608,8 +1619,9 @@ impl Talk {
             }
             Some(id) => {
                 let s = self.scheduled.iter_mut().find(|s| s.id == id && s.user == user && s.room == room)?;
-                if let Some((bytes, reference, generation)) = sealed {
+                if let Some((bytes, reference, generation, client)) = sealed {
                     (s.body, s.reference, s.generation, s.stale) = (bytes, reference, generation, false);
+                    s.client = client;
                 }
                 if let Some(at) = at {
                     s.at = at;

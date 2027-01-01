@@ -346,6 +346,9 @@ async fn talk_end_to_end() {
     let pushes = post(&s.1, "/standin/talk/push", "{}")["pushes"].clone();
     let payload = pushes[0]["payload"].as_str().unwrap().to_string();
     assert!(!payload.contains("key"));
+    // Whose it is: demo's (1), nobody else's on this phone.
+    assert!(!push_is_anothers(payload.clone(), Some(1)));
+    assert!(push_is_anothers(payload.clone(), Some(2)) && push_is_anothers(payload.clone(), None));
     let pushed = call_push(payload).unwrap();
     assert_eq!((pushed.call_id, pushed.room_id, pushed.state), (invite.call_id, room, CallPushState::Ring));
     assert_eq!(pushed.caller_name, "Ben Okafor");
@@ -1279,4 +1282,65 @@ async fn what_the_web_sends() {
         assert_eq!(talk.attachment(room, m.key.clone()).await.unwrap(), first, "opened once, then kept");
         assert!(std::path::Path::new(&first).is_file());
     }
+}
+
+/// A message to send later whose answer was lost, sent again by the person
+/// at another time: it waits once, for the time they chose last. The same
+/// words written anew are another message.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_message_sent_later_twice_waits_once() {
+    let s = standin();
+    let dir = tempfile::tempdir().unwrap();
+    let h = hearth(&s.1, dir.path(), Arc::new(Mem::default()));
+    let SignInStep::SignedIn { .. } = h.sign_in("demo".into(), "demo".into()).await.unwrap() else { panic!() };
+    let talk = h.clone().talk(Arc::new(Told::default())).unwrap();
+    assert_eq!(talk.open().await.unwrap(), TalkKeyState::Ready);
+    let ben = talk.rooms().unwrap().into_iter().find(|r| r.name == "Ben Okafor").unwrap().id;
+    let hour = 3_600_000;
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as i64;
+
+    post(&s.1, "/standin/lose", &format!(r#"{{"call":"POST /api/v1/talk/rooms/{ben}/scheduled"}}"#));
+    talk.schedule(ben, "See you at six".into(), now + hour, 0).await.unwrap_err();
+    let kept = talk.schedule(ben, "See you at six".into(), now + 2 * hour, 0).await.unwrap();
+    let list = talk.scheduled(ben).await.unwrap();
+    assert_eq!(list.iter().map(|l| (l.id, l.at_ms)).collect::<Vec<_>>(), [(kept.id, now + 2 * hour)]);
+
+    talk.schedule(ben, "See you at six".into(), now + 3 * hour, 0).await.unwrap();
+    assert_eq!(talk.scheduled(ben).await.unwrap().len(), 2);
+}
+
+/// Somebody signs out with Hearth out of reach, so their session goes on
+/// there. The next person on the phone takes its push tokens over, the
+/// calls' and the messages' too; another phone cannot.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_next_person_takes_the_phones_push_tokens_over() {
+    let s = standin();
+    let dir = tempfile::tempdir().unwrap();
+    let phone = Arc::new(Mem::default());
+    let h = hearth(&s.1, dir.path(), phone.clone());
+    let SignInStep::SignedIn { .. } = h.sign_in("demo".into(), "demo".into()).await.unwrap() else { panic!() };
+    let alert = "fcm-alert-token-0123456789".to_string();
+    let voip = "fcm-voip-token-0123456789".to_string();
+    h.register_push(alert.clone(), None).await.unwrap();
+    h.clone().talk(Arc::new(Told::default())).unwrap().register_push(voip.clone(), None).await.unwrap();
+    post(&s.1, "/standin/network", r#"{"up":false}"#);
+    h.sign_out().await;
+    post(&s.1, "/standin/network", r#"{"up":true}"#);
+
+    async fn next(h: &Hearth) {
+        let SignInStep::SecondFactor { .. } = h.sign_in("twofa".into(), "twofa".into()).await.unwrap() else {
+            panic!()
+        };
+        h.second_factor(CodeMethod::Totp, "123456".into()).await.unwrap();
+    }
+    let other = tempfile::tempdir().unwrap();
+    let elsewhere = hearth(&s.1, other.path(), Arc::new(Mem::default()));
+    next(&elsewhere).await;
+    let taken = elsewhere.register_push(alert.clone(), None).await.unwrap_err();
+    assert!(matches!(taken, CoreError::Refused { status: 409, .. }), "{taken:?}");
+
+    next(&h).await;
+    h.register_push(alert, None).await.unwrap();
+    h.clone().talk(Arc::new(Told::default())).unwrap().register_push(voip, None).await.unwrap();
+    assert_eq!(post(&s.1, "/standin/talk/push", "{}")["tokens"], serde_json::json!([]), "none of demo's is left");
 }

@@ -59,7 +59,10 @@
 //!     `GET /standin/bell` lists what Hearth has;
 //!   - a lost answer: after `POST /standin/dav/lose` with
 //!     `{"method": "PUT"}` the next DAV request of that method is done
-//!     and its answer never arrives;
+//!     and its answer never arrives; after `POST /standin/lose` with
+//!     `{"call": "POST /api/v1/tasks"}` the same for the next call of
+//!     Hearth's API so made. A page or task asked for again with its
+//!     Idempotency-Key is the one made before, as on Hearth;
 //!   - sharing's rules: `POST /standin/sharing` with `{"noLinks",
 //!     "linkPassword", "viewOnly"}` sets the organisation's rules for
 //!     links and a folder one may only view (gone with a reset);
@@ -439,6 +442,25 @@ fn json_answer(status: u16, v: &Value) -> Answer {
     )
 }
 
+/// Who registered a phone's push token (internal/push).
+struct Phone {
+    user: String,
+    /// Their session; once it is over anybody may take the token.
+    session: String,
+    /// The phone's key it was registered with.
+    key: Option<String>,
+}
+
+/// A request's header by its name in small letters.
+fn header<'a>(headers: &'a [(String, String)], name: &str) -> Option<&'a str> {
+    headers.iter().find(|(k, _)| k == name).map(|(_, v)| v.as_str())
+}
+
+/// Whether `s` is `n` small hex digits, as Hearth has its keys.
+fn is_hex(s: &str, n: usize) -> bool {
+    s.len() == n && s.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+}
+
 #[derive(Default)]
 struct State {
     /// How often each API call was made ("GET /api/v1/..."), for
@@ -471,7 +493,10 @@ struct State {
     /// request of that method is done but its answer never arrives (a
     /// network that goes between a write and its answer).
     lose: Option<String>,
-    /// The answer being made now is not sent (see `lose`).
+    /// `POST /standin/lose` `{"call": "POST /api/v1/tasks"}`: the same for
+    /// the next such call of Hearth's API.
+    lose_call: Option<String>,
+    /// The answer being made now is not sent (see `lose`, `lose_call`).
     lost: bool,
     /// The last mailed-code start's state.
     state: String,
@@ -489,6 +514,8 @@ struct State {
     bell: bell::Bell,
     /// Talk: people with keys, rooms, sealed messages, streams.
     talk: talk::Talk,
+    /// The phones registered for push, by their token.
+    phones: HashMap<String, Phone>,
     /// The Talk meeting reached by its link (meet.rs).
     meet: meet::Meetings,
     /// Hearth Talk signed in by the Hearth app (the app handoff).
@@ -519,6 +546,46 @@ struct Handoffs {
 }
 
 impl State {
+    /// Push registration as Hearth checks it (internal/push): a kind, an
+    /// iPhone's environment, none for Android, and the phone's key. The Talk
+    /// app's VoIP token is what Ben's calls are pushed to (talk.rs; `POST
+    /// /standin/talk/push` lists them).
+    fn push_register(&mut self, headers: &[(String, String)], user: &str, token: &str, body: &Value) -> (u16, Value) {
+        let kind = body["kind"].as_str().unwrap_or("alert");
+        let ios = body["platform"] == "ios";
+        let env_ok = if ios {
+            matches!(body["environment"].as_str(), Some("production" | "development"))
+        } else {
+            body["environment"].is_null()
+        };
+        // A chat token (Talk's notifications of messages) is an iPhone's alone.
+        if !matches!(kind, "alert" | "voip" | "chat")
+            || (kind == "chat" && !ios)
+            || !(ios || body["platform"] == "android")
+            || !env_ok
+        {
+            return problem(400, "bad_device", "Unknown platform, environment, kind or token");
+        }
+        let key = header(headers, "x-hearth-phone-key");
+        if key.is_some_and(|k| !is_hex(k, 64)) {
+            return problem(422, "invalid", "validation failed");
+        }
+        let device = body["token"].as_str().unwrap_or("").to_string();
+        // The token of somebody still signed in is the next person's only
+        // with the key it was registered with.
+        if let Some(had) = self.phones.get(&device)
+            && had.user != user
+            && self.parent_of(&had.session).is_some_and(|s| self.sessions.contains_key(&s))
+            && (key.is_none() || had.key.as_deref() != key)
+        {
+            return problem(409, "push_token_taken", "This phone's notifications belong to another account");
+        }
+        self.talk.register_push(kind, &device, user == "demo");
+        let phone = Phone { user: user.to_string(), session: token.to_string(), key: key.map(str::to_string) };
+        self.phones.insert(device, phone);
+        (204, Value::Null)
+    }
+
     /// Tells every open stream that files changed, as Hearth's `files`
     /// event does (its action; the stand-in names no file).
     fn files_changed(&mut self, m: &Method, path: &str) {
@@ -539,6 +606,15 @@ impl State {
             let v: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
             self.lose = v["method"].as_str().map(str::to_string);
             return json_answer(204, &Value::Null);
+        }
+        if *m == Method::Post && url.path() == "/standin/lose" {
+            let v: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
+            self.lose_call = v["call"].as_str().map(str::to_string);
+            return json_answer(204, &Value::Null);
+        }
+        if self.lose_call.as_ref().is_some_and(|c| *c == format!("{m} {}", url.path())) {
+            self.lose_call = None;
+            self.lost = true;
         }
         if let Some(res) = self.dav.route(m, url.path(), headers, &text) {
             if self.lose.as_deref() == Some(m.as_str()) {
@@ -597,6 +673,8 @@ impl State {
             self.down = false;
             self.parts = None;
             self.talk = talk::Talk::seeded();
+            self.phones.clear();
+            self.lose_call = None;
             self.meet = meet::Meetings::default();
             self.copilot = copilot::Copilot::seeded();
             self.bell.reset();
@@ -670,22 +748,26 @@ impl State {
             let (status, answer) = problem(401, "device_wiped", "This device was wiped");
             return json_answer(status, &answer);
         }
+        // The key of a request that makes something (Idempotency-Key).
+        let key = header(headers, "idempotency-key");
+        if key.is_some_and(|k| !is_hex(k, 32)) {
+            let (status, answer) = problem(422, "invalid", "validation failed");
+            return json_answer(status, &answer);
+        }
         if (signed_in || url.path().starts_with("/standin/notes/"))
-            && let Some(res) = self.notes.route(
-                m,
-                url,
-                &token,
-                headers.iter().find(|(k, _)| k == "if-match").map(|(_, v)| v.as_str()),
-                &raw,
-            )
+            && let Some(res) = self.notes.route(m, url, &token, header(headers, "if-match"), key, &raw)
         {
             return res;
         }
         let body: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
         if ((bearer == "s-demo" && signed_in) || url.path().starts_with("/standin/tasks/"))
-            && let Some(res) = self.tasks.route(m, url, &body)
+            && let Some(res) = self.tasks.route(m, url, key, &body)
         {
             return res;
+        }
+        if signed_in && *m == Method::Post && url.path() == "/api/v1/push/devices" {
+            let (status, v) = self.push_register(headers, bearer.trim_start_matches("s-"), &token, &body);
+            return json_answer(status, &v);
         }
         if let Some(res) = self.bell.route(m, url, &body, signed_in) {
             return res;
@@ -930,29 +1012,6 @@ impl State {
                 }
             }
             (Method::Get, "/standin/reports") => (200, json!({"reports": self.reports})),
-            // Push registration as Hearth checks it (internal/push): a kind,
-            // an iPhone's environment, none for Android. The Talk app's VoIP
-            // token is what Ben's calls are pushed to (talk.rs; `POST
-            // /standin/talk/push` lists them).
-            (Method::Post, "/api/v1/push/devices") if signed_in => {
-                let kind = body["kind"].as_str().unwrap_or("alert");
-                let ios = body["platform"] == "ios";
-                let env_ok = if ios {
-                    matches!(body["environment"].as_str(), Some("production" | "development"))
-                } else {
-                    body["environment"].is_null()
-                };
-                // A chat token (Talk's notifications of messages) is an iPhone's alone.
-                if !matches!(kind, "alert" | "voip" | "chat")
-                    || (kind == "chat" && !ios)
-                    || !(ios || body["platform"] == "android")
-                    || !env_ok
-                {
-                    return problem(400, "bad_device", "Unknown platform, environment, kind or token");
-                }
-                self.talk.register_push(kind, body["token"].as_str().unwrap_or(""));
-                (204, Value::Null)
-            }
             // The person's time zone (Settings): Send later's times.
             (Method::Get, "/api/v1/me/timezone") if signed_in => (200, json!({"timeZone": "Africa/Lagos"})),
             (Method::Get, "/api/v1/apps/native") => {

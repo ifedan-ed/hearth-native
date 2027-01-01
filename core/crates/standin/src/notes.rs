@@ -96,6 +96,8 @@ pub(crate) struct Notes {
     /// Who has a page open (sessions' tokens).
     viewers: HashMap<String, HashSet<String>>,
     next: i64,
+    /// The page each Idempotency-Key made.
+    asked: HashMap<String, String>,
     /// Days Hearth refuses to make, and with what status
     /// (`/standin/notes/refuse-day`).
     refused_days: HashMap<String, u16>,
@@ -398,6 +400,7 @@ impl Notes {
         url: &url::Url,
         token: &str,
         if_match: Option<&str>,
+        key: Option<&str>,
         raw: &[u8],
     ) -> Option<Answer> {
         let path = url.path();
@@ -614,10 +617,16 @@ impl Notes {
                 json_answer(200, &json!({"pages": pages}))
             }
             (Method::Post, ["sections", id, "pages"]) => {
-                let title = body["title"].as_str().filter(|t| !t.is_empty()).unwrap_or("Untitled");
-                let content = if body["doc"].is_object() { body["doc"].clone() } else { doc(vec![para("")]) };
-                let pid = self.add_page(id.parse().unwrap_or(0), title, content);
-                json_answer(200, &self.page_json(&pid, &self.pages[&pid]))
+                let made = key.and_then(|k| self.asked.get(k)).filter(|p| self.pages.contains_key(*p)).cloned();
+                let pid = made.unwrap_or_else(|| {
+                    let title = body["title"].as_str().filter(|t| !t.is_empty()).unwrap_or("Untitled");
+                    let content = if body["doc"].is_object() { body["doc"].clone() } else { doc(vec![para("")]) };
+                    self.add_page(id.parse().unwrap_or(0), title, content)
+                });
+                if let Some(k) = key {
+                    self.asked.insert(k.to_string(), pid.clone());
+                }
+                json_answer(201, &self.page_json(&pid, &self.pages[&pid]))
             }
             (Method::Get, ["sections", id, "days"]) => {
                 let id: i64 = id.parse().unwrap_or(0);
