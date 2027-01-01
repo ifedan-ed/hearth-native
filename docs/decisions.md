@@ -101,7 +101,7 @@ chunks or ranges each), so at most twelve connections. A server that
 offers only HTTP/2 is not supported for files' bytes; there is no
 fallback to it. The background URLSession steps on Apple are the
 system's and unchanged. `HN_TRANSFER_MEASURE=1` and the transfers
-crate's `measure_against_a_real_hearth` (README) measure it again.
+crate's `measure_against_a_real_hearth` (development.md) measure it again.
 
 ## The Library's open judged against the web reader on the same device (2026-12-05)
 

@@ -1,7 +1,8 @@
 # Development
 
 The repository's layout, the shared core, the design tokens, building
-and testing, and the live walk. The working rules are in AGENTS.md.
+and testing, and the live walk. The apps have pages of their own:
+[Android](android.md) and [Apple](apple.md).
 
 ## Layout
 
@@ -16,6 +17,8 @@ and testing, and the live walk. The working rules are in AGENTS.md.
     ci/         the scripts every build machine runs
     fastlane/   the release lanes (fastlane)
     flows/      UI flows shared by the phone apps (Maestro)
+    design/     the colours and sizes, icons and Talk's sample pictures
+    tools/      scripts that make icons and test data
     docs/       design notes and decisions
 
 ## Checking a build copy
@@ -125,6 +128,40 @@ generates `Tokens.swift` and `Tokens.kt` from it and checks they are
 current (`design/tokens.py check [hearth checkout]`). Accents follow the
 instance's colour and come from the core's `palette_of`.
 
+## Pinned sources
+
+Two parts come from repositories of their own, each at one commit: the PDF
+engine, and Readium, the library that shows books. The builds read them
+from `.engine/`, which is not in Git. In a clone of the public repository
+they are tags, so fetch all tags and unpack what you need:
+
+    git fetch --tags
+    unpack() {   # unpack TAG-PREFIX FILE-WITH-THE-COMMIT FOLDER
+      rev=$(cat "$2") && rm -rf ".engine/$3" && mkdir -p ".engine/$3" &&
+      git archive "$1/$rev" | tar -x -C ".engine/$3" &&
+      echo "$rev" > ".engine/$3/.engine-rev"
+    }
+    unpack pdf-engine      core/crates/pdf/ENGINE_REV  pdfcraft          # every build
+    unpack readium-kotlin  android/READIUM_REV         readium-kotlin    # Android
+    unpack readium-swift   apple/READIUM_REV           readium-swift     # iPhone and iPad
+
+Unpack again when one of the three files changes. GitHub's jobs do the
+same (`.github/actions`). `ci/pdf-engine.sh unpack` and
+`ci/readium.sh unpack` are for a machine with checkouts of the three
+repositories beside this one.
+
+## Containers
+
+Each lane is written for an image in `ci/images/`, which its first lines
+name (`# image: native`). The lane runs inside the image and does not
+start it:
+
+    docker build -t hearth-native -f ci/images/native.Dockerfile ci/images
+    docker run --rm -it -v "$PWD:/src" -w /src hearth-native ci/lanes/core.sh
+
+For the Android emulator add `--device /dev/kvm`. A lane also runs without
+a container on a machine with the same tools.
+
 ## Building and testing
 
 The compiler is pinned in `core/rust-toolchain.toml` (Rust 1.100.0).
@@ -152,25 +189,23 @@ For Files, `EntryTextTest` and `FilesModelTests` check the initial
 selection in Rename. The device tests type a new name immediately and
 check the resulting row with its original extension.
 
-The PDF engine is read from `.engine/pdfcraft` at the commit in
-`core/crates/pdf/ENGINE_REV`: `ci/pdf-engine.sh unpack` puts it there
-from the engine's checkout next to this one (or `PDF_ENGINE_CHECKOUT`);
-GitHub's jobs check out the copy's `pdf-engine/<commit>` tag
-(`.github/actions/pdf-engine`).
+With the PDF engine in place ([Pinned sources](#pinned-sources)):
 
-    ci/pdf-engine.sh unpack
     cd core
     cargo test --workspace
     cargo clippy --workspace --all-targets -- -D warnings
     cargo test --manifest-path pdf-parity/Cargo.toml       # PDF edits = the server's, byte for byte
     cargo test --profile budget -p hearth-core-pdf --features corpus --test budgets
 
-The lanes in `ci/lanes/` run the same steps in a pinned container
-(`ci/images/`):
+The lanes, the scripts in `ci/lanes/`, run the same steps with pinned
+tools ([Containers](#containers)):
 
-    ci/lanes/core.sh          formatting, lints, tests, PDF parity and budgets, bindings, size budget
-    ci/lanes/android.sh       the Android app: build, JVM tests, emulator, release
-    ci/lanes/swift.sh         HearthKit (the Apple app's logic) on Linux
+    ci/lanes/core.sh              formatting, lints, tests, PDF parity and budgets, bindings, size budget
+    ci/lanes/android.sh           the Android apps (android.md, Testing)
+    ci/lanes/swift.sh             HearthKit, the Apple apps' logic, on Linux
+    ci/lanes/desktop-linux.sh     Hearth Desktop for Linux
+    ci/lanes/desktop-swift.sh     Hearth Desktop for the Mac, below its views
+    ci/lanes/desktop-e2e-build.sh the programs of the desktop's end-to-end test
 
 Bindings, from a built library:
 
@@ -215,7 +250,7 @@ with `--release` its transfer budgets fail under their floor.
 
 Transfer speed, measured:
 
-    HN_TRANSFER_MEASURE=1 x86run native <checkout> core quick
+    HN_TRANSFER_MEASURE=1 ci/lanes/core.sh quick
 
 times four chunks up, four ranges down and one stream down at 20 and
 150 ms round trips (a local server behind a proxy that delays every
@@ -236,7 +271,7 @@ both versions of a conflict, pause and resume, lose their line to Hearth
 and get it back, and sign out. A lane's container has no Docker, so the
 programs are built by a lane and run on a machine that has it:
 
-    testrun native <checkout> desktop-e2e-build     # e2e/live, e2e/hearth-desktop
+    ci/lanes/desktop-e2e-build.sh     # e2e/live, e2e/hearth-desktop
     # beside them: Hearth's server built from its main (go build ./cmd/hearth)
     # and hearth-sync at desktop/HEARTH_SYNC_REV (cargo build --release -p hearth-sync-cli)
     ci/desktop-e2e/run.sh HEARTH POSTGRES_CONF HEARTH_SYNC LIVE WORK OUT
@@ -251,7 +286,7 @@ workflow desktop-mac): ci/apple/desktop-live.sh signs it in through its
 window, with hearth-sync as the other device, and goes through files both
 ways, a pause, a conflict, Quit, Sign Out, and the disk image installed
 and deleted again. Its pictures: ci/apple-shots.sh RUN. Without a Mac,
-`testrun native <checkout> desktop-swift` tests what lies below the views.
+`ci/lanes/desktop-swift.sh` tests what lies below the views.
 
 ## The live walk
 
@@ -359,7 +394,7 @@ preview and the browser displays it.
     ci/talk-live/plan.py all $t0 > plan.json
     # Android: HN_LIVE_ORIGIN, HN_LIVE_USER, HN_LIVE_PASSWORD, HN_ONLY=talk-call,
     #   HN_TALK_PLAN="$(cat plan.json)", HN_PUSH (google-services.json), then
-    testrun native <checkout> android live
+    ci/lanes/android.sh live
     # iPhone: repository secrets HN_LIVE_ORIGIN, HN_TALKQ_USER, HN_TALKQ_PASSWORD
     #   set for the run and deleted after, then
     gh workflow run apple.yml -R ifedan-ed/hearth-native --ref <branch> -f talk_plan="$(cat plan.json)"
