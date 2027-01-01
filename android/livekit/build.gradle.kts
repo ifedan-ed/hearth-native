@@ -114,6 +114,8 @@ val mended by tasks.registering(Jar::class) {
     destinationDirectory.set(work.dir("mended"))
     archiveFileName.set("classes.jar")
     isPreserveFileTimestamps = false
+    // An old class left beside its mended one stops the build.
+    duplicatesStrategy = DuplicatesStrategy.FAIL
     isReproducibleFileOrder = true
     from(zipTree(classes.singleFile).matching { exclude("$mendedClass.class", "$mendedClass\$*.class", "${mendedClass}Kt.class", "${mendedClass}Kt\$*.class") })
     from(tasks.compileKotlin.flatMap { it.destinationDirectory }) { include("$mendedClass*.class") }
