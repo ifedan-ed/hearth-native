@@ -186,9 +186,23 @@ spctl --assess --type execute --verbose "$installed" || true
 echo "before the installed app" > "$b/Docs/installed.txt"
 open "$installed"
 until_true 60 "the installed app's service syncs" holds "$a/Docs/installed.txt" "before the installed app"
-pgrep -fl "$installed/Contents/MacOS/hearth-sync-agent" || { echo "FAILED: another copy's agent runs" >&2; exit 1; }
+# The agent goes by its bare name; the service it started has its path.
+pgrep -fl "^$installed/Contents/MacOS/hearth-sync --home" || { echo "FAILED: another copy's agent runs" >&2; exit 1; }
 screencapture -x "$out/shots/installed.png"
 rm -rf "$installed"
 until_true 60 "deleting the app ends its services" no_services
 until_true 10 "and the LaunchAgent" agent_ended
-[ -f "$a/Docs/installed.txt" ] && echo "  ok: the files stay"
+[ -f "$a/Docs/installed.txt" ] || { echo "FAILED: the folder's files went with the app" >&2; exit 1; }
+echo "  ok: the files stay"
+
+step "a first start, as the person sees it"
+pkill -f "^$installed/Contents/MacOS/Hearth Desktop" || true
+rm -rf "$state"
+hdiutil attach -quiet -nobrowse -readonly -mountpoint "$mnt" "$dmg"
+ditto "$mnt/Hearth Desktop.app" "$installed"
+hdiutil detach -quiet "$mnt"
+open "$installed"
+sleep 8
+screencapture -x "$out/shots/first-start.png"
+front=$(lsappinfo info -only name "$(lsappinfo front)")
+echo "  in front: $front"
