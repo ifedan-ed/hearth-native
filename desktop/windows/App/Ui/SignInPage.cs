@@ -76,6 +76,10 @@ internal static class SignInPage
         Grid.SetColumn(change, 1);
         folderGrid.Children.Add(change);
         column.Children.Add(folderGrid);
+        var notInside = Kit.Caption("The folder must not be inside iCloud, OneDrive or Dropbox.");
+        notInside.TextWrapping = TextWrapping.WrapWholeWords;
+        notInside.Margin = new Thickness(0, -8, 0, 0);
+        column.Children.Add(notInside);
 
         var go = new Button { Style = Kit.Res<Style>("AccentButtonStyle"), HorizontalAlignment = HorizontalAlignment.Stretch, Margin = new Thickness(0, 8, 0, 0) };
         var goLabel = new TextBlock { Text = "Continue" };

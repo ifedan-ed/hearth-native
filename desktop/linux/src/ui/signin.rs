@@ -57,6 +57,17 @@ impl SignIn {
         let fields = adw::PreferencesGroup::new();
         fields.add(&server);
         fields.add(&folder_row);
+        let not_inside = gtk::Label::builder()
+            .label("The folder must not be inside iCloud, OneDrive or Dropbox.")
+            .css_classes(["caption", "dim-label"])
+            .wrap(true)
+            .xalign(0.0)
+            .margin_start(12)
+            .margin_end(12)
+            .build();
+        let form_rows = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(8).build();
+        form_rows.append(&fields);
+        form_rows.append(&not_inside);
         let go = gtk::Button::builder()
             .label("Continue")
             .halign(gtk::Align::Center)
@@ -76,7 +87,7 @@ impl SignIn {
         head.append(&icon);
         head.append(&title);
         col.append(&head);
-        col.append(&fields);
+        col.append(&form_rows);
         col.append(&go);
         let form = page("", "signin", &col);
 
