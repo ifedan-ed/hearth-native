@@ -420,6 +420,24 @@ final class FakeMedia: CallMedia {
     func access(_ device: CallDevice) -> CallAccess { device == .microphone ? microphone : cameraAccess }
     func setSpeaker(_ on: Bool) { log.append("speaker \(on)") }
     func switchCamera() async { log.append("switch") }
+    /// The screen: what the person answers on the system's sheet, and
+    /// whether it is shared.
+    var agrees = true
+    private(set) var shares = false
+    func shareScreen() {
+        log.append("share")
+        if agrees { shared(true) }
+    }
+    func stopSharing() {
+        guard shares else { return }
+        log.append("stop sharing")
+        shared(false)
+    }
+    /// The system's own word, as its control gives it.
+    func shared(_ on: Bool) {
+        shares = on
+        changed?(.sharing(on))
+    }
     func setKey(_ key: [UInt8], index: UInt32) { log.append("key \(index)") }
     /// What the next sample of received bytes says.
     var bytes: UInt64? = 0
@@ -431,6 +449,60 @@ final class FakeMedia: CallMedia {
 
 @MainActor
 struct CallModelTests {
+    /// Shared on the system's yes alone; stopped here or on the system's
+    /// own control, and the call goes on.
+    @Test func aScreenIsSharedAndStopped() async {
+        let media = FakeMedia()
+        let call = CallModel(talk: samples(), media: media, roomId: 5, title: "Ada", video: false)
+        call.toggleSharing()
+        #expect(!call.mayShare && media.log.isEmpty)
+        await call.start()
+        #expect(call.mayShare)
+        media.agrees = false
+        call.toggleSharing()
+        #expect(!call.sharing && call.trouble == nil && media.log.last == "share")
+        media.agrees = true
+        call.toggleSharing()
+        #expect(call.sharing && !call.muted)
+        call.toggleSharing()
+        #expect(!call.sharing && media.log.last == "stop sharing")
+        call.toggleSharing()
+        media.shared(false)
+        #expect(!call.sharing && call.phase == .calling && call.trouble == nil)
+        media.changed?(.sharingFailed)
+        #expect(!call.sharing && call.trouble == .screenNotShared)
+        call.toggleSharing()
+        #expect(call.sharing && call.trouble == nil)
+        await call.hangUp()
+    }
+
+    /// However the call ends, and on hold, the screen is shared no more.
+    @Test func aSharedScreenEndsWithTheCallAndOnHold() async {
+        let media = FakeMedia()
+        let call = CallModel(talk: samples(), media: media, roomId: 5, title: "Ada", video: false)
+        await call.start()
+        call.toggleSharing()
+        await call.hold(true)
+        #expect(!call.sharing && !media.shares && !call.mayShare)
+        call.toggleSharing()
+        #expect(!call.sharing)
+        await call.hold(false)
+        #expect(!call.sharing)
+        call.toggleSharing()
+        #expect(call.sharing)
+        await call.hangUp()
+        #expect(!call.sharing && media.log.suffix(2) == ["stop sharing", "leave"])
+        call.toggleSharing()
+        #expect(!media.shares)
+
+        let lost = FakeMedia()
+        let other = CallModel(talk: samples(), media: lost, roomId: 5, title: "Ada", video: false)
+        await other.start()
+        other.toggleSharing()
+        lost.changed?(.disconnected)
+        #expect(other.phase == .ended && !other.sharing && !lost.shares)
+    }
+
     /// The call ticket can arrive after Hang up, for the caller or for
     /// the person answering. No microphone, camera, clock or second leave.
     @Test func aLateTicketCannotReopenAnEndedCall() async {

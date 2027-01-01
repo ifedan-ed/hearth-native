@@ -62,6 +62,7 @@ enum TalkStartup {
             // one, and is told though nothing changes.
             if !samples { Badge.set(app.unread) }
             if !samples { ChatPushes.app = app }
+            ScreenShare.setUp()
             // The newest chats in the Home Screen's menu; told also when
             // there are none (a session that ended leaves none there).
             app.onNewestChats = NewestChatsMenu.set

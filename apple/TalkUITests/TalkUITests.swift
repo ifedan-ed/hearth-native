@@ -610,6 +610,26 @@ final class TalkUITests: XCTestCase {
         XCTAssertTrue(element("call.end").waitForNonExistence(timeout: 5), "the call screen closes")
     }
 
+    /// Share screen in a sample call: said while it is on, with Stop
+    /// sharing, and the call goes on after it. A simulator has no broadcast,
+    /// so the system's sheet and the screen itself are tried on a phone.
+    func testShareScreen() throws {
+        openAda()
+        tap("chat.call")
+        wait("call.share")
+        for id in ["call.mute", "call.speaker", "call.video", "call.share", "call.end"] {
+            XCTAssertTrue(element(id).isHittable, "\(id) fits")
+        }
+        tap("call.share")
+        wait("call.sharing")
+        Thread.sleep(forTimeInterval: 0.8)
+        shot("call", "07-sharing")
+        tap("call.stopSharing")
+        XCTAssertTrue(element("call.sharing").waitForNonExistence(timeout: 5), "no longer shared")
+        XCTAssertTrue(element("call.end").isHittable, "the call goes on")
+        tap("call.end")
+    }
+
     /// The composer's picker: the sticker button opens the sheet (packs,
     /// a moving sticker, the search by a word), a sticker sent; GIFs, one
     /// sent and drawn large with its GIF mark; xkcd by number, one sent;

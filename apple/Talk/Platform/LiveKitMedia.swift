@@ -35,8 +35,18 @@ final class LiveKitMedia: CallMedia, CallStage {
     /// When the call's sound may run (nil with no CallKit).
     @ObservationIgnored private let sound: CallSound?
 
+    /// This phone's screen in the call.
+    @ObservationIgnored private let screen = ScreenShare()
+
     init(sound: CallSound?) {
         self.sound = sound
+        screen.changed = { [weak self] change in
+            switch change {
+            case .on: self?.changed?(.sharing(true))
+            case .off: self?.changed?(.sharing(false))
+            case .failed: self?.changed?(.sharingFailed)
+            }
+        }
     }
 
     /// The microphone and camera as last set, for a move to another room.
@@ -96,6 +106,7 @@ final class LiveKitMedia: CallMedia, CallStage {
         }
         guard !ending else { return }
         ready = true
+        screen.join(room)
         // No microphone never fails the call either: the others are heard.
         await publishMicrophone()
         guard !ending, self.room === room else { return }
@@ -116,7 +127,8 @@ final class LiveKitMedia: CallMedia, CallStage {
     /// (Maintainer's call of 2026-12-13; the web's client leaves RED out
     /// under frame encryption too, and Hearth's LiveKit now refuses it).
     private static func options(_ keys: BaseKeyProvider) -> RoomOptions {
-        RoomOptions(defaultAudioPublishOptions: AudioPublishOptions(red: false),
+        RoomOptions(defaultScreenShareCaptureOptions: ScreenShare.options,
+                    defaultAudioPublishOptions: AudioPublishOptions(red: false),
                     adaptiveStream: true, dynacast: true,
                     encryptionOptions: EncryptionOptions(keyProvider: keys))
     }
@@ -125,6 +137,8 @@ final class LiveKitMedia: CallMedia, CallStage {
         guard !ending else { return }
         // The old room is let go first, so its leaving is not the call's
         // end here (the listener hears only the room held).
+        // A shared screen does not go along to the next room's people.
+        screen.leave()
         let was = room
         ready = false
         room = nil
@@ -201,6 +215,18 @@ final class LiveKitMedia: CallMedia, CallStage {
     }
     #endif
 
+    func shareScreen() {
+        guard ready else { return }
+        screen.ask()
+    }
+
+    func stopSharing() { screen.stop() }
+
+    fileprivate func publicationsChanged(_ which: Room) {
+        guard which === room else { return }
+        screen.look()
+    }
+
     func stopConnecting() {
         ending = true
         ready = false
@@ -212,6 +238,7 @@ final class LiveKitMedia: CallMedia, CallStage {
         // held).
         let was = room
         stopConnecting()
+        screen.leave()
         room = nil
         keys = nil
         cameras = [:]
@@ -366,6 +393,12 @@ final class LiveKitMedia: CallMedia, CallStage {
         }
         func room(_ room: Room, participant: RemoteParticipant, didSubscribeTrack publication: RemoteTrackPublication) { report(participant) }
         func room(_ room: Room, participant: RemoteParticipant, didUnsubscribeTrack publication: RemoteTrackPublication) { report(participant) }
+        func room(_ room: Room, participant: LocalParticipant, didPublishTrack publication: LocalTrackPublication) {
+            Task { @MainActor [weak owner] in owner?.publicationsChanged(room) }
+        }
+        func room(_ room: Room, participant: LocalParticipant, didUnpublishTrack publication: LocalTrackPublication) {
+            Task { @MainActor [weak owner] in owner?.publicationsChanged(room) }
+        }
         func room(_ room: Room, participant: Participant, trackPublication: TrackPublication, didUpdateIsMuted isMuted: Bool) {
             guard let remote = participant as? RemoteParticipant else { return }
             report(remote)

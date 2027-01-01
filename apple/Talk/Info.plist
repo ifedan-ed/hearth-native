@@ -20,9 +20,16 @@
 	<key>HearthHandoffGroup</key>
 	<string>$(HANDOFF_KEYCHAIN_GROUP)</string>
 	<!-- The App Group whose container holds what other apps shared, until
-	     its chat is chosen (ShareKit's ShareBox); nothing else is there. -->
+	     its chat is chosen (ShareKit's ShareBox). -->
 	<key>TalkShareGroup</key>
 	<string>$(TALK_SHARE_GROUP)</string>
+	<!-- The shared screen's way from the broadcast extension, under
+	     LiveKit's names: the same App Group, and the extension the
+	     system's sheet offers (apple/TalkBroadcast). -->
+	<key>RTCAppGroupIdentifier</key>
+	<string>$(TALK_SHARE_GROUP)</string>
+	<key>RTCScreenSharingExtension</key>
+	<string>$(PRODUCT_BUNDLE_IDENTIFIER).broadcast</string>
 	<!-- Talk's data folder's name (Hearth's is "Hearth"). -->
 	<key>HearthDataFolder</key>
 	<string>Talk</string>
