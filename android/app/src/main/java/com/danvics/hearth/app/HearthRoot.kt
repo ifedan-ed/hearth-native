@@ -519,6 +519,10 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
                 if (runCatching { services.hearth.fileEntry(path) }.getOrNull() == null) {
                     runCatching { withContext(Dispatchers.IO) { services.hearth.refreshFolder(path.substringBeforeLast('/').ifEmpty { "/" }) } }
                 }
+                if (runCatching { services.hearth.fileEntry(path) }.getOrNull() == null) {
+                    snackbar.showSnackbar(cannotOpenBook)
+                    return@launch
+                }
                 // To read, as the web's Library opens it.
                 pdf.open(id, path, title)
                 pdfReading = true
