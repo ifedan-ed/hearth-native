@@ -36,7 +36,7 @@ struct SyncPartsTests {
     }
 
     @Test func keepBothTakesTheFirstFreeKeptName() throws {
-        let conflict = try #require(conflictCopy(path: "Documents/Report (conflict laptop, 2026-12-04 09.12.30).docx", originals: []))
+        let conflict = try #require(conflictCopy(root: "/tmp/none", path: "Documents/Report (conflict laptop, 2026-12-04 09.12.30).docx", originals: []))
         let taken: Set<String> = ["Documents/Report (laptop).docx"]
         #expect(SyncConflictFiles.freeName(for: conflict) { taken.contains($0) } == "Documents/Report (laptop 2).docx")
         #expect(SyncConflictFiles.freeName(for: conflict) { _ in false } == "Documents/Report (laptop).docx")
@@ -70,9 +70,9 @@ struct SyncPartsTests {
         }
         var trashed: [String] = []
         let files = SyncConflictFiles { trashed.append($0.lastPathComponent); try FileManager.default.removeItem(at: $0) }
-        let conflict = try #require(conflictCopy(path: copyPath, originals: [OriginalLine(copy: copyPath, original: "Documents/Report.docx")]))
-
         try write("Documents/Report.docx", "theirs")
+        let conflict = try #require(conflictCopy(root: root.path, path: copyPath, originals: [OriginalLine(copy: copyPath, original: "Documents/Report.docx")]))
+
         try write(copyPath, "mine")
         let kept = try files.keepBoth(conflict, in: account)
         #expect(kept.lastPathComponent == "Report (laptop).docx")
@@ -86,7 +86,7 @@ struct SyncPartsTests {
 
         // Without the service's word for the original, nothing is replaced.
         try write(copyPath, "once more")
-        let untold = try #require(conflictCopy(path: copyPath, originals: []))
+        let untold = try #require(conflictCopy(root: root.path, path: copyPath, originals: []))
         #expect(throws: (any Error).self) { try files.keepCopy(untold, in: account) }
         #expect(try String(contentsOf: docs.appending(path: "Report.docx"), encoding: .utf8) == "mine again")
         #expect(FileManager.default.fileExists(atPath: root.appending(path: copyPath).path))
@@ -209,7 +209,7 @@ struct SyncStandinTests {
         let waiting = try #require(model.attention.first)
         #expect(model.overall.state == .attention)
         #expect(waiting.massChanges.first?.count == 1_204 && waiting.massChanges.first?.side == "Hearth")
-        await model.allow(waiting.account.id)
+        await model.allow(waiting.account.id, token: waiting.massChangeToken)
         #expect(model.attention.isEmpty && model.overall.state == .upToDate)
         await model.signOutAll()
     }

@@ -172,6 +172,7 @@ mod tests {
             recovered: 0,
             ignored: 0,
             mass_change: vec![],
+            mass_change_token: None,
             mass_removed_before: 0,
             exclude_pending: vec![],
             activity: vec![],

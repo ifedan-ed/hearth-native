@@ -15,6 +15,8 @@ public sealed class AttentionViewModel : Observable
     private readonly Hub hub;
     private readonly IShell shell;
     private string? accountId;
+    // Which large removal is drawn, for its answer to name.
+    private ulong? token;
     private string root = "";
     private string? stopReason;
     private StopAction? stopAction;
@@ -70,6 +72,7 @@ public sealed class AttentionViewModel : Observable
     {
         accountId = status?.Account.Id;
         var report = status?.Report;
+        token = report?.MassChangeToken;
         root = report?.Root ?? status?.Account.Folder ?? "";
         // None too while it only waits for the large removal's answer.
         stopAction = report is null ? null : HearthDesktopMethods.StopAction(report);
@@ -83,10 +86,16 @@ public sealed class AttentionViewModel : Observable
     }
 
     /// <summary>Allow: the large change goes on.</summary>
-    public Task AllowAsync() => Act(id => hub.Hearth.Approve(id));
+    public Task AllowAsync() => Answer(hub.Hearth.Approve);
 
     /// <summary>Keep files: what the large removal would take stays.</summary>
-    public Task KeepFilesAsync() => Act(id => hub.Hearth.KeepFiles(id));
+    public Task KeepFilesAsync() => Answer(hub.Hearth.KeepFiles);
+
+    private Task Answer(Func<string, ulong?, string> answer)
+    {
+        var shown = token;
+        return Act(id => answer(id, shown));
+    }
 
     /// <summary>The stop's one action.</summary>
     public Task RunStopActionAsync()

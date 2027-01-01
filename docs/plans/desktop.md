@@ -116,13 +116,20 @@ control only; no sentences telling the person what to do.
    Pause/Resume, Settings, Quit.
 3. Needs attention: the service's stop reasons and the large removal
    that waits (count, examples, "this device" or "Hearth"), with Keep
-   Files and Allow and, for the others, the one action each needs (Confirm server,
+   Files and Allow (each names the removal that was shown,
+   `mass_change_token`; the service refuses it for another) and, for the others, the one action each needs (Confirm server,
    Confirm folder, Try again). Items not synced, with their reasons.
 4. Conflicts: each conflict copy (its name, the device and time from its
    name), Open, Show in folder, Keep both. Where the service says which
    file the original is (`originals` in its status: the copies this device
    made), the original beside it, Open both, and Keep this copy: the copy
-   takes the original's place, then the original goes to the OS's trash. The
+   takes the original's place, then the original goes to the OS's trash. No
+   move replaces a file (the OS refuses a taken name in the same step; a
+   disk that cannot is refused), and an original changed since its row was
+   drawn is left. The app ending between the two moves leaves the original
+   as "name (replaced)" beside the copy; the service then names that file as
+   the original, and Keep this copy finishes the move. An original whose
+   name was cut is then kept under its "(replaced)" name. The
    original is never guessed from the copy's name, in which a long name is
    cut (hearth-core-desktop's `conflict`).
 5. Settings, in the OS's own settings form:

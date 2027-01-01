@@ -146,8 +146,9 @@ impl Computer {
         // XDG_CONFIG_HOME, so its screens can be drawn on this state.
         let config = work.join(name).join("hearth-desktop");
         let hub = Hub::open(&config, program).unwrap();
+        // Not there yet, as on most computers: the app makes it.
         let folder = work.join(format!("{name}-Hearth"));
-        std::fs::create_dir_all(&folder).unwrap();
+        assert!(!folder.exists());
         let mut signing = hub.sign_in(&setting("HEARTH_DESKTOP_E2E_URL"), &folder, name).unwrap();
         let ConnectEvent::Grant { verify_url, code, .. } = signing.next_event().unwrap() else {
             panic!("no grant");
@@ -245,12 +246,12 @@ fn two_computers_sign_in_sync_both_ways_and_survive_a_conflict_a_pause_and_a_los
         let program = Program { path: PathBuf::from(setting("HEARTH_SYNC_PROGRAM")) };
         let hub = Hub::open(&work.join("refused").join("hearth-desktop"), program).unwrap();
         let folder = work.join("refused-Hearth");
-        std::fs::create_dir_all(&folder).unwrap();
         let mut signing = hub.sign_in(&setting("HEARTH_DESKTOP_E2E_URL"), &folder, "refused").unwrap();
         let ConnectEvent::Grant { verify_url, .. } = signing.next_event().unwrap() else { panic!("no grant") };
         browser("cancel", &verify_url);
         assert_eq!(signing.next_event().unwrap(), ConnectEvent::Denied);
         assert!(hub.accounts().is_empty());
+        assert!(!folder.exists(), "the folder made for a refused sign-in was left");
     }
 
     step("two computers sign in; each service starts and is up to date");
@@ -343,16 +344,21 @@ fn two_computers_sign_in_sync_both_ways_and_survive_a_conflict_a_pause_and_a_los
     }
 
     step("Keep This Copy, where the service says which file the original is");
-    // The one that made the copy knows it. A service from before
-    // `originals` tells neither, and no app offers the button then.
+    // The one that made the copy knows it. Only a service from before
+    // `originals`, whose status has no such list, may leave it unsaid; no
+    // app offers the button then.
+    let tells = raw(&a, r#"{"ask":"status"}"#).contains(r#""originals":"#);
     let maker = [&a, &b].into_iter().find_map(|c| c.report().filter(|r| !r.originals.is_empty()).map(|r| (c, r)));
     match maker {
+        None if tells => panic!("the service names no original: {:#?} {:#?}", a.report(), b.report()),
         None => eprintln!("   not told by this service: not offered"),
         Some((c, r)) => {
-            let copy = conflict::parse(&r.conflicts[0], &r.originals).unwrap();
+            let copy = conflict::read(&c.folder, &r.conflicts[0], &r.originals).unwrap();
             assert_eq!(copy.original.as_deref(), Some("shared.txt"));
             let mine = std::fs::read(c.path(&copy.path)).unwrap();
             let replaced = conflict::take_place(&c.folder, &copy).unwrap();
+            // A second press finds nothing left to do.
+            assert!(conflict::take_place(&c.folder, &copy).is_err());
             // The app's trash.
             std::fs::remove_file(c.path(&replaced)).unwrap();
             a.until_holds("shared.txt", &mine, SETTLE);
@@ -389,18 +395,18 @@ fn step(what: &str) {
 /// Keeps the service's own status and folders lines, as it wrote them on
 /// its endpoint, for the protocol's fixture.
 fn keep_lines(c: &Computer, out: &Path) {
-    let accounts = hearth_core_desktop::accounts::Accounts::load(&c.config).unwrap();
-    let lines: String = [r#"{"ask":"status"}"#, r#"{"ask":"folders"}"#]
-        .iter()
-        .map(|ask| {
-            let mut s = connect(&accounts.endpoint(&c.id));
-            s.write_all(format!("{ask}\n").as_bytes()).unwrap();
-            let mut line = String::new();
-            BufReader::new(s).read_line(&mut line).unwrap();
-            line
-        })
-        .collect();
+    let lines: String = [r#"{"ask":"status"}"#, r#"{"ask":"folders"}"#].iter().map(|ask| raw(c, ask)).collect();
     std::fs::write(out.join("service-lines.jsonl"), lines).unwrap();
+}
+
+/// The service's answer to `ask`, the line as it wrote it.
+fn raw(c: &Computer, ask: &str) -> String {
+    let accounts = hearth_core_desktop::accounts::Accounts::load(&c.config).unwrap();
+    let mut s = connect(&accounts.endpoint(&c.id));
+    s.write_all(format!("{ask}\n").as_bytes()).unwrap();
+    let mut line = String::new();
+    BufReader::new(s).read_line(&mut line).unwrap();
+    line
 }
 
 #[cfg(unix)]

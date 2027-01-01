@@ -115,15 +115,19 @@ impl Service {
                 self.excluded.remove(&path);
                 done("Synced")
             }
-            Request::ApproveMassChange if self.scene == Scene::MassChange && !self.approved => {
+            Request::ApproveMassChange { token } | Request::KeepMassChange { token }
+                if token.is_none() || token != self.mass_change_token() =>
+            {
+                Reply::Refused { text: "nothing waits".into() }
+            }
+            Request::ApproveMassChange { .. } => {
                 self.approved = true;
                 done("Allowed")
             }
-            Request::KeepMassChange if self.scene == Scene::MassChange && !self.approved => {
+            Request::KeepMassChange { .. } => {
                 self.approved = true;
                 done("Kept")
             }
-            Request::ApproveMassChange | Request::KeepMassChange => Reply::Refused { text: "nothing waits".into() },
             Request::ConfirmInstance | Request::ConfirmRoot => {
                 self.stop_cleared = true;
                 done("Confirmed")
@@ -192,6 +196,7 @@ impl Service {
             recovered: if self.scene == Scene::Problems { 2 } else { 0 },
             ignored: 12,
             mass_change: self.mass_change(),
+            mass_change_token: self.mass_change_token(),
             mass_removed_before: if self.mass_change().is_empty() { 0 } else { 16 },
             exclude_pending: vec![],
             activity: activity(now),
@@ -236,6 +241,10 @@ impl Service {
         let copies = self.conflicts();
         let first = copies.into_iter().take(1);
         first.map(|copy| OriginalLine { copy, original: "Documents/Report.docx".into() }).collect()
+    }
+
+    fn mass_change_token(&self) -> Option<u64> {
+        (!self.mass_change().is_empty()).then_some(7)
     }
 
     fn mass_change(&self) -> Vec<MassChangeLine> {
@@ -322,16 +331,22 @@ mod tests {
     fn allowing_the_large_removal_clears_it_once() {
         let mut s = Service::new(Scene::MassChange, who());
         assert_eq!(s.status().mass_change.len(), 1);
-        assert!(matches!(s.answer(Request::ApproveMassChange).0, Reply::Done { .. }));
+        // An answer to another question, or to none named.
+        for token in [None, Some(6)] {
+            assert!(matches!(s.answer(Request::ApproveMassChange { token }).0, Reply::Refused { .. }));
+        }
+        let token = s.status().mass_change_token;
+        assert!(matches!(s.answer(Request::ApproveMassChange { token }).0, Reply::Done { .. }));
         assert!(s.status().mass_change.is_empty());
-        assert!(matches!(s.answer(Request::ApproveMassChange).0, Reply::Refused { .. }));
+        assert!(matches!(s.answer(Request::ApproveMassChange { token }).0, Reply::Refused { .. }));
     }
 
     #[test]
     fn keeping_the_files_answers_the_large_removal_too() {
         let mut s = Service::new(Scene::MassChange, who());
         assert_eq!((s.status().state, s.status().stop_kind), (State::Stopped, Some(StopKind::MassChange)));
-        assert!(matches!(s.answer(Request::KeepMassChange).0, Reply::Done { .. }));
+        let token = s.status().mass_change_token;
+        assert!(matches!(s.answer(Request::KeepMassChange { token }).0, Reply::Done { .. }));
         assert!(s.status().mass_change.is_empty());
         assert_eq!(s.status().state, State::UpToDate);
     }

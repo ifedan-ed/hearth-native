@@ -65,9 +65,9 @@ impl Conflicts {
         for g in self.groups.take() {
             self.col.remove(&g);
         }
-        let root = PathBuf::from(&s.account.folder);
+        let root = PathBuf::from(&r.root);
         for path in &r.conflicts {
-            let g = match conflict::parse(path, &r.originals) {
+            let g = match conflict::read(&root, path, &r.originals) {
                 Some(copy) => self.copy_group(&root, copy),
                 // A name the app cannot read: shown as it is, with Show in Folder.
                 None => {
@@ -82,6 +82,11 @@ impl Conflicts {
             self.groups.borrow_mut().push(g);
         }
         self.shown.replace(Some(now));
+    }
+
+    /// Draws every copy again at the next report.
+    pub(crate) fn again(&self) {
+        self.shown.take();
     }
 
     /// One conflict: its original and the copy, and the two ways to settle it.
@@ -118,12 +123,22 @@ impl Conflicts {
         group.add(&buttons);
 
         let (s, root2, c) = (self.shared.clone(), root.to_path_buf(), copy.clone());
-        keep_both.connect_clicked(move |_| settle(&s, Settle::KeepBoth, &root2, &c));
+        let b = buttons.downgrade();
+        keep_both.connect_clicked(move |_| {
+            if let Some(b) = b.upgrade() {
+                settle(&s, &b, Settle::KeepBoth, &root2, &c);
+            }
+        });
         if original.is_some() {
             let keep_copy =
                 gtk::Button::builder().label("Keep This Copy").css_classes(["pill", "suggested-action"]).build();
             let (s, root2, c) = (self.shared.clone(), root.to_path_buf(), copy);
-            keep_copy.connect_clicked(move |_| settle(&s, Settle::KeepCopy, &root2, &c));
+            let b = buttons.downgrade();
+            keep_copy.connect_clicked(move |_| {
+                if let Some(b) = b.upgrade() {
+                    settle(&s, &b, Settle::KeepCopy, &root2, &c);
+                }
+            });
             buttons.append(&keep_copy);
         }
         group
@@ -159,17 +174,27 @@ enum Settle {
     KeepBoth,
 }
 
-/// Settles `copy` off the UI thread, then asks the service again (it
-/// lists the copy until it has synced the change).
-fn settle(shared: &Weak<Shared>, how: Settle, root: &Path, copy: &ConflictCopy) {
+/// Settles `copy` off the UI thread, its `buttons` off from then on (the
+/// service lists the copy until it has synced the change), unless that
+/// fails; then asks the service again.
+fn settle(shared: &Weak<Shared>, buttons: &gtk::Box, how: Settle, root: &Path, copy: &ConflictCopy) {
     let Some(s) = shared.upgrade() else { return };
-    let (root, copy) = (root.to_path_buf(), copy.clone());
+    buttons.set_sensitive(false);
+    let (root, copy, buttons) = (root.to_path_buf(), copy.clone(), buttons.clone());
     glib::spawn_future_local(async move {
         let done = gio::spawn_blocking(move || settle_files(how, &root, &copy)).await;
-        match done {
-            Ok(Ok(())) => {}
-            Ok(Err(e)) => s.toast(&e),
-            Err(_) => s.toast("The files could not be changed"),
+        let failed = match done {
+            Ok(Ok(())) => None,
+            Ok(Err(e)) => Some(e),
+            Err(_) => Some("The files could not be changed".into()),
+        };
+        if let Some(e) = failed {
+            s.toast(&e);
+            // Drawn again from the files as they are now.
+            if let Some(w) = s.window() {
+                w.conflicts_again();
+            }
+            buttons.set_sensitive(true);
         }
         s.ask_now();
     });
@@ -179,18 +204,12 @@ fn settle(shared: &Weak<Shared>, how: Settle, root: &Path, copy: &ConflictCopy) 
 /// original's name and then sends the original to the trash; Keep Both
 /// renames the copy after its device.
 fn settle_files(how: Settle, root: &Path, copy: &ConflictCopy) -> Result<(), String> {
-    let copy_path = root.join(&copy.path);
     match how {
         Settle::KeepCopy => {
             let replaced = conflict::take_place(root, copy).map_err(|e| e.to_string())?;
             gio::File::for_path(root.join(replaced)).trash(gio::Cancellable::NONE).map_err(|e| e.to_string())
         }
-        Settle::KeepBoth => {
-            // The first of "(laptop)", "(laptop 2)"... not taken.
-            let kept = (1..).map(|n| root.join(conflict::kept_name(copy, n))).find(|p| !p.exists());
-            let kept = kept.ok_or("no free name")?;
-            std::fs::rename(&copy_path, kept).map_err(|e| e.to_string())
-        }
+        Settle::KeepBoth => conflict::keep_both(root, copy).map(drop).map_err(|e| e.to_string()),
     }
 }
 
@@ -204,7 +223,7 @@ mod tests {
         std::fs::write(root.join("Docs/Report (conflict laptop, 2026-12-04 09.12.41).docx"), "theirs").unwrap();
         let path = "Docs/Report (conflict laptop, 2026-12-04 09.12.41).docx";
         let original = OriginalLine { copy: path.into(), original: "Docs/Report.docx".into() };
-        conflict::parse(path, &[original]).unwrap()
+        conflict::read(root, path, &[original]).unwrap()
     }
 
     #[test]

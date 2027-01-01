@@ -184,7 +184,7 @@ fn the_linux_hub_signs_in_asks_and_signs_out() {
     assert_eq!(hub.statuses()[0].tray.state, TrayState::Paused);
     hub.done(&id, &Request::Resume).unwrap();
     assert_eq!(hub.statuses()[0].tray.state, TrayState::UpToDate);
-    assert!(matches!(hub.done(&id, &Request::ApproveMassChange), Err(HubError::Refused(_))));
+    assert!(matches!(hub.done(&id, &Request::ApproveMassChange { token: None }), Err(HubError::Refused(_))));
     assert!(matches!(hub.done("a9", &Request::Pause), Err(HubError::NoAccount)));
     hub.sign_out(&id).unwrap();
     assert!(hub.accounts().is_empty());

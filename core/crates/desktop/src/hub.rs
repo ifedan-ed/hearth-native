@@ -167,6 +167,7 @@ impl Hub {
         };
         // The service syncs a folder that is there; the one offered
         // (Hearth in the person's home folder) is new on most computers.
+        let made = !folder.exists();
         std::fs::create_dir_all(folder)?;
         let connecting = Connecting::start(&self.program, &home, server, folder, device_name)?;
         Ok(SigningIn {
@@ -174,6 +175,7 @@ impl Hub {
             id,
             server: server.to_string(),
             folder: folder.display().to_string(),
+            made,
             connecting: Some(connecting),
         })
     }
@@ -297,6 +299,8 @@ pub struct SigningIn {
     id: String,
     server: String,
     folder: String,
+    /// The folder was made for this sign-in.
+    made: bool,
     connecting: Option<Connecting>,
 }
 
@@ -325,6 +329,10 @@ impl SigningIn {
         }
         if event.is_final() {
             self.connecting = None;
+            if self.made && !matches!(event, ConnectEvent::Connected { .. }) {
+                // Only an empty folder goes; one with anything in it stays.
+                let _ = std::fs::remove_dir(&self.folder);
+            }
         }
         Ok(event)
     }

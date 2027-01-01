@@ -30,9 +30,9 @@ public interface IHearth
     /// <summary>Syncs a folder again.</summary>
     string Include(string id, string path);
     /// <summary>Lets the large change that waits go on.</summary>
-    string Approve(string id);
+    string Approve(string id, ulong? token);
     /// <summary>Keeps the files the large removal that waits would take.</summary>
-    string KeepFiles(string id);
+    string KeepFiles(string id, ulong? token);
     /// <summary>The Hearth answering now is the person's.</summary>
     string ConfirmInstance(string id);
     /// <summary>The folder now at the synced folder's place is the one.</summary>
@@ -90,9 +90,9 @@ public sealed class CoreHearth(CoreDesktop desktop) : IHearth
     /// <inheritdoc/>
     public string Include(string id, string path) => desktop.Include(id, path);
     /// <inheritdoc/>
-    public string Approve(string id) => desktop.Approve(id);
+    public string Approve(string id, ulong? token) => desktop.Approve(id, token);
     /// <inheritdoc/>
-    public string KeepFiles(string id) => desktop.KeepFiles(id);
+    public string KeepFiles(string id, ulong? token) => desktop.KeepFiles(id, token);
     /// <inheritdoc/>
     public string ConfirmInstance(string id) => desktop.ConfirmInstance(id);
     /// <inheritdoc/>

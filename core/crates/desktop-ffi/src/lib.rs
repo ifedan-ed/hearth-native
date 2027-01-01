@@ -134,14 +134,16 @@ impl Desktop {
         Ok(self.hub.done(&id, &Request::Include { path })?)
     }
 
-    /// Lets the large change that waits go on.
-    pub fn approve(&self, id: String) -> Result<String, DesktopError> {
-        Ok(self.hub.done(&id, &Request::ApproveMassChange)?)
+    /// Lets the large change that waits go on; `token` is the
+    /// `mass_change_token` of the report shown.
+    pub fn approve(&self, id: String, token: Option<u64>) -> Result<String, DesktopError> {
+        Ok(self.hub.done(&id, &Request::ApproveMassChange { token })?)
     }
 
-    /// Keeps the files the large removal that waits would take.
-    pub fn keep_files(&self, id: String) -> Result<String, DesktopError> {
-        Ok(self.hub.done(&id, &Request::KeepMassChange)?)
+    /// Keeps the files the large removal that waits would take;
+    /// `token` as for [`Desktop::approve`].
+    pub fn keep_files(&self, id: String, token: Option<u64>) -> Result<String, DesktopError> {
+        Ok(self.hub.done(&id, &Request::KeepMassChange { token })?)
     }
 
     /// The Hearth now answering is the person's.
@@ -248,11 +250,13 @@ pub fn folder_choice(line: FolderLine) -> Option<FolderChoice> {
 }
 
 /// A conflict copy read from its path (name, device, time), with its
-/// original from the same report's `originals`; none for a name the engine
-/// does not make.
+/// original from the same report's `originals`, as it is in the synced
+/// folder `root` now; none for a name the engine does not make. Read once
+/// for a row and kept with it while it is shown: [`take_place`] refuses an
+/// original that changed since.
 #[uniffi::export]
-pub fn conflict_copy(path: String, originals: Vec<OriginalLine>) -> Option<ConflictCopy> {
-    conflict::parse(&path, &originals)
+pub fn conflict_copy(root: String, path: String, originals: Vec<OriginalLine>) -> Option<ConflictCopy> {
+    conflict::read(Path::new(&root), &path, &originals)
 }
 
 /// "Keep this copy": puts `copy` in its original's place in the synced

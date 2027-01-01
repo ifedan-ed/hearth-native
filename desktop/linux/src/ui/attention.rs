@@ -5,6 +5,7 @@
 //! with their reasons. When nothing is left the page goes back to the
 //! panel by itself.
 
+use std::cell::Cell;
 use std::rc::{Rc, Weak};
 
 use adw::prelude::*;
@@ -37,6 +38,8 @@ struct Removal {
 pub(crate) struct Attention {
     pub(crate) page: adw::NavigationPage,
     removal: Section<Removal>,
+    /// Which large removal is drawn, for its answer to name.
+    token: Rc<Cell<Option<u64>>>,
     stop: Section<Stop>,
     problems: Section<(ProblemLine, String)>,
     id: String,
@@ -50,11 +53,12 @@ impl Attention {
         let problems = Section::new("Not Synced");
         let col = column();
         col.append(&removal.group);
-        removal.group.add(&removal_answers(shared, id));
+        let token = Rc::new(Cell::new(None));
+        removal.group.add(&removal_answers(shared, id, &token));
         col.append(&stop.group);
         col.append(&problems.group);
         let (page, _) = page("Needs Attention", "attention", &col);
-        Rc::new(Attention { page, removal, stop, problems, id: id.to_string(), shared: Rc::downgrade(shared) })
+        Rc::new(Attention { page, removal, token, stop, problems, id: id.to_string(), shared: Rc::downgrade(shared) })
     }
 
     /// Shows account `s`'s report; back to the panel when nothing is left.
@@ -72,7 +76,7 @@ impl Attention {
             .map(|(i, m)| Removal { line: m.clone(), before: if i == 0 { r.mass_removed_before } else { 0 } })
             .collect();
         let problems: Vec<(ProblemLine, String)> =
-            r.problems.iter().map(|p| (p.clone(), format!("{}/{}", s.account.folder, p.path))).collect();
+            r.problems.iter().map(|p| (p.clone(), format!("{}/{}", r.root, p.path))).collect();
         if r.mass_change.is_empty() && stop.is_empty() && problems.is_empty() {
             if let Some(w) = self.shared.upgrade().and_then(|s| s.window())
                 && w.showing("attention")
@@ -82,6 +86,7 @@ impl Attention {
             return;
         }
         self.removal.show(&removal, removal_rows);
+        self.token.set(r.mass_change_token);
         let (shared, id) = (self.shared.clone(), self.id.clone());
         self.stop.show(&stop, |st| stop_rows(st, &shared, &id));
         let shared = self.shared.clone();
@@ -118,20 +123,20 @@ fn removal_rows(r: &Removal) -> gtk::Widget {
 }
 
 /// The two answers to the whole large removal, every side of it.
-fn removal_answers(shared: &Rc<Shared>, id: &str) -> gtk::Box {
+fn removal_answers(shared: &Rc<Shared>, id: &str, token: &Rc<Cell<Option<u64>>>) -> gtk::Box {
     let answers = gtk::Box::builder().spacing(12).halign(gtk::Align::End).margin_top(12).build();
-    for (label, class, request) in [
-        ("Keep Files", None, Request::KeepMassChange),
-        ("Allow", Some("destructive-action"), Request::ApproveMassChange),
-    ] {
+    type Answer = fn(Option<u64>) -> Request;
+    let keep: Answer = |token| Request::KeepMassChange { token };
+    let allow: Answer = |token| Request::ApproveMassChange { token };
+    for (label, class, answer) in [("Keep Files", None, keep), ("Allow", Some("destructive-action"), allow)] {
         let button = gtk::Button::builder().label(label).css_classes(["pill"]).build();
         if let Some(class) = class {
             button.add_css_class(class);
         }
-        let (s, id) = (Rc::downgrade(shared), id.to_string());
+        let (s, id, token) = (Rc::downgrade(shared), id.to_string(), token.clone());
         button.connect_clicked(move |_| {
             if let Some(s) = s.upgrade() {
-                s.ask(id.clone(), request.clone());
+                s.ask(id.clone(), answer(token.get()));
             }
         });
         answers.append(&button);

@@ -42,6 +42,8 @@ public struct SyncAttention: Equatable, Sendable {
     public let account: Account
     /// Large removals waiting for Keep Files or Allow.
     public let massChanges: [MassChangeLine]
+    /// Which question those are, for the answer to name.
+    public let massChangeToken: UInt64?
     /// Why a guard stopped the service, and its one action.
     public let stop: Stop?
     /// Items not synced, with their reasons.
@@ -89,6 +91,10 @@ public final class SyncModel {
     /// The last action that failed, in the service's words; cleared by the
     /// next one that works.
     public private(set) var failure: String?
+    /// The conflict copies as they are shown, by account and path: each
+    /// original as it was when its row was made, so keeping the copy
+    /// refuses one that changed since.
+    private var copies: [String: ConflictCopy] = [:]
 
     /// Told of what newly needs the person (the app posts it when its
     /// notifications setting is on).
@@ -138,8 +144,8 @@ public final class SyncModel {
             // stopAction answers only for a stopped service, and not for
             // one that waits for the large removal's answer.
             let stop = stopAction(report: r).map { SyncAttention.Stop(text: r.stopped ?? "", action: $0) }
-            let a = SyncAttention(account: s.account, massChanges: r.massChange, stop: stop, problems: r.problems,
-                                  conflicts: r.conflicts.compactMap { conflictCopy(path: $0, originals: r.originals) },
+            let a = SyncAttention(account: s.account, massChanges: r.massChange, massChangeToken: r.massChangeToken, stop: stop, problems: r.problems,
+                                  conflicts: r.conflicts.compactMap { copies[s.account.id + "/" + $0] },
                                   recovered: recoveredFolder(report: r).map {
                                       SyncAttention.Recovered(count: Int(r.recovered), folder: SyncPaths.url($0, in: s.account))
                                   })
@@ -178,12 +184,36 @@ public final class SyncModel {
     }
 
     private func apply(_ statuses: [AccountStatus], _ overall: TrayView) {
+        readCopies(statuses)
         // Only changes are written: the menu bar icon and the panel redraw
         // on each write of an observed value.
         if statuses != self.statuses { self.statuses = statuses }
         if overall != self.overall { self.overall = overall }
         loaded = true
         tellWhatIsNew()
+    }
+
+    private func readCopies(_ statuses: [AccountStatus]) {
+        var now: [String: ConflictCopy] = [:]
+        for s in statuses {
+            guard let r = s.report else { continue }
+            for path in r.conflicts {
+                let key = s.account.id + "/" + path
+                let original = r.originals.first { $0.copy == path }?.original
+                if let shown = copies[key], shown.original == original {
+                    now[key] = shown
+                } else {
+                    now[key] = conflictCopy(root: s.account.folder, path: path, originals: r.originals)
+                }
+            }
+        }
+        if now != copies { copies = now }
+    }
+
+    /// Reads the copies' originals again, after one could not be settled.
+    public func readCopiesAgain() {
+        copies = [:]
+        readCopies(statuses)
     }
 
     /// Notices for what is new since the last ask. An account's first
@@ -211,14 +241,14 @@ public final class SyncModel {
         await each(accounts) { d, id in _ = resume ? try d.resume(id: id) : try d.pause(id: id) }
     }
 
-    /// Lets account `id`'s large change go on.
-    public func allow(_ id: String) async {
-        await act { d in _ = try d.approve(id: id) }
+    /// Lets account `id`'s large change go on; `token` is the shown one's.
+    public func allow(_ id: String, token: UInt64?) async {
+        await act { d in _ = try d.approve(id: id, token: token) }
     }
 
     /// Keeps the files account `id`'s large removal would take.
-    public func keepFiles(_ id: String) async {
-        await act { d in _ = try d.keepFiles(id: id) }
+    public func keepFiles(_ id: String, token: UInt64?) async {
+        await act { d in _ = try d.keepFiles(id: id, token: token) }
     }
 
     /// The stop's one action for account `id`. Sign in again is the app's

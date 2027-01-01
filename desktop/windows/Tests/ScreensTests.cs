@@ -51,7 +51,7 @@ public class AttentionTests
         Assert.False(vm.IsClear);
         await vm.AllowAsync();
         await vm.KeepFilesAsync();
-        Assert.Equal(["approve a1", "keep_files a1"], hearth.Calls);
+        Assert.Equal(["approve a1 7", "keep_files a1 7"], hearth.Calls);
     }
 
     [Fact]
@@ -126,10 +126,22 @@ public class ConflictsTests
             Assert.Equal("theirs", File.ReadAllText(replaced));
             Assert.Equal([$"trash {replaced}"], shell.Did);
 
+            // Another file took the original's place since it was shown:
+            // said, and the list is drawn again with that one.
+            var copy = Paths.Local(root, Copy);
+            File.WriteAllText(copy, "mine again");
+            await hub.RefreshAsync();
+            File.WriteAllText(original, "another version");
+            await vm.KeepThisAsync(vm.Items[0]);
+            Assert.Equal("Report.docx has changed since it was shown", vm.Error);
+            Assert.Equal("another version", File.ReadAllText(original));
+            Assert.Single(shell.Did);
+            File.Delete(copy);
+
             // The copy is gone now: said, and nothing else moves.
             await vm.KeepThisAsync(vm.Items[0]);
             Assert.NotNull(vm.Error);
-            Assert.Equal("mine", File.ReadAllText(original));
+            Assert.Equal("another version", File.ReadAllText(original));
             Assert.Single(shell.Did);
         }
         finally

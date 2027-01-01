@@ -140,8 +140,8 @@ public class SignInTests
         public string Resume(string id) => "";
         public string Exclude(string id, string path) => "";
         public string Include(string id, string path) => "";
-        public string Approve(string id) => "";
-        public string KeepFiles(string id) => "";
+        public string Approve(string id, ulong? token) => "";
+        public string KeepFiles(string id, ulong? token) => "";
         public string ConfirmInstance(string id) => "";
         public string ConfirmRoot(string id) => "";
         public void SetLimits(Limit upload, Limit download) { }

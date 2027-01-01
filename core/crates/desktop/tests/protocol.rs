@@ -38,7 +38,7 @@ fn the_services_lines_are_read() {
 fn requests_are_written_as_the_service_reads_them() {
     let line = |r: &Request| serde_json::to_string(r).unwrap();
     assert_eq!(line(&Request::Status), r#"{"ask":"status"}"#);
-    assert_eq!(line(&Request::ApproveMassChange), r#"{"ask":"approve_mass_change"}"#);
+    assert_eq!(line(&Request::ApproveMassChange { token: Some(7) }), r#"{"ask":"approve_mass_change","token":7}"#);
     assert_eq!(line(&Request::Exclude { path: "Photos/Raw".into() }), r#"{"ask":"exclude","path":"Photos/Raw"}"#);
     assert_eq!(
         line(&Request::Limits { upload: Limit::rate(256).unwrap().into(), download: LimitChange::from(Limit::None) }),

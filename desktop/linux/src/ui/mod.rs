@@ -145,6 +145,13 @@ impl Window {
         self.conflicts.replace(Some(c));
     }
 
+    /// Conflicts, when open, reads its files again at the next report.
+    pub(crate) fn conflicts_again(&self) {
+        if let Some(c) = self.conflicts.borrow().as_ref() {
+            c.again();
+        }
+    }
+
     /// Back to the panel (a page over it has nothing left to show).
     pub(crate) fn back_to_panel(&self) {
         self.nav.pop_to_tag("panel");

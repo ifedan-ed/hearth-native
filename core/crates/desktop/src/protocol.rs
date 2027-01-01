@@ -40,10 +40,18 @@ pub enum Request {
         path: String,
     },
     /// Let the large removal or overwrite that waits go on.
-    ApproveMassChange,
+    ApproveMassChange {
+        /// The `mass_change_token` of the report that was shown: the
+        /// service refuses when another question waits by then.
+        token: Option<u64>,
+    },
     /// Keep the files the large removal that waits would take: they are
     /// put back where they were removed.
-    KeepMassChange,
+    KeepMassChange {
+        /// The `mass_change_token` of the report that was shown: the
+        /// service refuses when another question waits by then.
+        token: Option<u64>,
+    },
     /// The Hearth now answering at the address is the person's.
     ConfirmInstance,
     /// The folder now at the synced folder's place is the one to sync.
@@ -370,6 +378,10 @@ pub struct StatusReport {
     pub ignored: u64,
     /// Large changes that wait for the person.
     pub mass_change: Vec<MassChangeLine>,
+    /// Which question those are, for the answer to name; none when nothing
+    /// waits, and from a service from before it.
+    #[serde(default)]
+    pub mass_change_token: Option<u64>,
     /// With a waiting large removal: the files removed already since sync
     /// last rested, counted with those above.
     pub mass_removed_before: u64,
