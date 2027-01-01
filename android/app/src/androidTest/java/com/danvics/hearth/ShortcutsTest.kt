@@ -175,6 +175,10 @@ class ShortcutsTest {
             assertTrue("a path left after the wipe", HomeScreen.pins("file:").any { it.intent.getStringExtra(AppShortcuts.EXTRA_PATH) == null })
             assertNull("the file's name after the wipe", HomeScreen.icon(name))
 
+            // The wipe took the kept server too: the next person types it
+            // again, and the launcher's start then finds it.
+            assertNull("the server after the wipe", ServerChoice.chosen(context))
+            ServerChoice.choose(context, Device.origin)
             Device.launch().use {
                 signInAndPublish("demo")
                 compose.waitUntil(Flows.WAIT) { pins() == listOf("File" to false, name to true) }
