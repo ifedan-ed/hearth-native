@@ -5,6 +5,9 @@
 //! - HEARTH_TEST_SHOT: the screen (`signin`, `waiting`, `denied`, `panel`,
 //!   `attention`, `conflicts`, `settings-account`, `settings-folders`,
 //!   `settings-network`, `settings-general`), written to HEARTH_TEST_OUT.
+//! - HEARTH_TEST_PRESS: with the shot `conflicts` or `attention`, the button
+//!   pressed after the picture (`Keep Both`, `Allow`...); the app ends once
+//!   the service has nothing left to ask there.
 //! - HEARTH_TEST_BUDGET=panel: started in the background, the app is
 //!   activated once the service has answered and writes the milliseconds
 //!   from activation to the panel's first painted frame to HEARTH_TEST_OUT.
@@ -36,6 +39,7 @@ use crate::app::Shared;
 /// What the test runner asked for.
 pub(crate) struct Seams {
     shot: Option<String>,
+    press: Option<String>,
     budget: Option<String>,
     look: Option<String>,
     out: Option<PathBuf>,
@@ -49,6 +53,7 @@ impl Seams {
         let var = |n: &str| std::env::var(n).ok().filter(|v| !v.is_empty());
         Seams {
             shot: var("HEARTH_TEST_SHOT"),
+            press: var("HEARTH_TEST_PRESS"),
             budget: var("HEARTH_TEST_BUDGET"),
             look: var("HEARTH_TEST_LOOK"),
             out: var("HEARTH_TEST_OUT").map(PathBuf::from),
@@ -183,7 +188,36 @@ async fn drive(shared: &Rc<Shared>) -> Result<(), String> {
     }
     // Two frames for the layout to settle, then the picture.
     pause(Duration::from_millis(400)).await;
-    save(&w.window, &out)
+    save(&w.window, &out)?;
+    let Some(label) = &s.press else { return Ok(()) };
+    let button = button(w.window.upcast_ref(), label).ok_or_else(|| format!("no button {label}"))?;
+    button.emit_clicked();
+    until(&format!("the end of {label}"), || {
+        shared.selected().and_then(|a| a.report).is_some_and(|r| match screen.as_str() {
+            "conflicts" => r.conflicts.is_empty(),
+            _ => r.mass_change.is_empty(),
+        })
+    })
+    .await
+}
+
+/// The button named `label` that can be pressed now, in `from`.
+fn button(from: &gtk::Widget, label: &str) -> Option<gtk::Button> {
+    if let Some(b) = from.downcast_ref::<gtk::Button>()
+        && b.label().as_deref() == Some(label)
+        && b.is_mapped()
+        && b.is_sensitive()
+    {
+        return Some(b.clone());
+    }
+    let mut child = from.first_child();
+    while let Some(c) = child {
+        if let Some(b) = button(&c, label) {
+            return Some(b);
+        }
+        child = c.next_sibling();
+    }
+    None
 }
 
 /// Whether Settings' Folders shows rows from the service.
@@ -256,9 +290,9 @@ async fn pause(d: Duration) {
     glib::timeout_future(d).await;
 }
 
-/// Waits until `ready`, at most 15 s.
+/// Waits until `ready`, at most a minute.
 async fn until(what: &str, ready: impl Fn() -> bool) -> Result<(), String> {
-    let end = Instant::now() + Duration::from_secs(15);
+    let end = Instant::now() + Duration::from_secs(60);
     while !ready() {
         if Instant::now() > end {
             return Err(format!("{what} never came"));

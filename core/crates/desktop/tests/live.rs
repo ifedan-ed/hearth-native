@@ -356,11 +356,13 @@ fn two_computers_sign_in_sync_both_ways_and_survive_a_conflict_a_pause_and_a_los
             let copy = conflict::read(&c.folder, &r.conflicts[0], &r.originals).unwrap();
             assert_eq!(copy.original.as_deref(), Some("shared.txt"));
             let mine = std::fs::read(c.path(&copy.path)).unwrap();
-            let replaced = conflict::take_place(&c.folder, &copy).unwrap();
+            press(c, "Keep This Copy", || {
+                let replaced = conflict::take_place(&c.folder, &copy).unwrap();
+                // The app's trash.
+                std::fs::remove_file(c.path(&replaced)).unwrap();
+            });
             // A second press finds nothing left to do.
             assert!(conflict::take_place(&c.folder, &copy).is_err());
-            // The app's trash.
-            std::fs::remove_file(c.path(&replaced)).unwrap();
             a.until_holds("shared.txt", &mine, SETTLE);
             b.until_holds("shared.txt", &mine, SETTLE);
             let deadline = Instant::now() + SETTLE;
@@ -375,6 +377,77 @@ fn two_computers_sign_in_sync_both_ways_and_survive_a_conflict_a_pause_and_a_los
         }
     }
 
+    step("Keep Both, for a folder: each computer gives another folder the same name");
+    a.write("Left/l.txt", b"from the left");
+    b.write("Right/r.txt", b"from the right");
+    b.until_holds("Left/l.txt", b"from the left", SETTLE);
+    a.until_holds("Right/r.txt", b"from the right", SETTLE);
+    for c in [&a, &b] {
+        c.until(State::UpToDate, SETTLE);
+        c.ask(&Request::Pause);
+        c.until(State::PausedByYou, SETTLE);
+    }
+    std::fs::rename(a.path("Left"), a.path("Trip")).unwrap();
+    std::fs::rename(b.path("Right"), b.path("Trip")).unwrap();
+    a.ask(&Request::Resume);
+    a.until(State::UpToDate, SETTLE);
+    b.ask(&Request::Resume);
+    let listed = |c: &Computer| {
+        let conflicts = c.report().map(|r| r.conflicts).unwrap_or_default();
+        conflicts.into_iter().find(|p| p.starts_with("Trip (conflict ") && c.path(p).is_dir())
+    };
+    let wait = |what: &str, done: &dyn Fn() -> bool| {
+        let deadline = Instant::now() + SETTLE;
+        while !done() {
+            assert!(Instant::now() < deadline, "{what}: {:#?} {:#?}", a.report(), b.report());
+            std::thread::sleep(Duration::from_millis(300));
+        }
+    };
+    wait("no folder was set aside", &|| listed(&a).is_some() && listed(&b).is_some());
+    b.until(State::UpToDate, SETTLE);
+    let path = listed(&b).unwrap();
+    press(&b, "Keep Both", || {
+        conflict::keep_both(&b.folder, &conflict::read(&b.folder, &path, &[]).unwrap()).unwrap();
+    });
+    for c in [&a, &b] {
+        wait("the folder did not get its own name", &|| {
+            let trips = c.named_like("Trip");
+            let held = |file: &str| trips.iter().any(|t| c.path(t).join(file).is_file());
+            trips.len() == 2 && listed(c).is_none() && held("l.txt") && held("r.txt")
+        });
+        assert!(!c.named_like("Trip").iter().any(|t| t.contains("(conflict ")), "{:?}", c.named_like("Trip"));
+        c.until(State::UpToDate, SETTLE);
+    }
+
+    step("a large removal: Keep Files puts them back, Allow lets them go, each for the removal shown");
+    // Over the service's line of 100 files.
+    const MANY: usize = 120;
+    for i in 0..MANY {
+        a.write(&format!("Many/{i:03}.txt"), format!("file {i}").as_bytes());
+    }
+    let many = |c: &Computer| std::fs::read_dir(c.path("Many")).map_or(0, |d| d.count());
+    wait("the many files did not arrive", &|| many(&b) == MANY);
+    for (button, left) in [("Keep Files", MANY), ("Allow", 0)] {
+        a.until(State::UpToDate, SETTLE);
+        b.until(State::UpToDate, SETTLE);
+        std::fs::rename(a.path("Many"), work.join(button)).unwrap();
+        wait("the service did not ask", &|| a.report().is_some_and(|r| !r.mass_change.is_empty()));
+        let shown = a.until(State::Stopped, SETTLE);
+        assert_eq!(shown.mass_change.iter().map(|m| m.count).sum::<u64>(), MANY as u64, "{shown:#?}");
+        let token = shown.mass_change_token;
+        for other in [None, token.map(|t| t ^ 1)] {
+            let refused = a.hub.done(&a.id, &Request::ApproveMassChange { token: other });
+            assert!(matches!(refused, Err(HubError::Refused(_))), "{refused:?}");
+        }
+        assert_eq!(many(&b), MANY, "the removal did not wait");
+        press(&a, button, || {
+            a.ask(&if left == 0 { Request::ApproveMassChange { token } } else { Request::KeepMassChange { token } });
+        });
+        wait("the answer was not carried out", &|| many(&a) == left && many(&b) == left);
+        a.until(State::UpToDate, SETTLE);
+        assert_eq!((many(&a), many(&b)), (left, left));
+    }
+
     step("sign out: the service stops, the device is removed, the folder stays");
     let kept = std::fs::read(a.path("Docs/from-laptop.txt")).unwrap();
     a.hub.sign_out(&a.id).unwrap();
@@ -385,6 +458,18 @@ fn two_computers_sign_in_sync_both_ways_and_survive_a_conflict_a_pause_and_a_los
         Err(HubError::NoAccount) => {}
         other => panic!("{other:?}"),
     }
+}
+
+/// Presses `button` in the Linux app on computer `c`, where the run has the
+/// app (HEARTH_DESKTOP_E2E_SHOTS); `shared` is what the button does in the
+/// shared code, for a run without it.
+fn press(c: &Computer, button: &str, shared: impl FnOnce()) {
+    let script = setting("HEARTH_DESKTOP_E2E_SHOTS");
+    if script.is_empty() {
+        return shared();
+    }
+    let ok = std::process::Command::new(&script).arg(c.config.parent().unwrap()).arg(button).status().unwrap();
+    assert!(ok.success(), "{button} in the app failed");
 }
 
 /// Prints a step, so the run's log reads as the story.
