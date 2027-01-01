@@ -219,7 +219,7 @@ readium_fork() {
   echo "$rev" > "$m2/.hearth-rev"
 }
 
-# LiveKit's SDK (Hearth Talk's calls) with its offer mended: android/livekit
+# LiveKit's SDK (Hearth Talk's calls) with two faults mended: android/livekit
 # says what and why, and when to drop it. Everything comes from Maven
 # Central, checked against the sums there. Published to the local Maven
 # repository at the version android/gradle/libs.versions.toml names, and
@@ -228,7 +228,7 @@ livekit_fork() {
   local version rev m2 f
   version=$(sed -n 's/^livekit = { strictly = "\(.*\)" }$/\1/p' android/gradle/libs.versions.toml)
   [ -n "$version" ] || { echo "livekit: no 'livekit = { strictly = \"...\" }' in android/gradle/libs.versions.toml" >&2; return 1; }
-  rev=$(cat android/livekit/{LICENSE,offer.patch,build.gradle.kts,settings.gradle.kts} | sha256sum | cut -d' ' -f1)
+  rev=$(cat android/livekit/{LICENSE,offer.patch,sender.patch,build.gradle.kts,settings.gradle.kts} android/livekit/stubs/android/net/*.java | sha256sum | cut -d' ' -f1)
   m2=${HOME}/.m2/repository/io/livekit/livekit-android/$version
   f=$m2/livekit-android-$version
   if [ "$(cat "$m2/.hearth-rev" 2>/dev/null)" = "$rev" ] && [ -s "$f.aar" ] && [ -s "$f.pom" ]; then

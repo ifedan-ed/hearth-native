@@ -169,9 +169,9 @@ class LiveKitEngine(context: Context) : CallEngine, CallVideo {
                             !leaving -> onLost()
                         }
                     }
-                    // participant is null for Hearth's own packets and a
-                    // host's hidden broadcast relay.
-                    is RoomEvent.DataReceived -> e.topic?.let { packets.tryEmit(CallPacket(it, e.data, e.participant != null, e.participant?.identity?.value)) }
+                    // Not e.participant: that is null for everyone in an
+                    // encrypted call, and for someone not listed yet.
+                    is RoomEvent.DataReceived -> e.topic?.let { packets.tryEmit(CallPacket(it, e.data, e.participantIdentity.ifEmpty { null })) }
                     else -> Unit
                 }
             }

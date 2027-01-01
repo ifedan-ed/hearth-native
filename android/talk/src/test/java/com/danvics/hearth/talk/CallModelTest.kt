@@ -112,19 +112,23 @@ class CallModelTest {
         val m = CallModel(talk, engine, 1, "Family", video = false, callId = null)
         assertEquals(0, m.ui.value.breakoutRoom)
         talk.breakoutRoom = 2
-        engine.packets.tryEmit(CallPacket(CallTopic.BREAKOUTS, """{"v":1}""".toByteArray(), false))
+        engine.packets.tryEmit(CallPacket(CallTopic.BREAKOUTS, """{"v":1}""".toByteArray()))
         assertEquals(2, m.ui.value.breakoutRoom)
         assertTrue(m.ui.value.breakoutEndsMs != null)
         assertEquals(listOf("move sample:-r2", """send hearth.board {"t":"q"}"""), engine.asked.takeLast(2))
         val rect = """{"t":"e","els":[{"id":"a","type":"rectangle","version":1,"versionNonce":3,"x":0,"y":0,"width":40,"height":20,"strokeColor":"#1e1e1e","index":"a0"}]}"""
-        engine.packets.tryEmit(CallPacket(CallTopic.BOARD, rect.toByteArray(), true))
+        engine.packets.tryEmit(CallPacket(CallTopic.BOARD, rect.toByteArray(), "web-4"))
         assertEquals(listOf("rectangle"), m.board.ui.value.scene?.shapes?.map { it.kind })
-        engine.packets.tryEmit(CallPacket(CallTopic.SAY, """{"text":"Two minutes"}""".toByteArray(), true))
-        assertEquals(null, m.ui.value.said)
-        engine.packets.tryEmit(CallPacket(CallTopic.SAY, """{"text":"Two minutes"}""".toByteArray(), false))
+        // Someone in the call, also a guest or one the call does not list
+        // yet, is not the host.
+        for (from in listOf("web-4", "-4")) {
+            engine.packets.tryEmit(CallPacket(CallTopic.SAY, """{"text":"Two minutes"}""".toByteArray(), from))
+            assertEquals("from '$from'", null, m.ui.value.said)
+        }
+        engine.packets.tryEmit(CallPacket(CallTopic.SAY, """{"text":"Two minutes"}""".toByteArray()))
         assertEquals("Two minutes", m.ui.value.said)
         talk.breakoutRoom = 0
-        engine.packets.tryEmit(CallPacket(CallTopic.BREAKOUTS, """{"v":2}""".toByteArray(), false))
+        engine.packets.tryEmit(CallPacket(CallTopic.BREAKOUTS, """{"v":2}""".toByteArray()))
         assertEquals(0, m.ui.value.breakoutRoom)
         assertEquals(null, m.board.ui.value.scene)
         m.hangUp()
@@ -166,13 +170,13 @@ class CallModelTest {
         wait()
         assertTrue(sent().last().let { "\"freedraw\"" in it && "\"isDeleted\":false" in it })
 
-        engine.packets.tryEmit(CallPacket(CallTopic.BOARD, """{"t":"q"}""".toByteArray(), true, "web-4"))
+        engine.packets.tryEmit(CallPacket(CallTopic.BOARD, """{"t":"q"}""".toByteArray(), "web-4"))
         val (elements, shown) = sent().takeLast(2)
         assertTrue(elements.contains("""{"t":"s"""") && elements.endsWith(" to web-4"))
         assertEquals("that it is open too", """send hearth.board {"t":"o"} to web-4""", shown)
         engine.isFirst = false
         val before = sent().size
-        engine.packets.tryEmit(CallPacket(CallTopic.BOARD, """{"t":"q"}""".toByteArray(), true, "web-4"))
+        engine.packets.tryEmit(CallPacket(CallTopic.BOARD, """{"t":"q"}""".toByteArray(), "web-4"))
         assertEquals(before, sent().size)
 
         b.choose(BoardTool.Eraser)
@@ -209,7 +213,7 @@ class CallModelTest {
         val engine = Recorder()
         val m = CallModel(Samples.talk(), engine, 1, "Family", video = false, callId = null)
         val b = m.board
-        fun comes(packet: String) = engine.packets.tryEmit(CallPacket(CallTopic.BOARD, packet.toByteArray(), true, "web-4"))
+        fun comes(packet: String) = engine.packets.tryEmit(CallPacket(CallTopic.BOARD, packet.toByteArray(), "web-4"))
         fun sent() = engine.asked.filter { it.startsWith("send hearth.board") }.drop(1).map { it.removePrefix("send hearth.board ") }
         fun box(id: String) = """{"t":"e","els":[{"id":"$id","type":"rectangle","version":1,"versionNonce":3,"x":0,"y":0,"width":40,"height":20,"strokeColor":"#1e1e1e","index":"a0"}]}"""
         val o = """{"t":"o"}"""
@@ -268,8 +272,8 @@ class CallModelTest {
         assertTrue("the same share after a reconnect", b.ui.value.open)
         engine.shares.value = setOf("TR_1", "TR_2")
         assertFalse("another person's share", b.ui.value.open)
-        engine.packets.tryEmit(CallPacket(CallTopic.BOARD, """{"t":"c"}""".toByteArray(), true, "web-4"))
-        engine.packets.tryEmit(CallPacket(CallTopic.BOARD, """{"t":"o"}""".toByteArray(), true, "web-4"))
+        engine.packets.tryEmit(CallPacket(CallTopic.BOARD, """{"t":"c"}""".toByteArray(), "web-4"))
+        engine.packets.tryEmit(CallPacket(CallTopic.BOARD, """{"t":"o"}""".toByteArray(), "web-4"))
         assertTrue("the newest: the board opened after the share", b.ui.value.open)
         m.hangUp()
     }

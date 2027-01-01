@@ -19,8 +19,8 @@ build time at the versions the lock files and build files name:
   The Kotlin toolkit's reading styles bundle the Nimbus Roman and Nimbus
   Sans fonts under their own GPL-2.0 licence, as upstream ships them.
 - LiveKit's Android SDK 2.29.2 (Apache-2.0, Copyright LiveKit, Inc.) with
-  one source file changed: android/livekit holds the change, LiveKit's own
-  from a later version, and the licence.
+  four source files changed: android/livekit holds the changes, LiveKit's own
+  from later versions, and the licence.
 - LiveKit's other SDKs (Apache-2.0), UniFFI (MPL-2.0), JNA (Apache-2.0 or
   LGPL-2.1), and the crates and packages in core/Cargo.lock,
   android/gradle/libs.versions.toml and apple/project.yml under their
