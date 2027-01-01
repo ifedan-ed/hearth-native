@@ -36,12 +36,15 @@ public protocol CallMedia: AnyObject {
     /// back to the main room): a new connection with the same key, the
     /// microphone and camera as they are.
     func move(url: String, token: String) async throws
-    /// Sends a packet to the room on a data channel topic.
-    func send(_ data: [UInt8], topic: String) async
+    /// Sends a packet to the room on a data channel topic, or to one in it.
+    func send(_ data: [UInt8], topic: String, to: String?) async
+    /// Of those in the room but `asker`, this device came in first, so it
+    /// hands over what the room shares (the web's call/board.ts, keeper).
+    func isFirst(besides asker: String) -> Bool
     /// Told of each data packet from the room: its topic, its bytes, and
-    /// whether someone in the room sent it (false: Hearth itself, or a
-    /// host's hidden broadcast relay).
-    var received: (@MainActor (_ topic: String, _ data: [UInt8], _ fromSomeone: Bool) -> Void)? { get set }
+    /// who in the room sent it (nil: Hearth itself, or a host's hidden
+    /// broadcast relay).
+    var received: (@MainActor (_ topic: String, _ data: [UInt8], _ from: String?) -> Void)? { get set }
 }
 
 /// The data channel topics of a call (Hearth's call/breakouts.ts and
@@ -145,9 +148,8 @@ public final class CallModel {
     public private(set) var breakoutEnds: Date?
     /// The host's broadcasts heard in this call, newest last.
     public private(set) var said: [String] = []
-    /// The whiteboard of the room this device is in (nil while nobody has
-    /// opened or drawn on it).
-    public private(set) var board: BoardScene?
+    /// The whiteboard of the room this device is in.
+    public let board: BoardModel
     /// Started here (not answered): the caller hears the ringback.
     public private(set) var outgoing = false
     /// The ring is over: answered, or unanswered for ``ringFor``.
@@ -181,8 +183,6 @@ public final class CallModel {
     @ObservationIgnored private var stalled = false
     @ObservationIgnored private var mending = false
     @ObservationIgnored private var watching: Task<Void, Never>?
-    /// The room's board as its packets come (the core settles it).
-    @ObservationIgnored private var boardModel = CallBoard()
     @ObservationIgnored private var following: Task<Void, Never>?
     @ObservationIgnored private var timer: Task<Void, Never>?
 
@@ -197,8 +197,11 @@ public final class CallModel {
         self.now = now
         camera = video
         speaker = video
+        board = BoardModel(
+            send: { await media.send($0, topic: CallTopic.board, to: $1) }, keeps: { media.isFirst(besides: $0) },
+            keep: { try await talk.saveBoard(roomId: roomId, board: $0, picture: $1, saved: $2) })
         media.changed = { [weak self] change in self?.mediaChanged(change) }
-        media.received = { [weak self] topic, data, fromSomeone in self?.received(topic, data, fromSomeone: fromSomeone) }
+        media.received = { [weak self] topic, data, from in self?.received(topic, data, from: from) }
     }
 
     /// Starts a new call in the chat: it rings until someone joins.
@@ -376,7 +379,7 @@ public final class CallModel {
                     try? await Task.sleep(for: StallWatch.poll)
                 }
             }
-            await media.send([UInt8](boardAsk()), topic: CallTopic.board)
+            await board.enter(anew: false)
             guard phase != .ended else { return }
             await refollow().value
         } catch {
@@ -396,15 +399,15 @@ public final class CallModel {
     }
 
     /// A packet from the room's data channel.
-    private func received(_ topic: String, _ data: [UInt8], fromSomeone: Bool) {
+    private func received(_ topic: String, _ data: [UInt8], from: String?) {
         switch topic {
         case CallTopic.breakouts:
             refollow()
         case CallTopic.board:
-            if boardModel.take(data: Data(data)) { board = boardModel.scene() }
+            board.received(data, from: from)
         case CallTopic.say:
             // Only a host's relay (never someone in the room) broadcasts.
-            if !fromSomeone, let text = breakoutSaid(data: Data(data)) { said = Array((said + [text]).suffix(5)) }
+            if from == nil, let text = breakoutSaid(data: Data(data)) { said = Array((said + [text]).suffix(5)) }
         default:
             break
         }
@@ -438,9 +441,7 @@ public final class CallModel {
         }
         guard phase != .ended else { return }
         breakoutRoom = target
-        boardModel = CallBoard()
-        board = nil
-        await media.send([UInt8](boardAsk()), topic: CallTopic.board)
+        await board.enter(anew: true)
     }
 
     /// Follows the plan again after any reading under way, so two moves
@@ -542,6 +543,7 @@ public final class CallModel {
         watching?.cancel()
         watching = nil
         following?.cancel()
+        board.stop()
         timer?.cancel()
         ringTimer?.cancel()
         phase = .ended

@@ -31,7 +31,7 @@ protocol CallStage: AnyObject {
 @Observable
 final class LiveKitMedia: CallMedia, CallStage {
     @ObservationIgnored var changed: (@MainActor (CallMediaChange) -> Void)?
-    @ObservationIgnored var received: (@MainActor (String, [UInt8], Bool) -> Void)?
+    @ObservationIgnored var received: (@MainActor (String, [UInt8], String?) -> Void)?
     /// When the call's sound may run (nil with no CallKit).
     @ObservationIgnored private let sound: CallSound?
 
@@ -133,8 +133,20 @@ final class LiveKitMedia: CallMedia, CallStage {
         try await open(url: url, token: token, microphone: microphoneOn, camera: cameraOn)
     }
 
-    func send(_ data: [UInt8], topic: String) async {
-        _ = try? await room?.localParticipant.publish(data: Data(data), options: DataPublishOptions(topic: topic, reliable: true))
+    func send(_ data: [UInt8], topic: String, to: String?) async {
+        let options = DataPublishOptions(destinationIdentities: to.map { [Participant.Identity(from: $0)] } ?? [], topic: topic, reliable: true)
+        _ = try? await room?.localParticipant.publish(data: Data(data), options: options)
+    }
+
+    func isFirst(besides asker: String) -> Bool {
+        // To the second, as the web and Android know it.
+        func joined(_ p: Participant) -> Int? { p.joinedAt.map { Int($0.timeIntervalSince1970) } }
+        guard let room, let mine = joined(room.localParticipant), let me = room.localParticipant.identity?.stringValue else { return false }
+        return !room.remoteParticipants.values.contains { p in
+            let id = p.identity?.stringValue ?? ""
+            let theirs = joined(p) ?? .max
+            return id != asker && (theirs < mine || (theirs == mine && id < me))
+        }
     }
 
     /// What came in so far: the others' tracks (a few: any of them moving
@@ -349,9 +361,9 @@ final class LiveKitMedia: CallMedia, CallStage {
         changed?(.disconnected)
     }
 
-    fileprivate func data(_ which: Room, topic: String, _ bytes: Data, fromSomeone: Bool) {
+    fileprivate func data(_ which: Room, topic: String, _ bytes: Data, from: String?) {
         guard which === room else { return }
-        received?(topic, [UInt8](bytes), fromSomeone)
+        received?(topic, [UInt8](bytes), from)
     }
 
     /// LiveKit's delegate: it calls from its own queues; each report is
@@ -376,8 +388,8 @@ final class LiveKitMedia: CallMedia, CallStage {
         /// A data packet: participant is nil for Hearth's own and for a
         /// host's hidden broadcast relay (never someone in the room).
         func room(_ room: Room, participant: RemoteParticipant?, didReceiveData data: Data, forTopic topic: String, encryptionType: EncryptionType) {
-            let someone = participant != nil
-            Task { @MainActor [weak owner] in owner?.data(room, topic: topic, data, fromSomeone: someone) }
+            let from = participant.map { $0.identity?.stringValue ?? "" }
+            Task { @MainActor [weak owner] in owner?.data(room, topic: topic, data, from: from) }
         }
         func room(_ room: Room, didStartReconnectWithMode reconnectMode: ReconnectMode) {
             Task { @MainActor [weak owner] in owner?.reconnecting(true) }

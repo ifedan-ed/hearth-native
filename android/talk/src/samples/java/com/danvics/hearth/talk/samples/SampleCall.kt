@@ -7,6 +7,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import com.danvics.hearth.core.BoardPoint
+import com.danvics.hearth.core.CallBoard
 import com.danvics.hearth.talk.call.CallEngine
 import com.danvics.hearth.talk.call.CallPerson
 import com.danvics.hearth.talk.call.CallPacket
@@ -29,6 +31,8 @@ import kotlinx.coroutines.flow.StateFlow
  * With [breakout] (a sample split call), Hearth's word that the plan
  * changed comes after joining, and the breakout room's whiteboard and a
  * host's broadcast after the move, in the web's packets.
+ * The other side has a whiteboard of its own ([otherBoard]): it takes what
+ * the person draws, and adds a circle when they open the board.
  */
 class SampleCall(
     private val context: Context,
@@ -47,6 +51,13 @@ class SampleCall(
     override val received: SharedFlow<CallPacket> = packets
     private var video = false
     private var bytes = 0L
+
+    /** The board as the other side has it (TalkFlowTest reads it). */
+    val otherBoard = CallBoard()
+
+    init {
+        last = this
+    }
     override var onLost: () -> Unit = {}
     override var onCameraFailed: () -> Unit = {}
     private var answering: kotlinx.coroutines.Job? = null
@@ -85,7 +96,17 @@ class SampleCall(
         packets.emit(CallPacket(CallTopic.SAY, """{"text":"Five minutes left","at":1}""".toByteArray(), false))
     }
 
-    override suspend fun send(data: ByteArray, topic: String) = Unit
+    override suspend fun send(data: ByteArray, topic: String, to: String?) {
+        if (topic != CallTopic.BOARD) return
+        val had = otherBoard.scene().shown
+        otherBoard.take(data)
+        if (had || !otherBoard.scene().shown) return
+        otherBoard.begin("ellipse", "#1971c2", BoardPoint(200.0, 60.0))
+        otherBoard.extend(listOf(BoardPoint(300.0, 130.0)))
+        otherBoard.finish()
+        otherBoard.outgoing().forEach { packets.emit(CallPacket(CallTopic.BOARD, it, true, "ada")) }
+    }
+    override fun first(asker: String) = true
     override suspend fun setMicrophone(on: Boolean) = on
     override suspend fun setCamera(on: Boolean) = on
     override fun flipCamera() = Unit
@@ -97,10 +118,14 @@ class SampleCall(
         others.value = emptyList()
     }
 
-    private companion object {
+    companion object {
+        /** The call made last. */
+        var last: SampleCall? = null
+            private set
+
         /** A breakout room's board as the web sends it: a box, a pen
          *  stroke and a word. */
-        const val BOARD = """{"t":"e","els":[
+        private const val BOARD = """{"t":"e","els":[
 {"id":"b1","type":"rectangle","version":2,"versionNonce":11,"index":"a0","x":40,"y":40,"width":260,"height":150,"angle":0,"strokeColor":"#1971c2","backgroundColor":"#a5d8ff","strokeWidth":2},
 {"id":"b2","type":"freedraw","version":5,"versionNonce":12,"index":"a1","x":60,"y":240,"width":220,"height":60,"angle":0,"strokeColor":"#e03131","backgroundColor":"transparent","strokeWidth":2,"points":[[0,30],[40,0],[80,50],[120,10],[160,60],[220,20]]},
 {"id":"b3","type":"text","version":1,"versionNonce":13,"index":"a2","x":70,"y":95,"width":200,"height":36,"angle":0,"strokeColor":"#1e1e1e","backgroundColor":"transparent","strokeWidth":1,"text":"Ideas","fontSize":28}

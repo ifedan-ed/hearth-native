@@ -25,6 +25,7 @@ import io.livekit.android.events.collect
 import io.livekit.android.renderer.TextureViewRenderer
 import io.livekit.android.room.Room
 import io.livekit.android.room.network.DefaultReconnectPolicy
+import io.livekit.android.room.participant.Participant
 import io.livekit.android.room.track.CameraPosition
 import io.livekit.android.room.track.LocalVideoTrack
 import io.livekit.android.room.track.Track
@@ -67,7 +68,8 @@ internal val callReconnectPolicy = DefaultReconnectPolicy(
  * the Connection's audio route), so LiveKit's own audio handling is off.
  *
  * The call's data channel brings Hearth's word that the breakout plan
- * changed, a host's broadcast and the room's whiteboard (CallModel); a
+ * changed, a host's broadcast and the room's whiteboard (CallModel), and
+ * takes the whiteboard's changes made here; a
  * move to a breakout room is the same room object connected anew with the
  * room's token, the key unchanged.
  */
@@ -160,7 +162,7 @@ class LiveKitEngine(context: Context) : CallEngine, CallVideo {
                     }
                     // participant is null for Hearth's own packets and a
                     // host's hidden broadcast relay.
-                    is RoomEvent.DataReceived -> e.topic?.let { packets.tryEmit(CallPacket(it, e.data, e.participant != null)) }
+                    is RoomEvent.DataReceived -> e.topic?.let { packets.tryEmit(CallPacket(it, e.data, e.participant != null, e.participant?.identity?.value)) }
                     else -> Unit
                 }
             }
@@ -193,8 +195,19 @@ class LiveKitEngine(context: Context) : CallEngine, CallVideo {
         enter(url, token)
     }
 
-    override suspend fun send(data: ByteArray, topic: String) {
-        room.localParticipant.publishData(data, topic = topic)
+    override suspend fun send(data: ByteArray, topic: String, to: String?) {
+        room.localParticipant.publishData(data, topic = topic, identities = to?.let { listOf(Participant.Identity(it)) })
+    }
+
+    override fun first(asker: String): Boolean {
+        val me = room.localParticipant
+        val mine = me.joinedAt ?: return false
+        val name = me.identity?.value ?: return false
+        return room.remoteParticipants.values.none { p ->
+            val id = p.identity?.value ?: ""
+            val theirs = p.joinedAt ?: Long.MAX_VALUE
+            id != asker && (theirs < mine || (theirs == mine && id < name))
+        }
     }
 
     /** Everyone else and their pictures; the first coming is the one a

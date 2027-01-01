@@ -7,9 +7,8 @@
 // speaks is on the first page), swiped through. In a call split into
 // breakout rooms (by the host, on the web) the room and its time left
 // stand under the call's time, a host's broadcast over the video, and
-// the room's whiteboard, once someone opens it, between the top and the
-// controls (in the grid's place while shown; hidden and shown again by
-// its own button).
+// the room's whiteboard (BoardScreen) is a button away, and takes the
+// whole screen when someone first opens it.
 
 import HearthKit
 import SwiftUI
@@ -17,8 +16,8 @@ import TalkKit
 
 struct CallView: View {
     let call: CallModel
-    /// The person hid the board (it shows again by its button).
-    @State private var boardHidden = false
+    /// The phone's own look, for the whiteboard: the call is always dark.
+    @Environment(\.colorScheme) private var scheme
     @Environment(TalkAppModel.self) private var app
     @Environment(\.calls) private var calls
     @Environment(\.scenePhase) private var scene
@@ -30,19 +29,27 @@ struct CallView: View {
     /// Held to the ear: the screen goes dark there, so a cheek mutes and
     /// ends nothing. Not on the loudspeaker, nor with a picture to look at.
     private var toEar: Bool {
-        call.phase != .ended && !call.speaker && !call.camera && !call.remoteVideo && call.people.count < 2
+        call.phase != .ended && !call.speaker && !call.camera && !call.remoteVideo && call.people.count < 2 && !onBoard
+    }
+    private var onBoard: Bool { call.board.isOpen && call.phase != .ended }
+
+    /// The call itself, or its whiteboard: then no video is drawn, and none
+    /// is sent here.
+    @ViewBuilder private var screen: some View {
+        if onBoard {
+            BoardScreen(call: call, scheme: scheme) { if let said = call.said.last { saidBanner(said).foregroundStyle(.white) } }
+        } else {
+            talking
+        }
     }
 
-    var body: some View {
+    private var talking: some View {
         // The name, the time and the controls inside the safe area; the
         // video and its shades full-bleed behind, never sizing the screen.
         VStack(alignment: .leading, spacing: 12) {
             top
             if let said = call.said.last { saidBanner(said) }
-            if let scene = call.board, scene.shown, !boardHidden {
-                BoardView(scene: scene)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else if call.people.count >= 2 {
+            if call.people.count >= 2 {
                 grid.padding(.vertical, 12)
             } else {
                 Spacer()
@@ -62,6 +69,11 @@ struct CallView: View {
         }
         .foregroundStyle(.white)
         .environment(\.colorScheme, .dark)
+    }
+
+    var body: some View {
+        // One view to the modifiers below, whichever of the two shows.
+        ZStack { screen }
         // The caller's ringback, while it rings (Ringback: in CallKit's
         // audio session once it is active).
         .onChange(of: call.ringing, initial: true) { _, on in Ringback.shared.set(ringing: on) }
@@ -85,6 +97,13 @@ struct CallView: View {
                 .accessibilityLabel(Ringback.shared.playing ? "playing" : "stopped")
                 .accessibilityValue(call.elapsed(at: .now) == nil ? "waiting" : "answered")
                 .accessibilityIdentifier("test.ringback")
+            }
+        }
+        // How many shapes the sample's other side has on its whiteboard.
+        .overlay(alignment: .bottomTrailing) {
+            if onBoard, let peer = calls?.stage as? SampleMedia {
+                Color.clear.frame(width: 1, height: 1).accessibilityElement()
+                    .accessibilityLabel("\(peer.otherShapes)").accessibilityIdentifier("test.otherBoard")
             }
         }
         #endif
@@ -223,13 +242,13 @@ struct CallView: View {
             .shadow(color: .black.opacity(0.3), radius: 6, y: 1)
             Spacer()
             VStack(alignment: .trailing, spacing: 12) {
-                if call.board?.shown == true {
-                    Button { boardHidden.toggle() } label: {
+                if case .active = call.phase {
+                    Button { call.board.open() } label: {
                         HearthIcon(name: "ic_whiteboard", size: 24).frame(width: 44, height: 44)
                     }
                     .buttonStyle(.plain)
                     .glass(Circle())
-                    .accessibilityLabel(boardHidden ? "Show the whiteboard" : "Hide the whiteboard")
+                    .accessibilityLabel("Show the whiteboard")
                     .accessibilityIdentifier("call.boardToggle")
                 }
                 if call.camera {

@@ -6,6 +6,8 @@
 
 import AVFoundation
 import CallKit
+import class HearthCore.CallBoard
+import struct HearthCore.BoardPoint
 import Observation
 import PushKit
 import SwiftUI
@@ -297,7 +299,7 @@ final class VoipPush: NSObject, PKPushRegistryDelegate {
 @Observable
 final class SampleMedia: CallMedia, CallStage {
     @ObservationIgnored var changed: (@MainActor (CallMediaChange) -> Void)?
-    @ObservationIgnored var received: (@MainActor (String, [UInt8], Bool) -> Void)?
+    @ObservationIgnored var received: (@MainActor (String, [UInt8], String?) -> Void)?
     private var camera = false
     let effects = true
     private let sample: (String) -> URL?
@@ -337,7 +339,7 @@ final class SampleMedia: CallMedia, CallStage {
                 CallPerson(id: "s5", name: "Tolu Bello", video: false, speaking: true, lastSpokeAt: Date(timeIntervalSince1970: 2)),
             ]))
         }
-        if breakout { deliver(CallTopic.breakouts, #"{"v":1}"#, fromSomeone: false) }
+        if breakout { deliver(CallTopic.breakouts, #"{"v":1}"#, from: nil) }
     }
 
     func answer() {
@@ -352,16 +354,33 @@ final class SampleMedia: CallMedia, CallStage {
 
     func move(url: String, token: String) async throws {
         guard breakout, url.hasSuffix("-r\(Samples.breakoutRoom)") else { return }
-        deliver(CallTopic.board, Self.board, fromSomeone: true)
-        deliver(CallTopic.say, #"{"text":"Five minutes left","at":1}"#, fromSomeone: false)
+        deliver(CallTopic.board, Self.board, from: "ada")
+        deliver(CallTopic.say, #"{"text":"Five minutes left","at":1}"#, from: nil)
     }
-    func send(_ data: [UInt8], topic: String) async {}
+    /// The other side has a whiteboard of its own: it takes what the person
+    /// draws (the UI test reads how many shapes it holds), and adds a circle
+    /// when they open the board.
+    private let otherBoard = CallBoard()
+    private(set) var otherShapes = 0
+    func send(_ data: [UInt8], topic: String, to: String?) async {
+        guard topic == CallTopic.board else { return }
+        let had = otherBoard.scene().shown
+        _ = otherBoard.take(data: Data(data))
+        if !had && otherBoard.scene().shown {
+            otherBoard.begin(kind: "ellipse", colour: "#1971c2", at: BoardPoint(x: 200, y: 60))
+            _ = otherBoard.extend(through: [BoardPoint(x: 300, y: 130)])
+            otherBoard.finish()
+            for p in otherBoard.outgoing() { received?(CallTopic.board, [UInt8](p), "ada") }
+        }
+        otherShapes = otherBoard.scene().shapes.count
+    }
+    func isFirst(besides asker: String) -> Bool { true }
 
     /// A packet from the room, a moment later (as the network would).
-    private func deliver(_ topic: String, _ json: String, fromSomeone: Bool) {
+    private func deliver(_ topic: String, _ json: String, from: String?) {
         Task { @MainActor [weak self] in
             try? await Task.sleep(for: .milliseconds(300))
-            self?.received?(topic, Array(json.utf8), fromSomeone)
+            self?.received?(topic, Array(json.utf8), from)
         }
     }
 

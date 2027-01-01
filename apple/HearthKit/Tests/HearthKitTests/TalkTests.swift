@@ -424,9 +424,13 @@ final class FakeMedia: CallMedia {
     /// What the next sample of received bytes says.
     var bytes: UInt64? = 0
     func receivedBytes() async -> UInt64? { bytes }
-    var received: (@MainActor (String, [UInt8], Bool) -> Void)?
+    var received: (@MainActor (String, [UInt8], String?) -> Void)?
     func move(url: String, token: String) async throws { log.append("move \(url)") }
-    func send(_ data: [UInt8], topic: String) async { log.append("send \(topic) \(String(decoding: data, as: UTF8.self))") }
+    func send(_ data: [UInt8], topic: String, to: String?) async {
+        log.append("send \(topic) \(String(decoding: data, as: UTF8.self))" + (to.map { " to \($0)" } ?? ""))
+    }
+    var isFirst = true
+    func isFirst(besides asker: String) -> Bool { isFirst }
 }
 
 @MainActor
@@ -530,16 +534,82 @@ struct CallModelTests {
         #expect(call.breakoutRoom == 2 && call.breakoutEnds != nil)
         #expect(media.log.suffix(2) == ["move sample://call-r2", #"send hearth.board {"t":"q"}"#])
         let rect = ##"{"t":"e","els":[{"id":"a","type":"rectangle","version":1,"versionNonce":3,"x":0,"y":0,"width":40,"height":20,"strokeColor":"#1e1e1e","index":"a0"}]}"##
-        media.received?(CallTopic.board, Array(rect.utf8), true)
-        #expect(call.board?.shapes.map(\.kind) == ["rectangle"] && call.board?.shown == true)
-        media.received?(CallTopic.say, Array(#"{"text":"Two minutes"}"#.utf8), true)
+        media.received?(CallTopic.board, Array(rect.utf8), "web-4")
+        #expect(call.board.scene?.shapes.map(\.kind) == ["rectangle"] && call.board.isOpen)
+        media.received?(CallTopic.say, Array(#"{"text":"Two minutes"}"#.utf8), "web-4")
         #expect(call.said.isEmpty)
-        media.received?(CallTopic.say, Array(#"{"text":"Two minutes"}"#.utf8), false)
+        media.received?(CallTopic.say, Array(#"{"text":"Two minutes"}"#.utf8), nil)
         #expect(call.said == ["Two minutes"])
         talk.breakoutRoom = 0
         await call.followBreakouts()
-        #expect(call.breakoutRoom == 0 && call.board == nil && call.breakoutEnds == nil)
+        #expect(call.breakoutRoom == 0 && call.board.scene == nil && !call.board.isOpen && call.breakoutEnds == nil)
         #expect(media.log.suffix(2) == ["move sample://call-r0", #"send hearth.board {"t":"q"}"#])
+    }
+
+    /// The whiteboard drawn on here: it opens for everyone, and by itself
+    /// when someone else opens it, but not again once left; a line goes to
+    /// the room and its erasing after it; who came in first hands the board
+    /// to one who asks; a failed Save says so, and a second goes over the
+    /// first.
+    @Test func theBoardIsDrawnOnAndKept() async throws {
+        let media = FakeMedia()
+        let talk = samples()
+        let call = CallModel(talk: talk, media: media, roomId: 17, title: "Workshop", video: false)
+        await call.start()
+        let board = call.board
+        func sent() -> [String] { Array(media.log.filter { $0.hasPrefix("send hearth.board") }.dropFirst()) }
+        func until(_ what: String, _ done: () -> Bool) async throws {
+            for _ in 0..<500 where !done() { try await Task.sleep(for: .milliseconds(10)) }
+            #expect(done(), "\(what)")
+        }
+        board.open()
+        #expect(board.isOpen)
+        try await until("opened for everyone") { sent() == [#"send hearth.board {"t":"o"}"#] }
+        board.down(BoardPoint(x: 0, y: 0))
+        board.move([BoardPoint(x: 20, y: 0), BoardPoint(x: 60, y: 0)], reach: 5)
+        #expect(board.drawing?.points.count == 3)
+        board.up()
+        #expect(board.drawing == nil && board.scene?.shapes.map(\.kind) == ["freedraw"])
+        try await until("the line is sent") { sent().last.map { $0.contains(#""freedraw""#) && $0.contains(#""isDeleted":false"#) } ?? false }
+
+        media.received?(CallTopic.board, Array(#"{"t":"q"}"#.utf8), "web-4")
+        try await until("the board is handed over") { sent().last.map { $0.contains(#"{"t":"s""#) && $0.hasSuffix(" to web-4") } ?? false }
+        media.isFirst = false
+        let before = sent().count
+        media.received?(CallTopic.board, Array(#"{"t":"q"}"#.utf8), "web-4")
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(sent().count == before)
+
+        board.tool = .eraser
+        board.down(BoardPoint(x: 30, y: -20))
+        board.move([BoardPoint(x: 30, y: 20)], reach: 5)
+        board.up()
+        #expect(board.scene?.shapes.isEmpty == true)
+        try await until("the erasing is sent") { sent().last?.contains(#""isDeleted":true"#) ?? false }
+
+        board.tool = .text
+        board.down(BoardPoint(x: 5, y: 5))
+        board.up()
+        #expect(board.writing == BoardPoint(x: 5, y: 5))
+        board.write("Ideas")
+        #expect(board.scene?.shapes.map(\.text) == ["Ideas"])
+
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        await board.save { _ in file }
+        #expect(board.said == "The whiteboard could not be saved")
+        for _ in 0..<2 {
+            await board.save { _ in
+                try Data("png".utf8).write(to: file)
+                return file
+            }
+        }
+        #expect(talk.boardsSaved == [nil, "/Talk/Whiteboard.excalidraw.png"])
+        #expect(board.said == "Whiteboard saved" && !FileManager.default.fileExists(atPath: file.path))
+
+        board.close()
+        media.received?(CallTopic.board, Array(#"{"t":"o"}"#.utf8), "web-4")
+        #expect(!board.isOpen, "it stays away once left")
+        await call.hangUp()
     }
 
     @Test func aVideoCallJoinsWithTheCameraAndCountsFromTheOtherSide() async {

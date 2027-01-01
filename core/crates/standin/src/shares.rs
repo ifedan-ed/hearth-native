@@ -182,7 +182,13 @@ impl Tree {
                 }
                 let with_id = body["withId"].as_i64().unwrap_or(0);
                 let with_name = match kind.as_str() {
-                    "user" => PEOPLE.iter().find(|x| x.0 == with_id).map(|x| x.1.to_string()),
+                    // Talk's people too (talk.rs): a chat's files are shared
+                    // with its members.
+                    "user" => PEOPLE
+                        .iter()
+                        .find(|x| x.0 == with_id)
+                        .map(|x| x.1.to_string())
+                        .or_else(|| (with_id == 5).then(|| "Cara Diaz".into())),
                     "group" => GROUPS.iter().find(|x| x.0 == with_id).map(|x| x.1.to_string()),
                     "guest" | "email" | "remote" => body["with"].as_str().map(String::from),
                     _ => Some(String::new()),

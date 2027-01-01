@@ -1,8 +1,5 @@
 package com.danvics.hearth.talk.call
 
-import com.danvics.hearth.core.BoardScene
-import com.danvics.hearth.core.CallBoard
-import com.danvics.hearth.core.boardAsk
 import com.danvics.hearth.core.breakoutSaid
 import com.danvics.hearth.talk.model.CallJoin
 import com.danvics.hearth.talk.model.TalkEvent
@@ -67,8 +64,11 @@ interface CallEngine {
      *  back to the main room): a new connection with the same key, the
      *  microphone and camera as they are. */
     suspend fun move(url: String, token: String)
-    /** Sends a packet to the room on a data channel topic. */
-    suspend fun send(data: ByteArray, topic: String)
+    /** Sends a packet to the room on a data channel topic, or to one in it. */
+    suspend fun send(data: ByteArray, topic: String, to: String? = null)
+    /** Of those in the room but [asker], this phone came in first, so it
+     *  hands over what the room shares (the web's call/board.ts, keeper). */
+    fun first(asker: String): Boolean
     /** The room's data packets, as they come. */
     val received: Flow<CallPacket>
 }
@@ -90,8 +90,8 @@ interface CallAudioSwitch {
 }
 
 /** A data packet from the room: [fromSomeone] is false for Hearth's own
- *  and a host's hidden broadcast relay. */
-class CallPacket(val topic: String, val data: ByteArray, val fromSomeone: Boolean)
+ *  and a host's hidden broadcast relay; [from] is whose it is. */
+class CallPacket(val topic: String, val data: ByteArray, val fromSomeone: Boolean, val from: String? = null)
 
 /** The data channel topics of a call (Hearth's call/breakouts.ts, board.ts). */
 object CallTopic {
@@ -139,8 +139,6 @@ data class CallUi(
     val breakoutEndsMs: Long? = null,
     /** The host's latest broadcast, until dismissed. */
     val said: String? = null,
-    /** The room's whiteboard, once someone opened or drew on it. */
-    val board: BoardScene? = null,
     /** The caller's ringback plays: started here, nobody in yet, not rung out. */
     val ringing: Boolean = false,
     /** End for everyone is offered: this person hosts a group's call
@@ -195,8 +193,11 @@ class CallModel(
     private var join: CallJoin? = null
     private val stall = StallWatch()
     private var stalled = false
-    /** The room's board as its packets come (the core settles it). */
-    private var boardModel = CallBoard()
+    /** The room's whiteboard. */
+    val board = BoardModel(
+        active, send = { data, to -> engine.send(data, CallTopic.BOARD, to) }, keeps = engine::first,
+        keep = { board, picture, saved -> talk.saveBoard(roomId, board, picture, saved) },
+    )
     private var following: Job? = null
     private var timer: Job? = null
     /** Asking Hearth for the call. */
@@ -241,7 +242,7 @@ class CallModel(
     private fun received(p: CallPacket) {
         when (p.topic) {
             CallTopic.BREAKOUTS -> refollow()
-            CallTopic.BOARD -> if (boardModel.take(p.data)) state.update { it.copy(board = boardModel.scene()) }
+            CallTopic.BOARD -> board.received(p.data, p.from)
             // Only a host's relay (never someone in the room) broadcasts.
             CallTopic.SAY -> if (!p.fromSomeone) breakoutSaid(p.data)?.let { t -> state.update { it.copy(said = t) } }
         }
@@ -282,9 +283,8 @@ class CallModel(
         if (state.value.phase is CallPhase.Ended) return
         if (runCatching { engine.move(url, token) }.isFailure) return
         if (state.value.phase is CallPhase.Ended) return
-        boardModel = CallBoard()
-        state.update { it.copy(breakoutRoom = target, board = null) }
-        engine.send(boardAsk(), CallTopic.BOARD)
+        state.update { it.copy(breakoutRoom = target) }
+        board.enter(anew = true)
     }
 
     /** Takes the broadcast off the screen. */
@@ -322,7 +322,7 @@ class CallModel(
                 state.update { it.copy(phase = CallPhase.Calling, ringing = outgoing) }
                 if (outgoing) ringOut()
             }
-            engine.send(boardAsk(), CallTopic.BOARD)
+            board.enter(anew = false)
             if (state.value.phase is CallPhase.Ended) return
             refollow()
             active.launch {
