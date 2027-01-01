@@ -419,11 +419,17 @@ impl Board {
     }
 
     /// The packets with the whole board, what was deleted too, for one who
-    /// asked; none while there is nothing to hand over.
+    /// asked, and while it is open the one that shows it (or they would
+    /// open it anew and close it for everyone); none while there is nothing
+    /// to hand over.
     pub fn handover(&self) -> Vec<Vec<u8>> {
         let mut els: Vec<Value> = self.els.values().cloned().collect();
         els.sort_by(|a, b| order(a).cmp(&order(b)));
-        packets("s", els)
+        let mut out = packets("s", els);
+        if self.shown {
+            out.push(br#"{"t":"o"}"#.to_vec());
+        }
+        out
     }
 
     /// A new element as Excalidraw's _newElementBase makes one, over all
@@ -803,12 +809,17 @@ mod tests {
         let mut me = drawn("rectangle", at(0.0, 0.0), at(40.0, 40.0));
         me.erase(at(0.0, 20.0), at(0.0, 20.0), 2.0);
         me.write("Ideas", BLACK, at(0.0, 0.0));
-        assert!(me.open().is_some() && me.open().is_none());
         let mut late = Board::new();
         me.handover().iter().for_each(|p| assert!(late.take(p)));
         assert_eq!(late.scene().shapes, me.scene().shapes);
         assert_eq!(late.els.len(), 2, "what was erased is told too");
-        assert!(!late.scene().shown, "a board handed over opens by its own packet");
+        assert!(!late.scene().shown, "nobody has it open");
+        // Open: it comes up for them too, and is not theirs to close.
+        assert!(me.open().is_some() && me.open().is_none());
+        let mut later = Board::new();
+        me.handover().iter().for_each(|p| assert!(later.take(p)));
+        assert!(later.scene().shown && later.close().is_none());
+        assert!(me.close().is_some());
         assert!(Board::new().handover().is_empty());
     }
 

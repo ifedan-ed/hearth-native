@@ -243,7 +243,8 @@ impl CallBoard {
         self.lock().outgoing()
     }
 
-    /// The packets with the whole board, for one who asked for it.
+    /// The packets with the whole board, and that it is open when it is, for
+    /// one who asked for it.
     pub fn handover(&self) -> Vec<Vec<u8>> {
         self.lock().handover()
     }

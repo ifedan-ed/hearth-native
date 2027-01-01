@@ -167,7 +167,9 @@ class CallModelTest {
         assertTrue(sent().last().let { "\"freedraw\"" in it && "\"isDeleted\":false" in it })
 
         engine.packets.tryEmit(CallPacket(CallTopic.BOARD, """{"t":"q"}""".toByteArray(), true, "web-4"))
-        assertTrue(sent().last().let { it.contains("""{"t":"s"""") && it.endsWith(" to web-4") })
+        val (elements, shown) = sent().takeLast(2)
+        assertTrue(elements.contains("""{"t":"s"""") && elements.endsWith(" to web-4"))
+        assertEquals("that it is open too", """send hearth.board {"t":"o"} to web-4""", shown)
         engine.isFirst = false
         val before = sent().size
         engine.packets.tryEmit(CallPacket(CallTopic.BOARD, """{"t":"q"}""".toByteArray(), true, "web-4"))
@@ -222,7 +224,8 @@ class CallModelTest {
         assertEquals(listOf(o, c, o), sent())
         assertEquals("the drawing stayed", 1, b.ui.value.scene?.shapes?.size)
 
-        // Somebody else opens it after: it is theirs to close.
+        // Closed and opened by somebody else: it is theirs to close.
+        comes(c)
         comes(o)
         b.close()
         assertEquals(listOf(o, c, o), sent())

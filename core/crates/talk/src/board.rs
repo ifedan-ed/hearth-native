@@ -10,7 +10,8 @@
 //!
 //! Packets: `{"t":"e","els":[...]}` elements changed, `{"t":"s",...}` the
 //! board so far for one who asked, `{"t":"q"}` asking for it ([`ask`],
-//! sent by a device coming into a room), `{"t":"o"}` someone opened it,
+//! sent by a device coming into a room), `{"t":"o"}` someone opened it
+//! (sent to one who asked too, after the elements, while it is open),
 //! `{"t":"c"}` the one who opened it last went back to the call, and it
 //! closes for everyone. Its drawing stays, and after it only a new "o"
 //! shows the board: an "e" still under way is taken in and shows nothing.
@@ -94,7 +95,8 @@ pub struct Board {
     shown: bool,
     /// Closed for everyone: only a new "o" shows it again.
     closed: bool,
-    /// The latest "o" was this device's: its person closes it for everyone.
+    /// The "o" that showed it was this device's: its person closes it for
+    /// everyone.
     opener: bool,
     /// What the person is drawing now (one of `els`).
     making: Option<draw::Making>,
@@ -264,9 +266,11 @@ impl Board {
                 }
                 changed
             }
+            // Open already: who opened it first stays the one to close it.
+            Some("o") if self.shown => false,
             Some("o") => {
-                (self.closed, self.opener) = (false, false);
-                !std::mem::replace(&mut self.shown, true)
+                (self.shown, self.closed, self.opener) = (true, false, false);
+                true
             }
             Some("c") => {
                 (self.closed, self.opener) = (true, false);
@@ -408,8 +412,11 @@ mod tests {
     fn who_opens_it_last_closes_it() {
         let mut board = Board::new();
         board.open().unwrap();
-        // Somebody else's "o": closing it is theirs.
+        // A second "o" while it is open changes nothing.
         assert!(!board.take(br#"{"t":"o"}"#), "shown already");
+        assert!(board.close().is_some());
+        // Somebody else's: closing it is theirs.
+        assert!(board.take(br#"{"t":"o"}"#));
         assert_eq!(board.close(), None);
         assert!(board.scene().shown);
         assert!(board.take(br#"{"t":"c"}"#));

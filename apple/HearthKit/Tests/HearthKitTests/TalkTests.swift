@@ -645,7 +645,9 @@ struct CallModelTests {
         try await until("the line is sent") { sent().last.map { $0.contains(#""freedraw""#) && $0.contains(#""isDeleted":false"#) } ?? false }
 
         media.received?(CallTopic.board, Array(#"{"t":"q"}"#.utf8), "web-4")
-        try await until("the board is handed over") { sent().last.map { $0.contains(#"{"t":"s""#) && $0.hasSuffix(" to web-4") } ?? false }
+        try await until("the board is handed over, and that it is open") {
+            sent().last == #"send hearth.board {"t":"o"} to web-4"# && sent().dropLast().last.map { $0.contains(#"{"t":"s""#) && $0.hasSuffix(" to web-4") } ?? false
+        }
         media.isFirst = false
         let before = sent().count
         media.received?(CallTopic.board, Array(#"{"t":"q"}"#.utf8), "web-4")
@@ -714,7 +716,8 @@ struct CallModelTests {
         try await settled([o, c, o])
         #expect(board.scene?.shapes.count == 1, "the drawing stayed")
 
-        // Somebody else opens it after: it is theirs to close.
+        // Closed and opened by somebody else: it is theirs to close.
+        comes(c)
         comes(o)
         board.close()
         try await settled([o, c, o])
