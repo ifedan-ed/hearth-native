@@ -15,13 +15,13 @@ import androidx.compose.ui.platform.LocalContext
 import com.danvics.hearth.talk.platform.Calls
 import com.danvics.hearth.talk.ui.unlocked
 import io.livekit.android.room.Room
+import io.livekit.android.room.participant.VideoTrackPublishOptions
 import io.livekit.android.room.track.LocalVideoTrack
 import io.livekit.android.room.track.LocalVideoTrackOptions
 import io.livekit.android.room.track.ScreenSharePresets
 import io.livekit.android.room.track.Track
 import io.livekit.android.room.track.TrackPublication
 import io.livekit.android.room.track.VideoCaptureParameter
-import io.livekit.android.room.track.screencapture.ScreenCaptureParams
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -78,16 +78,20 @@ internal class ScreenShare(private val context: Context, private val room: Room,
         val me = room.localParticipant
         me.screenShareTrackCaptureDefaults = LocalVideoTrackOptions(isScreencast = true, captureParams = size())
         me.screenShareTrackPublishDefaults = me.screenShareTrackPublishDefaults.copy(videoEncoding = ScreenSharePresets.H1080_FPS15.encoding)
-        // LiveKit says the capture ended from a thread of its own.
-        val params = ScreenCaptureParams(
-            consent.result(), Calls.SHARING_ID, Calls.sharing(context),
-            onStop = { scope.launch { if (mine == turn) stop() } },
-        )
         starting = true
-        val published = runCatching { me.setScreenShareEnabled(true, params) }.getOrDefault(false)
+        // LiveKit's own setScreenShareEnabled, step by step: that one unpublishes
+        // by itself when the system ends the capture, and so frees the place
+        // (ScreenSlot). It says so from a thread of its own.
+        val track = runCatching {
+            me.createScreencastTrack(mediaProjectionPermissionResultData = consent.result()) { scope.launch { if (mine == turn) stop() } }
+        }.getOrNull()
+        val published = track != null && runCatching {
+            track.startForegroundService(Calls.SHARING_ID, Calls.sharing(context))
+            track.startCapture()
+            me.publishVideoTrack(track, VideoTrackPublishOptions(null, me.screenShareTrackPublishDefaults))
+        }.getOrDefault(false)
         if (mine == turn) starting = false
-        val track = me.getTrackPublication(Track.Source.SCREEN_SHARE)?.track as? LocalVideoTrack
-        if (!published || track == null || mine != turn) {
+        if (!published || mine != turn) {
             track?.let(::drop)
             return false
         }
@@ -118,6 +122,7 @@ internal class ScreenShare(private val context: Context, private val room: Room,
     }
 
     private fun drop(track: LocalVideoTrack) {
+        ScreenSlot.keep(track)
         runCatching { room.localParticipant.unpublishTrack(track) }
         runCatching { track.stop() }
         runCatching { track.dispose() }

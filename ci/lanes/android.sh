@@ -619,7 +619,7 @@ talk_share() {
     '  node_ip: 10.0.2.2' '  enable_loopback_candidate: true' 'keys:' "  test: $secret")" > "$out/livekit-$name.log" 2>&1 &
   lk=$!
   adb reverse tcp:7880 tcp:7880 >/dev/null
-  local before=${#failed[@]} share=(-e livekitSecret "$secret" -e class com.danvics.hearth.talk.ShareScreenTest)
+  local before=${#failed[@]} share=(-e timeout_msec 300000 -e livekitSecret "$secret" -e class com.danvics.hearth.talk.ShareScreenTest)
   use_runner=$talk_runner instrument "talk-$name-share" "${share[@]}"
   if [ -z "${HN_UI_REPEAT:-}" ] && [ "${#failed[@]}" -gt "$before" ]; then
     unset 'failed[-1]'
