@@ -405,7 +405,8 @@ fn sign_out_failed(shared: &Rc<Shared>, id: &str, why: &str) {
              The device can still be removed in Hearth's Settings, under Devices."
         ))
         .build();
-    alert.add_responses(&[("cancel", "Cancel"), ("again", "Try Again"), ("remove", "Remove from This Computer")]);
+    // Shown one under another, the first at the bottom.
+    alert.add_responses(&[("remove", "Remove from This Computer"), ("cancel", "Cancel"), ("again", "Try Again")]);
     alert.set_response_appearance("remove", adw::ResponseAppearance::Destructive);
     alert.set_default_response(Some("cancel"));
     alert.set_close_response("cancel");

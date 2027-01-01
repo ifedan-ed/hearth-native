@@ -132,6 +132,7 @@ internal sealed class Shots(App app)
             case "settings-sign-out-failed":
                 await SignedIn(server);
                 app.ShowSettings(SettingsPage.Account);
+                await Settle();
                 _ = app.Accounts.SignOutAsync(app.Accounts.Items.Single());
                 await Until(() => DialogButton("Remove from this computer") is not null, "the failed sign-out's dialog");
                 break;

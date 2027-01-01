@@ -31,7 +31,7 @@ fn main() -> ExitCode {
     match run(std::env::args().skip(1).collect()) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
-            eprintln!("hearth-sync-standin: {e}");
+            eprintln!("hearth-sync: {e}");
             ExitCode::FAILURE
         }
     }
