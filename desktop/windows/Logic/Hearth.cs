@@ -47,6 +47,8 @@ public interface IHearth
     ISigningIn SignIn(string server, string folder, string deviceName);
     /// <summary>Signs an account out; its folder stays.</summary>
     void SignOut(string id);
+    /// <summary>The last server signed in to; none before the first sign-in.</summary>
+    string? LastServer();
     /// <summary>Starts an account's service.</summary>
     void StartService(string id);
     /// <summary>Ends an account's service and waits until it has ended.</summary>
@@ -105,6 +107,8 @@ public sealed class CoreHearth(CoreDesktop desktop) : IHearth
     public ISigningIn SignIn(string server, string folder, string deviceName) => new CoreSigningIn(desktop.SignIn(server, folder, deviceName));
     /// <inheritdoc/>
     public void SignOut(string id) => desktop.SignOut(id);
+    /// <inheritdoc/>
+    public string? LastServer() => desktop.LastServer();
     /// <inheritdoc/>
     public void StartService(string id) => desktop.StartService(id);
     /// <inheritdoc/>

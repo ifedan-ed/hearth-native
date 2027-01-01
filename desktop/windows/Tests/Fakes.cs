@@ -32,6 +32,8 @@ internal sealed class FakeHearth : IHearth
     public ISigningIn SignIn(string server, string folder, string deviceName) { Call($"sign_in {server} {folder} {deviceName}"); return new Signing(this); }
     public void SignOut(string id) => Call($"sign_out {id}");
     public void StartService(string id) => Call($"start {id}");
+    public string? Last { get; set; }
+    public string? LastServer() => Last;
     public void StopService(string id) => Call($"stop {id}");
 
     private string Call(string what)

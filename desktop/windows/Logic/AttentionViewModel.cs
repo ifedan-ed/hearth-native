@@ -29,8 +29,8 @@ public sealed class AttentionViewModel : Observable
         hub.Refreshed += () => Apply(hub.Current);
     }
 
-    /// <summary>"Sign in again" was chosen: the app signs the account out and shows sign-in.</summary>
-    public event Action<string>? SignInAgain;
+    /// <summary>"Sign in again" was chosen and the account is signed out: the app shows sign-in for it.</summary>
+    public event Action<Account>? SignInAgain;
 
     /// <summary>Large changes that wait.</summary>
     public ObservableCollection<MassChangeItem> MassChanges { get; } = [];
@@ -98,13 +98,27 @@ public sealed class AttentionViewModel : Observable
             case StopAction.ConfirmFolder:
                 return Act(id => hub.Hearth.ConfirmRoot(id));
             case StopAction.SignInAgain:
-                if (accountId is { } id)
-                {
-                    SignInAgain?.Invoke(id);
-                }
-                return Task.CompletedTask;
+                return SignInAgainAsync();
             default:
                 return Act(id => hub.Hearth.Resume(id));
+        }
+    }
+
+    /// <summary>Signs the account out (Hearth ended its device already), then asks for its sign-in.</summary>
+    private async Task SignInAgainAsync()
+    {
+        if (hub.Current?.Account is not { } account || Busy)
+        {
+            return;
+        }
+        await Act(id =>
+        {
+            hub.Hearth.SignOut(id);
+            return "";
+        });
+        if (!HasError)
+        {
+            SignInAgain?.Invoke(account);
         }
     }
 

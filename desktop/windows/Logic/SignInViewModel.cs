@@ -27,6 +27,7 @@ public sealed class SignInViewModel : Observable
     private readonly IShell shell;
     private string server = "";
     private string folder;
+    private readonly string defaultFolder;
     private SignInStage stage = SignInStage.Form;
     private bool busy;
     private Qr? qr;
@@ -39,13 +40,16 @@ public sealed class SignInViewModel : Observable
     /// <summary>
     /// A sign-in whose folder starts at <paramref name="defaultFolder"/>
     /// (Hearth in the person's home folder) under the device name
-    /// <paramref name="deviceName"/> (the computer's name).
+    /// <paramref name="deviceName"/> (the computer's name); or
+    /// <paramref name="again"/>'s, to the same server and folder.
     /// </summary>
-    public SignInViewModel(IHearth hearth, IShell shell, string defaultFolder, string deviceName)
+    public SignInViewModel(IHearth hearth, IShell shell, string defaultFolder, string deviceName, Account? again = null)
     {
         this.hearth = hearth;
         this.shell = shell;
-        folder = defaultFolder;
+        this.defaultFolder = defaultFolder;
+        folder = again?.Folder ?? defaultFolder;
+        server = again is null ? "" : HearthDesktopMethods.ServerShown(again.Server);
         DeviceName = deviceName;
     }
 
@@ -117,10 +121,23 @@ public sealed class SignInViewModel : Observable
     /// </summary>
     public bool ProblemIsError { get; private set; }
 
-    /// <summary>Reads the servers of the accounts already here, for the field's suggestions.</summary>
+    /// <summary>
+    /// Reads the servers of the accounts already here, for the field's
+    /// suggestions, offers the last server signed in to, and a folder no
+    /// account has (Hearth, Hearth 2...), where nothing was typed yet.
+    /// </summary>
     public async Task LoadAsync()
     {
-        var accounts = await Task.Run(hearth.Accounts);
+        var (accounts, last) = await Task.Run(() => (hearth.Accounts(), hearth.LastServer()));
+        if (server.Length == 0 && last is not null)
+        {
+            Server = HearthDesktopMethods.ServerShown(last);
+        }
+        if (folder == defaultFolder)
+        {
+            Folder = Enumerable.Range(1, int.MaxValue).Select(n => n == 1 ? defaultFolder : $"{defaultFolder} {n}")
+                .First(f => !accounts.Any(a => string.Equals(a.Folder, f, StringComparison.OrdinalIgnoreCase)));
+        }
         KnownServers = accounts.Select(a => HearthDesktopMethods.ServerShown(a.Server)).Distinct().ToList();
         Raise(nameof(KnownServers));
     }
