@@ -234,6 +234,9 @@ extension FilesModel {
         }
     }
 
+    /// A file to upload could not be read from the device: said.
+    public func unread() { notice = FileWords.unread }
+
     /// Whether one may add to the folder at `path` (from its row in the
     /// folder above; the top is one's own).
     public func mayCreate(in path: String) -> Bool {
@@ -264,5 +267,15 @@ extension FilesModel {
         if case CoreError.SignedOut = error { return }
         if case CoreError.Wiped = error { return }
         notice = CoreErrors.message(error)
+    }
+}
+
+/// What is said of a file of the device that could not be read.
+public enum FileWords {
+    public static let unread = "This file could not be read"
+
+    /// The same of several things shared or picked at once.
+    public static func unread(_ count: Int) -> String {
+        count == 1 ? "1 item could not be read" : "\(count) items could not be read"
     }
 }

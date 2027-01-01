@@ -13,20 +13,24 @@ import SwiftUI
 /// The capture sheet. `full`: the app's, with the camera and recording
 /// (the share sheet's has neither). `principal`: what the bar shows in
 /// place of the title (the share sheet's choice of Files or Note).
+/// `unread`: how many items shared could not be read, said under the
+/// pictures with those picked here.
 struct CaptureView: View {
     let full: Bool
     let principal: AnyView?
     let save: (NoteCapture) -> Void
     let cancel: () -> Void
     @State private var draft: NoteCapture
+    @State private var unread: Int
     @State private var photos: [PhotosPickerItem] = []
     @State private var camera = false
     @State private var voice = VoiceNote()
     @FocusState private var typing: Bool
 
-    init(_ draft: NoteCapture = NoteCapture(), full: Bool, principal: AnyView? = nil,
+    init(_ draft: NoteCapture = NoteCapture(), full: Bool, principal: AnyView? = nil, unread: Int = 0,
          save: @escaping (NoteCapture) -> Void, cancel: @escaping () -> Void) {
         _draft = State(initialValue: draft)
+        _unread = State(initialValue: unread)
         self.full = full
         self.principal = principal
         self.save = save
@@ -55,6 +59,7 @@ struct CaptureView: View {
                         .scrollIndicators(.hidden)
                     }
                 }
+                if unread > 0 { Section { UnreadItems(count: unread) } }
                 if voice.recording || draft.voice != nil {
                     Section { voiceRow }
                 }
@@ -94,11 +99,11 @@ struct CaptureView: View {
             .onChange(of: photos) {
                 let items = photos
                 photos = []
-                Task { for item in items { if let f = await Self.kept(item) { draft.pictures.append(f) } } }
+                Task { for item in items { add(await Self.kept(item)) } }
             }
             #if os(iOS)
             .fullScreenCover(isPresented: $camera) {
-                CameraPicker(photosOnly: true) { draft.pictures.append($0) }.ignoresSafeArea()
+                CameraPicker(photosOnly: true) { add($0) }.ignoresSafeArea()
             }
             #endif
             .onAppear { if draft.text.isEmpty && draft.pictures.isEmpty { typing = true } }
@@ -215,6 +220,11 @@ struct CaptureView: View {
         for f in draft.pictures + [draft.voice].compactMap({ $0 }) { try? FileManager.default.removeItem(at: f) }
     }
 
+    /// A picture picked or taken; nil: one that could not be read.
+    private func add(_ picture: URL?) {
+        if let picture { draft.pictures.append(picture) } else { unread += 1 }
+    }
+
     /// A picked photo as a file of its own.
     private static func kept(_ item: PhotosPickerItem) async -> URL? {
         guard let data = try? await item.loadTransferable(type: Data.self) else { return nil }
@@ -239,6 +249,18 @@ struct CaptureView: View {
         #endif
     }
     #endif
+}
+
+/// How many items could not be read, in a form's row (the share sheet's
+/// Files and Note, Quick capture).
+struct UnreadItems: View {
+    let count: Int
+
+    var body: some View {
+        Text(FileWords.unread(count))
+            .foregroundStyle(.red)
+            .accessibilityIdentifier("share.unread")
+    }
 }
 
 /// A picture's small copy, drawn from its file by ImageIO at the size

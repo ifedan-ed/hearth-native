@@ -1794,6 +1794,27 @@ final class HearthUITests: XCTestCase {
         #endif
     }
 
+    /// A photo taken that could not be written is said; it was dropped
+    /// without a word.
+    func testCopilotCameraUnread() throws {
+        try requireStandin()
+        #if os(macOS)
+        throw XCTSkip("the camera is iPhone and iPad's")
+        #else
+        app = XCUIApplication()
+        app.launchEnvironment["HEARTH_TEST_CAMERA"] = "unwritten"
+        launchPrepared(reset: true)
+        signIn("demo", "demo")
+        wait("home")
+        tap("copilot.open")
+        wait("copilot.field")
+        tap("copilot.attach")
+        choose("copilot.attach.camera", "Take photo")
+        XCTAssertTrue(app.alerts["This file could not be read"].firstMatch.waitForExistence(timeout: 15), "nothing was said")
+        shot("copilot-camera", "05-unread")
+        #endif
+    }
+
     /// The long answer as selectable text keeps its link: a tap opens its
     /// folder in Files, over which the Copilot closes. Then a chat of
     /// three long answers is scrolled up and down, the scrolling measured

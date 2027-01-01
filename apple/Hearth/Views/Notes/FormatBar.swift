@@ -292,7 +292,11 @@ struct NoteAttachments: ViewModifier {
             }
             #if os(iOS)
             .fullScreenCover(isPresented: shown(.camera)) {
-                CameraPicker { url in Task { await send([keep(url)].compactMap(\.self)) } }.ignoresSafeArea()
+                CameraPicker { url in
+                    guard let url else { return unread() }
+                    Task { await send([keep(url)].compactMap(\.self)) }
+                }
+                .ignoresSafeArea()
             }
             .fullScreenCover(isPresented: shown(.scan)) {
                 DocumentCamera { pages in Task { await addScan(pages) } }.ignoresSafeArea()

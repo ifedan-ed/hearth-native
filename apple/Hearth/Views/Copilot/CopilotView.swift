@@ -592,7 +592,7 @@ private struct Composer: View {
             guard case .success(let urls) = r else { return }
             for u in urls {
                 Task { [owner = pickerOwner.composer] in
-                    if owner == model.composer { await upload(u) }
+                    if owner == model.composer { await upload(u, owner: owner) }
                 }
             }
         }
@@ -608,7 +608,9 @@ private struct Composer: View {
         // The photo or the scan's pages go up as a picked photo does.
         .fullScreenCover(isPresented: $shooting) {
             CameraPicker(photosOnly: true) { [owner = pickerOwner.composer] file in
-                Task { await model.upload(taken: file, for: owner) }
+                Task {
+                    if let file { await model.upload(taken: file, for: owner) } else { await unread(owner) }
+                }
             }.ignoresSafeArea()
         }
         .fullScreenCover(isPresented: $scanning) {
@@ -722,26 +724,33 @@ private struct Composer: View {
 
     /// A file of the device, copied (its access ends with the picker's)
     /// and uploaded.
-    private func upload(_ url: URL) async {
+    private func upload(_ url: URL, owner: UUID) async {
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
         let copy = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        do { try FileManager.default.copyItem(at: url, to: copy) } catch { return }
+        do { try FileManager.default.copyItem(at: url, to: copy) } catch { return await unread(owner) }
         let mime = UTType(filenameExtension: url.pathExtension)?.preferredMIMEType ?? ""
         await model.upload(copy, name: url.lastPathComponent, mime: mime)
     }
 
     /// A photo, written to a file as the library gives it, and uploaded.
     private func upload(_ item: PhotosPickerItem, _ n: Int, owner: UUID) async {
-        guard owner == model.composer,
-              let data = try? await item.loadTransferable(type: Data.self),
-              owner == model.composer else { return }
+        guard owner == model.composer else { return }
+        guard let data = try? await item.loadTransferable(type: Data.self) else { return await unread(owner) }
+        guard owner == model.composer else { return }
         let type = item.supportedContentTypes.first ?? .jpeg
         let ext = type.preferredFilenameExtension ?? "jpg"
         let copy = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        do { try data.write(to: copy) } catch { return }
+        do { try data.write(to: copy) } catch { return await unread(owner) }
         let stamp = Date.now.formatted(.iso8601.year().month().day().dateSeparator(.dash))
         await model.upload(copy, name: "Photo \(stamp)\(n > 0 ? " \(n + 1)" : "").\(ext)", mime: type.preferredMIMEType ?? "")
+    }
+
+    /// Said once the picker or the camera has gone (one presentation at a
+    /// time).
+    private func unread(_ owner: UUID) async {
+        try? await Task.sleep(for: .milliseconds(500))
+        model.unread(for: owner)
     }
 }
 

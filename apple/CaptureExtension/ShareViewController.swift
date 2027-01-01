@@ -228,7 +228,8 @@ struct ShareSheet: View {
                 ShareFilesView(model: files, unread: shared.unread.count, choice: choice, save: saveFiles, cancel: discard)
                     .onAppear { files.dropMissing() }
             case .note:
-                CaptureView(shared.draft, full: false, principal: AnyView(choice), save: saveNote, cancel: discard)
+                CaptureView(shared.draft, full: false, principal: AnyView(choice), unread: shared.unread.count,
+                            save: saveNote, cancel: discard)
             }
         }
         .disabled(phase != .editing)
@@ -382,11 +383,7 @@ struct ShareFilesView<Choice: View>: View {
                         .accessibilityElement(children: .combine)
                         .accessibilityIdentifier("share.item")
                     }
-                    if unread > 0 {
-                        Text(unread == 1 ? "1 item could not be read" : "\(unread) items could not be read")
-                            .foregroundStyle(.red)
-                            .accessibilityIdentifier("share.unread")
-                    }
+                    if unread > 0 { UnreadItems(count: unread) }
                 }
             }
             .accessibilityIdentifier("share.files")

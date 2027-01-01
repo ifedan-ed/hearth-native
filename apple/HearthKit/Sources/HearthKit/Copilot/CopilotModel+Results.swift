@@ -138,6 +138,12 @@ extension CopilotModel {
         await adding { try await core.upload(path: file.path, name: name, mime: mime) }
     }
 
+    /// A file picked for the next question could not be read: said, while
+    /// its composer (``composer``) is still open.
+    public func unread(for picker: UUID) {
+        if picker == composer { failed(FileWords.unread) }
+    }
+
     /// A photo just taken (the camera's JPEG, alone in a folder of its
     /// own), uploaded as a picked photo is; the folder goes with it.
     public func upload(taken file: URL, for picker: UUID? = nil) async {

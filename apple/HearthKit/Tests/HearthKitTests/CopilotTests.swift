@@ -153,6 +153,22 @@ struct CopilotReadTests {
         #expect(model.attached.isEmpty)
     }
 
+    /// A picked file that could not be read is said in the chat it was
+    /// picked for, and in no other.
+    @Test func aPickedFileThatCannotBeReadIsSaid() {
+        let model = CopilotModel(core: CopilotReads(noHandle: .init()))
+        model.newChat()
+        let owner = model.composer
+        model.unread(for: owner)
+        #expect(model.notice == "This file could not be read")
+        model.noticeSeen()
+        model.newChat()
+        model.unread(for: owner)
+        #expect(model.notice == nil)
+        #expect(FileWords.unread(1) == "1 item could not be read")
+        #expect(FileWords.unread(3) == "3 items could not be read")
+    }
+
     @Test func aLateAttachmentStaysOutOfTheNextQuestion() async throws {
         let core = CopilotReads(noHandle: .init())
         let model = CopilotModel(core: core)

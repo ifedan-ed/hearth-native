@@ -169,6 +169,7 @@ struct NewPresentations: ViewModifier {
             .fullScreenCover(isPresented: shown(\.cameraInto)) {
                 let dir = presenter.cameraInto ?? "/"
                 CameraPicker { file in
+                    guard let file else { return files.unread() }
                     files.upload(copyOf: file, into: dir)
                     try? FileManager.default.removeItem(at: file.deletingLastPathComponent())
                 }
