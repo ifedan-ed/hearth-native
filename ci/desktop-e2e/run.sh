@@ -30,7 +30,8 @@ pg=hd-e2e-pg-$$ kv=hd-e2e-kv-$$
 pid=
 cleanup() {
   pid=$(cat "$work/server.pid" 2>/dev/null || echo "$pid")
-  [ -n "$pid" ] && kill "$pid" 2>/dev/null && wait "$pid" 2>/dev/null
+  # The moved server is not this shell's child: nothing to wait for then.
+  [ -z "$pid" ] || { kill "$pid" && wait "$pid"; } 2>/dev/null || true
   # The services the test started (each signed-in account's hearth-sync),
   # by their exact command line under this run's folder.
   pkill -u "$(id -u)" -f "^$sync --home $work/" 2>/dev/null || true
