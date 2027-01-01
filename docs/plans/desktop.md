@@ -4,8 +4,8 @@ State (2027-01-01): N5 under way, on one hearth-sync for every system
 (desktop/HEARTH_SYNC_REV, its public copy's commit beside it). The shared
 crate reads the service's lines field for field; the end-to-end run
 (ci/desktop-e2e, core/crates/desktop/tests/live.rs) runs on GitHub
-against a throwaway Hearth. Linux is complete on the real service, and so
-is Windows; the Mac still draws against the stand-in. No public release before the sync
+against a throwaway Hearth. Linux, Windows and the Mac are complete on
+the real service. No public release before the sync
 engine's 7-day soak passes.
 
 Hearth's own desktop app for Windows, macOS and Linux (Maintainer,
@@ -61,7 +61,7 @@ Two programs per computer, as sync.md 6.2 has it:
 
 | | Windows | macOS | Linux |
 | --- | --- | --- | --- |
-| UI | WinUI 3 (Windows App SDK), C#, Fluent 2, Mica | the existing Hearth app's Mac target (SwiftUI, HIG) | GTK 4 + libadwaita (Rust, gtk4-rs), GNOME HIG |
+| UI | WinUI 3 (Windows App SDK), C#, Fluent 2, Mica | an app of its own, menu bar only (apple/Desktop, SwiftUI, HIG) | GTK 4 + libadwaita (Rust, gtk4-rs), GNOME HIG |
 | Tray | notification area icon (Shell_NotifyIcon through H.NotifyIcon.WinUI), a flyout window as OneDrive's | MenuBarExtra (window style) | StatusNotifierItem (ksni), its menu; the window is the app's main window |
 | Service | `hearth-sync.exe run`, started by the app at sign-in (the package's StartupTask) | LaunchAgent (SMAppService) | systemd user unit (XDG autostart where there is no systemd) |
 | Control | named pipe `\\.\pipe\hearth-sync-<account>-<hash>` (section 5, ask 8) | Unix socket in the home | Unix socket in the home |
@@ -248,9 +248,20 @@ phones' (1 January 2027).
   (ci/windows/live.ps1). Neither is signed: SmartScreen stops the
   installer once (More info, Run anyway); the MSIX needs Windows 11 and
   `Add-AppxPackage -AllowUnsigned` in an administrator's PowerShell.
-- macOS: the Hearth app's Mac target (apple/), the menu bar and settings
-  scenes; .github/workflows/desktop-mac.yml on GitHub's macOS runners or an EAS macOS worker (ci/eas-run.sh,
-  started by the main session).
+- macOS: Hearth Desktop (apple/Desktop, com.danvics.hearth.desktop), beside
+  the Hearth app and not in it. The Hearth app is in the App Store and so in
+  the App Sandbox, where no service can keep a folder of the person's choice
+  and no service outside it can be started; and outside the sandbox its
+  sign-out would empty the person's own caches folder. Hearth Desktop is
+  downloaded instead (a disk image), runs without the sandbox and needs no
+  App Group or Keychain. In its bundle: the app, hearth-sync (universal) and
+  hearth-sync-agent, the program of one LaunchAgent (SMAppService) that
+  keeps every account's hearth-sync running. The app registers and starts
+  it; Quit ends it between two steps; Start at login starts the app, which
+  starts it; deleting the app ends it. .github/workflows/desktop-mac.yml: a
+  push tests the logic on Linux, by hand one Mac runs the screens, builds the
+  disk image and runs the app against a throwaway Hearth
+  (ci/apple/desktop-live.sh).
 - Live: a temporary Hearth account per run, made and deleted, never
   Maintainer's; once the engine lands, the same flows against the real
   service and Hearth.
@@ -273,7 +284,7 @@ idle service; the app idles under 60 MB of memory with its window closed
    conflict kept on both, pause and resume, a cut line and its return,
    sign out; a refused sign-in ends as denied). Windows done
    2027-01-01 on the engine's branch (ci/windows/live.ps1 on GitHub);
-   macOS waits for the engine's file system there (ask 5).
+   macOS done 2027-01-01 (ci/apple/desktop-live.sh on GitHub).
 5. Installers; the Store listing (Maintainer reserves the
    name in Partner Center) and the Developer ID certificate (Maintainer).
    Hearth's Administration > Get the apps lists the Windows, macOS and

@@ -11,7 +11,7 @@ and testing, and the live walk. The working rules are in AGENTS.md.
                 the library both use (shared/: the core, sign-in, theme)
     desktop/    Hearth Desktop: linux/ (GTK 4 and libadwaita, with its
                 Flatpak in linux/flatpak), windows/ (WinUI 3, MSIX);
-                the Mac's is in apple/ (apple/Desktop). HEARTH_SYNC_REV
+                the Mac's is in apple/ (Desktop, DesktopKit). HEARTH_SYNC_REV
                 pins the sync service (hearth-sync) the apps run
     ci/         the scripts every build machine runs
     fastlane/   the release lanes (fastlane)
@@ -245,6 +245,13 @@ run.sh starts Postgres and Valkey containers, the server behind the
 test's relay (its PUBLIC_URL), one temporary account, and removes all of
 it after; OUT gets the service's own lines (service-lines.jsonl) and each
 device's service log.
+
+On the Mac the app itself is run, by hand and on GitHub's runners (the
+workflow desktop-mac): ci/apple/desktop-live.sh signs it in through its
+window, with hearth-sync as the other device, and goes through files both
+ways, a pause, a conflict, Quit, Sign Out, and the disk image installed
+and deleted again. Its pictures: ci/apple-shots.sh RUN. Without a Mac,
+`testrun native <checkout> desktop-swift` tests what lies below the views.
 
 ## The live walk
 

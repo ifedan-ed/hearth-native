@@ -25,10 +25,19 @@ public enum SyncPaths {
     }
 
     /// The synced folder a new account is offered: Hearth in the person's
-    /// home folder (`home`, the real one, not a sandbox's).
-    public static func defaultFolder(home: String) -> String {
-        URL(fileURLWithPath: home, isDirectory: true).appending(path: "Hearth").path
+    /// home folder, "Hearth 2" and on while another account has it.
+    public static func defaultFolder(home: String, taken: [String]) -> String {
+        let home = URL(fileURLWithPath: home, isDirectory: true)
+        var n = 1
+        while true {
+            let folder = home.appending(path: n == 1 ? "Hearth" : "Hearth \(n)").path
+            if !taken.contains(folder) { return folder }
+            n += 1
+        }
     }
+
+    /// A server's address as the panel and Settings show it.
+    public static func server(_ origin: String) -> String { serverShown(origin: origin) }
 
     /// The folder as the sign-in shows it: the home folder written as ~.
     public static func shown(_ folder: String, home: String) -> String {

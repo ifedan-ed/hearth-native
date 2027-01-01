@@ -7,7 +7,6 @@
 
 import Foundation
 import HearthDesktop
-import HearthKit
 import Observation
 
 @MainActor
@@ -81,7 +80,7 @@ public final class SyncSignInModel {
     /// Continue: the server read as an origin, then the grant.
     public func start() {
         guard canContinue else { return }
-        guard let origin = ServerAddress.origin(server) else {
+        guard let origin = serverOrigin(typed: server) else {
             serverProblem = "Not a web address"
             return
         }
@@ -90,7 +89,9 @@ public final class SyncSignInModel {
         let (desktop, folder, name) = (desktop, folder, deviceName)
         task = Task {
             do {
-                let session = try await Blocking.run { try desktop.signIn(server: origin, folder: folder, deviceName: name) }
+                let session = try await Blocking.run {
+                    try desktop.signIn(server: origin, folder: folder, deviceName: name)
+                }
                 self.session = session
                 try await follow(session, origin: origin)
             } catch {

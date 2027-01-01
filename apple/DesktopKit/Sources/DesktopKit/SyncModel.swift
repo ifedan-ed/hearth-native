@@ -42,6 +42,9 @@ public struct SyncAttention: Equatable, Sendable {
     public let account: Account
     /// Large removals waiting for Keep Files or Allow.
     public let massChanges: [MassChangeLine]
+    /// With a large removal: the files it removed already, before it
+    /// waited.
+    public let removedBefore: Int
     /// Which question those are, for the answer to name.
     public let massChangeToken: UInt64?
     /// Why a guard stopped the service, and its one action.
@@ -144,7 +147,8 @@ public final class SyncModel {
             // stopAction answers only for a stopped service, and not for
             // one that waits for the large removal's answer.
             let stop = stopAction(report: r).map { SyncAttention.Stop(text: r.stopped ?? "", action: $0) }
-            let a = SyncAttention(account: s.account, massChanges: r.massChange, massChangeToken: r.massChangeToken, stop: stop, problems: r.problems,
+            let a = SyncAttention(account: s.account, massChanges: r.massChange, removedBefore: Int(r.massRemovedBefore),
+                                  massChangeToken: r.massChangeToken, stop: stop, problems: r.problems,
                                   conflicts: r.conflicts.compactMap { copies[s.account.id + "/" + $0] },
                                   recovered: recoveredFolder(report: r).map {
                                       SyncAttention.Recovered(count: Int(r.recovered), folder: SyncPaths.url($0, in: s.account))
@@ -170,7 +174,15 @@ public final class SyncModel {
     /// Asks every service for its status (off the main actor).
     public func refresh() async {
         let desktop = desktop
-        let statuses = await Blocking.run { desktop.statuses() }
+        let statuses = await Blocking.run {
+            desktop.statuses().map { s in
+                // The folder as the service has it: the one chosen at
+                // sign-in may be a link, pointed elsewhere since.
+                var s = s
+                if let root = s.report?.root { s.account.folder = root }
+                return s
+            }
+        }
         let overall = await Blocking.run { desktop.overall(statuses: statuses) }
         apply(statuses, overall)
     }
@@ -267,9 +279,7 @@ public final class SyncModel {
         await act { d in try d.startService(id: id) }
     }
 
-    /// Starts every service that is not running. Until the service is a
-    /// LaunchAgent the OS starts at login (docs/plans/desktop.md, section
-    /// 2), the app starts them when it starts.
+    /// Starts every service that is not running (when the app starts).
     public func startStopped() async {
         await each(stopped) { d, id in try d.startService(id: id) }
     }
@@ -309,7 +319,7 @@ public final class SyncModel {
 /// The service's words for a failure.
 public enum SyncWords {
     public static func of(_ error: any Error) -> String {
-        guard let e = error as? DesktopError else { return String(describing: error) }
+        guard let e = error as? DesktopError else { return error.localizedDescription }
         switch e {
         case .NotRunning: return "Not running"
         case .Refused(let reason): return reason

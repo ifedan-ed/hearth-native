@@ -3,10 +3,8 @@
 // progress, recent activity (Open, Show in Finder), and at the foot Open
 // Hearth folder, Open Hearth, Pause or Resume, Settings, Quit.
 
-#if os(macOS)
 import AppKit
 import DesktopKit
-import HearthKit
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -40,7 +38,7 @@ struct SyncPanel: View {
                 } else {
                     ForEach(model.stopped, id: \.id) { account in
                         SyncCard(icon: "sync_not_running", title: "Not running", tint: .secondary) {
-                            Button("Start") { Task { await model.start(account.id) } }
+                            Button("Start") { Task { await host.start(account) } }
                                 .accessibilityIdentifier("sync.start")
                         }
                     }
@@ -48,8 +46,8 @@ struct SyncPanel: View {
                         SyncAttentionCards(attention: attention, model: model) { route in
                             show(route)
                         } signInAgain: {
-                            host.beginSignIn()
-                            show(.signIn)
+                            host.showSignIn(again: attention.account)
+                            dismiss()
                         }
                     }
                     transfers
@@ -61,7 +59,6 @@ struct SyncPanel: View {
             foot
         }
         .frame(width: 360)
-        .tint(SyncTint.accent)
         // One element holding the rest: an identifier on a plain stack
         // would be given to each child in its place.
         .accessibilityElement(children: .contain)
@@ -76,8 +73,8 @@ struct SyncPanel: View {
     private var signedOut: some View {
         VStack(spacing: 10) {
             Button("Sign In…") {
-                host.beginSignIn()
-                show(.signIn)
+                host.showSignIn()
+                dismiss()
             }
             .buttonStyle(.borderedProminent)
             .controlSize(.large)
@@ -123,12 +120,11 @@ struct SyncPanel: View {
                 }
             }
             SyncFootButton(title: "Settings", icon: "sync_settings", id: "sync.settings") {
-                host.settingsTab = .sync
                 NSApp.activate()
                 openSettings()
                 dismiss()
             }
-            SyncFootButton(title: "Quit Hearth", icon: "sync_power", id: "sync.quit") {
+            SyncFootButton(title: "Quit Hearth Desktop", icon: "sync_power", id: "sync.quit") {
                 NSApp.terminate(nil)
             }
         }
@@ -159,7 +155,7 @@ struct SyncStateLine: View {
                     .font(.headline)
                     .accessibilityIdentifier("sync.state")
                 if let account {
-                    Text("\(account.user) · \(ServerAddress.shown(account.server))")
+                    Text("\(account.user) · \(SyncPaths.server(account.server))")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
@@ -323,18 +319,16 @@ struct SyncFileIcon: View {
     }
 }
 
-/// The sync screens' colours: Hearth's accent as an accent only (the
-/// up-to-date tick, buttons); the system's orange where something needs the
-/// person.
+/// The state's colours: the accent (Hearth's, or the one the person chose
+/// for their Mac) while all is well, the system's orange where something
+/// needs the person.
 enum SyncTint {
-    static let accent = Color(HearthColours(primary: "").accent)
 
     static func of(_ state: SyncTrayState) -> Color {
         switch state {
-        case .upToDate, .syncing: accent
+        case .upToDate, .syncing: .accentColor
         case .attention: .orange
         case .paused, .offline, .signedOut, .notRunning: .secondary
         }
     }
 }
-#endif

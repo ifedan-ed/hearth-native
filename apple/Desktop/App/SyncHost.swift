@@ -1,27 +1,11 @@
-// Hearth Desktop on the Mac (docs/plans/desktop.md): the sync service's
-// program, the desktop's state folder, and the OS's pieces the sync screens
-// use (Finder, the browser, login items, notifications). Its models
+// The app's one object: the desktop's state folder and the service's
+// program, the sync window, and the system's pieces the sync screens use
+// (Finder, the browser, login items, notifications). Its models
 // (DesktopKit) hold the logic; this holds what only a Mac has.
-//
-// The service's program is one setting: the `hearth-sync` inside the app
-// bundle (Contents/MacOS/hearth-sync; the LaunchAgent through SMAppService
-// later starts the same file). A build that carries none has no sync and no
-// menu bar icon: today's releases, until the engine ships. Test builds
-// alone (HEARTH_TEST_SEAMS) read the UI tests' settings:
-//   HEARTH_TEST_SYNC_PROGRAM=PATH the program instead (the stand-in,
-//                        hearth-sync-standin, whose scene the UI tests set
-//                        with HEARTH_STANDIN_SCENE and HEARTH_STANDIN_GRANT
-//                        in the app's environment, which the service gets)
-//   HEARTH_TEST_RESET=1  every account signed out, the state folder
-//                        emptied and the last server forgotten at start
-//   HEARTH_TEST_NO_BROWSER=1 the grant's page is not opened in the
-//                        system browser (the UI tests drive the app only)
 
-#if os(macOS)
 import AppKit
 import DesktopKit
 import Observation
-import ServiceManagement
 import SwiftUI
 import UserNotifications
 
@@ -43,47 +27,22 @@ final class SyncHost {
     private(set) var signIn: SyncSignInModel?
     var route: Route = .signIn
     /// The panel is open: the services are asked more often.
-    var panelOpen = false
-    /// The Settings scene's tab (Sync when opened from the panel).
-    var settingsTab: SettingsTab = .hearth
+    @ObservationIgnored var panelOpen = false
 
-    enum SettingsTab: Hashable {
-        case hearth
-        case sync
-    }
+    /// Whether the services are the LaunchAgent's (not a test's stand-in).
+    @ObservationIgnored private let ownAgent = TestSettings.syncProgram == nil
 
-    @ObservationIgnored private let program: String
-    @ObservationIgnored private let config: URL
-
-    /// The host when this build carries the service, already starting
-    /// (`run`, for the app's life); nil otherwise.
-    static func make() -> SyncHost? {
-        guard let program = servicePath else { return nil }
-        let host = SyncHost(program: program)
-        Task { await host.run() }
-        return host
-    }
-
-    private init(program: String) {
-        self.program = program
-        // The app's own folder for the desktop's state (accounts.json,
-        // settings.json, each service's home and its control socket).
-        config = URL.applicationSupportDirectory.appending(path: "Hearth Sync", directoryHint: .isDirectory)
+    init() {
+        Task { await run() }
     }
 
     /// Reads the accounts off the main actor, starts the services that are
     /// not running, then keeps asking them while the app runs.
     private func run() async {
-        // The UI tests' dark look reaches the panel too, which opens before
-        // any window that would apply it.
-        LaunchSettings.applyTestAppearance()
-        let (config, program, reset) = (config.path, program, Self.testReset)
-        if reset {
-            // The test's start is a first start: no server offered again.
-            UserDefaults.standard.removeObject(forKey: Self.lastServerKey)
-        }
-        let made: Result<SyncDesktop, any Error> = await Task.detached(priority: .userInitiated) {
-            Result {
+        TestSettings.applyAppearance()
+        let (config, program, reset) = (SyncPlaces.state.path, TestSettings.syncProgram ?? SyncAgent.program, TestSettings.reset)
+        let made: Result<SyncDesktop, any Error> = await Task.detached(priority: .userInitiated) { () -> Result<SyncDesktop, any Error> in
+            Result { () throws -> SyncDesktop in
                 if reset {
                     // Every service stopped and its device disconnected,
                     // then the state folder emptied.
@@ -94,8 +53,12 @@ final class SyncHost {
                 return try SyncDesktop(configDir: config, serviceProgram: program)
             }
         }.value
-        guard case .success(let desktop) = made else {
-            if case .failure(let error) = made { Self.log("sync: the state folder cannot be read: \(error)") }
+        let desktop: SyncDesktop
+        switch made {
+        case .success(let d): desktop = d
+        case .failure(let error):
+            NSAlert(error: error).runModal()
+            NSApp.terminate(nil)
             return
         }
         let model = SyncModel(desktop: desktop)
@@ -105,8 +68,36 @@ final class SyncHost {
         self.settings = settings
         await settings.load()
         await model.refresh()
-        await model.startStopped()
+        if ownAgent {
+            // Quit ends syncing; it starts again with the app.
+            NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: .main) { _ in
+                MainActor.assumeIsolated { SyncAgent.stop() }
+            }
+            await registerAgent()
+            await model.startStopped()
+            // A first start: the menu bar item alone would go unseen.
+            if model.accounts.isEmpty { showSignIn() }
+        } else {
+            await model.startStopped()
+        }
         await model.watch { [weak self] in self?.panelOpen == true ? .seconds(1) : .seconds(3) }
+    }
+
+    // MARK: The services
+
+    private func registerAgent(anew: Bool = false) async {
+        do { try await SyncAgent.register(anew: anew) } catch { NSLog("the sync agent was not registered: %@", "\(error)") }
+    }
+
+    /// Start, on an account that is not running: System Settings where the
+    /// person turned the agent off, else the agent registered anew (an app
+    /// replaced by another build of the same number) and started.
+    func start(_ account: SyncAccount) async {
+        if ownAgent {
+            if SyncAgent.turnedOff { return SyncAgent.openSystemSettings() }
+            await registerAgent(anew: true)
+        }
+        await model?.start(account.id)
     }
 
     // MARK: The sync window
@@ -119,9 +110,18 @@ final class SyncHost {
         self.route = route
         let window = self.window ?? makeWindow()
         window.title = Self.title(of: route)
-        if !window.isVisible { window.center() }
+        if !window.isVisible, let page = window.contentView {
+            // Centred at the page's size, which the window would else take
+            // only after, growing off the screen.
+            page.layoutSubtreeIfNeeded()
+            window.setContentSize(page.fittingSize)
+            window.center()
+        }
         NSApp.activate()
         window.makeKeyAndOrderFront(nil)
+        // At a start the system may leave another app active: in front then
+        // all the same.
+        window.orderFrontRegardless()
     }
 
     /// Closes the sync window (a finished sign-in).
@@ -144,7 +144,7 @@ final class SyncHost {
 
     private static func title(of route: Route) -> String {
         switch route {
-        case .signIn: "Hearth Sync"
+        case .signIn: "Hearth Desktop"
         case .attention: "Needs Attention"
         case .conflicts: "Conflicts"
         }
@@ -153,29 +153,33 @@ final class SyncHost {
     // MARK: Sign-in
 
     /// Starts a new sign-in in the sync window (Sign In, Add Account, a
-    /// stop that needs signing in again).
-    func beginSignIn() {
+    /// stop that needs signing in again: that account's server and folder).
+    func showSignIn(again account: SyncAccount? = nil) {
         guard let model else { return }
-        route = .signIn
         signIn = SyncSignInModel(
             desktop: model.desktop,
-            server: UserDefaults.standard.string(forKey: Self.lastServerKey) ?? "",
-            folder: SyncPaths.defaultFolder(home: Self.realHome),
+            server: (account?.server ?? model.desktop.lastServer()).map(SyncPaths.server) ?? "",
+            folder: account?.folder ?? SyncPaths.defaultFolder(home: NSHomeDirectory(), taken: model.desktop.accounts().map(\.folder)),
             deviceName: Host.current().localizedName ?? "Mac",
-            openPage: { url in if !Self.testNoBrowser { NSWorkspace.shared.open(url) } },
-            connected: { [weak self] server in
-                UserDefaults.standard.set(server, forKey: Self.lastServerKey)
-                Task { await self?.signedIn() }
-            })
+            openPage: Self.openPage,
+            connected: { [weak self] _ in Task { await self?.signedIn() } })
+        showWindow(.signIn)
     }
 
     private func signedIn() async {
         await model?.refresh()
-        if settings?.startAtLogin == true { try? Self.loginItem.set(true) }
+        if settings?.startAtLogin == true { await settings?.setStartAtLogin(true) }
     }
 
-    /// The server last signed in to, offered again in the Server field.
-    private static let lastServerKey = "sync.lastServer"
+    /// Hearth's page in the system browser.
+    private static func openPage(_ url: URL) {
+        switch TestSettings.browser {
+        case nil: NSWorkspace.shared.open(url)
+        case "-": break
+        case let program?:
+            _ = try? Process.run(URL(filePath: program), arguments: [url.absoluteString])
+        }
+    }
 
     // MARK: Finder and the browser
 
@@ -217,58 +221,21 @@ final class SyncHost {
         }
     }
 
-    // MARK: Settings of this build
-
-    private static var servicePath: String? {
-        #if HEARTH_TEST_SEAMS
-        if let path = ProcessInfo.processInfo.environment["HEARTH_TEST_SYNC_PROGRAM"] { return path }
-        #endif
-        return Bundle.main.url(forAuxiliaryExecutable: "hearth-sync")?.path
-    }
-
-    private static var testReset: Bool { LaunchSettings.testReset }
-
-    private static var testNoBrowser: Bool {
-        #if HEARTH_TEST_SEAMS
-        ProcessInfo.processInfo.environment["HEARTH_TEST_NO_BROWSER"] == "1"
-        #else
-        false
-        #endif
-    }
-
-    /// The person's home folder: the synced folder is offered there. The
-    /// Mac app runs outside the App Sandbox (Hearth-macOS.entitlements), so
-    /// this is the real one, never a container's.
-    static var realHome: String { NSHomeDirectory() }
-
     /// Start at login: the app as the system's login item. Test builds
-    /// never change the test machine's login items; they keep the choice
-    /// in their defaults instead.
-    static var loginItem: any LoginItem {
+    /// never change the test machine's.
+    private static var loginItem: any LoginItem {
         #if HEARTH_TEST_SEAMS
         TestLoginItem()
         #else
-        MainAppLoginItem()
+        AppLoginItem()
         #endif
-    }
-
-    private static func log(_ text: String) {
-        NSLog("%@", text)
-    }
-}
-
-/// The app itself as a login item (SMAppService.mainApp).
-private struct MainAppLoginItem: LoginItem {
-    func set(_ on: Bool) throws {
-        if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
     }
 }
 
 #if HEARTH_TEST_SEAMS
 private struct TestLoginItem: LoginItem {
     func set(_ on: Bool) throws {
-        UserDefaults.standard.set(on, forKey: "sync.test.loginItem")
+        UserDefaults.standard.set(on, forKey: "test.loginItem")
     }
 }
-#endif
 #endif

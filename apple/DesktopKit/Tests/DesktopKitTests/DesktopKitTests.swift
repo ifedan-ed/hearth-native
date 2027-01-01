@@ -35,20 +35,15 @@ struct SyncPartsTests {
         #expect(tree[1].choice == nil && tree[1].word == "something new")
     }
 
-    @Test func keepBothTakesTheFirstFreeKeptName() throws {
-        let conflict = try #require(conflictCopy(root: "/tmp/none", path: "Documents/Report (conflict laptop, 2026-12-04 09.12.30).docx", originals: []))
-        let taken: Set<String> = ["Documents/Report (laptop).docx"]
-        #expect(SyncConflictFiles.freeName(for: conflict) { taken.contains($0) } == "Documents/Report (laptop 2).docx")
-        #expect(SyncConflictFiles.freeName(for: conflict) { _ in false } == "Documents/Report (laptop).docx")
-    }
-
     @Test func pathsAreShownAsThePanelNamesThem() {
         #expect(SyncPaths.name("Documents/Budget 2027.xlsx") == "Budget 2027.xlsx")
         #expect(SyncPaths.folderName("Documents/Budget 2027.xlsx", root: "/Users/ada/Hearth") == "Documents")
         #expect(SyncPaths.folderName("Budget.xlsx", root: "/Users/ada/Hearth") == "Hearth")
         #expect(SyncPaths.shown("/Users/ada/Hearth", home: "/Users/ada") == "~/Hearth")
         #expect(SyncPaths.shown("/Volumes/Disk/Hearth", home: "/Users/ada") == "/Volumes/Disk/Hearth")
-        #expect(SyncPaths.defaultFolder(home: "/Users/ada") == "/Users/ada/Hearth")
+        #expect(SyncPaths.defaultFolder(home: "/Users/ada", taken: []) == "/Users/ada/Hearth")
+        #expect(SyncPaths.defaultFolder(home: "/Users/ada", taken: ["/Users/ada/Hearth", "/Users/ada/Hearth 2"])
+            == "/Users/ada/Hearth 3")
     }
 
     @Test func aZeroRateIsNoLimit() {
@@ -77,6 +72,16 @@ struct SyncPartsTests {
         let kept = try files.keepBoth(conflict, in: account)
         #expect(kept.lastPathComponent == "Report (laptop).docx")
         #expect(trashed.isEmpty)
+        // The next takes the next name and replaces nothing.
+        try write(copyPath, "mine, later")
+        #expect(try files.keepBoth(conflict, in: account).lastPathComponent == "Report (laptop 2).docx")
+        #expect(try String(contentsOf: kept, encoding: .utf8) == "mine")
+
+        // A folder set aside is kept the same way.
+        let folderPath = "Photos (conflict laptop, 2026-12-04 09.12.30)"
+        try FileManager.default.createDirectory(at: root.appending(path: folderPath), withIntermediateDirectories: true)
+        let folder = try #require(conflictCopy(root: root.path, path: folderPath, originals: []))
+        #expect(try files.keepBoth(folder, in: account).lastPathComponent == "Photos (laptop)")
 
         try write(copyPath, "mine again")
         try files.keepCopy(conflict, in: account)
@@ -209,6 +214,8 @@ struct SyncStandinTests {
         let waiting = try #require(model.attention.first)
         #expect(model.overall.state == .attention)
         #expect(waiting.massChanges.first?.count == 1_204 && waiting.massChanges.first?.side == "Hearth")
+        // Said once, as the removal and not as a stop too.
+        #expect(waiting.removedBefore == 16 && waiting.stop == nil)
         await model.allow(waiting.account.id, token: waiting.massChangeToken)
         #expect(model.attention.isEmpty && model.overall.state == .upToDate)
         await model.signOutAll()

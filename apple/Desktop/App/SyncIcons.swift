@@ -2,7 +2,6 @@
 // desktop_mac list (tools/icons/generate.py writes Desktop/Assets.xcassets),
 // drawn as templates so the menu bar and the panel tint them.
 
-#if os(macOS)
 import AppKit
 import DesktopKit
 import SwiftUI
@@ -75,4 +74,3 @@ struct SyncMenuBarLabel: View {
             }
     }
 }
-#endif

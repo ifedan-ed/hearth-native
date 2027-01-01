@@ -275,18 +275,11 @@ pub fn recovered_folder(report: StatusReport) -> Option<String> {
 }
 
 /// "Keep both": `copy`, a file or a folder in the synced folder `root`,
-/// takes the first [`kept_name`] that is free. Answers its new path, from
+/// takes the first name of its own that is free. Answers its new path, from
 /// `root`.
 #[uniffi::export]
 pub fn keep_both(root: String, copy: ConflictCopy) -> Result<String, DesktopError> {
     conflict::keep_both(Path::new(&root), &copy).map_err(failed)
-}
-
-/// The path "Keep both" renames `copy` to; `number` above 1 when the
-/// first is taken.
-#[uniffi::export]
-pub fn kept_name(copy: ConflictCopy, number: u32) -> String {
-    conflict::kept_name(&copy, number)
 }
 
 /// The one action a stopped service's report asks of the person; none

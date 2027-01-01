@@ -7,7 +7,9 @@ on 2026-12-13).
 ## The Apple app
 
 One SwiftUI app for iPhone, iPad and Mac (a Mac app, not Catalyst), for
-iOS 26 and macOS 26, Swift 6 with strict concurrency.
+iOS 26 and macOS 26, Swift 6 with strict concurrency. Hearth Desktop for
+the Mac, which keeps a folder in sync, is another app (Desktop/, DesktopKit/;
+docs/plans/desktop.md).
 
     apple/project.yml         the Xcode project, for XcodeGen
     apple/Config/             Hearth.xcconfig (Hearth's address, the app's

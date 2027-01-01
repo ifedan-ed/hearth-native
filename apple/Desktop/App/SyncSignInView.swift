@@ -4,7 +4,6 @@
 // browser and its QR code here for a phone that is signed in, Open Browser
 // Again, Cancel; denied, expired or failed shown with the form again.
 
-#if os(macOS)
 import AppKit
 import DesktopKit
 import SwiftUI
@@ -51,13 +50,16 @@ struct SyncSignInView: View {
                 }
                 LabeledContent("Folder") {
                     HStack(spacing: 8) {
-                        Text(SyncPaths.shown(signIn.folder, home: SyncHost.realHome))
+                        Text(SyncPaths.shown(signIn.folder, home: NSHomeDirectory()))
                             .lineLimit(1)
                             .truncationMode(.middle)
                             .accessibilityIdentifier("sync.signin.folder")
                         Button("Change…", action: chooseFolder)
                     }
                 }
+                Text("The folder must not be inside iCloud, OneDrive or Dropbox.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
             .formStyle(.grouped)
             .scrollDisabled(true)
@@ -71,6 +73,8 @@ struct SyncSignInView: View {
                     .disabled(!signIn.canContinue)
                     .accessibilityIdentifier("sync.signin.continue")
             }
+            // To the edge of the form's own box.
+            .padding(.horizontal, 20)
         }
     }
 
@@ -149,4 +153,3 @@ struct SyncQRCode: View {
         .clipShape(.rect(cornerRadius: 6))
     }
 }
-#endif
