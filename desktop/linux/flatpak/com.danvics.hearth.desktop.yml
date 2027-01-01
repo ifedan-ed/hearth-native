@@ -34,6 +34,11 @@ finish-args:
   # The tray icon, where the desktop has a StatusNotifierItem host.
   - --talk-name=org.kde.StatusNotifierWatcher
 build-options:
+  # flatpak-builder strips what is in /app after any module, the toolchain
+  # too, and broke its libLLVM ("no loadable segments"). The two programs
+  # are stripped as they are built and installed.
+  strip: false
+  no-debuginfo: true
   append-path: /app/rust/cargo/bin
   build-args:
     - --share=network
@@ -43,11 +48,6 @@ build-options:
 modules:
   - name: rust
     buildsystem: simple
-    # Left as installed: flatpak-builder's stripping of /app after a
-    # module broke the toolchain's own libLLVM ("no loadable segments").
-    build-options:
-      strip: false
-      no-debuginfo: true
     build-commands:
       - curl -sSf https://sh.rustup.rs -o rustup-init.sh
       - sh rustup-init.sh -y --no-modify-path --profile minimal --default-toolchain 1.100.0
@@ -55,7 +55,7 @@ modules:
     buildsystem: simple
     build-commands:
       - cargo build --release --locked -p hearth-sync-cli
-      - install -Dm755 target/release/hearth-sync /app/bin/hearth-sync
+      - install -s -Dm755 target/release/hearth-sync /app/bin/hearth-sync
     sources:
       - type: dir
         path: ../../../hearth-sync

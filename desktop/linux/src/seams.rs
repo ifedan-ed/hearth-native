@@ -155,6 +155,7 @@ async fn drive(shared: &Rc<Shared>) -> Result<(), String> {
         "signin" => until("sign-in", || w.showing("signin")).await?,
         "waiting" | "denied" => {
             until("sign-in", || w.showing("signin")).await?;
+            w.signin.server.set_text("hearth.example");
             w.signin.submit("hearth.example");
             until("the grant", || w.showing("waiting")).await?;
             if screen == "denied" {

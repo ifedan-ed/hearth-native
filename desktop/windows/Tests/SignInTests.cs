@@ -125,6 +125,7 @@ public class SignInTests
         public string Exclude(string id, string path) => "";
         public string Include(string id, string path) => "";
         public string Approve(string id) => "";
+        public string KeepFiles(string id) => "";
         public string ConfirmInstance(string id) => "";
         public string ConfirmRoot(string id) => "";
         public void SetLimits(Limit upload, Limit download) { }
