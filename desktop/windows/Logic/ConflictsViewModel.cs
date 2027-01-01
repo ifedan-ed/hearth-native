@@ -77,18 +77,10 @@ public sealed class ConflictsViewModel : Observable
     /// <summary>Keep both: the copy is renamed after its device, beside the original.</summary>
     public Task KeepBothAsync(ConflictItem item) => Act(() =>
     {
-        if (item.Copy is not { } copy)
+        if (item.Copy is { } copy)
         {
-            return;
+            HearthDesktopMethods.KeepBoth(item.Root, copy);
         }
-        var number = 1u;
-        string target;
-        do
-        {
-            target = Paths.Local(item.Root, HearthDesktopMethods.KeptName(copy, number++));
-        }
-        while (shell.Exists(target));
-        shell.Move(item.LocalCopy, target);
     });
 
     private async Task Act(Action change)

@@ -153,10 +153,28 @@ public class ConflictsTests
     [Fact]
     public async Task Keep_both_names_the_copy_after_its_device_past_names_taken()
     {
-        await hub.RefreshAsync();
-        shell.Files.Add(Reports.Local("Documents/Report (laptop).docx"));
-        await vm.KeepBothAsync(vm.Items[0]);
-        Assert.Equal($"move {Reports.Local(Copy)} -> {Reports.Local("Documents/Report (laptop 2).docx")}", shell.Did.Single());
+        const string folder = "Trip (conflict laptop, 2026-12-04 09.12.05)";
+        var root = Directory.CreateTempSubdirectory("hearth-conflicts").FullName;
+        try
+        {
+            Directory.CreateDirectory(Path.Combine(root, "Documents"));
+            Directory.CreateDirectory(Path.Combine(root, folder));
+            File.WriteAllText(Path.Combine(root, folder, "a.txt"), "in the folder");
+            File.WriteAllText(Paths.Local(root, Copy), "mine");
+            File.WriteAllText(Paths.Local(root, "Documents/Report (laptop).docx"), "older");
+            hearth.Status[0] = Reports.Status(Reports.Make(conflicts: [Copy, folder], root: root));
+            await hub.RefreshAsync();
+            await vm.KeepBothAsync(vm.Items[0]);
+            await vm.KeepBothAsync(vm.Items[1]);
+            Assert.Null(vm.Error);
+            Assert.Equal("mine", File.ReadAllText(Paths.Local(root, "Documents/Report (laptop 2).docx")));
+            Assert.Equal("older", File.ReadAllText(Paths.Local(root, "Documents/Report (laptop).docx")));
+            Assert.Equal("in the folder", File.ReadAllText(Path.Combine(root, "Trip (laptop)", "a.txt")));
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
     }
 }
 

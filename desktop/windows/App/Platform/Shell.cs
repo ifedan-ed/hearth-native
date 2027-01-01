@@ -47,9 +47,6 @@ internal sealed class Shell : IShell
     }
 
     /// <inheritdoc/>
-    public void Move(string from, string to) => File.Move(from, to);
-
-    /// <inheritdoc/>
     public bool Exists(string path) => File.Exists(path) || Directory.Exists(path);
 
     private static void Start(string target) => Process.Start(new ProcessStartInfo(target) { UseShellExecute = true });

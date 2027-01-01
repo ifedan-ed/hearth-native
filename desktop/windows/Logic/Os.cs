@@ -15,8 +15,6 @@ public interface IShell
     void ShowInFolder(string path);
     /// <summary>Moves a file to the Recycle Bin (it can be restored there).</summary>
     void Trash(string path);
-    /// <summary>Renames or moves a file.</summary>
-    void Move(string from, string to);
     /// <summary>Whether a file or folder is at <paramref name="path"/>.</summary>
     bool Exists(string path);
 }

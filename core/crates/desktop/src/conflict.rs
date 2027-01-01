@@ -167,13 +167,11 @@ fn settle(root: &Path, copy: &ConflictCopy, between: impl FnOnce()) -> io::Resul
     }
 }
 
-/// "Keep both": the copy takes the first [`kept_name`] that is free, and
-/// replaces nothing. Answers its new path.
+/// "Keep both": the copy, a file or a folder, takes the first [`kept_name`]
+/// that is free, and replaces nothing. Answers its new path.
 pub fn keep_both(root: &Path, copy: &ConflictCopy) -> io::Result<String> {
     let _one = one_at_a_time();
-    let root = &whole(root)?;
-    there(root, &copy.path)?;
-    move_to_first_free(root, &copy.path, |n| kept_name(copy, n))
+    move_to_first_free(&whole(root)?, &copy.path, |n| kept_name(copy, n))
 }
 
 /// Held while a conflict is settled: of two presses, the second finds the
@@ -208,8 +206,12 @@ fn state(path: &Path) -> Option<FileState> {
 fn there(root: &Path, path: &str) -> io::Result<()> {
     match state(&at(root, path)) {
         Some(_) => Ok(()),
-        None => Err(io::Error::new(io::ErrorKind::NotFound, format!("{} is not there", name_of(path)))),
+        None => Err(gone(path)),
     }
+}
+
+fn gone(path: &str) -> io::Error {
+    io::Error::new(io::ErrorKind::NotFound, format!("{} is not there", name_of(path)))
 }
 
 /// Refuses where the file at `path`, the one called `name`, is not the
@@ -250,6 +252,7 @@ fn move_to_first_free(root: &Path, from: &str, name: impl Fn(u32) -> String) -> 
 fn move_to_free(root: &Path, from: &str, to: &str) -> io::Result<()> {
     rename_new(&at(root, from), &at(root, to)).map_err(|e| match e.kind() {
         io::ErrorKind::AlreadyExists => io::Error::new(e.kind(), format!("{} is there already", name_of(to))),
+        io::ErrorKind::NotFound => gone(from),
         _ => e,
     })
 }
@@ -453,6 +456,24 @@ mod tests {
             files(dir.path()),
             [pair("a (pc 2).txt", "mine"), pair("a (pc).txt", "older"), pair("a.txt", "theirs")]
         );
+    }
+
+    #[test]
+    fn keep_both_serves_a_folder_and_replaces_none() {
+        let path = "Docs/Trip (conflict pc, 2026-12-04 09.12.05)";
+        let inside = format!("{path}/Day 1/a.txt");
+        let dir = folder(&[(&inside, "mine"), ("Docs/Trip/a.txt", "theirs")]);
+        // An empty folder has the name: a rename would take its place.
+        std::fs::create_dir(dir.path().join("Docs/Trip (pc)")).unwrap();
+        let c = read(dir.path(), path, &[]).unwrap();
+        assert_eq!(keep_both(dir.path(), &c).unwrap(), "Docs/Trip (pc 2)");
+        assert!(std::fs::read_dir(dir.path().join("Docs/Trip (pc)")).unwrap().next().is_none());
+        assert_eq!(
+            files(dir.path()),
+            [pair("Docs/Trip (pc 2)/Day 1/a.txt", "mine"), pair("Docs/Trip/a.txt", "theirs")]
+        );
+        let again = keep_both(dir.path(), &c).unwrap_err().to_string();
+        assert_eq!(again, "Trip (conflict pc, 2026-12-04 09.12.05) is not there");
     }
 
     fn pair(path: &str, text: &str) -> (String, String) {
