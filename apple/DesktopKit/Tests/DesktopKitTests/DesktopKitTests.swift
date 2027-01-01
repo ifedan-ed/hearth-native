@@ -264,6 +264,25 @@ struct SyncStandinTests {
         await model.signOut(id)
     }
 
+    /// A service that ends at each start is not started at every look.
+    @Test func aServiceThatDoesNotComeUpIsStartedAgainOnlyNowAndThen() async throws {
+        let (program, config) = try standin(grant: "allow 10", scene: "none such")
+        let desktop = try Desktop(configDir: config.path, serviceProgram: program)
+        let signIn = SyncSignInModel(desktop: desktop, server: "hearth.example", folder: "/tmp/Hearth",
+                                     deviceName: "laptop", openPage: { _ in }, connected: { _ in })
+        signIn.start()
+        await signIn.finished()
+        let model = SyncModel(desktop: desktop)
+        let watch = Task { await model.watch(every: { .milliseconds(20) }, keepStarted: { true }) }
+        try await Task.sleep(for: .seconds(2))
+        watch.cancel()
+        await watch.value
+        // The start after the sign-in, and the watch's first.
+        let log = try String(contentsOf: config.appending(path: "accounts/a1/service.log"), encoding: .utf8)
+        #expect(log.split(separator: "\n").count == 2)
+        #expect(model.stopped.count == 1)
+    }
+
     @Test func aLargeRemovalWaitsForAllow() async throws {
         let (_, model) = try await signedIn(scene: "mass-change")
         let waiting = try #require(model.attention.first)

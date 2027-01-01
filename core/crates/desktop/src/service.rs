@@ -47,9 +47,18 @@ impl Program {
     /// normal way; this one is for the first start after sign-in and
     /// for starting it again from "Not running". What the service says
     /// of itself (its stops, pauses and failures, a few lines a day) goes
-    /// to [`log_path`] in the home, written anew at each start.
+    /// to [`log_path`] in the home, added to what earlier runs said there.
     pub fn start(&self, home: &Path) -> std::io::Result<Child> {
-        let log = std::fs::File::create(log_path(home))?;
+        let path = log_path(home);
+        // Years of lines; a service that ends at each start gets there sooner.
+        if path.metadata().is_ok_and(|m| m.len() > 1 << 20) {
+            let _ = std::fs::remove_file(&path);
+        }
+        let mut log = std::fs::OpenOptions::new();
+        log.append(true).create(true);
+        #[cfg(unix)]
+        std::os::unix::fs::OpenOptionsExt::mode(&mut log, 0o600);
+        let log = log.open(path)?;
         self.base(home).arg("run").stdin(Stdio::null()).stdout(Stdio::null()).stderr(log).spawn()
     }
 
@@ -88,7 +97,7 @@ fn no_console(c: &mut Command) {
 #[cfg(not(windows))]
 fn no_console(_c: &mut Command) {}
 
-/// The service's log in an account's home: its last run's own lines.
+/// The service's log in an account's home: its runs' own lines.
 pub fn log_path(home: &Path) -> PathBuf {
     home.join("service.log")
 }

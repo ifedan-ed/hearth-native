@@ -62,16 +62,22 @@ final class Services {
         }
     }
 
-    /// Starts the service of `home`; what it says goes to its log.
+    /// Starts the service of `home`; what it says is added to its log, as
+    /// the shared code does it (service.rs).
     private func start(_ home: String) -> Process? {
         let log = home + "/service.log"
-        FileManager.default.createFile(atPath: log, contents: nil, attributes: [.posixPermissions: 0o600])
+        let size = (try? FileManager.default.attributesOfItem(atPath: log))?[.size] as? Int
+        if size == nil || size! > 1 << 20 {
+            FileManager.default.createFile(atPath: log, contents: nil, attributes: [.posixPermissions: 0o600])
+        }
+        let to = FileHandle(forWritingAtPath: log)
+        _ = try? to?.seekToEnd()
         let p = Process()
         p.executableURL = service
         p.arguments = ["--home", home, "run"]
         p.standardInput = FileHandle.nullDevice
         p.standardOutput = FileHandle.nullDevice
-        p.standardError = FileHandle(forWritingAtPath: log) ?? FileHandle.nullDevice
+        p.standardError = to ?? FileHandle.nullDevice
         return (try? p.run()) == nil ? nil : p
     }
 

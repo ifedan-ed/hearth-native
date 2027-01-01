@@ -162,9 +162,10 @@ public sealed class SignInViewModel : Observable
         Server = HearthDesktopMethods.ServerShown(origin);
         Busy = true;
         Problem = null;
+        ISigningIn? current = null;
         try
         {
-            var current = await Task.Run(() => hearth.SignIn(origin, folder.Trim(), DeviceName));
+            current = await Task.Run(() => hearth.SignIn(origin, folder.Trim(), DeviceName));
             signing = current;
             while (true)
             {
@@ -181,7 +182,8 @@ public sealed class SignInViewModel : Observable
         }
         catch (DesktopException e)
         {
-            if (signing is not null)
+            // One that never began is shown too; a cancelled one is not.
+            if (ReferenceEquals(signing, current))
             {
                 Back("Couldn't sign in", Errors.Text(e), error: true);
             }

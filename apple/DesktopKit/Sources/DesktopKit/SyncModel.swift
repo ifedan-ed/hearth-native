@@ -188,15 +188,17 @@ public final class SyncModel {
     }
 
     /// Asks again every `interval` until the task is cancelled. Services
-    /// that are not running are started each time while `keepStarted` says
-    /// so: an app opened again right after Quit finds the old ones still
+    /// that are not running are started, at most every 10 seconds, while
+    /// `keepStarted` says so: an app opened again right after Quit finds the old ones still
     /// ending.
     public func watch(every interval: @escaping @MainActor () -> Duration,
                       keepStarted: @escaping @MainActor () -> Bool = { false }) async {
+        var started: ContinuousClock.Instant?
         while !Task.isCancelled {
             await refresh()
             let ids = stopped.map(\.id)
-            if !ids.isEmpty && keepStarted() {
+            if !ids.isEmpty && keepStarted() && started.map({ $0.duration(to: .now) >= .seconds(10) }) ?? true {
+                started = .now
                 // No failure told: the panel says Not running until it runs.
                 let desktop = desktop
                 await Blocking.run { for id in ids { try? desktop.startService(id: id) } }

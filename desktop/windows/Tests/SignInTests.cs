@@ -67,6 +67,19 @@ public class SignInTests
         Assert.Null(vm.QrCode);
     }
 
+    /// <summary>The third reading of 1 January 2027: a folder of another account was refused without a word.</summary>
+    [Fact]
+    public async Task A_refusal_before_the_grant_is_shown()
+    {
+        vm.Server = "hearth.example.org";
+        hearth.Throw = new DesktopException.Refused("The folder must not be another account's.");
+        await vm.ContinueAsync();
+        Assert.True(vm.IsForm);
+        Assert.Equal("Couldn't sign in", vm.Problem);
+        Assert.Equal("The folder must not be another account's.", vm.ProblemDetail);
+        Assert.True(vm.CanContinue);
+    }
+
     [Fact]
     public async Task What_is_no_web_address_never_starts_a_grant()
     {

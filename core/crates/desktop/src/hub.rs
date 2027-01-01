@@ -8,6 +8,7 @@
 //! here keeps a thread of its own.
 
 use std::path::{Path, PathBuf};
+use std::process::Child;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use crate::SavedError;
@@ -76,6 +77,10 @@ pub struct Hub {
     config: PathBuf,
     program: Program,
     accounts: Mutex<Accounts>,
+    /// The services this app started, until they have ended and are
+    /// collected: on Linux and the Mac an ended one that nobody asks
+    /// after counts as a process until the app ends.
+    started: Mutex<Vec<Child>>,
 }
 
 impl Hub {
@@ -83,7 +88,12 @@ impl Hub {
     /// app), with the sync service's program.
     pub fn open(config: &Path, program: Program) -> Result<Arc<Hub>, HubError> {
         let accounts = Accounts::load(config)?;
-        Ok(Arc::new(Hub { config: config.to_path_buf(), program, accounts: Mutex::new(accounts) }))
+        Ok(Arc::new(Hub {
+            config: config.to_path_buf(),
+            program,
+            accounts: Mutex::new(accounts),
+            started: Mutex::default(),
+        }))
     }
 
     /// The connected accounts.
@@ -93,6 +103,7 @@ impl Hub {
 
     /// Asks each account's service for its status.
     pub fn statuses(&self) -> Vec<AccountStatus> {
+        self.started().retain_mut(|c| matches!(c.try_wait(), Ok(None)));
         self.accounts().into_iter().map(|a| self.status_of(a)).collect()
     }
 
@@ -134,9 +145,10 @@ impl Hub {
     /// running"). The OS's login entry starts it otherwise.
     pub fn start_service(&self, id: &str) -> Result<(), HubError> {
         let home = self.home(id)?;
-        // Not waited for: the service outlives the app. Its exit is
-        // reaped by the OS once the app ends.
-        drop(self.program.start(&home)?);
+        // Not waited for: the service outlives the app. One that ended is
+        // collected at the next status ask.
+        let child = self.program.start(&home)?;
+        self.started().push(child);
         Ok(())
     }
 
@@ -226,6 +238,10 @@ impl Hub {
             return Err(HubError::Refused(String::from_utf8_lossy(&out.stderr).trim().to_string()));
         }
         Ok(())
+    }
+
+    fn started(&self) -> MutexGuard<'_, Vec<Child>> {
+        self.started.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     fn held(&self) -> MutexGuard<'_, Accounts> {
