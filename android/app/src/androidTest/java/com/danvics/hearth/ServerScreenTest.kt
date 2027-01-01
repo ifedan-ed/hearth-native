@@ -110,12 +110,16 @@ class ServerScreenTest {
         ctx.getSharedPreferences("server", Context.MODE_PRIVATE).edit().clear().commit()
         ctx.getSharedPreferences("hearth-test-origin", Context.MODE_PRIVATE).edit().clear().commit()
         val link = { token: String -> Intent(ctx, MainActivity::class.java).setAction(Intent.ACTION_VIEW).setData(android.net.Uri.parse(Device.origin + "/s/" + token)) }
-        ActivityScenario.launch<MainActivity>(link("AbC123")).use { scenario ->
+        val first = link("AbC123")
+        ActivityScenario.launch<MainActivity>(first).use { scenario ->
             compose.until("server-continue")
             scenario.onActivity { instrumentation.callActivityOnNewIntent(it, link("DeF456")) }
             compose.onNodeWithTag("server").performTextInput(Device.origin)
             continueAboveKeyboard(scenario)
             compose.until("share-page")
+            // The scenario knows its activity by the intent it began with,
+            // and could not close it under the second link's.
+            scenario.onActivity { it.intent = first }
         }
     }
 }
