@@ -62,7 +62,7 @@ Two programs per computer, as sync.md 6.2 has it:
 
 | | Windows | macOS | Linux |
 | --- | --- | --- | --- |
-| UI | WinUI 3 (Windows App SDK), C#, Fluent 2, Mica | the existing Hearth app's Mac target (SwiftUI, HIG) | GTK 4 + libadwaita (Rust, gtk4-rs), GNOME HIG |
+| UI | WinUI 3 (Windows App SDK), C#, Fluent 2, Mica | an app of its own, menu bar only (apple/Desktop, SwiftUI, HIG) | GTK 4 + libadwaita (Rust, gtk4-rs), GNOME HIG |
 | Tray | notification area icon (Shell_NotifyIcon through H.NotifyIcon.WinUI), a flyout window as OneDrive's | MenuBarExtra (window style) | StatusNotifierItem (ksni), its menu; the window is the app's main window |
 | Service | `hearth-sync.exe run`, started by the app at sign-in (the package's StartupTask) | LaunchAgent (SMAppService) | systemd user unit (XDG autostart where there is no systemd) |
 | Control | named pipe `\\.\pipe\hearth-sync-<account>-<hash>` (section 5, ask 8) | Unix socket in the home | Unix socket in the home |
@@ -235,9 +235,20 @@ phones' (1 January 2027).
   for x64 and arm64, the C# bindings, the build, the tests, the
   screenshots of each screen (light, dark, the largest text) against the
   stand-in, and the MSIX.
-- macOS: the Hearth app's Mac target (apple/), the menu bar and settings
-  scenes; .github/workflows/desktop-mac.yml on GitHub's macOS runners or an EAS macOS worker (ci/eas-run.sh,
-  started by the main session).
+- macOS: Hearth Desktop (apple/Desktop, com.danvics.hearth.desktop), beside
+  the Hearth app and not in it. The Hearth app is in the App Store and so in
+  the App Sandbox, where no service can keep a folder of the person's choice
+  and no service outside it can be started; and outside the sandbox its
+  sign-out would empty the person's own caches folder. Hearth Desktop is
+  downloaded instead (a disk image), runs without the sandbox and needs no
+  App Group or Keychain. In its bundle: the app, hearth-sync (universal) and
+  hearth-sync-agent, the program of one LaunchAgent (SMAppService) that
+  keeps every account's hearth-sync running. The app registers and starts
+  it; Quit ends it between two steps; Start at login starts the app, which
+  starts it; deleting the app ends it. .github/workflows/desktop-mac.yml: a
+  push tests the logic on Linux, by hand one Mac runs the screens, builds the
+  disk image and runs the app against a throwaway Hearth
+  (ci/apple/desktop-live.sh).
 - Live: a temporary Hearth account per run, made and deleted, never
   Maintainer's; once the engine lands, the same flows against the real
   service and Hearth.
