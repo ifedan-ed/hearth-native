@@ -20,6 +20,10 @@
 #
 #   ci/windows/live.ps1 -Setup <Hearth-Setup.exe> -Msix <Hearth.msix> -Sync <hearth-sync.exe>
 #     -LiveTest <live.exe> -Server <hearth, for Linux> -Out <folder> [-Parts journey,msix,shared]
+#     [-Before <Hearth-Setup.exe>]
+#
+# With -Before, an earlier version's installer, the journey starts on that
+# version and its update is the one from it to -Setup.
 param(
     [Parameter(Mandatory)] [string] $Setup,
     [Parameter(Mandatory)] [string] $Msix,
@@ -27,7 +31,8 @@ param(
     [Parameter(Mandatory)] [string] $LiveTest,
     [Parameter(Mandatory)] [string] $Server,
     [Parameter(Mandatory)] [string] $Out,
-    [string[]] $Parts = @('journey', 'msix', 'shared')
+    [string[]] $Parts = @('journey', 'msix', 'shared'),
+    [string] $Before
 )
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Windows.Forms, System.Drawing
@@ -36,6 +41,7 @@ New-Item -ItemType Directory -Force $Out | Out-Null
 $Out = (Resolve-Path $Out).Path
 $web = (Resolve-Path (Join-Path $PSScriptRoot '..\desktop-e2e\web.py')).Path
 $python = (Get-Command python).Source
+$first = if ($Before) { (Resolve-Path $Before).Path } else { $Setup }
 $url = 'http://localhost:8411'
 $user = 'deske2e'
 $folder = Join-Path $env:USERPROFILE 'Hearth'
@@ -158,6 +164,7 @@ function NothingRuns([string] $when) {
     if (Services) { throw "${when}: a service still runs" }
 }
 
+function Sum([string] $file) { (Get-FileHash $file).Hash }
 function RunSetup([string] $program, [string[]] $arguments) {
     $p = Start-Process $program -ArgumentList $arguments -PassThru
     if (-not $p.WaitForExit(180000)) { throw "$program did not end" }
@@ -179,7 +186,8 @@ function Journey {
     Start-Sleep -Seconds 1
 
     Step 'install: no administrator, the app starts'
-    RunSetup $Setup '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/LOG=$(Join-Path $Out 'install.log')"
+    RunSetup $first '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/LOG=$(Join-Path $Out 'install.log')"
+    Write-Host "the service installed: $(Sum (Join-Path $installed 'hearth-sync.exe'))"
     if (-not (Test-Path (Join-Path $installed 'hearth-sync.exe'))) { throw 'the service is not installed' }
 
     Step 'sign in through the browser'
@@ -288,10 +296,12 @@ function Journey {
     See 'Up to date'
 
     Step 'an update over the running app'
-    $before = (Services).Id
+    $old = (Services).Id
     RunSetup $Setup '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/LOG=$(Join-Path $Out 'update.log')"
     $after = Until 'the service after the update' { Services }
-    if ($after.Id -eq $before) { throw 'the service was not replaced' }
+    if ($after.Id -eq $old) { throw 'the service was not replaced' }
+    Write-Host "the service installed: $(Sum (Join-Path $installed 'hearth-sync.exe'))"
+    if ((Sum (Join-Path $installed 'hearth-sync.exe')) -ne (Sum $Sync)) { throw 'the service installed is not the new one' }
     See 'Up to date'
     Put (Join-Path $folder 'after-update.txt') 'updated'
     Holds (Join-Path $other.Folder 'after-update.txt') 'updated'
