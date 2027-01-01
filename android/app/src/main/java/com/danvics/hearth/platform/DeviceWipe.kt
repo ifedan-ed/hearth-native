@@ -33,6 +33,7 @@ object DeviceWipe {
         if (TransferWorker.JOBS) step("transfers") { TransferJobService.cancel(context) }
         step("accounts") { removeOwnAccounts(context) }
         step("shortcuts") { RecentShortcuts.clear(context, wiped = true) }
+        step("the person's") { SessionEnd.run(context) }
         AppData.webSession()
         AppData.wiped(context, secrets)
         step("files app") { SystemFiles.announce(context) }

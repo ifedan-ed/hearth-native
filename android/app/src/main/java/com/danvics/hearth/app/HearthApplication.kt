@@ -106,6 +106,11 @@ class HearthApplication : Application() {
             services.bell.work.launch {
                 services.bell.changed.collect { com.danvics.hearth.push.Notifications.follow(this@HearthApplication, hearth) }
             }
+            // Hearth ended the session, a screen shown or not (a worker heard
+            // of it): the shade and the rest of the person's go now.
+            services.bell.work.launch(kotlinx.coroutines.Dispatchers.IO) {
+                events.signedOut.collect { com.danvics.hearth.platform.SessionEnd.run(this@HearthApplication) }
+            }
             // A wiped device: the app deletes its own data (DeviceWipe).
             events.onWiped = { com.danvics.hearth.platform.DeviceWipe.run(this, secrets) }
             // Only on Wi-Fi: the core hears whether the network is metered;

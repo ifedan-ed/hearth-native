@@ -1020,7 +1020,7 @@ impl Hearth {
         let account = self.session.account().ok_or(CoreError::SignedOut)?;
         let store = self.account_store(account.user_id)?;
         let inner = core_talk::Talk::new(
-            self.session.api().clone(),
+            self.session.api(),
             store,
             Arc::new(super::Secrets(self.secrets.clone())),
             account.user_id,

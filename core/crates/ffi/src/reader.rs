@@ -5,6 +5,7 @@
 //! hearth-core-reader's.
 
 use super::{CoreError, Hearth};
+use hearth_core_api::Client;
 use hearth_core_reader::place::Place;
 use hearth_core_reader::text::Quote;
 use hearth_core_reader::{self as reader, Aloud, Book, Reader};
@@ -350,6 +351,8 @@ const SPEEDS: (f64, f64) = (0.5, 3.0);
 pub struct ReadAloud {
     run: tokio::sync::Mutex<Aloud>,
     book: Book,
+    /// The session it began in.
+    api: Client,
     hearth: Arc<Hearth>,
 }
 
@@ -374,7 +377,7 @@ impl ReadAloud {
     pub async fn start(&self, chapter: i64, offset: u32) -> Result<Option<AloudPieceInfo>, CoreError> {
         let r = self.hearth.reader()?;
         let mut run = self.run.lock().await;
-        let p = run.start(&r, self.hearth.session.api(), chapter, offset as usize).await;
+        let p = run.start(&r, &self.api, chapter, offset as usize).await;
         Ok(self.hearth.signed_out_check(p)?.map(|p| self.info(p)))
     }
 
@@ -382,7 +385,7 @@ impl ReadAloud {
     pub async fn next(&self) -> Result<Option<AloudPieceInfo>, CoreError> {
         let r = self.hearth.reader()?;
         let mut run = self.run.lock().await;
-        let p = run.next(&r, self.hearth.session.api()).await;
+        let p = run.next(&r, &self.api).await;
         Ok(self.hearth.signed_out_check(p)?.map(|p| self.info(p)))
     }
 
@@ -424,37 +427,37 @@ impl Hearth {
     /// Brings the shelf and shelves up to date (places saved offline go
     /// first). Answers whether the shelf changed.
     pub async fn reader_refresh(&self) -> Result<bool, CoreError> {
-        let r = self.reader()?.refresh(self.session.api()).await;
+        let r = self.reader()?.refresh(&self.session.api()).await;
         self.signed_out_check(r)
     }
 
     /// Takes a file out of the Library.
     pub async fn reader_forget(&self, file_id: i64) -> Result<(), CoreError> {
-        let r = self.reader()?.forget(self.session.api(), file_id).await;
+        let r = self.reader()?.forget(&self.session.api(), file_id).await;
         self.signed_out_check(r)
     }
 
     /// Puts a file on a shelf (`on`) or takes it off.
     pub async fn reader_shelve(&self, shelf: i64, file_id: i64, on: bool) -> Result<(), CoreError> {
-        let r = self.reader()?.shelve(self.session.api(), shelf, file_id, on).await;
+        let r = self.reader()?.shelve(&self.session.api(), shelf, file_id, on).await;
         self.signed_out_check(r)
     }
 
     /// Makes a shelf.
     pub async fn reader_shelf_add(&self, name: String) -> Result<LibraryShelf, CoreError> {
-        let r = self.reader()?.add_shelf(self.session.api(), &name).await;
+        let r = self.reader()?.add_shelf(&self.session.api(), &name).await;
         Ok(self.signed_out_check(r)?.into())
     }
 
     /// Renames a shelf.
     pub async fn reader_shelf_rename(&self, shelf: i64, name: String) -> Result<(), CoreError> {
-        let r = self.reader()?.rename_shelf(self.session.api(), shelf, &name).await;
+        let r = self.reader()?.rename_shelf(&self.session.api(), shelf, &name).await;
         self.signed_out_check(r)
     }
 
     /// Removes a shelf (its files stay in the Library).
     pub async fn reader_shelf_delete(&self, shelf: i64) -> Result<(), CoreError> {
-        let r = self.reader()?.delete_shelf(self.session.api(), shelf).await;
+        let r = self.reader()?.delete_shelf(&self.session.api(), shelf).await;
         self.signed_out_check(r)
     }
 
@@ -467,7 +470,7 @@ impl Hearth {
     /// Opens a file in the reader on Hearth (which puts it in the
     /// Library); offline, the kept one.
     pub async fn reader_open(&self, file_id: i64) -> Result<ReaderBook, CoreError> {
-        let r = self.reader()?.open(self.session.api(), file_id).await;
+        let r = self.reader()?.open(&self.session.api(), file_id).await;
         Ok(book_of(&self.signed_out_check(r)?))
     }
 
@@ -475,11 +478,12 @@ impl Hearth {
     /// text for read aloud and places), or lets it go.
     pub async fn reader_keep_offline(&self, file_id: i64, on: bool) -> Result<(), CoreError> {
         let r = self.reader()?;
+        let api = self.session.api();
         let item = r.item(file_id)?.ok_or(CoreError::Internal { message: "not in the Library".into() })?;
         self.keep_offline(item.path, on)?;
         if on && item.kind == "epub" {
-            let book = self.kept_or_opened(&r, file_id).await?;
-            let k = r.keep_chapters(self.session.api(), &book).await;
+            let book = self.kept_or_opened(&api, &r, file_id).await?;
+            let k = r.keep_chapters(&api, &book).await;
             self.signed_out_check(k)?;
         }
         Ok(())
@@ -496,8 +500,9 @@ impl Hearth {
     /// Hearth when it is not on the device.
     pub async fn reader_place_quote(&self, file_id: i64, chapter: i64, offset: u32) -> Result<TextQuote, CoreError> {
         let r = self.reader()?;
-        let book = self.kept_or_opened(&r, file_id).await?;
-        let t = r.chapter(self.session.api(), &book, chapter).await;
+        let api = self.session.api();
+        let book = self.kept_or_opened(&api, &r, file_id).await?;
+        let t = r.chapter(&api, &book, chapter).await;
         Ok(self.signed_out_check(t)?.quote_from(offset as usize).into())
     }
 
@@ -540,8 +545,9 @@ impl Hearth {
     /// shown and the next: places and read aloud then work offline).
     pub async fn reader_chapter_ready(&self, file_id: i64, chapter: i64) -> Result<(), CoreError> {
         let r = self.reader()?;
-        let book = self.kept_or_opened(&r, file_id).await?;
-        let t = r.chapter(self.session.api(), &book, chapter).await;
+        let api = self.session.api();
+        let book = self.kept_or_opened(&api, &r, file_id).await?;
+        let t = r.chapter(&api, &book, chapter).await;
         self.signed_out_check(t).map(|_| ())
     }
 
@@ -569,14 +575,19 @@ impl Hearth {
 
     /// Sends the places Hearth has not got (offline, they wait).
     pub async fn reader_send_places(&self) -> Result<(), CoreError> {
-        let r = self.reader()?.send_places(self.session.api()).await;
+        let r = self.reader()?.send_places(&self.session.api()).await;
         self.signed_out_check(r)
     }
 
     /// A run of read aloud through a file opened on this device.
     pub fn reader_aloud(self: Arc<Self>, file_id: i64) -> Result<Arc<ReadAloud>, CoreError> {
         let book = self.reader()?.book_kept(file_id)?.ok_or(CoreError::Offline)?;
-        Ok(Arc::new(ReadAloud { run: tokio::sync::Mutex::new(Aloud::new(book.clone())), book, hearth: self }))
+        Ok(Arc::new(ReadAloud {
+            run: tokio::sync::Mutex::new(Aloud::new(book.clone())),
+            book,
+            api: self.session.api(),
+            hearth: self,
+        }))
     }
 
     /// Read aloud's voice and speed on this device.
@@ -603,11 +614,11 @@ impl Hearth {
     }
 
     /// A file as kept on the device, else opened on Hearth.
-    async fn kept_or_opened(&self, r: &Reader, file_id: i64) -> Result<Book, CoreError> {
+    async fn kept_or_opened(&self, api: &Client, r: &Reader, file_id: i64) -> Result<Book, CoreError> {
         if let Some(b) = r.book_kept(file_id)? {
             return Ok(b);
         }
-        let b = r.open(self.session.api(), file_id).await;
+        let b = r.open(api, file_id).await;
         self.signed_out_check(b)
     }
 }

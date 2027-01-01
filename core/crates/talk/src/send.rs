@@ -140,7 +140,7 @@ impl Talk {
         self.rt.spawn(async move {
             let mut wait = RESEND;
             // One waits at a time; the others leave it to that one.
-            while me.flush().await && !me.resending.swap(true, Ordering::Relaxed) {
+            while me.flush().await && !me.api.is_over() && !me.resending.swap(true, Ordering::Relaxed) {
                 tokio::time::sleep(wait).await;
                 me.resending.store(false, Ordering::Relaxed);
                 wait = (wait * 2).min(RESEND_MAX);

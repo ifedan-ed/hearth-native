@@ -26,7 +26,7 @@
 //! everything else stay on the main client (HTTP/2 where Hearth offers it).
 
 use std::path::Path;
-use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, RwLock};
 use std::time::Duration;
 
@@ -148,6 +148,7 @@ pub struct Client {
     base: url::Url,
     app: String,
     token: Arc<RwLock<Option<String>>>,
+    over: Arc<AtomicBool>,
     server_api: Arc<AtomicU32>,
 }
 
@@ -211,6 +212,7 @@ impl Client {
             base,
             app: format!("{}/{}", app.platform, app.build),
             token: Arc::new(RwLock::new(None)),
+            over: Arc::new(AtomicBool::new(false)),
             server_api: Arc::new(AtomicU32::new(0)),
         })
     }
@@ -218,7 +220,36 @@ impl Client {
     /// The same client with its own token, for a step that must not touch
     /// the shared one (the second factor's pending sign-in).
     pub fn with_token(&self, token: &str) -> Self {
-        Client { token: Arc::new(RwLock::new(Some(token.to_string()))), ..self.clone() }
+        self.with_session(Some(token.to_string()))
+    }
+
+    /// The same server for another session (`None`: signed out), apart from
+    /// this one: neither's token or end is the other's.
+    pub fn with_session(&self, token: Option<String>) -> Self {
+        Client { token: Arc::new(RwLock::new(token)), over: Arc::new(AtomicBool::new(false)), ..self.clone() }
+    }
+
+    /// Ends this client and its clones: the session they were made for is
+    /// over on this device. They ask Hearth nothing more, and an answer
+    /// still on its way counts as none, so work left from one person's
+    /// session neither goes on as the next one's nor ends theirs.
+    pub fn end(&self) {
+        self.over.store(true, Ordering::SeqCst);
+    }
+
+    /// Whether this client's session is over on this device.
+    pub fn is_over(&self) -> bool {
+        self.over.load(Ordering::SeqCst)
+    }
+
+    /// [`Error::Offline`] once the session is over.
+    pub(crate) fn going(&self) -> Result<(), Error> {
+        if self.is_over() { Err(Error::Offline) } else { Ok(()) }
+    }
+
+    /// Whether this client carries `token`.
+    pub fn carries(&self, token: Option<&str>) -> bool {
+        self.token.read().unwrap_or_else(|e| e.into_inner()).as_deref() == token
     }
 
     /// Sets or clears the Bearer token every later call carries.
@@ -315,6 +346,7 @@ impl Client {
         let mut waits = RESTART_WAITS.iter();
         loop {
             let res = make()?.send().await.map_err(|_| Error::Offline)?;
+            self.going()?;
             self.note_api(res.headers());
             let kind = res.headers().get(reqwest::header::CONTENT_TYPE).and_then(|v| v.to_str().ok());
             if front_answered(method, res.status().as_u16(), kind)
@@ -337,6 +369,7 @@ impl Client {
         headers: &[(&str, String)],
         body: Option<serde_json::Value>,
     ) -> Result<reqwest::RequestBuilder, Error> {
+        self.going()?;
         let url = self.base.join(path.trim_start_matches('/')).map_err(|e| Error::Decode(format!("path: {e}")))?;
         let mut req = self.http.request(method, url).header("X-Hearth-Client", "app").header("X-Hearth-App", &self.app);
         if !query.is_empty() {
@@ -421,6 +454,7 @@ impl Client {
             .send()
             .await
             .map_err(|_| Error::Offline)?;
+        self.going()?;
         self.note_api(res.headers());
         let status = res.status().as_u16();
         let headers = answer_headers(res.headers());
@@ -488,6 +522,7 @@ impl Client {
         progress: &(dyn Fn(u64) + Send + Sync),
     ) -> Result<RawAnswer, Error> {
         let mut res = b.timeout(Duration::from_secs(3600)).send().await.map_err(|_| Error::Offline)?;
+        self.going()?;
         self.note_api(res.headers());
         let status = res.status().as_u16();
         let headers = answer_headers(res.headers());
@@ -569,6 +604,7 @@ impl Client {
             .send()
             .await
             .map_err(|_| Error::Offline)?;
+        self.going()?;
         self.note_api(res.headers());
         let status = res.status().as_u16();
         let headers = answer_headers(res.headers());
@@ -602,15 +638,16 @@ impl Client {
 
     /// A raw request on the main client (the event stream).
     fn raw_builder(&self, req: &RawRequest) -> Result<reqwest::RequestBuilder, Error> {
-        Self::raw_on(&self.http, req)
+        self.raw_on(&self.http, req)
     }
 
     /// A raw request carrying a file's bytes, on the bulk client.
     fn bulk_builder(&self, req: &RawRequest) -> Result<reqwest::RequestBuilder, Error> {
-        Self::raw_on(&self.bulk, req)
+        self.raw_on(&self.bulk, req)
     }
 
-    fn raw_on(http: &reqwest::Client, req: &RawRequest) -> Result<reqwest::RequestBuilder, Error> {
+    fn raw_on(&self, http: &reqwest::Client, req: &RawRequest) -> Result<reqwest::RequestBuilder, Error> {
+        self.going()?;
         let method = reqwest::Method::from_bytes(req.method.as_bytes()).map_err(|e| Error::Decode(e.to_string()))?;
         let mut b = http.request(method, &req.url);
         for (k, v) in &req.headers {

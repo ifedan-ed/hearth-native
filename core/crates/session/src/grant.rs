@@ -53,14 +53,14 @@ pub(crate) struct Grants(Mutex<Option<(String, String)>>);
 impl Session {
     /// Starts a grant for this device under `name` (what the person sees).
     pub async fn connect_device_begin(&self, name: &str, platform: &str, client: &str) -> Result<DeviceGrant, Error> {
-        let hello = self.api.sync_hello().await?;
+        let hello = self.api().sync_hello().await?;
         let browser = hello.features.iter().any(|f| f == "grant-browser");
         let mut raw = [0u8; 32];
         rand::rng().fill_bytes(&mut raw);
         let verifier = URL_SAFE_NO_PAD.encode(raw);
         let challenge = URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()));
         let out = self
-            .api
+            .api()
             .sync_grant(&types::SyncGrantInputBody {
                 name: name.chars().take(64).collect(),
                 // The grant knows no "ipados": an iPad is an iOS device.
@@ -84,7 +84,7 @@ impl Session {
         let Some((grant, verifier)) = self.grant.0.lock().unwrap_or_else(|e| e.into_inner()).clone() else {
             return Ok(GrantState::Expired);
         };
-        let res = self.api.sync_token(&types::SyncTokenInputBody { grant, verifier }).await;
+        let res = self.api().sync_token(&types::SyncTokenInputBody { grant, verifier }).await;
         let state = match res {
             Ok(out) if out.token.as_deref().is_some_and(|t| !t.is_empty()) => {
                 let device_id = out.device.map(|d| d.id).unwrap_or_default();

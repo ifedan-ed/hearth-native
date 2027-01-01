@@ -42,6 +42,7 @@ impl Client {
             .send()
             .await
             .map_err(|_| Error::Offline)?;
+        self.going()?;
         self.note_api(res.headers());
         let status = res.status().as_u16();
         if !(200..300).contains(&status) {

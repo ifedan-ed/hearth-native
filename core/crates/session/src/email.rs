@@ -69,7 +69,7 @@ impl Session {
     /// the start's state for when the link comes back.
     pub async fn email_code_start(&self, address: &str) -> Result<(), Error> {
         self.cancel();
-        let out = self.api.signin_guest_code(&types::GuestCodeInputBody { address: address.trim().into() }).await?;
+        let out = self.api().signin_guest_code(&types::GuestCodeInputBody { address: address.trim().into() }).await?;
         if out.state.is_empty() {
             self.secrets.delete(&state_key(address));
         } else {
@@ -106,7 +106,7 @@ impl Session {
             code: code.split_whitespace().collect(),
             state,
         };
-        let boot = self.api.signin_guest_verify(&body).await?;
+        let boot = self.api().signin_guest_verify(&body).await?;
         // The state is used once: a second link for the same start is
         // "another device" from now on.
         self.secrets.delete(&state_key(address));

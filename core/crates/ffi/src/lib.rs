@@ -556,7 +556,9 @@ impl Hearth {
             }
             session::Restored::Wiped => {
                 self.remove_files(user);
-                self.observer.wiped();
+                if !self.session.passed_on() {
+                    self.observer.wiped();
+                }
                 Ok(Restored { account: None, offline: false })
             }
             session::Restored::SignedIn { account, offline } => {
@@ -776,7 +778,8 @@ impl Hearth {
         let user = self.session.kept_user();
         self.session.forget();
         self.remove_files(user);
-        if wiped {
+        // A wipe of a session that ended before is not the next person's.
+        if wiped && !self.session.passed_on() {
             self.observer.wiped();
         } else {
             self.observer.signed_out();
@@ -842,18 +845,21 @@ impl Hearth {
     /// by an earlier one is nobody's), and Talk's keys from the secret
     /// store. `user`: whose session ended, when the caller could still
     /// read it; else the account whose files are open.
+    /// Where somebody signed in since by another process of the app, only
+    /// what is open here closes: what is on the device is theirs.
     fn remove_files(&self, user: Option<i64>) {
         // The account's live connection closes first: nothing follows it
         // into the store removed below.
         drop(self.live.lock().unwrap_or_else(|e| e.into_inner()).take());
         *self.watched.lock().unwrap_or_else(|e| e.into_inner()) = live::Watched::default();
+        let theirs = self.session.passed_on();
         let open = self.files.lock().unwrap_or_else(|e| e.into_inner()).take().map(|(id, _)| id);
         // Talk's keys go whether or not Talk was opened in this process
         // (they were kept by an earlier one).
         match self.talk.lock().unwrap_or_else(|e| e.into_inner()).take() {
             Some(t) => t.sign_out(),
             None => {
-                if let Some(id) = user.or(open) {
+                if let Some(id) = user.or(open).filter(|_| !theirs) {
                     hearth_core_talk::forget_secrets(&Secrets(self.secrets.clone()), id);
                 }
             }
@@ -865,6 +871,9 @@ impl Hearth {
         }
         if let Some(b) = self.bell.lock().unwrap_or_else(|e| e.into_inner()).take() {
             b.stop();
+        }
+        if theirs {
+            return;
         }
         let Ok(dir) = std::fs::read_dir(&self.config.data_dir) else { return };
         for f in dir.flatten() {

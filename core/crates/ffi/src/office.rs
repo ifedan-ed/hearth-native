@@ -103,7 +103,7 @@ impl Hearth {
     /// A template of a kind this build does not know is left out.
     pub async fn office_templates(&self) -> Result<Vec<OfficeTemplate>, CoreError> {
         let f = self.files()?;
-        let r = f.office_templates(self.session.api()).await.map_err(CoreError::from);
+        let r = f.office_templates(&self.session.api()).await.map_err(CoreError::from);
         Ok(self.signed_out_check(r)?.into_iter().filter_map(template).collect())
     }
 
@@ -118,7 +118,7 @@ impl Hearth {
         template: Option<i64>,
     ) -> Result<FileEntry, CoreError> {
         let f = self.files()?;
-        let r = f.office_new(self.session.api(), &dir, kind.into(), &name, template).await.map_err(CoreError::from);
+        let r = f.office_new(&self.session.api(), &dir, kind.into(), &name, template).await.map_err(CoreError::from);
         let e = self.signed_out_check(r)?;
         self.observer.folder_changed(e.parent.clone());
         row(&f, e)
@@ -134,7 +134,7 @@ impl Hearth {
     /// and the upload goes on in the background.
     pub async fn office_import(&self, local: String, dir: String, name: String) -> Result<FileEntry, CoreError> {
         let f = self.files()?;
-        let r = f.free_name(self.session.api(), &dir, &name).await.map_err(CoreError::from);
+        let r = f.free_name(&self.session.api(), &dir, &name).await.map_err(CoreError::from);
         let name = match self.signed_out_check(r) {
             Ok(n) => n,
             Err(e) => {
@@ -151,7 +151,7 @@ impl Hearth {
     pub async fn typst_new(&self, dir: String, name: String, template: TypstTemplate) -> Result<FileEntry, CoreError> {
         let f = self.files()?;
         let file = files::typst_file_name(&name);
-        let r = f.free_name(self.session.api(), &dir, &file).await.map_err(CoreError::from);
+        let r = f.free_name(&self.session.api(), &dir, &file).await.map_err(CoreError::from);
         let file = self.signed_out_check(r)?;
         let staging = f.transfers().staging()?;
         let local = staging.join(format!("{}-{file}", now_nanos()));

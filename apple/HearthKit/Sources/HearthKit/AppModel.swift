@@ -490,6 +490,9 @@ public final class AppModel {
         copilot = nil
         library = nil
         reading = nil
+        // A document waiting for its folder was the person's: the next one
+        // signed in is not asked where it goes.
+        handedOver = nil
         contactsSetup = nil
         bell?.stop()
         bell = nil
