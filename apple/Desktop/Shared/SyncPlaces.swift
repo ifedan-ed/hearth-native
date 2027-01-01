@@ -9,7 +9,8 @@ enum SyncPlaces {
 
     /// The desktop's own folder: accounts.json, settings.json and, under
     /// accounts/, each account's service home.
-    static let state = URL.applicationSupportDirectory.appending(path: "Hearth Desktop", directoryHint: .isDirectory)
+    static let state = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        .appending(path: "Hearth Desktop")
 
     /// Runs launchctl with `arguments` on this person's agent; true when it
     /// did as asked.

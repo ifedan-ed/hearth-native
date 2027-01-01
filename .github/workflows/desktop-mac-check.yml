@@ -41,7 +41,7 @@ jobs:
         run: |
           git clone -q --depth 1 --branch 2.44.1 https://github.com/yonaskolb/XcodeGen /tmp/xg
           cd /tmp/xg && swift build -c release --product xcodegen 2>&1 | tail -3
-          cd "$GITHUB_WORKSPACE/apple/Desktop" && mkdir -p ../DesktopKit/Frameworks && /tmp/xg/.build/release/xcodegen generate
+          cd "$GITHUB_WORKSPACE/apple/Desktop" && mkdir -p ../DesktopKit/Frameworks && USER=root /tmp/xg/.build/release/xcodegen generate
       - if: always()
         uses: actions/upload-artifact@v4
         with:
