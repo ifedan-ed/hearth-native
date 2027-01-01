@@ -54,7 +54,8 @@ dependencies {
 fun published(end: String) = livekit.files.single { it.name.endsWith(end) }
 
 val work = layout.buildDirectory
-val path = "io/livekit/android/room/PeerConnectionTransport"
+// (Not "path": inside a task that is the task's own.)
+val mendedClass = "io/livekit/android/room/PeerConnectionTransport"
 
 // The published library opened, its sum checked first, and the one source
 // file patched.
@@ -70,7 +71,7 @@ val unpack by tasks.registering {
         }
         sync { from(zipTree(published(".aar"))); into(work.dir("livekit")) }
         sync { from(zipTree(webrtc.singleFile)); into(work.dir("webrtc")) }
-        sync { from(zipTree(published("-sources.jar"))) { include("$path.kt") }; into(work.dir("source")) }
+        sync { from(zipTree(published("-sources.jar"))) { include("$mendedClass.kt") }; into(work.dir("source")) }
         // No fuzz, and forward only: a patch that does not fit exactly, or is
         // in already, stops the build (--batch would take it out again and
         // say that all went well).
@@ -113,9 +114,11 @@ val mended by tasks.registering(Jar::class) {
     destinationDirectory.set(work.dir("mended"))
     archiveFileName.set("classes.jar")
     isPreserveFileTimestamps = false
+    // An old class left beside its mended one stops the build.
+    duplicatesStrategy = DuplicatesStrategy.FAIL
     isReproducibleFileOrder = true
-    from(zipTree(classes.singleFile).matching { exclude("$path.class", "$path\$*.class", "${path}Kt.class", "${path}Kt\$*.class") })
-    from(tasks.compileKotlin.flatMap { it.destinationDirectory }) { include("$path*.class") }
+    from(zipTree(classes.singleFile).matching { exclude("$mendedClass.class", "$mendedClass\$*.class", "${mendedClass}Kt.class", "${mendedClass}Kt\$*.class") })
+    from(tasks.compileKotlin.flatMap { it.destinationDirectory }) { include("$mendedClass*.class") }
     dependsOn(unpack)
 }
 
