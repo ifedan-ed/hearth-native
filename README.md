@@ -14,58 +14,44 @@ Self-hosters: full documentation at https://docs.hearthsuite.cloud
 
 ## Features
 
-- Hearth for iPhone, iPad and Android: files with uploads that go on in
-  the background, files kept offline, scanning, notes with ink, tasks,
-  the Copilot, the library and reader, PDF reading, filling and signing,
-  the bell's notifications, and your contacts and calendars in the
-  phone's own apps. Create account on the sign-in screen when the server
-  takes sign-ups.
-- Hearth Talk for iPhone, iPad and Android: encrypted and standard chats
-  with Markdown, threads, pins, stickers, GIFs and link previews; voice
-  messages that lock while recording, play in a row and can be
-  transcribed on the device, each under its own message; calls shown as the phone's own calls, group
-  calls, breakout rooms and the call's whiteboard; meetings by their link;
-  a notification per chat for new messages (who wrote and where, never the
-  words), cleared once the chat is read on any device.
-- Live: while an app is in front it holds one event connection per
-  signed-in account. The folder on screen, the notes lists, the bell,
-  tasks, the Copilot and an open note read again when Hearth says they
-  changed, and on Android the contacts and calendars sync then. After a
-  dropped connection, a return to the front or the end of being
-  offline, each reads again what it shows.
-- Offline: changes made without a connection are queued and sent on
-  return. A folder made offline whose name a folder on Hearth took
-  meanwhile becomes that folder; where a file took the name, it is
-  named "Name (2)" and what was put into it follows.
-- Hearth Desktop for Linux, Windows and the Mac (in development): a
-  folder kept in sync with Hearth, with a tray icon, recent activity,
-  conflicts, pause and resume, chosen folders, bandwidth limits and
-  start at login.
-- One Rust core under every app: each platform draws with its own
-  toolkit, and sign-in, sync, the offline store and encryption are the
-  same code on all of them.
+- **Hearth** for iPhone, iPad and Android: files with background uploads
+  and offline copies, scanning, notes, the Library, PDFs, office documents,
+  the Copilot, notifications, and your contacts and calendars in the
+  device's own apps. On Android also tasks.
+- **Hearth Talk** for iPhone, iPad and Android: encrypted and standard
+  chats, voice messages, voice and video calls that ring like the phone's
+  own, a shared whiteboard, and meetings by link.
+- **Hearth Desktop** for Linux, Windows and the Mac (in testing, not released yet): keeps
+  a folder in sync with Hearth.
+
+Changes made without a connection are sent when it returns.
 
 ## Building
 
-The apps sign in to any Hearth server by its address. The lanes in
-`ci/lanes/` build and test each part in a pinned container:
+The apps sign in to any Hearth server by its address. Fetch the
+[pinned sources](docs/development.md#pinned-sources) once. The scripts in
+`ci/lanes/` then build and test each part, with the tools of the
+[container images](docs/development.md#containers) in `ci/images/`:
 
-    ci/pdf-engine.sh unpack   # the PDF engine at core/crates/pdf/ENGINE_REV
     ci/lanes/core.sh          # the core: formatting, lints, tests, bindings
     ci/lanes/android.sh       # the Android apps
-    ci/lanes/swift.sh         # the Apple app's logic on Linux
+    ci/lanes/swift.sh         # the Apple apps' logic on Linux
     ci/lanes/desktop-linux.sh # Hearth Desktop for Linux (desktop/linux)
 
-The Apple apps build in Xcode from `apple/project.yml` (XcodeGen), and
-release builds run through `fastlane/` on GitHub's runners.
+The Apple apps build in Xcode on a Mac, and Hearth Desktop for Windows
+(`desktop/windows`) with .NET on Windows. Release builds run through
+`fastlane/` on GitHub's runners.
 
 ## Documentation
 
 - [Development](docs/development.md): the layout, the core's crates, the
   design tokens, building and testing, the live walk
-- [The Android apps](android/README.md) and [the Apple apps](apple/README.md)
+- [The Android apps](android/README.md) and [the Apple apps](apple/README.md):
+  where to get them, how to build and test them
+- [Hearth Desktop](docs/plans/desktop.md): its plan, for Linux, Windows and
+  the Mac
 - [Release builds](docs/release.md)
-- [Design notes](docs/design.md); the working rules are in AGENTS.md
+- [Design notes](docs/design.md) and [decisions](docs/decisions.md)
 - [Phone apps](https://docs.hearthsuite.cloud/user/phone-apps.html) in
   the user guide, for people using them
 
