@@ -2,6 +2,8 @@
 
 How release builds are made, signed and published.
 
+## How a build is made
+
 Release builds run on GitHub's runners with fastlane
 (`.github/workflows/release.yml`, started by hand from `main` only):
 
@@ -32,6 +34,14 @@ Release builds run on GitHub's runners with fastlane
   kept out of it. The results leave the runner only encrypted with
   [age](https://age-encryption.org) to the publishing server's key.
 
+Every push to the public copy also runs `public-check`: gitleaks and a
+private denylist over the whole history. A hit fails the run.
+
+## Checks on a device before a release
+
+The release smoke check covers startup only. Do these by hand when the
+release changes the part they name.
+
 For changes to the PDF tools, the device checks in `PdfFlowTest` and
 `testPdf` cover signing from a form and reading the signed copy in place.
 Also try closing a signed form while its last field needs permission
@@ -51,18 +61,16 @@ copies. Confirm a stale review link reports the change, leaving the page
 returns to Files and an offline open reports the missing connection.
 Repeat with an account without Spaces and check the button is absent.
 
-The release smoke check covers startup only.
-
-The App Store listing:
+## The App Store listing
 
 - `fastlane/metadata` holds the listing's text (en-US), its categories
   and copyright; `fastlane/rating_config.json` the age rating answers;
   `fastlane/review_notes.txt` the notes for App Review;
   `fastlane/screenshots` the screenshots.
 - `.github/workflows/store-shots.yml` (`ci/apple/store-shots.sh`) makes
-  the screenshots at the three sizes App Store Connect asks for (6.9" and
-  6.5" iPhone, 13" iPad), in light mode, against the stand-in server's
-  example data, and checks their pixel sizes.
+  the screenshots at the sizes App Store Connect asks for, in light
+  mode, against the stand-in server's example data, and checks their
+  pixel sizes.
 - `fastlane ios listing [screenshots:true]` uploads the text, the age
   rating, App Review's details and, on request, the screenshots to the
   version `hearthVersion` names. It never uploads a build and never
@@ -72,6 +80,3 @@ The App Store listing:
   (`ITSAppUsesNonExemptEncryption`, set in `apple/project.yml`): the
   core's TLS uses standard, published algorithms; the app is not offered
   in France, the one place that asks for documents for that.
-
-Every push to this copy also runs `public-check`: gitleaks and a private
-denylist over the whole history. A hit fails the run.

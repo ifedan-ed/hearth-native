@@ -15,10 +15,10 @@ Self-hosters: full documentation at https://docs.hearthsuite.cloud
 ## Features
 
 - Hearth for iPhone, iPad and Android: files with uploads that go on in
-  the background, files kept offline, scanning, notes with ink, tasks,
+  the background, files kept offline, scanning, notes with ink,
   the Copilot, the library and reader, PDF reading, filling and signing,
   the bell's notifications, and your contacts and calendars in the
-  phone's own apps. Create account on the sign-in screen when the server
+  phone's own apps; on Android also tasks. Create account on the sign-in screen when the server
   takes sign-ups.
 - Hearth Talk for iPhone, iPad and Android: encrypted and standard chats
   with Markdown, threads, pins, stickers, GIFs and link previews; voice
@@ -47,25 +47,30 @@ Self-hosters: full documentation at https://docs.hearthsuite.cloud
 
 ## Building
 
-The apps sign in to any Hearth server by its address. The lanes in
-`ci/lanes/` build and test each part in a pinned container:
+The apps sign in to any Hearth server by its address. Fetch the
+[pinned sources](docs/development.md#pinned-sources) once. The scripts in
+`ci/lanes/` then build and test each part, with the tools of the
+[container images](docs/development.md#containers) in `ci/images/`:
 
-    ci/pdf-engine.sh unpack   # the PDF engine at core/crates/pdf/ENGINE_REV
     ci/lanes/core.sh          # the core: formatting, lints, tests, bindings
     ci/lanes/android.sh       # the Android apps
-    ci/lanes/swift.sh         # the Apple app's logic on Linux
+    ci/lanes/swift.sh         # the Apple apps' logic on Linux
     ci/lanes/desktop-linux.sh # Hearth Desktop for Linux (desktop/linux)
 
-The Apple apps build in Xcode from `apple/project.yml` (XcodeGen), and
-release builds run through `fastlane/` on GitHub's runners.
+The Apple apps build in Xcode on a Mac, and Hearth Desktop for Windows
+(`desktop/windows`) with .NET on Windows. Release builds run through
+`fastlane/` on GitHub's runners.
 
 ## Documentation
 
 - [Development](docs/development.md): the layout, the core's crates, the
   design tokens, building and testing, the live walk
-- [The Android apps](android/README.md) and [the Apple apps](apple/README.md)
+- [The Android apps](android/README.md) and [the Apple apps](apple/README.md):
+  where to get them, how to build and test them
+- [Hearth Desktop](docs/plans/desktop.md): its plan, for Linux, Windows and
+  the Mac
 - [Release builds](docs/release.md)
-- [Design notes](docs/design.md); the working rules are in AGENTS.md
+- [Design notes](docs/design.md) and [decisions](docs/decisions.md)
 - [Phone apps](https://docs.hearthsuite.cloud/user/phone-apps.html) in
   the user guide, for people using them
 
