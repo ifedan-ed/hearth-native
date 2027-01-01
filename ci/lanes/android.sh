@@ -413,9 +413,10 @@ boot() {
     printf 'hw.lcd.width=%s\nhw.lcd.height=%s\nhw.lcd.density=%s\nskin.name=%s\nskin.path=_no_skin\nhw.initialOrientation=%s\n' \
       "$w" "$h" "${display#*@}" "$size" "$([ "$w" -gt "$h" ] && echo landscape || echo portrait)" >> "$ANDROID_AVD_HOME/$name.avd/config.ini"
   fi
-  # HN_EMU_AUDIO=1 (the live call check): the device keeps its sound
+  # HN_EMU_AUDIO=1 (calls over a real LiveKit): the device keeps its sound
   # devices, fed by no host device (the microphone hears silence), so a
-  # call's audio is captured and sent; otherwise none at all.
+  # call's audio is captured and sent; otherwise none at all, and WebRTC
+  # ends the app at the first sound it records.
   local audio=(-no-audio)
   [ -n "${HN_EMU_AUDIO:-}" ] && { audio=(); export QEMU_AUDIO_DRV=none; }
   # HN_EMU_CAMERA=1 (the live call check): both cameras emulated (a moving
@@ -1855,7 +1856,8 @@ emulator_() {
   fi
   for d in phone:pixel_7 tablet:pixel_tablet; do
     step "emulator ${d%%:*} (${d#*:})"
-    boot "${d%%:*}" "${d#*:}"
+    # With its sound devices: the shared screen's call has a microphone.
+    HN_EMU_AUDIO=1 boot "${d%%:*}" "${d#*:}"
     device_tests "${d%%:*}"
     halt
   done
