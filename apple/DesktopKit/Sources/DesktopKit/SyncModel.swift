@@ -42,6 +42,9 @@ public struct SyncAttention: Equatable, Sendable {
     public let account: Account
     /// Large removals waiting for Keep Files or Allow.
     public let massChanges: [MassChangeLine]
+    /// With a large removal: the files it removed already, before it
+    /// waited.
+    public let removedBefore: Int
     /// Why a guard stopped the service, and its one action.
     public let stop: Stop?
     /// Items not synced, with their reasons.
@@ -138,7 +141,8 @@ public final class SyncModel {
             // stopAction answers only for a stopped service, and not for
             // one that waits for the large removal's answer.
             let stop = stopAction(report: r).map { SyncAttention.Stop(text: r.stopped ?? "", action: $0) }
-            let a = SyncAttention(account: s.account, massChanges: r.massChange, stop: stop, problems: r.problems,
+            let a = SyncAttention(account: s.account, massChanges: r.massChange, removedBefore: Int(r.massRemovedBefore),
+                                  stop: stop, problems: r.problems,
                                   conflicts: r.conflicts.compactMap { conflictCopy(path: $0, originals: r.originals) },
                                   recovered: recoveredFolder(report: r).map {
                                       SyncAttention.Recovered(count: Int(r.recovered), folder: SyncPaths.url($0, in: s.account))

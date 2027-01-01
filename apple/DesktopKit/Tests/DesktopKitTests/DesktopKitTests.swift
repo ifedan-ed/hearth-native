@@ -211,6 +211,8 @@ struct SyncStandinTests {
         let waiting = try #require(model.attention.first)
         #expect(model.overall.state == .attention)
         #expect(waiting.massChanges.first?.count == 1_204 && waiting.massChanges.first?.side == "Hearth")
+        // Said once, as the removal and not as a stop too.
+        #expect(waiting.removedBefore == 16 && waiting.stop == nil)
         await model.allow(waiting.account.id)
         #expect(model.attention.isEmpty && model.overall.state == .upToDate)
         await model.signOutAll()

@@ -43,7 +43,8 @@ struct SyncWindow: View {
             }
         case .attention:
             if let model = host.model {
-                SyncAttentionPage(model: model).frame(width: 480, height: 460)
+                SyncAttentionPage(model: model) { host.showSignIn(again: $0) }
+                    .frame(width: 480, height: 460)
             }
         case .conflicts:
             if let model = host.model {

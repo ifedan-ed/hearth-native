@@ -103,14 +103,18 @@ struct SyncAttentionCards: View {
 /// examples, stops, items not synced with their reasons.
 struct SyncAttentionPage: View {
     let model: SyncModel
+    let signInAgain: (SyncAccount) -> Void
 
     var body: some View {
         Form {
             ForEach(model.attention, id: \.account.id) { attention in
-                ForEach(Array(attention.massChanges.enumerated()), id: \.offset) { _, change in
+                ForEach(Array(attention.massChanges.enumerated()), id: \.offset) { n, change in
                     Section("Large removal") {
                         LabeledContent("Items", value: change.count.formatted())
                         LabeledContent("Where", value: SyncWordsMac.side(change.side))
+                        if n == 0 && attention.removedBefore > 0 {
+                            LabeledContent("Removed already", value: attention.removedBefore.formatted())
+                        }
                         ForEach(change.examples, id: \.self) { path in
                             Label(SyncPaths.name(path), image: "sync_file").help(path)
                         }
@@ -129,7 +133,10 @@ struct SyncAttentionPage: View {
                         HStack {
                             Spacer()
                             Button(SyncWordsMac.action(stop.action)) {
-                                Task { await model.act(stop.action, account: attention.account.id) }
+                                Task {
+                                    await model.act(stop.action, account: attention.account.id)
+                                    if stop.action == .signInAgain { signInAgain(attention.account) }
+                                }
                             }
                         }
                     }
