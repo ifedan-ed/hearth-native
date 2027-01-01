@@ -108,6 +108,8 @@ function SignIn([string] $shots) {
     $edit = if ($server.Current.ControlType -eq [System.Windows.Automation.ControlType]::Edit) { $server }
         else { $server.FindFirst($Scope::Subtree, (Condition $UIA::ControlTypeProperty ([System.Windows.Automation.ControlType]::Edit))) }
     $edit.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue($url)
+    # The mark is read from its file after the window shows.
+    Start-Sleep -Seconds 1
     Shot "$shots-signin"
     Press 'Continue'
     $page = BrowserPage
