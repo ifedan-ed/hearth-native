@@ -10,8 +10,8 @@ use std::collections::BTreeSet;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use hearth_core_desktop::protocol::{
-    ActivityKind, ActivityLine, Direction, FolderLine, LimitChange, MassChangeLine, MountLine, OriginalLine, ProblemLine,
-    Reply, Request, State, StatusReport, StopKind, TransferLine,
+    ActivityKind, ActivityLine, Direction, FolderLine, LimitChange, MassChangeLine, MountLine, OriginalLine,
+    ProblemLine, Reply, Request, State, StatusReport, StopKind, TransferLine,
 };
 
 /// One state of the service to draw.
@@ -358,7 +358,7 @@ mod tests {
     fn conflict_copies_are_named_as_the_engine_names_them() {
         let s = Service::new(Scene::Conflicts, who());
         for path in s.status().conflicts {
-            assert!(hearth_core_desktop::conflict::parse(&path).is_some(), "{path}");
+            assert!(hearth_core_desktop::conflict::parse(&path, &[]).is_some(), "{path}");
         }
     }
 
