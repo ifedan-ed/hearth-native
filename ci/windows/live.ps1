@@ -275,9 +275,14 @@ function Journey {
         Shot "journey-removal-$($answer.Left)"
         if ((& $many $other.Folder) -ne 120) { throw 'the removal did not wait' }
         Press $answer.Press
-        foreach ($side in $folder, $other.Folder) {
-            Until "$($answer.Left) files in $side" { (& $many $side) -eq $answer.Left } | Out-Null
+        Until "$($answer.Left) files here" { (& $many $folder) -eq $answer.Left } | Out-Null
+        if ($answer.Left -eq 0) {
+            # The second computer asks before it removes them from its disk.
+            Until 'the second computer to ask' { (& $Sync --home $other.Home status) -match 'large number of files' } | Out-Null
+            if ((& $many $other.Folder) -ne 120) { throw 'the removal there did not wait' }
+            OtherAsks 'approve'
         }
+        Until "$($answer.Left) files there" { (& $many $other.Folder) -eq $answer.Left } | Out-Null
     }
     Start-Process $app
     See 'Up to date'

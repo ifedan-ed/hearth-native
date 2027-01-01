@@ -443,7 +443,17 @@ fn two_computers_sign_in_sync_both_ways_and_survive_a_conflict_a_pause_and_a_los
         press(&a, button, || {
             a.ask(&if left == 0 { Request::ApproveMassChange { token } } else { Request::KeepMassChange { token } });
         });
-        wait("the answer was not carried out", &|| many(&a) == left && many(&b) == left);
+        wait("the answer was not carried out", &|| many(&a) == left);
+        if left == 0 {
+            // The other computer asks before it removes them from its disk.
+            wait("the other computer did not ask", &|| b.report().is_some_and(|r| !r.mass_change.is_empty()));
+            let token = b.until(State::Stopped, SETTLE).mass_change_token;
+            assert_eq!(many(&b), MANY, "the other computer's removal did not wait");
+            press(&b, button, || {
+                b.ask(&Request::ApproveMassChange { token });
+            });
+            wait("the other computer's answer was not carried out", &|| many(&b) == 0);
+        }
         a.until(State::UpToDate, SETTLE);
         assert_eq!((many(&a), many(&b)), (left, left));
     }
