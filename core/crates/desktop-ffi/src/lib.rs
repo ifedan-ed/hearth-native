@@ -296,3 +296,8 @@ pub fn server_origin(typed: String) -> Option<String> {
 pub fn server_shown(origin: String) -> String {
     hearth_core_desktop::server::shown(&origin).to_string()
 }
+
+/// Any error, as the app's log and message take it.
+fn failed(e: impl std::fmt::Display) -> DesktopError {
+    DesktopError::Failed { detail: e.to_string() }
+}

@@ -7,7 +7,8 @@
 # commit of its public mirror that desktop/windows/HEARTH_SYNC_PUBLIC_REV
 # names), Hearth-Setup.exe and the unsigned MSIX with it inside, and both
 # installed and used against a throwaway Hearth (ci/windows/live.ps1).
-# Nothing generated here is committed.
+# Nothing generated here is committed. A failed step does not hide what the
+# later ones say; the run fails all the same.
 name: desktop-windows
 
 on:
@@ -74,6 +75,7 @@ jobs:
           New-Item -ItemType Directory -Force ../.work/live | Out-Null
           Copy-Item ($built | Where-Object { $_.executable }).executable ../.work/live/live.exe
       - name: Library, stand-in and bindings
+        if: ${{ !cancelled() }}
         working-directory: core
         run: |
           cargo build --release -p hearth-core-desktop-ffi -p hearth-core-desktop-standin --locked
@@ -83,6 +85,7 @@ jobs:
           uniffi-bindgen-cs --library target/release/hearth_desktop.dll --out-dir ../.work/cs
           if ($LASTEXITCODE) { exit 1 }
       - name: Arm64 library (cross-built)
+        if: ${{ !cancelled() }}
         working-directory: core
         run: |
           cargo build --release --target aarch64-pc-windows-msvc -p hearth-core-desktop-ffi --locked
@@ -90,6 +93,7 @@ jobs:
           New-Item -ItemType Directory -Force ../.work/arm64 | Out-Null
           Copy-Item target/aarch64-pc-windows-msvc/release/hearth_desktop.dll ../.work/arm64/
       - name: View-model tests
+        if: ${{ !cancelled() }}
         working-directory: desktop/windows
         env:
           HearthBindingsDir: ${{ github.workspace }}/.work/cs
@@ -101,6 +105,7 @@ jobs:
           dotnet test --project Tests/Hearth.Desktop.Tests.csproj -c Release -p:Platform=x64
           if ($LASTEXITCODE) { exit 1 }
       - name: App (unpackaged, test build)
+        if: ${{ !cancelled() }}
         working-directory: desktop/windows
         env:
           HearthBindingsDir: ${{ github.workspace }}/.work/cs
@@ -109,6 +114,7 @@ jobs:
           dotnet build App/Hearth.Desktop.csproj -c Release -p:Platform=x64 -r win-x64 -p:HearthTestSeams=true -o ${{ github.workspace }}/.work/app
           if ($LASTEXITCODE) { exit 1 }
       - name: Screenshots and budgets
+        if: ${{ !cancelled() }}
         run: pwsh ci/windows/shots.ps1 -App .work/app/Hearth.exe -Standin .work/native/hearth-sync-standin.exe -Out .work/shots
       - uses: actions/upload-artifact@v4
         if: always()
@@ -117,6 +123,7 @@ jobs:
           path: .work/shots
           retention-days: 14
       - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
         with:
           name: windows-build
           path: |
@@ -169,6 +176,7 @@ jobs:
   # What a person installs: the app with the service beside it.
   package:
     needs: [x64, engine]
+    if: ${{ !cancelled() }}
     runs-on: windows-2025
     timeout-minutes: 30
     defaults:
@@ -248,6 +256,7 @@ jobs:
 
   live:
     needs: [package, hearth]
+    if: ${{ !cancelled() && needs.package.result == 'success' }}
     runs-on: windows-2025
     timeout-minutes: 75
     steps:
