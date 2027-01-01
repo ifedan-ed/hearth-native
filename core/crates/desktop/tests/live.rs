@@ -19,6 +19,7 @@
 //! - `HEARTH_DESKTOP_E2E_USER`, `HEARTH_DESKTOP_E2E_PASSWORD_FILE`: the
 //!   temporary account made for the run.
 //! - `HEARTH_DESKTOP_E2E_WEB`: ci/desktop-e2e/web.py, the person's browser.
+//! - `HEARTH_DESKTOP_E2E_PYTHON`: the Python that runs it.
 //! - `HEARTH_SYNC_PROGRAM`: the real service's program.
 //! - `HEARTH_DESKTOP_E2E_WORK`: a folder on a disk for the run.
 //! - `HEARTH_DESKTOP_E2E_OUT`: where the service's own lines are kept
@@ -28,9 +29,7 @@
 //!   draws the Linux app's screens on the real service
 //!   (ci/desktop-e2e/shots.sh).
 //!
-//! Unix only: the control socket is read raw once, for the fixture.
-
-#![cfg(unix)]
+//! The same test on every system; ci/windows/live.ps1 runs it on Windows.
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{Shutdown, TcpListener, TcpStream};
@@ -40,6 +39,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use hearth_core_desktop::hub::{Hub, HubError};
+use hearth_core_desktop::link::Endpoint;
 use hearth_core_desktop::protocol::{ActivityKind, ConnectEvent, Request, State, StatusReport};
 use hearth_core_desktop::service::Program;
 
@@ -117,7 +117,7 @@ fn pipe(mut from: TcpStream, mut to: TcpStream) {
 
 /// The person's browser: Allow or Cancel on Hearth's page of a grant.
 fn browser(decision: &str, verify_url: &str) {
-    let out = std::process::Command::new("python3")
+    let out = std::process::Command::new(setting("HEARTH_DESKTOP_E2E_PYTHON"))
         .arg("-I")
         .arg(setting("HEARTH_DESKTOP_E2E_WEB"))
         .args([&setting("HEARTH_DESKTOP_E2E_URL"), &setting("HEARTH_DESKTOP_E2E_USER")])
@@ -359,23 +359,31 @@ fn step(what: &str) {
 }
 
 /// Keeps the service's own status and folders lines, as it wrote them on
-/// its socket, for the protocol's fixture.
+/// its endpoint, for the protocol's fixture.
 fn keep_lines(c: &Computer, out: &Path) {
-    let home = c.hub_home();
-    let mut lines = String::new();
-    for ask in [r#"{"ask":"status"}"#, r#"{"ask":"folders"}"#] {
-        let mut s = std::os::unix::net::UnixStream::connect(home.join("control.sock")).unwrap();
-        s.write_all(format!("{ask}\n").as_bytes()).unwrap();
-        let mut line = String::new();
-        BufReader::new(&s).read_line(&mut line).unwrap();
-        lines.push_str(&line);
-    }
+    let accounts = hearth_core_desktop::accounts::Accounts::load(&c.config).unwrap();
+    let lines: String = [r#"{"ask":"status"}"#, r#"{"ask":"folders"}"#]
+        .iter()
+        .map(|ask| {
+            let mut s = connect(&accounts.endpoint(&c.id));
+            s.write_all(format!("{ask}\n").as_bytes()).unwrap();
+            let mut line = String::new();
+            BufReader::new(s).read_line(&mut line).unwrap();
+            line
+        })
+        .collect();
     std::fs::write(out.join("service-lines.jsonl"), lines).unwrap();
 }
 
-impl Computer {
-    /// The account's service home, as the hub keeps it.
-    fn hub_home(&self) -> PathBuf {
-        hearth_core_desktop::accounts::Accounts::load(&self.config).unwrap().home(&self.id)
-    }
+#[cfg(unix)]
+fn connect(at: &Endpoint) -> std::os::unix::net::UnixStream {
+    let Endpoint::Socket(path) = at else { panic!("{at:?}") };
+    std::os::unix::net::UnixStream::connect(path).unwrap()
+}
+
+/// A named pipe's client side is a file opened for both ways.
+#[cfg(windows)]
+fn connect(at: &Endpoint) -> std::fs::File {
+    let Endpoint::Pipe(name) = at else { panic!("{at:?}") };
+    std::fs::OpenOptions::new().read(true).write(true).open(name).unwrap()
 }

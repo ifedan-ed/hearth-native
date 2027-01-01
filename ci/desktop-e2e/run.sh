@@ -73,7 +73,7 @@ head -c 18 /dev/urandom | base64 | tr -d '/+=' > "$work/password"
 
 export HEARTH_DESKTOP_E2E_URL="http://localhost:$public" HEARTH_DESKTOP_E2E_BACKEND="127.0.0.1:$backend"
 export HEARTH_DESKTOP_E2E_USER=deske2e HEARTH_DESKTOP_E2E_PASSWORD_FILE="$work/password"
-export HEARTH_DESKTOP_E2E_WEB="$here/web.py" HEARTH_SYNC_PROGRAM="$sync"
+export HEARTH_DESKTOP_E2E_WEB="$here/web.py" HEARTH_DESKTOP_E2E_PYTHON=python3 HEARTH_SYNC_PROGRAM="$sync"
 export HEARTH_DESKTOP_E2E_WORK="$work/devices" HEARTH_DESKTOP_E2E_OUT="$out"
 # HEARTH_DESKTOP_E2E_SHOTS (ci/desktop-e2e/shots.sh, or empty) is the
 # caller's: the Linux app's screens on the real service need its image.

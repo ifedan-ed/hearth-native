@@ -53,6 +53,8 @@
   </PropertyGroup>
   <PropertyGroup Condition="'$(HearthPackaged)' != 'true'">
     <WindowsPackageType>None</WindowsPackageType>
+    <!-- Copies the libraries' resource files (.pri) into the published app. -->
+    <EnableMsixTooling>true</EnableMsixTooling>
   </PropertyGroup>
   <PropertyGroup Condition="'$(HearthTestSeams)' == 'true'">
     <DefineConstants>$(DefineConstants);HEARTH_TEST_SEAMS</DefineConstants>

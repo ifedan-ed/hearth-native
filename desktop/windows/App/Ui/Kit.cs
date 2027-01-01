@@ -87,6 +87,8 @@ internal static class Kit
     public static Button Button(string icon, string label, Action click, bool accent = false)
     {
         var b = new Button { Content = IconLabel(icon, label) };
+        // A panel as content gives a button no name of its own.
+        AutomationName(b, label);
         if (accent)
         {
             b.Style = Res<Style>("AccentButtonStyle");

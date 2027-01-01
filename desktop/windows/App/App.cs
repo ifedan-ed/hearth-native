@@ -105,6 +105,9 @@ internal sealed partial class App : Application, IXamlMetadataProvider
         }
     });
 
+    /// <summary>The installer asked the app to end (before it replaces or removes its files).</summary>
+    public void Ended() => queue.TryEnqueue(Quit);
+
     /// <summary>
     /// Hearth's accent in place of the system's, in both themes: the ramp
     /// WinUI's controls draw from (buttons, toggles, focus, progress).
