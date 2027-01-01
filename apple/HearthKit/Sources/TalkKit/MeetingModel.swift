@@ -37,7 +37,8 @@ public struct MeetChatLine: Sendable, Equatable, Identifiable {
 @MainActor
 public protocol MeetingMedia: AnyObject {
     func connect(url: String, token: String, video: Bool) async throws
-    func setMicrophone(_ on: Bool) async
+    /// The microphone on or off; whether it is on then.
+    func setMicrophone(_ on: Bool) async -> Bool
     func setCamera(_ on: Bool) async
     func leave() async
     /// Told when the call was closed from the other side, or its
@@ -204,16 +205,35 @@ public final class MeetingModel {
     }
 
     public func admit(_ who: [Int64], _ admit: Bool) async {
-        if let info = try? await meeting.decide(who: who, admit: admit) { self.info = info }
+        await decided { try await $0.decide(who: who, admit: admit) }
     }
 
     public func setDoor(_ open: Bool) async {
-        if let info = try? await meeting.setDoor(open: open) { self.info = info }
+        await decided { try await $0.setDoor(open: open) }
     }
 
+    /// The meeting as Hearth gives it back; what it did not do is said, and
+    /// the screen stays as it was.
+    private func decided(_ ask: @MainActor (any TalkMeetingProtocol) async throws -> MeetingInfo) async {
+        do {
+            info = try await ask(meeting)
+            error = nil
+        } catch {
+            self.error = CoreErrors.message(error)
+        }
+    }
+
+    /// Shown as the microphone then is: one that could not be turned off is
+    /// still heard, and said to be.
     public func toggleMicrophone() async {
-        microphone.toggle()
-        await media.setMicrophone(microphone)
+        let on = !microphone
+        microphone = on
+        microphone = await media.setMicrophone(on)
+        if microphone && !on {
+            error = CallModel.notMuted
+        } else if error == CallModel.notMuted {
+            error = nil
+        }
     }
 
     public func toggleCamera() async {

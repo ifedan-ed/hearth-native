@@ -198,8 +198,10 @@ class LiveKitMeeting(context: Context) : MeetingMedia {
         remote.value = track
     }
 
+    /** LiveKit's own word when the change failed: a microphone that did not
+     *  turn off is on. */
     override suspend fun setMicrophone(on: Boolean): Boolean =
-        runCatching { room.localParticipant.setMicrophoneEnabled(on) }.getOrDefault(false) && on
+        if (runCatching { room.localParticipant.setMicrophoneEnabled(on) }.getOrDefault(false)) on else room.localParticipant.isMicrophoneEnabled
 
     override suspend fun setCamera(on: Boolean): Boolean {
         val done = runCatching { room.localParticipant.setCameraEnabled(on) }.getOrDefault(false) && on

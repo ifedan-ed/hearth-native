@@ -268,10 +268,13 @@ public final class CallDesk {
         return true
     }
 
+    /// The system's mute; false when the microphone is not so then, which
+    /// its own screen must not show either.
     public func performMute(_ id: UUID, _ muted: Bool) async -> Bool {
         guard let held, held.id == id else { return false }
-        if let call = held.call, call.muted != muted { await call.toggleMuted() }
-        return true
+        guard let call = held.call else { return true }
+        if call.muted != muted { await call.toggleMuted() }
+        return call.muted == muted
     }
 
     /// An ordinary phone call took over (true), or gave the phone back.

@@ -250,7 +250,15 @@ final class LiveKitMedia: CallMedia, CallStage {
         do {
             try await room.localParticipant.setMicrophone(enabled: on)
         } catch {
-            guard ready, self.room === room, microphoneOn == on, on else { return }
+            guard ready, self.room === room, microphoneOn == on else { return }
+            guard on else {
+                // LiveKit's own word: one that did not turn off is on.
+                guard room.localParticipant.isMicrophoneEnabled() else { return }
+                Self.calls.error("the microphone did not turn off: \(String(describing: error), privacy: .public)")
+                microphoneOn = true
+                changed?(.muteFailed)
+                return
+            }
             Self.calls.error("the microphone did not start: \(String(describing: error), privacy: .public)")
             microphoneOn = false
             changed?(.microphoneFailed)

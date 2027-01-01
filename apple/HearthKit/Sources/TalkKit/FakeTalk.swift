@@ -492,7 +492,11 @@ public final class FakeTalk: TalkService, @unchecked Sendable {
             : CallBreakouts(open: true, room: breakoutRoom, endsAt: Date().addingTimeInterval(300), host: mayEndCalls)
     }
 
+    /// What End for everyone fails with (the tests).
+    var endFails: (any Error)?
+
     public func endCall(roomId: Int64, callId: Int64) async throws -> Bool {
+        if let endFails { throw endFails }
         guard mayEndCalls else { return false }
         endedForAll.append(callId)
         return true

@@ -35,7 +35,8 @@ import kotlinx.coroutines.withTimeoutOrNull
 interface CallEngine {
     /** Publishes only the devices still chosen when the ticket arrives. */
     suspend fun connect(join: CallJoin, microphone: Boolean, video: Boolean)
-    /** The microphone on or off; whether it is on then (it may not start). */
+    /** The microphone on or off; whether it is on then (it may not start,
+     *  or not turn off). */
     suspend fun setMicrophone(on: Boolean): Boolean
     /** The camera on or off; whether it is on then: another app may hold
      *  it, or the person not allow it. */
@@ -146,6 +147,9 @@ data class CallUi(
     /** End for everyone is offered: this person hosts a group's call
      *  (Hearth's plan says so) and Hearth has not refused it. */
     val mayEndForEveryone: Boolean = false,
+    /** What Hearth or the phone did not do (End for everyone, a mute), said
+     *  once ("": Hearth out of reach). */
+    val problem: String? = null,
     /** Ended by this person's own press (hang up, End for everyone): the
      *  screen closes at once; otherwise it says why for a moment first. */
     val endedHere: Boolean = false,
@@ -287,6 +291,8 @@ class CallModel(
         engine.send(boardAsk(), CallTopic.BOARD)
     }
 
+    fun problemSaid() = state.update { it.copy(problem = null) }
+
     /** Takes the broadcast off the screen. */
     fun dismissSaid() = state.update { it.copy(said = null) }
 
@@ -382,7 +388,10 @@ class CallModel(
     fun setMicrophone(on: Boolean) {
         if (state.value.phase is CallPhase.Ended) return
         if (join == null) state.update { it.copy(microphone = on) }
-        else active.launch { engine.setMicrophone(on).let { now -> state.update { it.copy(microphone = now) } } }
+        else active.launch {
+            val now = engine.setMicrophone(on)
+            state.update { it.copy(microphone = now, problem = if (now && !on) NOT_MUTED else it.problem) }
+        }
     }
 
     fun toggleCamera() = setCamera(!state.value.camera)
@@ -428,11 +437,18 @@ class CallModel(
 
     /** A host's End for everyone (Hearth's talk-call-end): the call is over
      *  for all in it, every breakout room too, and Hearth tells them. A
-     *  refusal (403) takes the button away; a failure leaves the call on. */
+     *  refusal (403) takes the button away; a failure leaves the call on
+     *  and is said. */
     fun endForEveryone() {
         val j = join ?: return
         active.launch {
-            val ended = runCatching { talk.endCall(j.roomId, j.callId) }.getOrNull() ?: return@launch
+            val ended = try {
+                talk.endCall(j.roomId, j.callId)
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                state.update { it.copy(problem = e.said()) }
+                return@launch
+            }
             if (ended) {
                 end(null, endedHere = true)
             } else {
@@ -491,6 +507,8 @@ class CallModel(
         const val RING_FOR_MS = 45_000L
         /** Why a direct call nobody answered ended. */
         const val NO_ANSWER = "No answer"
+        /** Said when the microphone could not be turned off. */
+        const val NOT_MUTED = "Could not mute"
 
         /** "12:48", "1:02:05": a call's length as the screen shows it. */
         fun duration(s: Long): String =

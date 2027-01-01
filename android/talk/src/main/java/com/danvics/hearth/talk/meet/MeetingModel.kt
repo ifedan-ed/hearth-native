@@ -6,6 +6,7 @@ import com.danvics.hearth.core.CoreException
 import com.danvics.hearth.core.MeetingCallState
 import com.danvics.hearth.core.MeetingInfo
 import com.danvics.hearth.core.TalkMeetingInterface
+import com.danvics.hearth.talk.call.CallModel.Companion.NOT_MUTED
 import com.danvics.hearth.talk.model.said
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
@@ -187,15 +188,29 @@ class MeetingModel(
     }
 
     fun admit(who: List<Long>, admit: Boolean) {
-        viewModelScope.launch { runCatching { meeting.decide(who, admit) }.onSuccess { info -> state.update { it.copy(info = info) } } }
+        viewModelScope.launch { decided { meeting.decide(who, admit) } }
     }
 
     fun setDoor(open: Boolean) {
-        viewModelScope.launch { runCatching { meeting.setDoor(open) }.onSuccess { info -> state.update { it.copy(info = info) } } }
+        viewModelScope.launch { decided { meeting.setDoor(open) } }
     }
 
+    /** The meeting as Hearth gives it back; what it did not do is said, and
+     *  the screen stays as it was. */
+    private suspend fun decided(ask: suspend () -> MeetingInfo) {
+        runCatching { ask() }
+            .onSuccess { info -> state.update { it.copy(info = info, error = null) } }
+            .onFailure { e -> state.update { it.copy(error = e.said()) } }
+    }
+
+    /** Shown as the microphone then is: one that could not be turned off is
+     *  still heard, and said to be. */
     fun toggleMic() {
-        viewModelScope.launch { media.setMicrophone(!state.value.mic).let { now -> state.update { it.copy(mic = now) } } }
+        viewModelScope.launch {
+            val on = !state.value.mic
+            val now = media.setMicrophone(on)
+            state.update { it.copy(mic = now, error = if (now && !on) NOT_MUTED else it.error?.takeIf { e -> e != NOT_MUTED }) }
+        }
     }
 
     fun toggleCamera() {

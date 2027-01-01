@@ -409,12 +409,15 @@ final class FakeMedia: CallMedia {
     }
     func setMicrophone(_ on: Bool) async {
         log.append("mic \(on)")
+        if !on && !mutes { changed?(.muteFailed) }
         if on && microphone != .allowed { changed?(.notAllowed(.microphone)) }
     }
     func setCamera(_ on: Bool) async {
         log.append("cam \(on)")
         if on && cameraAccess != .allowed { changed?(.notAllowed(.camera)) }
     }
+    /// False: the microphone stays on whatever it is asked.
+    var mutes = true
     var microphone = CallAccess.allowed
     var cameraAccess = CallAccess.allowed
     func access(_ device: CallDevice) -> CallAccess { device == .microphone ? microphone : cameraAccess }
@@ -659,6 +662,35 @@ struct CallModelTests {
         await refused.start()
         await refused.endForEveryone()
         #expect(!refused.mayEndForEveryone && refused.phase != .ended)
+    }
+
+    /// Not ended for want of Hearth: the call goes on, said, and the button
+    /// stays for another try.
+    @Test func anEndForEveryoneThatFailedIsSaid() async {
+        let talk = samples()
+        let call = CallModel(talk: talk, media: FakeMedia(), roomId: 1, title: "Family", video: false)
+        await call.start()
+        talk.endFails = CoreError.Offline
+        await call.endForEveryone()
+        #expect(call.problem != nil && call.phase != .ended && call.mayEndForEveryone)
+        call.problemSaid()
+        talk.endFails = nil
+        await call.endForEveryone()
+        #expect(call.problem == nil && call.phase == .ended)
+    }
+
+    /// A microphone that could not be turned off is shown on, and said.
+    @Test func aMuteThatFailedIsNotShownAsMuted() async {
+        let media = FakeMedia()
+        let call = CallModel(talk: samples(), media: media, roomId: 2, title: "Ada", video: false)
+        await call.start()
+        media.mutes = false
+        await call.toggleMuted()
+        #expect(!call.muted && call.problem == "Could not mute")
+        call.problemSaid()
+        media.mutes = true
+        await call.toggleMuted()
+        #expect(call.muted && call.problem == nil)
     }
 
     /// Ended from elsewhere (Hearth's word, a lost connection), the screen

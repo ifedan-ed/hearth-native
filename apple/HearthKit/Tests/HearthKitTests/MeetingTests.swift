@@ -21,6 +21,8 @@ final class StandInMeeting: TalkMeetingProtocol, @unchecked Sendable {
     var callsEnded: [Int64] = []
     /// What ending it fails with, when the test says so.
     var endFails: CoreError?
+    /// What Admit, Deny and the door fail with.
+    var decideFails: CoreError?
 
     init(_ info: MeetingInfo, answers: [MeetingCallState]) {
         current = info
@@ -39,11 +41,13 @@ final class StandInMeeting: TalkMeetingProtocol, @unchecked Sendable {
     }
     func leave(callId: Int64) async throws { left = callId }
     func decide(who: [Int64], admit: Bool) async throws -> MeetingInfo {
+        if let decideFails { throw decideFails }
         decided = (who, admit)
         current.waiting = []
         return current
     }
     func setDoor(open: Bool) async throws -> MeetingInfo {
+        if let decideFails { throw decideFails }
         current.door = open
         return current
     }
@@ -66,7 +70,9 @@ final class StandInMedia: MeetingMedia {
     var chat: [MeetChatLine] = []
     var unread = 0
     func connect(url: String, token: String, video: Bool) async throws { connected = token }
-    func setMicrophone(_ on: Bool) async {}
+    /// The microphone stays on whatever it is asked.
+    var mutes = true
+    func setMicrophone(_ on: Bool) async -> Bool { on || !mutes }
     func setCamera(_ on: Bool) async {}
     func leave() async { leaves += 1 }
     func say(_ text: String) async -> Bool { true }
@@ -168,6 +174,44 @@ struct MeetingModelTests {
         await stays.join(video: false)
         await stays.leave(endForEveryone: true)
         #expect(stays.stage == .inCall(callId: 901) && stays.endRefused)
+    }
+
+    /// Admit, Deny and the door that Hearth did not do are said; who waits
+    /// and the switch stay as they were, for another try.
+    @Test func whatHearthDidNotDoAtTheDoorIsSaid() async {
+        let meeting = StandInMeeting(meetingInfo(me: "Demo Person", lobby: "", admits: true,
+                                                 waiting: [MeetingWaiter(who: -1, name: "Ada Visitor")], organising: true),
+                                     answers: [.joined(callId: 900, url: "wss://lk", token: "t-demo")])
+        let m = MeetingModel(meeting: meeting, media: StandInMedia(), every: .seconds(60))
+        await m.load()
+        await m.join(video: false)
+        for admit in [true, false] {
+            meeting.decideFails = .Offline
+            await m.admit([-1], admit)
+            #expect(m.error != nil && m.info?.waiting.map(\.name) == ["Ada Visitor"])
+            await m.setDoor(true)
+            #expect(m.error != nil && m.info?.door == false)
+            meeting.decideFails = nil
+            await m.setDoor(false)
+            #expect(m.error == nil)
+        }
+        await m.setDoor(true)
+        #expect(m.error == nil && m.info?.door == true)
+    }
+
+    /// A microphone that could not be turned off is shown on, and said.
+    @Test func aMuteThatFailedIsNotShownAsMuted() async {
+        let media = StandInMedia()
+        media.mutes = false
+        let m = MeetingModel(meeting: StandInMeeting(meetingInfo(me: "Bo", lobby: ""),
+                                                     answers: [.joined(callId: 900, url: "wss://lk", token: "t-1")]), media: media)
+        await m.load()
+        await m.join(video: false)
+        await m.toggleMicrophone()
+        #expect(m.microphone && m.error == "Could not mute")
+        media.mutes = true
+        await m.toggleMicrophone()
+        #expect(!m.microphone && m.error == nil)
     }
 
     /// End for everyone that did not reach Hearth: still in the call, and

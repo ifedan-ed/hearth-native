@@ -318,7 +318,8 @@ class LiveKitEngine(context: Context) : CallEngine, CallVideo {
     private suspend fun microphone(on: Boolean): Boolean {
         val done = runCatching { room.localParticipant.setMicrophoneEnabled(on) }.getOrDefault(false)
         currentCoroutineContext().ensureActive()
-        return on && done
+        // LiveKit's own word when the change failed: not turned off, it is on.
+        return if (done) on else room.localParticipant.isMicrophoneEnabled
     }
 
     override suspend fun setMicrophone(on: Boolean): Boolean {

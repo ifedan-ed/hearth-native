@@ -151,6 +151,22 @@ struct CallDeskTests {
         }
     }
 
+    /// The system's mute that the microphone did not follow is refused, so
+    /// the system's own screen does not show it either.
+    @Test func aSystemMuteThatFailedIsRefused() async throws {
+        let phone = Phone()
+        phone.push(.ring, 40)
+        await phone.answer()
+        try await phone.joined(40)
+        phone.media[0].mutes = false
+        #expect(await !phone.desk.performMute(phone.kit.has[0], true))
+        #expect(phone.app.call?.muted == false)
+        phone.media[0].mutes = true
+        #expect(await phone.desk.performMute(phone.kit.has[0], true))
+        #expect(phone.app.call?.muted == true)
+        await phone.app.call?.hangUp()
+    }
+
     /// Three calls one after another, each push of the one before coming
     /// while the next rings, joins or is on.
     @Test func callsBackToBackAreEachTheirOwn() async throws {

@@ -65,6 +65,7 @@ struct CallView: View {
         // The caller's ringback, while it rings (Ringback: in CallKit's
         // audio session once it is active).
         .onChange(of: call.ringing, initial: true) { _, on in Ringback.shared.set(ringing: on) }
+        .alert(call.problem ?? "", isPresented: Binding(get: { call.problem != nil }, set: { if !$0 { call.problemSaid() } })) {}
         // A phone on the table stays lit through the call.
         .onAppear { UIApplication.shared.isIdleTimerDisabled = true }
         .onChange(of: toEar, initial: true) { _, on in UIDevice.current.isProximityMonitoringEnabled = on }
