@@ -152,9 +152,29 @@ final class LiveTests: DesktopTestCase {
         launch(["HEARTH_TEST_BROWSER": env["HN_LIVE_BROWSER"]!])
     }
 
+    /// The window closed while Hearth's page waits (the script's browser
+    /// leaves the first page alone), then a new sign-in, which the first
+    /// one's service would refuse if it were still there.
+    func testSignInAfterClosing() {
+        startSignIn()
+        waitInWindow("sync.signin.cancel")
+        window(with: "sync.signin.cancel").buttons[XCUIIdentifierCloseWindow].click()
+        XCTAssertTrue(gone("sync.signin.cancel", within: 10), "the window did not close")
+        _ = openPanel()
+        tap("sync.signin")
+        testSignIn()
+    }
+
     /// A first start shows the sign-in; Hearth's page is allowed; the
     /// first sync ends.
     func testSignIn() {
+        startSignIn()
+        XCTAssertTrue(gone("sync.signin.server", within: 60), "the sign-in never ended")
+        upToDate("2-signed-in")
+    }
+
+    /// The form filled in, and Continue.
+    private func startSignIn() {
         waitInWindow("sync.signin.server")
         shot("1-signin", window: window(with: "sync.signin.server"))
         // Pasted: an app without menus in the menu bar must still paste.
@@ -165,8 +185,6 @@ final class LiveTests: DesktopTestCase {
         element("sync.signin.server").typeKey("a", modifierFlags: .command)
         element("sync.signin.server").typeKey("v", modifierFlags: .command)
         tap("sync.signin.continue")
-        XCTAssertTrue(gone("sync.signin.server", within: 60), "the sign-in never ended")
-        upToDate("2-signed-in")
     }
 
     func testUpToDate() { upToDate("3-up-to-date") }

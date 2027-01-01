@@ -258,7 +258,8 @@ phones' (1 January 2027).
   hearth-sync-agent, the program of one LaunchAgent (SMAppService) that
   keeps every account's hearth-sync running. The app registers and starts
   it; Quit ends it between two steps; Start at login starts the app, which
-  starts it; deleting the app ends it. .github/workflows/desktop-mac.yml: a
+  starts it; deleting the app ends it. Opened from its disk image the app
+  registers nothing and asks to be moved to Applications. .github/workflows/desktop-mac.yml: a
   push tests the logic on Linux, by hand one Mac runs the screens, builds the
   disk image and runs the app against a throwaway Hearth
   (ci/apple/desktop-live.sh).

@@ -209,6 +209,61 @@ struct SyncStandinTests {
         #expect(signIn.step == .form && desktop.accounts().isEmpty)
     }
 
+    @Test func quitWhileWaitingEndsTheGrant() async throws {
+        let (program, config) = try standin(grant: "allow 60000", scene: "up-to-date")
+        let desktop = try Desktop(configDir: config.path, serviceProgram: program)
+        let signIn = SyncSignInModel(desktop: desktop, server: "hearth.example", folder: "/tmp/Hearth",
+                                     deviceName: "laptop", openPage: { _ in }, connected: { _ in })
+        signIn.start()
+        let deadline = Date().addingTimeInterval(10)
+        while signIn.qr == nil, Date() < deadline { try await Task.sleep(for: .milliseconds(10)) }
+        let asked = Date()
+        signIn.cancelNow()
+        await signIn.finished()
+        #expect(Date().timeIntervalSince(asked) < 5)
+        #expect(desktop.accounts().isEmpty)
+    }
+
+    /// Sign In Again goes on to the form only after a good sign-out.
+    @Test func aSignOutThatFailsSaysSo() async throws {
+        let (program, config) = try standin(grant: "allow 10", scene: "stopped")
+        let desktop = try Desktop(configDir: config.path, serviceProgram: program)
+        let signIn = SyncSignInModel(desktop: desktop, server: "hearth.example", folder: "/tmp/Hearth",
+                                     deviceName: "laptop", openPage: { _ in }, connected: { _ in })
+        signIn.start()
+        await signIn.finished()
+        let model = SyncModel(desktop: desktop)
+        try await until(model) { $0.primary?.report != nil }
+        let id = try #require(model.primary?.account.id)
+        let service = try String(contentsOfFile: program, encoding: .utf8)
+        func put(_ text: String) throws {
+            try Data(text.utf8).write(to: URL(filePath: program))
+            try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: program)
+        }
+        try put("#!/bin/sh\necho 'Hearth could not be told' >&2\nexit 1\n")
+        #expect(await model.act(.signInAgain, account: id) == false)
+        #expect(model.failure == "Hearth could not be told" && model.accounts.count == 1)
+        try put(service)
+        #expect(await model.act(.signInAgain, account: id))
+        #expect(model.failure == nil && model.accounts.isEmpty)
+    }
+
+    /// An app opened again right after Quit finds its services still ending.
+    @Test func aServiceThatEndedIsStartedAgainWhileTheAppWatches() async throws {
+        let (desktop, model) = try await signedIn(scene: "up-to-date")
+        let id = try #require(model.primary?.account.id)
+        try desktop.stopService(id: id)
+        await model.refresh()
+        #expect(model.stopped.map(\.id) == [id])
+        let watch = Task { await model.watch(every: { .milliseconds(50) }, keepStarted: { true }) }
+        let deadline = Date().addingTimeInterval(10)
+        while model.primary?.report == nil, Date() < deadline { try await Task.sleep(for: .milliseconds(20)) }
+        watch.cancel()
+        await watch.value
+        #expect(model.overall.state == .upToDate)
+        await model.signOut(id)
+    }
+
     @Test func aLargeRemovalWaitsForAllow() async throws {
         let (_, model) = try await signedIn(scene: "mass-change")
         let waiting = try #require(model.attention.first)

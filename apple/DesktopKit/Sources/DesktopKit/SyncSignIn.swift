@@ -92,6 +92,11 @@ public final class SyncSignInModel {
                 let session = try await Blocking.run {
                     try desktop.signIn(server: origin, folder: folder, deviceName: name)
                 }
+                // Cancelled before there was a session to end.
+                guard step != .form else {
+                    await Blocking.run { session.cancel() }
+                    return
+                }
                 self.session = session
                 try await follow(session, origin: origin)
             } catch {
@@ -106,13 +111,8 @@ public final class SyncSignInModel {
     private func follow(_ session: any SignInProtocol, origin: String) async throws {
         while true {
             let event = try await Blocking.run { try session.nextEvent() }
-            // Cancel pressed meanwhile: what the service said last is not
-            // shown, and it is ended (Cancel may have come before the
-            // session was there to end).
-            guard step != .form else {
-                await Blocking.run { session.cancel() }
-                return
-            }
+            // Cancelled meanwhile: what the service said last is not shown.
+            guard step != .form else { return }
             switch event {
             case .grant(let page, let code, _):
                 step = .waiting(page: page, code: code)
@@ -144,12 +144,22 @@ public final class SyncSignInModel {
         openPage(url)
     }
 
-    /// Cancel: the service's grant ends, and the form shows again.
+    /// Cancel, and the window closed: the service's grant ends, and the
+    /// form shows again. One that is not under way is left as it is.
     public func cancel() {
-        step = .form
+        switch step {
+        case .starting, .waiting: step = .form
+        case .form, .ended, .connected: return
+        }
         qr = nil
         guard let session else { return }
         Task { await Blocking.run { session.cancel() } }
+    }
+
+    /// Quit: the service's grant has ended when this returns, since the
+    /// app's end leaves no time for more.
+    public func cancelNow() {
+        session?.cancel()
     }
 
     /// Waits for a started sign-in to end (for tests).

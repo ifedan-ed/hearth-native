@@ -67,8 +67,7 @@ struct SyncAttentionCards: View {
                 Button(SyncWordsMac.action(stop.action)) {
                     if stop.action == .signInAgain {
                         Task {
-                            await model.act(.signInAgain, account: attention.account.id)
-                            signInAgain()
+                            if await model.act(.signInAgain, account: attention.account.id) { signInAgain() }
                         }
                     } else {
                         Task { await model.act(stop.action, account: attention.account.id) }
@@ -130,12 +129,15 @@ struct SyncAttentionPage: View {
                 if let stop = attention.stop {
                     Section("Stopped") {
                         Text(stop.text)
+                        if let failure = model.failure {
+                            Label(failure, systemImage: "exclamationmark.circle").foregroundStyle(.red)
+                        }
                         HStack {
                             Spacer()
                             Button(SyncWordsMac.action(stop.action)) {
                                 Task {
-                                    await model.act(stop.action, account: attention.account.id)
-                                    if stop.action == .signInAgain { signInAgain(attention.account) }
+                                    let done = await model.act(stop.action, account: attention.account.id)
+                                    if done && stop.action == .signInAgain { signInAgain(attention.account) }
                                 }
                             }
                         }
@@ -217,7 +219,7 @@ struct SyncConflictsPage: View {
             try work()
             failure = nil
         } catch {
-            failure = error.localizedDescription
+            failure = SyncWords.of(error)
             model.readCopiesAgain()
         }
         Task { await model.refresh() }

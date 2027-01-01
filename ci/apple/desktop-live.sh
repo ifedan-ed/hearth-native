@@ -97,7 +97,8 @@ hearth new-account-folders set --none >/dev/null
 secret > "$work/password"
 hearth user create --username macdesk --display-name "Mac desktop" < "$work/password" >/dev/null
 web="python3 -I $root/ci/desktop-e2e/web.py $url macdesk $work/password allow"
-printf '#!/bin/bash\nexec %s "$1" 2>>%s/browser.log\n' "$web" "$work" > "$work/browser"
+# One page is left unanswered where `hold` is there.
+printf '#!/bin/bash\nrm %s/hold 2>/dev/null && exit 0\nexec %s "$1" 2>>%s/browser.log\n' "$work" "$web" "$work" > "$work/browser"
 chmod 755 "$work/browser"
 
 step "the other device"
@@ -112,8 +113,10 @@ echo "first" > "$b/shared.txt"
 "$sync" --home "$work/b-home" run > "$work/b.log" 2>&1 &
 pids+=($!)
 
-step "the app: the first start, sign-in, the first sync"
-ui testSignIn
+step "the app: the first start, a sign-in closed and another, the first sync"
+touch "$work/hold"
+ui testSignInAfterClosing
+[ ! -e "$work/hold" ] || { echo "FAILED: the first sign-in opened no page" >&2; exit 1; }
 until_true 60 "the other device's files are in ~/Hearth" same
 until_true 5 "the LaunchAgent runs" agent_runs
 until_true 5 "the services go on without the app" services
@@ -162,6 +165,30 @@ settled() { no_copies "$1" && holds "$1/shared.txt" "$mine"; }
 until_true 10 "the copy took the original's place" settled "$a"
 until_true 60 "on the other device too" settled "$b"
 
+step "a folder on each side takes one name: Keep Both"
+mkdir -p "$a/Left" "$b/Right"
+echo "from the left" > "$a/Left/l.txt"
+echo "from the right" > "$b/Right/r.txt"
+until_true 60 "the Mac's folder is on the other device" holds "$b/Left/l.txt" "from the left"
+until_true 60 "both hold the same" same
+ui testPause
+"$sync" --home "$work/b-home" pause
+sleep 2
+mv "$a/Left" "$a/Trip"
+mv "$b/Right" "$b/Trip"
+"$sync" --home "$work/b-home" resume
+sleep 10
+ui testResume
+set_aside() { [ -n "$(find "$a" -maxdepth 1 -type d -name 'Trip (conflict *')" ]; }
+until_true 120 "one of the two is set aside on the Mac" set_aside
+ui testKeepBoth
+settled() {
+  no_copies "$1" && [ "$(find "$1" -maxdepth 1 -type d -name 'Trip*' | wc -l)" -eq 2 ] &&
+    grep -qx "from the left" "$1"/Trip*/l.txt && grep -qx "from the right" "$1"/Trip*/r.txt
+}
+until_true 10 "both folders have names of their own" settled "$a"
+until_true 60 "on the other device too" settled "$b"
+
 step "Quit, and a new start"
 ui testQuit
 until_true 60 "Quit ends the services" no_services
@@ -192,6 +219,15 @@ rm -rf "$app"
 mnt=$work/dmg
 hdiutil attach -quiet -nobrowse -readonly -mountpoint "$mnt" "$dmg"
 ls -la "$mnt"
+# Opened where it lies: it asks to be moved, and runs nothing.
+open "$mnt/Hearth Desktop.app"
+sleep 8
+screencapture -x "$out/shots/from-the-image.png"
+pgrep -f "$mnt/Hearth Desktop.app/Contents/MacOS/Hearth Desktop" >/dev/null || { echo "FAILED: the app in the image did not stay open" >&2; exit 1; }
+agent_ended && no_services || { echo "FAILED: services run from the image" >&2; exit 1; }
+echo "  ok: nothing runs from the image"
+pkill -f "$mnt/Hearth Desktop.app/Contents/MacOS/Hearth Desktop"
+sleep 2
 installed="/Applications/Hearth Desktop.app"
 ditto "$mnt/Hearth Desktop.app" "$installed"
 hdiutil detach -quiet "$mnt"
@@ -203,6 +239,13 @@ until_true 60 "the installed app's service syncs" holds "$a/Docs/installed.txt" 
 # The agent goes by its bare name; the service it started has its path.
 pgrep -fl "^$installed/Contents/MacOS/hearth-sync --home" || { echo "FAILED: another copy's agent runs" >&2; exit 1; }
 screencapture -x "$out/shots/installed.png"
+# As when the app is opened again before Quit has ended the services: the
+# open app starts them once they have ended.
+service_now() { pgrep -f "^$installed/Contents/MacOS/hearth-sync --home"; }
+before=$(service_now)
+launchctl kill SIGTERM "$label"
+started_again() { local now; now=$(service_now) && [ "$now" != "$before" ]; }
+until_true 60 "services that end while the app is open start again" started_again
 rm -rf "$installed"
 until_true 60 "deleting the app ends its services" no_services
 until_true 10 "and the LaunchAgent" agent_ended

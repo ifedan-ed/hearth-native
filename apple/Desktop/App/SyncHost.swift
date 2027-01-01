@@ -40,6 +40,16 @@ final class SyncHost {
     /// not running, then keeps asking them while the app runs.
     private func run() async {
         TestSettings.applyAppearance()
+        let ownAgent = ownAgent
+        if ownAgent && SyncAgent.placePasses {
+            let alert = NSAlert()
+            alert.messageText = "Move Hearth Desktop to Applications first"
+            alert.addButton(withTitle: "Quit")
+            NSApp.activate()
+            alert.runModal()
+            NSApp.terminate(nil)
+            return
+        }
         let (config, program, reset) = (SyncPlaces.state.path, TestSettings.syncProgram ?? SyncAgent.program, TestSettings.reset)
         let made: Result<SyncDesktop, any Error> = await Task.detached(priority: .userInitiated) { () -> Result<SyncDesktop, any Error> in
             Result { () throws -> SyncDesktop in
@@ -68,11 +78,15 @@ final class SyncHost {
         self.settings = settings
         await settings.load()
         await model.refresh()
-        if ownAgent {
-            // Quit ends syncing; it starts again with the app.
-            NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: .main) { _ in
-                MainActor.assumeIsolated { SyncAgent.stop() }
+        // Quit ends a sign-in under way, and syncing, which starts again with
+        // the app.
+        NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.signIn?.cancelNow()
+                if ownAgent { SyncAgent.stop() }
             }
+        }
+        if ownAgent {
             await registerAgent()
             await model.startStopped()
             // A first start: the menu bar item alone would go unseen.
@@ -80,7 +94,8 @@ final class SyncHost {
         } else {
             await model.startStopped()
         }
-        await model.watch { [weak self] in self?.panelOpen == true ? .seconds(1) : .seconds(3) }
+        await model.watch(every: { [weak self] in self?.panelOpen == true ? .seconds(1) : .seconds(3) },
+                          keepStarted: { ownAgent && !SyncAgent.turnedOff })
     }
 
     // MARK: The services
@@ -105,7 +120,7 @@ final class SyncHost {
     /// The one sync window, made on first use and kept (closing hides it).
     @ObservationIgnored private var window: NSWindow?
 
-    /// Shows the sync window at `route`, in front, the app active.
+    /// Shows the sync window at `route`, above the others.
     func showWindow(_ route: Route) {
         self.route = route
         let window = self.window ?? makeWindow()
@@ -119,8 +134,8 @@ final class SyncHost {
         }
         NSApp.activate()
         window.makeKeyAndOrderFront(nil)
-        // At a start the system may leave another app active: in front then
-        // all the same.
+        // At a start the system may leave another app active; the window is
+        // put above that app's windows all the same.
         window.orderFrontRegardless()
     }
 
@@ -130,7 +145,8 @@ final class SyncHost {
     }
 
     /// The window over SwiftUI's SyncWindow, sized by its content as each
-    /// route's page asks; not released on close, so it opens again.
+    /// route's page asks; not released on close, so it opens again. Closing
+    /// it ends a sign-in under way.
     private func makeWindow() -> NSWindow {
         let controller = NSHostingController(rootView: SyncWindow(host: self))
         controller.sizingOptions = .preferredContentSize
@@ -138,6 +154,9 @@ final class SyncHost {
         window.styleMask = [.titled, .closable, .miniaturizable]
         window.isReleasedWhenClosed = false
         window.identifier = NSUserInterfaceItemIdentifier("sync")
+        NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: window, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.signIn?.cancel() }
+        }
         self.window = window
         return window
     }
@@ -156,6 +175,7 @@ final class SyncHost {
     /// stop that needs signing in again: that account's server and folder).
     func showSignIn(again account: SyncAccount? = nil) {
         guard let model else { return }
+        signIn?.cancel()
         signIn = SyncSignInModel(
             desktop: model.desktop,
             server: (account?.server ?? model.desktop.lastServer()).map(SyncPaths.server) ?? "",

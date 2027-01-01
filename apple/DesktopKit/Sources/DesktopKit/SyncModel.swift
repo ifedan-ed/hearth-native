@@ -187,10 +187,20 @@ public final class SyncModel {
         apply(statuses, overall)
     }
 
-    /// Asks again every `interval` until the task is cancelled.
-    public func watch(every interval: @escaping @MainActor () -> Duration) async {
+    /// Asks again every `interval` until the task is cancelled. Services
+    /// that are not running are started each time while `keepStarted` says
+    /// so: an app opened again right after Quit finds the old ones still
+    /// ending.
+    public func watch(every interval: @escaping @MainActor () -> Duration,
+                      keepStarted: @escaping @MainActor () -> Bool = { false }) async {
         while !Task.isCancelled {
             await refresh()
+            let ids = stopped.map(\.id)
+            if !ids.isEmpty && keepStarted() {
+                // No failure told: the panel says Not running until it runs.
+                let desktop = desktop
+                await Blocking.run { for id in ids { try? desktop.startService(id: id) } }
+            }
             try? await Task.sleep(for: interval())
         }
     }
@@ -265,12 +275,14 @@ public final class SyncModel {
 
     /// The stop's one action for account `id`. Sign in again is the app's
     /// (it signs the account out, then shows sign-in).
-    public func act(_ action: StopAction, account id: String) async {
+    /// True when it was done (Sign In Again goes on to the form only then).
+    @discardableResult
+    public func act(_ action: StopAction, account id: String) async -> Bool {
         switch action {
         case .confirmFolder: await act { d in _ = try d.confirmRoot(id: id) }
         case .confirmServer: await act { d in _ = try d.confirmInstance(id: id) }
         case .tryAgain: await act { d in _ = try d.resume(id: id) }
-        case .signInAgain: await signOut(id)
+        case .signInAgain: await act { d in try d.signOut(id: id) }
         }
     }
 
@@ -304,15 +316,21 @@ public final class SyncModel {
         }
     }
 
-    private func act(_ work: @escaping @Sendable (any DesktopProtocol) throws -> Void) async {
+    /// Runs `work` off the main actor, then asks again; its failure is kept
+    /// for the panel. True when it did not fail.
+    @discardableResult
+    private func act(_ work: @escaping @Sendable (any DesktopProtocol) throws -> Void) async -> Bool {
         let desktop = desktop
+        var done = true
         do {
             try await Blocking.run { try work(desktop) }
             failure = nil
         } catch {
             failure = SyncWords.of(error)
+            done = false
         }
         await refresh()
+        return done
     }
 }
 

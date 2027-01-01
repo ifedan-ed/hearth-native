@@ -15,6 +15,14 @@ enum SyncAgent {
     /// The app launchd last took the agent from: its place and build.
     private static let takenKey = "agentTakenFrom"
 
+    /// Whether the app runs from a place that goes away: its disk image, or
+    /// the read-only copy macOS opens of a downloaded app that was not moved
+    /// yet. launchd would be given a program that is soon gone.
+    static var placePasses: Bool {
+        (try? Bundle.main.bundleURL.resourceValues(forKeys: [.volumeIsReadOnlyKey]))?.volumeIsReadOnly == true
+            || Bundle.main.bundlePath.contains("/AppTranslocation/")
+    }
+
     private static var service: SMAppService { .agent(plistName: SyncPlaces.label + ".plist") }
 
     /// Registers the agent with launchd: once, again for another build or

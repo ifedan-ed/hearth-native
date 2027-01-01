@@ -28,18 +28,29 @@ final class Services {
 
     private var entries: [String: Entry] = [:]
     private var stopping = false
-    private let accounts = SyncPlaces.state.appending(path: "accounts")
+
+    /// An account as accounts.json has it (the shared crate's accounts.rs).
+    private struct Account: Decodable {
+        let id: String
+    }
+
+    /// The homes of the app's accounts that are connected. One that is not
+    /// in the app's list (a sign-in cut short) is not synced unseen.
+    private func homes() -> [String] {
+        guard let list = try? Data(contentsOf: SyncPlaces.state.appending(path: "accounts.json")),
+              let accounts = try? JSONDecoder().decode([Account].self, from: list) else { return [] }
+        return accounts.map { SyncPlaces.state.appending(path: "accounts/" + $0.id).path }
+            // The service writes it last at connect, removes it last at
+            // disconnect.
+            .filter { FileManager.default.fileExists(atPath: $0 + "/settings.json") }
+    }
 
     /// One look: services started for connected homes, ended ones noted.
     func look() {
         // Waiting for the services' end runs the timer too.
         guard !stopping else { return }
         guard FileManager.default.fileExists(atPath: program.path) else { return stop() }
-        let homes = ((try? FileManager.default.contentsOfDirectory(atPath: accounts.path)) ?? [])
-            .map { accounts.appending(path: $0).path }
-            // The service writes it last at connect, removes it last at
-            // disconnect.
-            .filter { FileManager.default.fileExists(atPath: $0 + "/settings.json") }
+        let homes = self.homes()
         entries = entries.filter { $0.value.process != nil || homes.contains($0.key) }
         for home in homes where entries[home] == nil { entries[home] = Entry() }
         for (home, entry) in entries {
