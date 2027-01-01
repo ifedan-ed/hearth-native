@@ -83,11 +83,6 @@ object Calls {
      *  ([OnCall]): one ended before the system made its connection gets none. */
     const val EXTRA_SERIAL = "talk.call.serial"
 
-    /** The ring's own tap (and full-screen intent): the ringing call's id,
-     *  whose Answer and Decline then show in the app. Any app could send
-     *  it; it only shows what rings already. */
-    const val EXTRA_RING = "talk.call.ring"
-
     /**
      * The one extra of the activity's intent that answers a call: the
      * ringing call's own token ([TalkConnection.answerToken]), put there
@@ -104,9 +99,6 @@ object Calls {
 
     /** Where the call's sound goes, as the system says; null before it did. */
     private val routes = MutableStateFlow<CallAudio?>(null)
-
-    /** The ringing call whose screen the person opened (its notification's tap). */
-    val ringShown = MutableStateFlow<Long?>(null)
 
     /** The latest calls that rang here or were refused: a late or second
      *  word of one (the push after the live stream's) never rings again. */
@@ -392,7 +384,7 @@ object Calls {
         val open = { answer: Boolean, code: Int ->
             val intent = Intent(context, TalkActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
                 .putExtra(ChatNotifications.EXTRA_ROOM, c.roomId)
-            if (answer) intent.putExtra(EXTRA_ANSWER, c.answerToken) else intent.putExtra(EXTRA_RING, c.callId)
+            if (answer) intent.putExtra(EXTRA_ANSWER, c.answerToken)
             PendingIntent.getActivity(context, code, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         }
         val decline = PendingIntent.getService(
@@ -423,8 +415,8 @@ object Calls {
 
     /** Whether a ring's notification can show at all: not where the person
      *  turned Talk's notifications, or its calls, off in the settings (from
-     *  Android 13 calls show all the same). The app in front then shows the
-     *  ringing call itself. */
+     *  Android 13 calls show all the same). In front, Talk shows the ringing
+     *  call itself whatever this says: do not disturb hides the notification. */
     fun ringsVisibly(context: Context): Boolean {
         val nm = context.getSystemService(NotificationManager::class.java) ?: return false
         if (nm.getNotificationChannel(CHANNEL_RING)?.importance == NotificationManager.IMPORTANCE_NONE) return false

@@ -44,6 +44,8 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.danvics.hearth.platform.rememberCameraShot
 import com.danvics.hearth.talk.R
@@ -176,14 +178,16 @@ private fun Shell(parts: TalkParts, server: String, locked: Boolean, onSignOut: 
     // nothing of the account.
     val system by Calls.connection.collectAsState()
     val ringing = system?.takeIf { it.state == android.telecom.Connection.STATE_RINGING }
-    // Not locked: the ring's own tap shows it here, and so does a phone
-    // whose notifications cannot.
-    val ringShown by Calls.ringShown.collectAsState()
-    val here = ringing != null && (ringShown == ringing.callId || !Calls.ringsVisibly(context))
-    when (LockScreen.view(locked, onCall = false, ringing = ringing != null, shown = here)) {
-        LockScreen.View.Ringing -> {
-            ringing?.let { c -> RingingScreen(c.name, c.video, onAnswer = { Calls.answer(context, c) }, onDecline = c::onReject) }
-            return
+    when (LockScreen.view(locked, onCall = false, ringing = ringing != null)) {
+        LockScreen.View.Ringing -> ringing?.let { c ->
+            val ring = @Composable { RingingScreen(c.name, c.video, onAnswer = { Calls.answer(context, c) }, onDecline = c::onReject) }
+            if (locked) {
+                ring()
+                return
+            }
+            // Not locked: over whatever is open, its sheets and the keyboard
+            // too, which is all there again after a call not taken.
+            Dialog(onDismissRequest = {}, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) { ring() }
         }
         LockScreen.View.Nothing -> {
             LockedBlank()
