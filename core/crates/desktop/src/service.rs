@@ -60,6 +60,13 @@ impl Program {
         c
     }
 
+    /// The same without asking Hearth, for one it cannot be told of.
+    pub fn forget(&self, home: &Path) -> Command {
+        let mut c = self.disconnect(home);
+        c.arg("--forget");
+        c
+    }
+
     fn base(&self, home: &Path) -> Command {
         let mut c = Command::new(&self.path);
         c.arg("--home").arg(home);
@@ -102,6 +109,7 @@ mod tests {
         let home = Path::new("h");
         let args = |c: Command| c.get_args().map(|a| a.to_string_lossy().into_owned()).collect::<Vec<_>>();
         assert_eq!(args(p.disconnect(home)), ["--home", "h", "disconnect"]);
+        assert_eq!(args(p.forget(home)), ["--home", "h", "disconnect", "--forget"]);
         let connect = args(p.connect(home, "https://hearth.example", Path::new("F"), "laptop")).join(" ");
         assert_eq!(connect, "--home h connect https://hearth.example F --name laptop --token-store file --events");
     }

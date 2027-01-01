@@ -14,7 +14,7 @@
 //! - `HEARTH_STANDIN_SCENE` for `run`: a scene of scene.rs
 //!   (`up-to-date`, `syncing`, `conflicts`...).
 //!
-//! It writes only `standin.json` and the endpoint in the home it is
+//! It writes only `settings.json` and the endpoint in the home it is
 //! given, and touches no other file.
 
 mod endpoint;
@@ -46,13 +46,13 @@ fn run(args: Vec<String>) -> Result<(), String> {
     match rest {
         [cmd, server, folder, opts @ ..] if cmd == "connect" => connect(&home, server, folder, opts),
         [cmd] if cmd == "run" => serve(&home),
-        [cmd] if cmd == "disconnect" => std::fs::remove_file(saved(&home)).map_err(|e| format!("not connected: {e}")),
+        [cmd, opts @ ..] if cmd == "disconnect" => disconnect(&home, opts),
         _ => Err(format!("unknown command: {rest:?}")),
     }
 }
 
 fn saved(home: &Path) -> PathBuf {
-    home.join("standin.json")
+    home.join("settings.json")
 }
 
 fn required(name: &str) -> Result<String, String> {
@@ -105,10 +105,25 @@ fn say(event: &ConnectEvent) -> Result<(), String> {
     Ok(())
 }
 
+/// `disconnect [--forget]`: the server `https://gone.example` cannot be
+/// told, so that device can only be forgotten.
+fn disconnect(home: &Path, opts: &[String]) -> Result<(), String> {
+    let who = connected(home)?;
+    if who.server == "https://gone.example" && !opts.iter().any(|o| o == "--forget") {
+        return Err("Hearth could not be told".into());
+    }
+    std::fs::remove_file(saved(home)).map_err(|e| e.to_string())
+}
+
+/// The device connected in `home`.
+fn connected(home: &Path) -> Result<Connected, String> {
+    let text = std::fs::read(saved(home)).map_err(|e| format!("not connected: {e}"))?;
+    serde_json::from_slice(&text).map_err(|e| e.to_string())
+}
+
 /// `run`: serves the scene until `stop`.
 fn serve(home: &Path) -> Result<(), String> {
-    let text = std::fs::read(saved(home)).map_err(|e| format!("not connected: {e}"))?;
-    let who: Connected = serde_json::from_slice(&text).map_err(|e| e.to_string())?;
+    let who = connected(home)?;
     let name = required("HEARTH_STANDIN_SCENE")?;
     let scene = Scene::named(&name).ok_or(format!("HEARTH_STANDIN_SCENE: unknown scene {name}"))?;
     let mut service = Service::new(scene, who);

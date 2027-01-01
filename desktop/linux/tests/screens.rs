@@ -6,6 +6,8 @@
 
 mod common;
 
+use std::time::Duration;
+
 use common::{Home, check, is_window_png, out_dir};
 
 /// The screens and the scene each is drawn in. A name's scene runs with
@@ -57,4 +59,17 @@ fn every_screen_in_every_look() {
             assert!(is_window_png(&png), "{}: no picture of the window", png.display());
         }
     }
+}
+
+/// The review of 1 January 2027: the app was quit while Hearth's page
+/// waited, and Allow pressed after that still connected a device.
+#[test]
+fn quitting_during_a_sign_in_ends_it() {
+    let home = Home::new("up-to-date", "allow 10000");
+    let png = home.dir.path().join("waiting.png");
+    let out = home.run_app(&[("HEARTH_TEST_SHOT", "waiting"), ("HEARTH_TEST_OUT", png.to_str().unwrap())]);
+    check(&out, "waiting");
+    std::thread::sleep(Duration::from_secs(11));
+    let accounts = home.config().join("hearth-desktop/accounts");
+    assert!(!accounts.join("a1/settings.json").exists(), "a device was connected after the app was gone");
 }

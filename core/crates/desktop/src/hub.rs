@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use crate::SavedError;
 use crate::accounts::{Account, Accounts};
 use crate::connect::{Canceller, ConnectError, Connecting};
-use crate::link::{self, Asked, LinkError};
+use crate::link::{self, Asked, Endpoint, LinkError};
 use crate::protocol::{ConnectEvent, FolderLine, Limit, Reply, Request, StatusReport};
 use crate::service::Program;
 use crate::settings::{self, Settings};
@@ -158,13 +158,20 @@ impl Hub {
     }
 
     /// Starts signing in to `server`, syncing `folder`, as `device_name`.
+    /// A folder that is, holds or lies inside another account's is
+    /// refused: the two accounts' files would mix.
     pub fn sign_in(self: &Arc<Self>, server: &str, folder: &Path, device_name: &str) -> Result<SigningIn, HubError> {
         let (id, home) = {
             let held = self.held();
+            let new = place(folder);
+            if held.list().iter().map(|a| place(Path::new(&a.folder))).any(|f| holds(&new, &f) || holds(&f, &new)) {
+                return Err(HubError::Refused(FOLDER_TAKEN.into()));
+            }
             let id = held.next_id();
             let home = held.home(&id);
             (id, home)
         };
+        self.clear_unlisted(&id, &home)?;
         // The service syncs a folder that is there; the one offered
         // (Hearth in the person's home folder) is new on most computers.
         let made = !folder.exists();
@@ -197,15 +204,28 @@ impl Hub {
     /// that is not running is ended already.
     pub fn stop_service(&self, id: &str) -> Result<(), HubError> {
         let home = self.home(id)?;
-        match self.ask(id, &Request::Stop) {
-            Ok(_) | Err(HubError::NotRunning) => {}
-            Err(e) => return Err(e),
+        stop(&Endpoint::for_account(&home, id), &home)
+    }
+
+    /// Disconnects the device in `home` when the accounts list does not
+    /// have it: the app ended during a sign-in that was then allowed.
+    /// Otherwise every later sign-in would be refused as "already
+    /// connected". The synced folder is not touched.
+    fn clear_unlisted(&self, id: &str, home: &Path) -> Result<(), HubError> {
+        // The service's own sign of a connected device, written last.
+        if !home.join("settings.json").exists() {
+            return Ok(());
         }
-        // The service stops between two steps and holds its home's lock
-        // until it has ended; `disconnect` takes the same lock, so it
-        // waits for that (the end-to-end run's sign-out was refused
-        // "running" while the service was still ending).
-        wait_until_ended(&home, SERVICE_END)
+        stop(&Endpoint::for_account(home, id), home)?;
+        if self.program.disconnect(home).output()?.status.success() {
+            return Ok(());
+        }
+        // Hearth cannot be told (its server may be gone for good).
+        let out = self.program.forget(home).output()?;
+        if !out.status.success() {
+            return Err(HubError::Refused(String::from_utf8_lossy(&out.stderr).trim().to_string()));
+        }
+        Ok(())
     }
 
     fn held(&self) -> MutexGuard<'_, Accounts> {
@@ -256,6 +276,34 @@ fn plain_path(path: &str) -> String {
     }
 }
 
+/// What a sign-in says to a folder that is not free.
+const FOLDER_TAKEN: &str = "The folder must not be, hold or lie inside another account's folder.";
+
+/// Where `folder` really is: its links resolved, as far as it is there (a
+/// folder still to be made, one on a disk that is away).
+fn place(folder: &Path) -> PathBuf {
+    let real = |a: &Path| Some(a.canonicalize().ok()?.join(folder.strip_prefix(a).ok()?));
+    folder.ancestors().find_map(real).unwrap_or_else(|| folder.to_path_buf())
+}
+
+/// Whether `inner` is `outer` or lies inside it (both from [`place`]).
+fn holds(outer: &Path, inner: &Path) -> bool {
+    inner.ancestors().any(|a| same(a, outer))
+}
+
+/// Whether two paths are one folder: the file system's own answer where
+/// it gives one, else the paths, their letter case ignored where the
+/// system ignores it.
+fn same(a: &Path, b: &Path) -> bool {
+    #[cfg(unix)]
+    if let (Ok(a), Ok(b)) = (a.metadata(), b.metadata()) {
+        use std::os::unix::fs::MetadataExt;
+        return (a.dev(), a.ino()) == (b.dev(), b.ino());
+    }
+    let lower = |p: &Path| PathBuf::from(p.to_string_lossy().to_lowercase());
+    a == b || (cfg!(any(windows, target_os = "macos")) && lower(a) == lower(b))
+}
+
 fn unexpected(reply: &Reply) -> HubError {
     HubError::Failed(format!("the sync service answered something else: {reply:?}"))
 }
@@ -264,6 +312,18 @@ fn unexpected(reply: &Reply) -> HubError {
 /// the service finishes the step it is in, and one step can be a large
 /// chunk on a slow line.
 const SERVICE_END: std::time::Duration = std::time::Duration::from_secs(120);
+
+/// Tells the service at `at` to stop and waits until it has ended.
+fn stop(at: &Endpoint, home: &Path) -> Result<(), HubError> {
+    if let Asked::Reply(Reply::Refused { text }) = link::ask(at, &Request::Stop)? {
+        return Err(HubError::Refused(text));
+    }
+    // The service stops between two steps and holds its home's lock
+    // until it has ended; `disconnect` takes the same lock, so it
+    // waits for that (the end-to-end run's sign-out was refused
+    // "running" while the service was still ending).
+    wait_until_ended(home, SERVICE_END)
+}
 
 /// Waits until no service holds the lock of `home` (the file `lock` the
 /// service takes for as long as it runs), at most `limit`.
@@ -354,6 +414,46 @@ mod tests {
         assert_eq!(plain_path(r"\\?\C:\Users\ada\Hearth"), r"C:\Users\ada\Hearth");
         assert_eq!(plain_path(r"\\?\UNC\nas\ada\Hearth"), r"\\nas\ada\Hearth");
         assert_eq!(plain_path("/home/ada/Hearth"), "/home/ada/Hearth");
+    }
+
+    /// The review of 1 January 2027: a second account given the first
+    /// one's folder mixed the two accounts' files.
+    #[test]
+    fn a_folder_of_another_account_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let at = |p: &str| dir.path().join(p);
+        // No service: a folder that is free goes as far as starting it.
+        let hub = Hub::open(&at("config"), Program { path: at("none") }).unwrap();
+        let taken = |folder: &Path| match hub.sign_in("https://hearth.example", folder, "laptop") {
+            Err(HubError::Refused(text)) => {
+                assert_eq!(text, FOLDER_TAKEN);
+                true
+            }
+            Err(HubError::Failed(_)) => false,
+            other => panic!("{:?}", other.err()),
+        };
+        let add = |id: &str, folder: &str| {
+            let (server, user, device) = ("https://hearth.example".into(), "ada".into(), "d_1".into());
+            hub.held().add(Account { id: id.into(), server, user, device, folder: at(folder).display().to_string() })
+        };
+        std::fs::create_dir_all(at("home/Hearth/Docs")).unwrap();
+        add("a1", "home/Hearth").unwrap();
+        // On a disk that is away.
+        add("a2", "away/Hearth").unwrap();
+        for no in ["home/Hearth", "home/Hearth/Docs", "home/Hearth/new", "home", "away", "away/Hearth"] {
+            assert!(taken(&at(no)), "{no}");
+        }
+        assert!(!at("home/Hearth/new").exists() && !at("away").exists(), "a refused folder was made");
+        for yes in ["home/Hearth2", "home/Hearth 2", "home/Hear", "home/Docs"] {
+            assert!(!taken(&at(yes)), "{yes}");
+        }
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(at("home/Hearth"), at("link")).unwrap();
+            assert!(taken(&at("link")) && taken(&at("link/Docs")) && taken(&at("link/new")));
+        }
+        // Another letter case is the same folder where the disk says so.
+        assert_eq!(taken(&at("HOME/hearth/docs")), cfg!(any(windows, target_os = "macos")));
     }
 
     /// The end-to-end run's sign-out: `disconnect` was refused while the

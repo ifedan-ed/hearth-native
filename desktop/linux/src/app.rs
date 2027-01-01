@@ -335,8 +335,10 @@ impl Shared {
                 let w = Window::new(self);
                 let s = Rc::downgrade(self);
                 w.window.connect_close_request(move |_| {
-                    if let Some(s) = s.upgrade() {
-                        s.window.replace(None);
+                    if let Some(s) = s.upgrade()
+                        && let Some(w) = s.window.replace(None)
+                    {
+                        w.signin.cancel_grant();
                     }
                     glib::Propagation::Proceed
                 });
@@ -472,12 +474,14 @@ impl Shared {
         about.present(Some(&w.window));
     }
 
-    /// Ends the app; the services keep syncing.
+    /// Ends the app, and a sign-in still waiting for the person; the
+    /// services keep syncing.
     pub(crate) fn quit(&self) {
         if let Some(t) = &self.tray {
             t.stop();
         }
         if let Some(w) = self.window.replace(None) {
+            w.signin.cancel_grant();
             w.window.destroy();
         }
         self.app.quit();

@@ -39,6 +39,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use hearth_core_desktop::conflict;
+use hearth_core_desktop::connect::Connecting;
 use hearth_core_desktop::hub::{Hub, HubError};
 use hearth_core_desktop::link::Endpoint;
 use hearth_core_desktop::protocol::{ActivityKind, ConnectEvent, Request, State, StatusReport};
@@ -252,6 +253,28 @@ fn two_computers_sign_in_sync_both_ways_and_survive_a_conflict_a_pause_and_a_los
         assert_eq!(signing.next_event().unwrap(), ConnectEvent::Denied);
         assert!(hub.accounts().is_empty());
         assert!(!folder.exists(), "the folder made for a refused sign-in was left");
+    }
+
+    step("a sign-in allowed after its app was gone does not block the next one");
+    {
+        let program = Program { path: PathBuf::from(setting("HEARTH_SYNC_PROGRAM")) };
+        let config = work.join("gone").join("hearth-desktop");
+        let (url, folder) = (setting("HEARTH_DESKTOP_E2E_URL"), work.join("gone-Hearth"));
+        std::fs::create_dir(&folder).unwrap();
+        std::fs::write(folder.join("mine.txt"), "mine").unwrap();
+        let home = config.join("accounts").join("a1");
+        let mut left = Connecting::start(&program, &home, &url, &folder, "gone").unwrap();
+        let ConnectEvent::Grant { verify_url, .. } = left.next_event().unwrap() else { panic!("no grant") };
+        browser("allow", &verify_url);
+        assert!(matches!(left.next_event().unwrap(), ConnectEvent::Connected { .. }));
+        let hub = Hub::open(&config, program).unwrap();
+        assert!(hub.accounts().is_empty());
+        // The service gives a new grant only when nothing is connected there.
+        let mut signing = hub.sign_in(&url, &folder, "gone").unwrap();
+        let ConnectEvent::Grant { verify_url, .. } = signing.next_event().unwrap() else { panic!("no grant") };
+        browser("cancel", &verify_url);
+        assert_eq!(signing.next_event().unwrap(), ConnectEvent::Denied);
+        assert_eq!(std::fs::read(folder.join("mine.txt")).unwrap(), b"mine");
     }
 
     step("two computers sign in; each service starts and is up to date");

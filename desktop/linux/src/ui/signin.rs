@@ -231,28 +231,33 @@ impl SignIn {
         };
         let folder = self.folder.borrow().clone();
         let device = glib::host_name().to_string();
-        let mut signing = match shared.hub.sign_in(&origin, &folder, &device) {
-            Ok(s) => s,
-            Err(e) => {
-                shared.toast(&said(&e));
-                return;
-            }
-        };
-        self.cancel.replace(signing.canceller());
         self.cancelled.set(false);
         self.go.set_sensitive(false);
-        let (tx, rx) = async_channel::unbounded::<Result<ConnectEvent, HubError>>();
-        std::thread::spawn(move || {
-            loop {
-                let e = signing.next_event();
-                let last = !matches!(e, Ok(ConnectEvent::Grant { .. }));
-                if tx.send_blocking(e).is_err() || last {
-                    break;
-                }
-            }
-        });
+        self.server.set_sensitive(false);
         let s = self.clone();
         glib::spawn_future_local(async move {
+            // Off the UI thread: it may first have to tell Hearth of a
+            // sign-in an earlier run left half done.
+            let (hub, to) = (shared.hub.clone(), origin.clone());
+            let mut signing = match gio::spawn_blocking(move || hub.sign_in(&to, &folder, &device)).await {
+                Ok(Ok(signing)) => signing,
+                Ok(Err(e)) => return s.event(Err(e), &origin),
+                Err(_) => return s.event(Err(HubError::Failed("the sign-in failed".into())), &origin),
+            };
+            if s.cancelled.get() {
+                return; // Dropping it ends it.
+            }
+            s.cancel.replace(signing.canceller());
+            let (tx, rx) = async_channel::unbounded::<Result<ConnectEvent, HubError>>();
+            std::thread::spawn(move || {
+                loop {
+                    let e = signing.next_event();
+                    let last = !matches!(e, Ok(ConnectEvent::Grant { .. }));
+                    if tx.send_blocking(e).is_err() || last {
+                        break;
+                    }
+                }
+            });
             while let Ok(e) = rx.recv().await {
                 s.event(e, &origin);
             }
@@ -289,6 +294,7 @@ impl SignIn {
             Ok(ConnectEvent::Connected { .. }) => {
                 self.cancel.replace(None);
                 self.go.set_sensitive(true);
+                self.server.set_sensitive(true);
                 // With accounts already, the form was over the panel.
                 if w.nav.find_page("panel").is_some() {
                     w.back_to_panel();
@@ -304,8 +310,9 @@ impl SignIn {
         self.back_to_form();
     }
 
-    /// Cancel: the grant ends and the form comes back.
-    fn cancel_grant(&self) {
+    /// Cancel, the window closed or the app quit: the grant ends and the
+    /// form comes back.
+    pub(crate) fn cancel_grant(&self) {
         self.cancelled.set(true);
         if let Some(c) = self.cancel.take() {
             c.cancel();
@@ -315,6 +322,7 @@ impl SignIn {
 
     fn back_to_form(&self) {
         self.cancel.replace(None);
+        self.server.set_sensitive(true);
         self.go.set_sensitive(!self.server.text().trim().is_empty());
         if let Some(w) = self.shared.upgrade().and_then(|s| s.window())
             && w.showing("waiting")

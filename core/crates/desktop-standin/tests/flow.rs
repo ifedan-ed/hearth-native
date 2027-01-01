@@ -126,7 +126,7 @@ fn a_denied_grant_ends_with_denied_and_connects_nothing() {
     assert!(matches!(c.next_event().unwrap(), ConnectEvent::Grant { .. }));
     assert_eq!(c.next_event().unwrap(), ConnectEvent::Denied);
     assert!(c.next_event().is_err());
-    assert!(!home.join("standin.json").exists());
+    assert!(!home.join("settings.json").exists());
 }
 
 #[test]
@@ -208,5 +208,35 @@ fn cancel_from_another_thread_ends_a_waiting_grant_at_once() {
     cancel.cancel();
     assert!(matches!(waiter.join().unwrap(), Ok(ConnectEvent::Failed { .. })));
     assert!(t.elapsed() < Duration::from_secs(5), "{:?}", t.elapsed());
-    assert!(!homes.path().join("a1").join("standin.json").exists());
+    assert!(!homes.path().join("a1").join("settings.json").exists());
+}
+
+/// The review of 1 January 2027: the app quit during a sign-in, the
+/// person pressed Allow after it, and every later sign-in was refused as
+/// "already connected".
+#[test]
+fn a_sign_in_allowed_after_the_app_was_gone_does_not_block_the_next() {
+    use hearth_core_desktop::hub::Hub;
+
+    let p = program("allow 10", "up-to-date");
+    // A Hearth that can be told, and one that is gone.
+    for server in ["https://hearth.example", "https://gone.example"] {
+        let config = tempfile::tempdir().unwrap();
+        let home = config.path().join("accounts").join("a1");
+        let hub = Hub::open(config.path(), p.clone()).unwrap();
+        let mut left = Connecting::start(&p, &home, server, folder(), "laptop").unwrap();
+        while !left.next_event().unwrap().is_final() {}
+        assert!(home.join("settings.json").exists() && hub.accounts().is_empty());
+        // Its service runs, as the Mac's agent starts it.
+        let mut child = p.start(&home).unwrap();
+        wait_for_reply(&Endpoint::for_account(&home, "a1"), &Request::Status);
+
+        let mut s = hub.sign_in("https://hearth.example", &config.path().join("Hearth"), "laptop").unwrap();
+        child.wait().unwrap();
+        assert!(matches!(s.next_event().unwrap(), ConnectEvent::Grant { .. }));
+        assert!(matches!(s.next_event().unwrap(), ConnectEvent::Connected { .. }));
+        assert_eq!(hub.accounts()[0].id, "a1");
+        wait_for_reply(&Endpoint::for_account(&home, "a1"), &Request::Status);
+        hub.sign_out("a1").unwrap();
+    }
 }
