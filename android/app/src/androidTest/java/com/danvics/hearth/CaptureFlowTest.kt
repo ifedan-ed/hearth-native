@@ -483,10 +483,66 @@ class CaptureFlowTest {
         }
     }
 
-    /** A share naming files of Hearth's own, by their path or through
-     *  Hearth's own providers: none is taken, the photo beside them is. */
+    /** The folder chosen and a Note's words each stay while the other side
+     *  shows; the folder too when the phone is turned. */
     @Test
-    fun aShareOfHearthsOwnFilesIsRefused() {
+    fun theFolderAndTheNoteAreKept() {
+        Device.launch().use {
+            compose.until("login")
+            compose.password("demo", "demo")
+            compose.until("home")
+        }
+        ActivityScenario.launch<CaptureActivity>(shareIntent(photos(1))).use { sheet ->
+            compose.until("share-folder-change")
+            compose.onNodeWithTag("share-folder-change").performClick()
+            compose.until("pick:Documents")
+            compose.onNodeWithTag("pick:Documents").performClick()
+            compose.until("picker-ok")
+            compose.onNodeWithTag("picker-ok").performClick()
+            compose.until("share-folder")
+            compose.onNodeWithTag("share-folder").assertTextEquals("Documents")
+            sheet.recreate()
+            compose.until("share-folder")
+            compose.onNodeWithTag("share-folder").assertTextEquals("Documents")
+
+            compose.onNodeWithTag("share-choice-note").performClick()
+            compose.until("capture-picture")
+            compose.onNodeWithTag("capture-text").performTextInput("Echo")
+            compose.onNodeWithTag("share-choice-files").performClick()
+            compose.until("share-folder")
+            compose.onNodeWithTag("share-folder").assertTextEquals("Documents")
+            compose.onNodeWithTag("share-choice-note").performClick()
+            compose.until("capture-picture")
+            compose.onNodeWithTag("capture-text").assertTextEquals("Echo")
+            assertEquals(1, compose.onAllNodes(hasTestTag("capture-picture")).fetchSemanticsNodes().size)
+        }
+    }
+
+    /** A file of the person's on Hearth, as Android's Files app shares it:
+     *  taken, and copied into the folder picked. */
+    @Test
+    fun aHearthFileFromTheFilesAppIsTaken() {
+        Device.launch().use {
+            compose.until("login")
+            compose.password("demo", "demo")
+            compose.until("home")
+        }
+        kotlinx.coroutines.runBlocking { Device.services().hearth.refreshFolder("/") }
+        val before = listed("/")
+        val file = android.provider.DocumentsContract.buildDocumentUri(
+            com.danvics.hearth.provider.HearthDocumentsProvider.authority(context), "/Welcome.txt",
+        )
+        ActivityScenario.launch<CaptureActivity>(shareIntent(arrayListOf(file))).use {
+            compose.until("share-item")
+            compose.onNodeWithTag("share-save").performClick()
+        }
+        compose.waitUntil(60_000) { (listed("/") - before) == setOf("Welcome (2).txt") }
+    }
+
+    /** A share naming files Hearth keeps to itself, by their path or through
+     *  its camera's provider: none is taken, the photo beside them is. */
+    @Test
+    fun aShareOfHearthsPrivateFilesIsRefused() {
         Device.launch().use {
             compose.until("login")
             compose.password("demo", "demo")

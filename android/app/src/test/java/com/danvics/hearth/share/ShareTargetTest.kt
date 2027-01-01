@@ -16,17 +16,20 @@ class ShareTargetTest {
         assertEquals(ShareDestination.NOTE, ShareTarget.destination(0))
     }
 
-    /** Another app's provider alone: never a file's path, nor a provider
-     *  of Hearth's, which Hearth would read with its own rights. */
+    /** Another app's provider, or the person's files on Hearth as Android's
+     *  Files app shares them: never a file's path, nor another provider of
+     *  Hearth's, which Hearth would read with its own rights. */
     @Test
-    fun onlyAnotherAppsFilesAreTaken() {
+    fun noPrivateFileOfHearthsIsTaken() {
         val own = "com.danvics.hearth"
-        assertTrue(ShareTarget.takes("content", "com.google.android.apps.photos", own))
-        assertTrue("Hearth Talk is another app", ShareTarget.takes("content", "com.danvics.hearth.talk", own))
-        assertTrue("one Android does not name", ShareTarget.takes("content", null, own))
-        assertFalse(ShareTarget.takes("content", own, own))
-        assertFalse(ShareTarget.takes("file", null, own))
-        assertFalse(ShareTarget.takes(null, null, own))
+        assertTrue(ShareTarget.takes("content", "com.google.android.apps.photos", own, documents = false))
+        assertTrue("Hearth Talk is another app", ShareTarget.takes("content", "com.danvics.hearth.talk", own, documents = false))
+        assertTrue("one Android does not name", ShareTarget.takes("content", null, own, documents = false))
+        assertTrue("a file on Hearth, from the Files app", ShareTarget.takes("content", own, own, documents = true))
+        assertFalse(ShareTarget.takes("content", own, own, documents = false))
+        assertFalse(ShareTarget.takes("file", null, own, documents = false))
+        assertFalse(ShareTarget.takes("file", own, own, documents = true))
+        assertFalse(ShareTarget.takes(null, null, own, documents = false))
     }
 
     @Test

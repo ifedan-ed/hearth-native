@@ -39,6 +39,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -58,6 +59,7 @@ import com.danvics.hearth.core.HearthInterface
 import com.danvics.hearth.files.FilesModel
 import com.danvics.hearth.files.FolderPicker
 import com.danvics.hearth.files.OfficeDocs
+import com.danvics.hearth.provider.HearthDocumentsProvider
 import com.danvics.hearth.share.ShareDestination
 import com.danvics.hearth.share.ShareSave
 import com.danvics.hearth.share.ShareTarget
@@ -111,16 +113,20 @@ class CaptureActivity : ComponentActivity() {
             HearthTheme(primary = core.account()?.primary.orEmpty()) {
                 var destination by rememberSaveable { mutableStateOf(ShareTarget.destination(shared.streams.size)) }
                 val choice: @Composable () -> Unit = { DestinationChoice(destination) { destination = it } }
-                when (destination) {
-                    ShareDestination.FILES ->
-                        FilesShareSheet(core, shared, choice, files.busy, onSave = { dir -> files.save(core, shared, dir) }, onDismiss = { finish() })
-                    ShareDestination.NOTE -> {
-                        // Kept while the phone is turned, with the pictures
-                        // copied already.
-                        var draft by rememberSaveable { mutableStateOf<CaptureDraft?>(null) }
-                        LaunchedEffect(Unit) { if (draft == null) draft = Shared.draft(this@CaptureActivity, shared) }
-                        draft?.let { d ->
-                            CaptureSheet(d, voice = false, onSave = { saveNote(core, it) }, onDismiss = { finish() }, title = choice)
+                // Each side's own (the folder, the Note's words and the
+                // pictures copied already) is kept while the other shows
+                // and while the phone is turned.
+                val sides = rememberSaveableStateHolder()
+                sides.SaveableStateProvider(destination) {
+                    when (destination) {
+                        ShareDestination.FILES ->
+                            FilesShareSheet(core, shared, choice, files.busy, onSave = { dir -> files.save(core, shared, dir) }, onDismiss = { finish() })
+                        ShareDestination.NOTE -> {
+                            var draft by rememberSaveable { mutableStateOf<CaptureDraft?>(null) }
+                            LaunchedEffect(Unit) { if (draft == null) draft = Shared.draft(this@CaptureActivity, shared) }
+                            draft?.let { d ->
+                                CaptureSheet(d, voice = false, onSave = { saveNote(core, it) }, onDismiss = { finish() }, title = choice)
+                            }
                         }
                     }
                 }
@@ -181,7 +187,7 @@ private fun FilesShareSheet(
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
-    var folder by remember { mutableStateOf(ShareFolder.last(context)) }
+    var folder by rememberSaveable { mutableStateOf(ShareFolder.last(context)) }
     var picking by remember { mutableStateOf(false) }
     val names = remember(shared) { ShareTarget.distinct(shared.streams.map { it.name }) }
     if (picking) {
@@ -260,7 +266,7 @@ internal object Shared {
     data class Stream(val uri: Uri, val name: String, val kind: SharedKind, val mime: String?)
 
     /** The words (subject and text), the links among them, the streams;
-     *  [refused]: some were not another app's to share (ShareTarget.takes). */
+     *  [refused]: some were not for another app to share (ShareTarget.takes). */
     data class Items(val text: List<String>, val links: List<String>, val streams: List<Stream>, val refused: Boolean = false) {
         /** One office document alone: Files opens it in Office. */
         val office: Boolean get() = streams.size == 1 && OfficeDocs.accepts(streams[0].name, streams[0].mime)
@@ -276,7 +282,9 @@ internal object Shared {
         val now = Instant.now()
         val types = MimeTypeMap.getSingleton()
         val sent = streams(intent)
-        val taken = sent.filter { ShareTarget.takes(it.scheme, owner(context, it), context.packageName) }
+        val taken = sent.filter {
+            ShareTarget.takes(it.scheme, owner(context, it), context.packageName, documents = provider(it) == HearthDocumentsProvider.authority(context))
+        }
         val streams = taken.map { uri ->
             val mime = runCatching { context.contentResolver.getType(uri) }.getOrNull()
                 ?: types.getMimeTypeFromExtension(MimeTypeMap.getFileExtensionFromUrl(uri.toString()).lowercase())
@@ -287,10 +295,13 @@ internal object Shared {
         return Items(text, links, streams, refused = taken.size < sent.size)
     }
 
-    /** The app whose provider [uri] names. Android reads the address
-     *  without what stands before its "@" (a user's number). */
+    /** The provider [uri] names. Android reads the address without what
+     *  stands before its "@" (a user's number). */
+    private fun provider(uri: Uri): String? = uri.authority?.substringAfterLast('@')
+
+    /** The app whose provider [uri] names. */
     private fun owner(context: Context, uri: Uri): String? =
-        uri.authority?.substringAfterLast('@')?.let { context.packageManager.resolveContentProvider(it, 0)?.packageName }
+        provider(uri)?.let { context.packageManager.resolveContentProvider(it, 0)?.packageName }
 
     /** Note's draft: the words, the links, and every picture (copied
      *  into the capture's folder: the sender's grant ends with this
