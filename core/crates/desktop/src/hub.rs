@@ -206,9 +206,31 @@ impl Hub {
         let home = self.home(id)?;
         let out = self.program.disconnect(&home).output()?;
         if !out.status.success() {
-            return Err(HubError::Refused(String::from_utf8_lossy(&out.stderr).trim().to_string()));
+            // Still signed in, so it goes on syncing.
+            let _ = self.start_service(id);
+            return Err(HubError::Refused(why_not_signed_out(&String::from_utf8_lossy(&out.stderr))));
         }
         Ok(self.held().remove(id)?)
+    }
+
+    /// Removes account `id` from this computer without asking Hearth, for
+    /// one whose sign-out fails (its Hearth is gone): its service is
+    /// stopped, its token and sync state deleted. The folder stays.
+    pub fn remove_account(&self, id: &str) -> Result<(), HubError> {
+        self.stop_service(id)?;
+        let home = self.home(id)?;
+        if connected(&home) {
+            self.forget(&home)?;
+        }
+        Ok(self.held().remove(id)?)
+    }
+
+    fn forget(&self, home: &Path) -> Result<(), HubError> {
+        let out = self.program.forget(home).output()?;
+        if !out.status.success() {
+            return Err(HubError::Refused(String::from_utf8_lossy(&out.stderr).trim().to_string()));
+        }
+        Ok(())
     }
 
     /// Ends account `id`'s service and waits until it has ended (before a
@@ -224,8 +246,7 @@ impl Hub {
     /// Otherwise every later sign-in would be refused as "already
     /// connected". The synced folder is not touched.
     fn clear_unlisted(&self, id: &str, home: &Path) -> Result<(), HubError> {
-        // The service's own sign of a connected device, written last.
-        if !home.join("settings.json").exists() {
+        if !connected(home) {
             return Ok(());
         }
         stop(&Endpoint::for_account(home, id), home)?;
@@ -233,11 +254,7 @@ impl Hub {
             return Ok(());
         }
         // Hearth cannot be told (its server may be gone for good).
-        let out = self.program.forget(home).output()?;
-        if !out.status.success() {
-            return Err(HubError::Refused(String::from_utf8_lossy(&out.stderr).trim().to_string()));
-        }
-        Ok(())
+        self.forget(home)
     }
 
     fn started(&self) -> MutexGuard<'_, Vec<Child>> {
@@ -292,8 +309,28 @@ fn plain_path(path: &str) -> String {
     }
 }
 
+/// Whether the service has a connected device in `home`: its settings,
+/// which it writes last and removes last.
+fn connected(home: &Path) -> bool {
+    home.join("settings.json").exists()
+}
+
 /// What a sign-in says to a folder that is not free.
 const FOLDER_TAKEN: &str = "The folder must not be, hold or lie inside another account's folder.";
+
+/// What a person is told of a sign-out that failed, from what
+/// `disconnect` wrote: its own words are for a terminal.
+fn why_not_signed_out(wrote: &str) -> String {
+    let wrote = wrote.trim();
+    let wrote = wrote.strip_prefix("hearth-sync: ").unwrap_or(wrote);
+    let told = match wrote.strip_prefix("Hearth could not be told (") {
+        None => wrote,
+        Some(why) if why.starts_with("no answer") => "Hearth did not answer. Try again when you are connected.",
+        Some(why) if why.starts_with("another Hearth instance") => "Another Hearth answers at this address.",
+        Some(_) => "Hearth answered with an error. Try again later.",
+    };
+    told.to_string()
+}
 
 /// Where `folder` really is: its links resolved, as far as it is there (a
 /// folder still to be made, one on a disk that is away).
@@ -360,7 +397,7 @@ fn wait_until_ended(home: &Path, limit: std::time::Duration) -> Result<(), HubEr
                 std::thread::sleep(std::time::Duration::from_millis(100));
             }
             Err(std::fs::TryLockError::WouldBlock) => {
-                return Err(HubError::Failed("the sync service did not stop in time".into()));
+                return Err(HubError::Failed("The sync service did not stop in time.".into()));
             }
             Err(std::fs::TryLockError::Error(e)) => return Err(e.into()),
         }
@@ -430,6 +467,16 @@ mod tests {
         assert_eq!(plain_path(r"\\?\C:\Users\ada\Hearth"), r"C:\Users\ada\Hearth");
         assert_eq!(plain_path(r"\\?\UNC\nas\ada\Hearth"), r"\\nas\ada\Hearth");
         assert_eq!(plain_path("/home/ada/Hearth"), "/home/ada/Hearth");
+    }
+
+    #[test]
+    fn a_failed_sign_out_is_told_in_plain_words() {
+        let told = |why| why_not_signed_out(&format!("hearth-sync: Hearth could not be told ({why}). Nothing was\n"));
+        let no_answer = "no answer: io: Connection refused (os error 111)";
+        assert_eq!(told(no_answer), "Hearth did not answer. Try again when you are connected.");
+        assert_eq!(told("another Hearth instance: i_2"), "Another Hearth answers at this address.");
+        assert_eq!(told("503 Other(\"busy\"): Busy."), "Hearth answered with an error. Try again later.");
+        assert_eq!(why_not_signed_out("hearth-sync: not connected\n"), "not connected");
     }
 
     /// The review of 1 January 2027: a second account given the first

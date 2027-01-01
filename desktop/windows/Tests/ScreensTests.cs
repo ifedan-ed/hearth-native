@@ -1,3 +1,4 @@
+using Hearth.Desktop.Core;
 using Hearth.Desktop.Core.Types;
 using Hearth.Desktop.Logic;
 
@@ -181,6 +182,33 @@ public class ConflictsTests
 public class SettingsTests
 {
     private readonly FakeHearth hearth = new();
+
+    [Theory]
+    [InlineData(AfterFailedSignOut.Cancel)]
+    [InlineData(AfterFailedSignOut.TryAgain)]
+    [InlineData(AfterFailedSignOut.Remove)]
+    public async Task A_sign_out_that_fails_says_why_and_asks_what_to_do(AfterFailedSignOut choice)
+    {
+        hearth.Status.Add(Reports.Status(Reports.Make(), TrayState.UpToDate));
+        var vm = new AccountsViewModel(new Hub(hearth));
+        var row = AccountRow.Of(hearth.Status[0]);
+        hearth.Throw = new DesktopException.Refused("Hearth could not be told");
+        await vm.SignOutAsync(row);
+        Assert.Equal("Hearth could not be told", vm.Error);
+        var asked = new List<string>();
+        vm.AskAfterFailure = why =>
+        {
+            asked.Add(why);
+            hearth.Throw = null;
+            return Task.FromResult(choice);
+        };
+        hearth.Calls.Clear();
+        await vm.SignOutAsync(row);
+        Assert.False(vm.HasError);
+        Assert.Equal(["Hearth could not be told"], asked);
+        Assert.Equal(choice == AfterFailedSignOut.Remove, hearth.Calls.Contains("remove a1"));
+        Assert.Equal(choice == AfterFailedSignOut.TryAgain ? 2 : 1, hearth.Calls.Count(c => c == "sign_out a1"));
+    }
 
     [Fact]
     public async Task Folders_are_a_tree_with_checks_that_ask_the_service()

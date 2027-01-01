@@ -240,3 +240,35 @@ fn a_sign_in_allowed_after_the_app_was_gone_does_not_block_the_next() {
         hub.sign_out("a1").unwrap();
     }
 }
+
+/// A Hearth whose address is gone: Sign Out fails and the account goes on,
+/// Remove from This Computer takes it away, and its folder can be given to
+/// the new address.
+#[test]
+fn an_account_whose_hearth_is_gone_can_be_removed() {
+    use hearth_core_desktop::hub::{Hub, HubError};
+
+    let config = tempfile::tempdir().unwrap();
+    let hub = Hub::open(config.path(), program("allow 10", "up-to-date")).unwrap();
+    let folder = config.path().join("Hearth");
+    let sign_in = |server: &str| {
+        let mut s = hub.sign_in(server, &folder, "laptop").unwrap();
+        while !s.next_event().unwrap().is_final() {}
+        assert_eq!((hub.accounts().len(), hub.accounts()[0].server.as_str()), (1, server));
+    };
+    let home = config.path().join("accounts").join("a1");
+    let at = Endpoint::for_account(&home, "a1");
+    sign_in("https://gone.example");
+    std::fs::write(folder.join("mine.txt"), "mine").unwrap();
+    wait_for_reply(&at, &Request::Status);
+    let why = hub.sign_out("a1").unwrap_err();
+    assert_eq!(why.to_string(), "Hearth did not answer. Try again when you are connected.");
+    wait_for_reply(&at, &Request::Status);
+    hub.remove_account("a1").unwrap();
+    assert!(hub.accounts().is_empty() && !home.join("settings.json").exists());
+    assert!(matches!(hub.remove_account("a1"), Err(HubError::NoAccount)));
+    sign_in("https://hearth.example");
+    assert_eq!(std::fs::read(folder.join("mine.txt")).unwrap(), b"mine");
+    wait_for_reply(&at, &Request::Status);
+    hub.sign_out("a1").unwrap();
+}

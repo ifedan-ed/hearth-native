@@ -162,6 +162,7 @@ public class SignInTests
         public Settings Settings() => new(true, true, new Limit.None(), new Limit.None());
         public void SaveSettings(Settings settings) { }
         public void SignOut(string id) { }
+        public void RemoveAccount(string id) { }
         public void StartService(string id) { }
         public void StopService(string id) { }
         public string? LastServer() => null;

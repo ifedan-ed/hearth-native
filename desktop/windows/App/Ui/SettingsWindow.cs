@@ -134,6 +134,26 @@ internal sealed class SettingsWindow : Window
         }
         Kit.Changes(list, vm.Items, Draw);
         Draw();
+        vm.AskAfterFailure = async why =>
+        {
+            var ask = new ContentDialog
+            {
+                XamlRoot = Content.XamlRoot,
+                Title = "Sign out failed",
+                Content = why + "\n\nThe files stay in the folder. The device can still be removed in Hearth's Settings, under Devices.",
+                PrimaryButtonText = "Try again",
+                SecondaryButtonText = "Remove from this computer",
+                SecondaryButtonStyle = WrappingButton(),
+                CloseButtonText = "Cancel",
+                DefaultButton = ContentDialogButton.Close,
+            };
+            return await ask.ShowAsync() switch
+            {
+                ContentDialogResult.Primary => AfterFailedSignOut.TryAgain,
+                ContentDialogResult.Secondary => AfterFailedSignOut.Remove,
+                _ => AfterFailedSignOut.Cancel,
+            };
+        };
         body.Children.Add(Kit.SettingsRow(FluentIcons.Add, "Add account", null, Kit.Button("Add", pages.AddAccount)));
         Kit.Watch(error, vm, () =>
         {
@@ -142,6 +162,18 @@ internal sealed class SettingsWindow : Window
         });
         return body;
     }
+
+    /// <summary>A dialog's button whose words take a second line where one is too short for them.</summary>
+    private static Style WrappingButton() => new(typeof(Button))
+    {
+        BasedOn = (Style)Application.Current.Resources["DefaultButtonStyle"],
+        Setters =
+        {
+            new Setter(ContentControl.ContentTemplateProperty, Microsoft.UI.Xaml.Markup.XamlReader.Load(
+                "<DataTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'>" +
+                "<TextBlock Text='{Binding}' TextWrapping='Wrap' TextAlignment='Center'/></DataTemplate>")),
+        },
+    };
 
     private UIElement FoldersPage()
     {
