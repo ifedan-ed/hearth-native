@@ -13,6 +13,7 @@
 // LiveTests: the app's own half of the live run on the real service, one
 // step a test; the script does the rest between them.
 
+import AppKit
 import XCTest
 
 @MainActor
@@ -156,7 +157,11 @@ final class LiveTests: DesktopTestCase {
     func testSignIn() {
         waitInWindow("sync.signin.server")
         shot("1-signin", window: window(with: "sync.signin.server"))
-        type("sync.signin.server", env["HN_LIVE_SERVER"]!)
+        // Pasted: an app without menus in the menu bar must still paste.
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(env["HN_LIVE_SERVER"]!, forType: .string)
+        tap("sync.signin.server")
+        element("sync.signin.server").typeKey("v", modifierFlags: .command)
         tap("sync.signin.continue")
         XCTAssertTrue(gone("sync.signin.server", within: 60), "the sign-in never ended")
         upToDate("2-signed-in")
