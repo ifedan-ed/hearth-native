@@ -59,11 +59,17 @@ impl Talk {
     }
 
     /// Pins one numbered message for everyone in the chat, or takes its pin
-    /// away. Shown at once; Hearth's list then replaces the guess, and a
-    /// refusal puts the list back as Hearth has it.
+    /// away. Shown once Hearth took it, also when its list cannot be read
+    /// right after; refused or out of reach, the pins stay as they were.
     pub async fn set_message_pinned(self: &Arc<Self>, room: i64, key: &str, on: bool) -> Result<()> {
         let row = self.store.talk_message_by_client(room, key)?.ok_or(Error::Missing("the message"))?;
         let seq = row.seq;
+        let done = if on { self.api.talk_pin(room, seq).await } else { self.api.talk_unpin(room, seq).await };
+        if let Err(e) = done {
+            // What Hearth has may be what was refused (someone else was first).
+            let _ = self.sync_pins(room).await;
+            return Err(e.into());
+        }
         if on {
             let mut rows = self.store.talk_pins(room)?;
             if !rows.iter().any(|p| p.message.seq == seq) {
@@ -74,9 +80,9 @@ impl Talk {
             self.store.delete_talk_pin(room, seq)?;
         }
         self.observer.room_changed(room);
-        let done = if on { self.api.talk_pin(room, seq).await } else { self.api.talk_unpin(room, seq).await };
-        let synced = self.sync_pins(room).await;
-        done?;
-        synced
+        // Hearth's own list replaces this one; unread now, it comes with the
+        // chat's next reading, and the pin itself is done.
+        let _ = self.sync_pins(room).await;
+        Ok(())
     }
 }
