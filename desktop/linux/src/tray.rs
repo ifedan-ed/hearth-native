@@ -17,11 +17,10 @@
 use std::path::{Path, PathBuf};
 
 use hearth_core_desktop::tray::{TrayState, TrayView};
-
-use crate::autostart::in_flatpak;
 use ksni::blocking::TrayMethods;
 use ksni::menu::StandardItem;
 
+use crate::autostart::in_flatpak;
 use crate::config::APP_ID;
 use crate::format::state_icon;
 
