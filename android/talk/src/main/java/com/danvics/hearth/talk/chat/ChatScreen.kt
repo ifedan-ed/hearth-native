@@ -98,6 +98,7 @@ import com.danvics.hearth.talk.platform.Links
 import com.danvics.hearth.talk.platform.VoiceRecorder
 import com.danvics.hearth.talk.ui.Avatar
 import com.danvics.hearth.talk.ui.FilePicture
+import com.danvics.hearth.talk.ui.rememberFront
 import com.danvics.hearth.talk.ui.dayText
 import com.danvics.hearth.talk.ui.talkColours
 import kotlinx.coroutines.launch
@@ -162,7 +163,8 @@ fun ChatScreen(
 
     var forwardingSelected by remember { mutableStateOf(false) }
     val origin = com.danvics.hearth.talk.platform.LocalHearthOrigin.current
-    val actions = remember(model, origin) {
+    val front = rememberFront()
+    val actions = remember(model, origin, front) {
         BubbleActions(
             onLongPress = { acting = it },
             onReply = model::replyTo,
@@ -171,12 +173,12 @@ fun ChatScreen(
             onPlay = { m -> voiceRun.tap(m) },
             onRetry = model::retry,
             onReact = model::react,
-            picture = { m -> runCatching { model.attachment(m) }.getOrNull() },
+            picture = { m -> model.picture(m, front) },
             onThread = model::openThread,
             onToggle = model::toggleSelect,
             onLink = { link -> Links.open(context, link, origin) },
             onTranscribe = model::transcribeLater,
-            previewPicture = { m -> runCatching { model.previewPicture(m) }.getOrNull() },
+            previewPicture = { m -> model.previewPicture(m, front) },
         )
     }
     val list = rememberLazyListState()
@@ -284,7 +286,7 @@ fun ChatScreen(
             ui.replyTo?.let { ReplyBar(it) { model.replyTo(null) } }
             ComposerBar(
                 ui.draft, model::setDraft, model::format, model::send, onAttach, onCamera,
-                onPick = { tab, q -> picking = PickerModel(model.talkService, model.roomId, scope, tab, q) },
+                onPick = { tab, q -> picking = PickerModel(model.talkService, model.roomId, scope, tab, q, reconnects = model.reconnects) },
                 recorder = recorder,
                 onVoice = { n -> model.sendVoice(n.file.path, n.durationMs, n.waveform) },
                 preview = ui.linkPreview, onDismissPreview = model::dismissPreview,

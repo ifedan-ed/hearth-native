@@ -165,7 +165,8 @@ class BubbleActions(
     val onRetry: (Message) -> Unit,
     /** An emoji given (or taken back) on a message: a poll's vote. */
     val onReact: (Message, String) -> Unit,
-    /** The file of a message's picture (a photo, a sticker). */
+    /** The file of a message's picture (a photo, a sticker), once it is
+     *  here; null when there is none to come. */
     val picture: suspend (Message) -> String?,
     /** A root's thread chip: open its thread. */
     val onThread: (Message) -> Unit = {},
@@ -466,10 +467,13 @@ private fun LinkCardView(m: Message, card: com.danvics.hearth.talk.model.LinkCar
             if (card.title.isNotEmpty()) Text(card.title, color = if (m.own) c.ownText else c.otherText, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 2)
             if (card.text.isNotEmpty()) Text(card.text, color = if (m.own) c.ownText else c.otherText, fontSize = 14.sp, maxLines = 3)
             if (card.hasPicture) {
-                FilePicture(
-                    "preview-${m.key}", 240.dp, Modifier.padding(top = 4.dp).fillMaxWidth().height(130.dp).clip(RoundedCornerShape(8.dp)),
-                    { actions.previewPicture(m) },
-                )
+                // One's own is on Hearth once it is sent: asked for again then.
+                androidx.compose.runtime.key(m.seq > 0) {
+                    FilePicture(
+                        "preview-${m.key}", 240.dp, Modifier.padding(top = 4.dp).fillMaxWidth().height(130.dp).clip(RoundedCornerShape(8.dp)),
+                        { actions.previewPicture(m) },
+                    )
+                }
             }
         }
     }
