@@ -1,5 +1,6 @@
 // The names photos and videos from the library are uploaded under.
 
+import ShareKit
 import Testing
 @testable import HearthKit
 

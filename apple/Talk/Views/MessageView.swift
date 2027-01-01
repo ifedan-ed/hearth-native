@@ -260,6 +260,7 @@ struct MessageView: View {
         .buttonStyle(.plain)
         .padding(own ? .trailing : .leading, BubbleShape.tailWidth)
         .accessibilityLabel("Photo")
+        .accessibilityIdentifier("photo.\(message.key)")
     }
 
     private var sticker: some View {

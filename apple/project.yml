@@ -50,7 +50,7 @@ targets:
     sources: [Hearth, Shared, SharedUI]
     dependencies:
       - package: HearthKit
-        products: [HearthKit, HearthCore, HearthDesign, HearthGlance]
+        products: [HearthKit, HearthCore, HearthDesign, HearthGlance, ShareKit]
       # iPhone and iPad only: the Files app's provider (the Mac ships
       # without Finder integration in N1, plan D2), and the share sheet
       # (into Files or a note; Maintainer, 2026-12-10).
@@ -142,7 +142,7 @@ targets:
       - Hearth/Assets.xcassets
     dependencies:
       - package: HearthKit
-        products: [HearthKit, HearthCore, HearthDesign]
+        products: [HearthKit, HearthCore, HearthDesign, ShareKit]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.danvics.hearth.share
@@ -200,9 +200,10 @@ targets:
       - Shared/Device.swift
     dependencies:
       - package: HearthKit
-        products: [HearthKit, HearthCore, HearthDesign, TalkKit]
+        products: [HearthKit, HearthCore, HearthDesign, ShareKit, TalkKit]
       - package: LiveKit
         product: LiveKit
+      - target: TalkShare
     postCompileScripts:
       # The sample chats' pictures (design/talk-samples), in test builds
       # alone (HEARTH_TEST_SEAMS): a release build never carries them.
@@ -285,6 +286,30 @@ targets:
           HEARTH_APNS_ENVIRONMENT: development
         Release:
           HEARTH_APNS_ENVIRONMENT: production
+  # Hearth Talk in the share sheet: what another app shares goes into the
+  # App Group's container, and Talk asks for its chat. Without the core,
+  # the keys or the chats (ShareKit alone).
+  TalkShare:
+    type: app-extension
+    supportedDestinations: [iOS]
+    sources:
+      - TalkShare
+      - CaptureExtension/ShareReading.swift
+      - SharedUI/Icon.swift
+      - Talk/Assets.xcassets
+    dependencies:
+      - package: HearthKit
+        products: [ShareKit]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.danvics.hearth.talk.share
+        PRODUCT_NAME: TalkShare
+        INFOPLIST_FILE: TalkShare/Info.plist
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: Hearth Talk
+        CODE_SIGN_ENTITLEMENTS: TalkShare/TalkShare.entitlements
+        TARGETED_DEVICE_FAMILY: "1,2"
+        SKIP_INSTALL: YES
   TalkUITests:
     type: bundle.ui-testing
     supportedDestinations: [iOS]

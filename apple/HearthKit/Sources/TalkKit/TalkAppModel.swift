@@ -6,6 +6,7 @@ import Foundation
 import HearthCore
 import HearthKit
 import Observation
+import ShareKit
 
 @MainActor
 @Observable
@@ -37,6 +38,8 @@ public final class TalkAppModel {
     /// Unread messages in chats not muted: the app's badge.
     public private(set) var unread: UInt32 = 0
     public private(set) var notice: String?
+    /// What other apps shared, waiting for its chat (Send to).
+    public let shares: SharesModel
 
     /// Makes Talk for the signed-in account (CoreTalk over the core, or the
     /// sample chats in a test build) with the stream its reports go to.
@@ -76,8 +79,10 @@ public final class TalkAppModel {
     /// platform deletes what it holds.
     @ObservationIgnored public var onSignedOut: @MainActor (_ wiped: Bool) -> Void = { _ in }
 
-    public init(core: any HearthProtocol, coreEvents: AsyncStream<CoreEvent>, makeTalk: @escaping MakeTalk) {
+    public init(core: any HearthProtocol, coreEvents: AsyncStream<CoreEvent>,
+                shares: SharesModel = SharesModel(box: nil) { _ in .init(mime: "") }, makeTalk: @escaping MakeTalk) {
         session = SessionModel(core: core)
+        self.shares = shares
         self.coreEvents = coreEvents
         self.makeTalk = makeTalk
         session.onSignedIn = { [weak self] account, changed in if changed { self?.signedIn(account) } }
@@ -99,6 +104,7 @@ public final class TalkAppModel {
     /// 401, and sign-in shows).
     public func cameToFront() async {
         inFront = true
+        shares.look()
         talk?.start()
         await session.refreshAccount()
         list?.reload()
@@ -140,8 +146,47 @@ public final class TalkAppModel {
         model.transcribesByItself = transcribesVoiceNotes
         model.makesPreviews = makesLinkPreviews
         if model.draft.isEmpty, let kept = drafts[roomId] { model.draft = kept }
+        if let words = sharedWords.removeValue(forKey: roomId) { model.shared(words) }
         chat = model
         return model
+    }
+
+    // MARK: Shared from another app
+
+    /// Words shared to a chat that was not open: for its field, once it is.
+    @ObservationIgnored private var sharedWords: [Int64: String] = [:]
+
+    /// Sends the share waiting to the chat chosen for it, which opens: its
+    /// words into the field, for the person to send; its files as attached
+    /// ones go, in order, each copy removed once Talk has sealed it. One
+    /// that cannot be read, or is larger than a chat takes, is said, and the
+    /// others go; refused with Talk behind (a locked device lets nobody read
+    /// them), it and the rest wait in the box again. The files are sealed off
+    /// the main thread: a share may hold many.
+    public func sendShared(to roomId: Int64) async {
+        guard let talk, let share = shares.take() else { return }
+        if let chat, chat.roomId == roomId {
+            chat.shared(share.text)
+        } else {
+            sharedWords[roomId] = [sharedWords[roomId] ?? "", share.text].filter { !$0.isEmpty }.joined(separator: "\n")
+        }
+        askedChat = roomId
+        let measure = shares.measure
+        for file in share.files {
+            do {
+                try await Task.detached {
+                    let m = measure(file.url)
+                    _ = try talk.sendFile(roomId: roomId, path: file.url.path, mime: m.mime, name: file.name,
+                                          width: m.width, height: m.height, caption: "", replyTo: nil)
+                }.value
+            } catch {
+                guard inFront else { return shares.putBack(share) }
+                notice = CoreErrors.message(error)
+            }
+            shares.box?.remove(file)
+            if let chat, chat.roomId == roomId { chat.reload() }
+        }
+        shares.finished(share)
     }
 
     // MARK: Voice notes' words
@@ -424,6 +469,9 @@ public final class TalkAppModel {
         list = nil
         chat = nil
         drafts = [:]
+        sharedWords = [:]
+        // A share waits through a sign-in: it is nobody's yet.
+        if wiped { shares.wipe() }
         if let incoming { ringStopped(incoming.callId) }
         // The microphone and the system's call go with the session.
         if let call { Task { await call.hangUp() } }

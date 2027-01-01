@@ -17,12 +17,9 @@ struct ForwardSheet: View {
     var body: some View {
         NavigationStack {
             List((try? app.talk?.rooms()) ?? [], selection: $chosen) { chat in
-                HStack(spacing: 12) {
-                    ChatAvatar(chat: chat, size: 40)
-                    Text(chat.name).lineLimit(1)
-                }
-                .tag(chat.id)
-                .accessibilityIdentifier("forward.\(chat.name)")
+                ChatChoice(chat: chat)
+                    .tag(chat.id)
+                    .accessibilityIdentifier(ChatChoice.identifier(chat, in: "forward"))
             }
             .environment(\.editMode, .constant(.active))
             .navigationTitle("Forward")

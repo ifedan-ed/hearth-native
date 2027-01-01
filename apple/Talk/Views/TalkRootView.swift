@@ -136,6 +136,19 @@ struct MainView: View {
             for await _ in TestTurn.signals() { testWide = !wide }
         }
         #endif
+        .accessibilityHidden(app.shares.waiting != nil)
+        // Something shared from another app: its chat is chosen first. Laid
+        // over the places, not a sheet: a sheet waits for those open below.
+        .overlay {
+            if let share = app.shares.waiting {
+                SendToView(share: share)
+                    .id(share.id)
+                    .transition(.move(edge: .bottom))
+            }
+        }
+        .animation(.default, value: app.shares.waiting?.id)
+        .onAppear { app.shares.look() }
+        .onChange(of: app.shares.waiting?.id) { if app.shares.waiting != nil { starting = false } }
         .task { await calls?.askForMicrophone() }
         // A notification's tap: its chat.
         .onChange(of: app.askedChat, initial: true) {

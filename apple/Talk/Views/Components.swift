@@ -299,6 +299,21 @@ struct EncryptedMark: View {
     }
 }
 
+/// The mark of a chat's kind where chats are listed: a Standard room's
+/// always; an Encrypted one's when the person also has a Standard chat with
+/// one (two rows of one name, told apart as on the web).
+struct KindMark: View {
+    let chat: Chat
+
+    var body: some View {
+        if chat.standard {
+            StandardMark()
+        } else if chat.twin {
+            EncryptedMark()
+        }
+    }
+}
+
 /// The name over a message no member wrote, at its run's start: a bot's
 /// (with a small bot mark) or a guest's (with "Guest"), or an imported
 /// writer's name.
