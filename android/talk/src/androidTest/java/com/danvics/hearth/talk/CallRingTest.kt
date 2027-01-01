@@ -193,7 +193,7 @@ class CallRingTest {
     fun calledAgainAtOnceRings() {
         Shots.samples().use { Shots.guard("ring-again") {
             compose.until("row:Grace Bello")
-            for (call in 941L..950L) {
+            for (call in 961L..970L) {
                 incoming(call, 2, "Ada Okafor")
                 rings(call)
             }
