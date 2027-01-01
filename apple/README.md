@@ -458,7 +458,9 @@ and sign-in screens. The apps share no group: Talk's settings and data
   stream while the app runs). Calls ring a closed app: the
   VoIP token goes to Hearth after each sign-in (register_push, with the
   build's APNs environment), and each VoIP push, read by the core
-  (call_push), is reported to CallKit at once.
+  (call_push), is reported to CallKit at once. A push that names
+  another account than the one signed in (PushAccount) never rings: it
+  is reported and ended at once.
   The first ring owns the system call screen until it is answered,
   dismissed or ends. A second ring cannot change whom Answer connects
   to. CallKit actions apply only to their own call. If Hang up comes

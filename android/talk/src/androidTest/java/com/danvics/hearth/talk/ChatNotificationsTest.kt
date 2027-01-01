@@ -20,7 +20,11 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
+import com.danvics.hearth.talk.app.TalkApplication
 import com.danvics.hearth.talk.platform.ChatNotifications
+import com.danvics.hearth.talk.platform.TalkPushService
+import com.google.firebase.messaging.RemoteMessage
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -99,6 +103,36 @@ class ChatNotificationsTest {
         } finally {
             ChatNotifications.clear(ctx, 4)
             ChatNotifications.clear(ctx, 5)
+        }
+    }
+
+    /** Another account's message shows nothing (somebody whose session
+     *  goes on on Hearth after a sign-out made offline); one's own does. */
+    @Test
+    fun anotherAccountsPushShowsNothing() {
+        grantNotifications()
+        val app = ctx.applicationContext as TalkApplication
+        val service = TalkPushService()
+        android.content.ContextWrapper::class.java.getDeclaredMethod("attachBaseContext", android.content.Context::class.java)
+            .apply { isAccessible = true }.invoke(service, app)
+        fun push(room: Int, account: Int) = service.onMessageReceived(RemoteMessage(android.os.Bundle().apply {
+            putString("account", "$account")
+            putString("kind", "chat")
+            putString("room", "$room")
+            putString("title", "Ada Okafor")
+            putString("body", "New message")
+        }))
+        Shots.signedOut()
+        runBlocking { app.services(Shots.origin).hearth.signIn("demo", "demo") }
+        try {
+            push(room = 5, account = 2)
+            push(room = 4, account = 1)
+            compose.waitUntil(10_000) { 4L in ChatNotifications.shown(ctx) }
+            assertEquals(setOf(4L), ChatNotifications.shown(ctx))
+        } finally {
+            ChatNotifications.clear(ctx, 4)
+            ChatNotifications.clear(ctx, 5)
+            Shots.signedOut()
         }
     }
 

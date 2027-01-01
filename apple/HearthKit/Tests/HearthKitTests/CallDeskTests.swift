@@ -210,6 +210,23 @@ struct CallDeskTests {
         #expect(phone.app.incoming == nil && phone.kit.has.isEmpty)
     }
 
+    /// A call of another account's (somebody whose session goes on on
+    /// Hearth after a sign-out made offline) is none of this phone's: it is
+    /// shown for the moment iOS insists on, and never rings.
+    @Test func anotherAccountsCallDoesNotRing() async throws {
+        let payload = { (account: String) in
+            #"{"aps":{},\#(account)"call":{"room":5,"call":40,"caller":"Ada","video":false,"state":"ring"}}"#
+        }
+        #expect(CoreTalk.pushedCall(payload: payload(#""account":8,"#), me: 7) == nil)
+        #expect(CoreTalk.pushedCall(payload: payload(#""account":7,"#), me: nil) == nil)
+        #expect(CoreTalk.pushedCall(payload: payload(#""account":7,"#), me: 7)?.callId == 40)
+        // A Hearth from before pushes named their account.
+        #expect(CoreTalk.pushedCall(payload: payload(""), me: 7)?.callId == 40)
+        let phone = Phone()
+        phone.desk.pushed(CoreTalk.pushedCall(payload: payload(#""account":8,"#), me: 7))
+        #expect(phone.kit.shown.count == 1 && phone.kit.has.isEmpty && phone.app.incoming == nil)
+    }
+
     /// What the Phone app's Recents keeps: a group by the chat's name,
     /// whoever called; a call this phone never heard ring by its chat; the
     /// app's own name only for a chat it does not know.

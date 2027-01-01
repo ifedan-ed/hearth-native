@@ -68,7 +68,8 @@ Files:
   follows too: Hearth's notifications are shown under Hearth's id (the
   tag `n<id>`), and one read or deleted anywhere is taken off it, after
   any change in the app and when Hearth's silent push arrives with the
-  app behind.
+  app behind. A push names the account it is for: another's than the one
+  signed in is dropped (platform/PushAccount.kt, in Talk too).
 - Favourites are Hearth's own: a star made in the app shows on the web
   and the other way round.
 - New: a note, Quick capture, a text file (Text.txt, made at once and

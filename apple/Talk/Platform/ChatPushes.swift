@@ -98,15 +98,19 @@ final class ChatPushes: NSObject, UIApplicationDelegate, UNUserNotificationCente
         }
     }
 
-    /// A push's payload, read by the core (nil: no chat push).
+    /// A push's payload, read by the core (nil: no chat push, or another
+    /// account's).
     nonisolated static func read(_ userInfo: [AnyHashable: Any]) -> ChatPush? {
-        guard let data = try? JSONSerialization.data(withJSONObject: userInfo) else { return nil }
+        guard !PushAccount.isAnothers(userInfo), let data = try? JSONSerialization.data(withJSONObject: userInfo) else { return nil }
         return chatPush(payload: String(decoding: data, as: UTF8.self))
     }
 
-    /// In front: a chat's banner shows unless that chat is on the screen.
+    /// In front: a chat's banner shows unless that chat is on the screen,
+    /// or the push is another account's.
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
-        guard let push = Self.read(notification.request.content.userInfo) else { return [.banner, .list, .sound] }
+        let info = notification.request.content.userInfo
+        guard !PushAccount.isAnothers(info) else { return [] }
+        guard let push = Self.read(info) else { return [.banner, .list, .sound] }
         let onScreen = await MainActor.run { Self.app?.chat?.roomId == push.roomId }
         return onScreen ? [] : [.banner, .list, .sound]
     }

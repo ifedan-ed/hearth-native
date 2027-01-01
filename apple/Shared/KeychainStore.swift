@@ -78,6 +78,25 @@ final class KeychainStore: SecretStore {
     }
 }
 
+/// Whose pushes this device takes, by the Keychain alone (a push may
+/// start the app).
+enum PushAccount {
+    /// The user id of whoever is signed in; nil with nobody.
+    static var signedIn: Int64? {
+        guard let group = try? LaunchSettings.value("HearthKeychainGroup"),
+              let account = KeychainStore(group: group).get(key: "account") else { return nil }
+        return keptAccountId(account: account)
+    }
+
+    /// Whether a push is for another account than the one signed in: of
+    /// somebody who signed out with Hearth out of reach, whose session goes
+    /// on there. Nothing is done with such a push.
+    static func isAnothers(_ userInfo: [AnyHashable: Any]) -> Bool {
+        guard let data = try? JSONSerialization.data(withJSONObject: userInfo) else { return false }
+        return pushIsAnothers(payload: String(decoding: data, as: UTF8.self), me: signedIn)
+    }
+}
+
 #if HEARTH_TEST_SEAMS
 /// The Mac test build's secret store (HEARTH_TEST_STORAGE): a file in the
 /// app's temporary folder. Test builds only; never in a release.

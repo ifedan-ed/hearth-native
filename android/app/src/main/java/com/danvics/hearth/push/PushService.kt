@@ -37,12 +37,11 @@ class PushService : FirebaseMessagingService() {
     }
 
     /**
-     * Nobody signed in: a push still on its way when the session ended, or
-     * of a session that ended with Hearth out of reach. It is for whoever
-     * was signed in, and is not shown.
+     * Nobody signed in, or a push that names another account: it is for
+     * somebody whose session ended here, and nothing of it is shown.
      */
     override fun onMessageReceived(message: RemoteMessage) {
-        if (!(applicationContext as HearthApplication).hasKeptSession()) return
+        if (!(applicationContext as HearthApplication).takesPush(message.data)) return
         Notifications.badgeCount(message.data)?.let { changedElsewhere(it); return }
         val title = message.data[TITLE] ?: return
         // Hearth's id of the notification keeps one from showing twice

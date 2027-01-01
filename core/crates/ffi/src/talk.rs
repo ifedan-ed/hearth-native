@@ -911,6 +911,22 @@ pub fn chat_push(payload: String) -> Option<ChatPush> {
     })
 }
 
+/// Whether a push (APNs' JSON, or FCM's data map as JSON) is for another
+/// account than `me`, the one signed in (None: nobody): to be dropped. Works
+/// without a core object (a closed app woken by the push). A push that names
+/// no account, as an older Hearth's, is never another's.
+#[uniffi::export]
+pub fn push_is_anothers(payload: String, me: Option<i64>) -> bool {
+    hearth_core_session::push_is_anothers(&payload, me)
+}
+
+/// The user id in the account as the app's secret store keeps it (its
+/// `account`), for [`push_is_anothers`] where no core object is made.
+#[uniffi::export]
+pub fn kept_account_id(account: String) -> Option<i64> {
+    hearth_core_session::kept_account_id(&account)
+}
+
 /// Match a list the app holds already, in the same order. Only the names
 /// cross the bindings and the store is not read again for each keystroke.
 #[uniffi::export]

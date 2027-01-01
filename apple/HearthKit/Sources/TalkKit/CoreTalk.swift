@@ -288,9 +288,10 @@ public final class CoreTalk: TalkService, @unchecked Sendable {
     }
 
     /// A VoIP push's payload (its JSON) read by the core; nil for anything
-    /// that is not a call push.
-    public static func pushedCall(payload: String) -> PushedCall? {
-        guard let p = callPush(payload: payload) else { return nil }
+    /// that is not a call push, and for a call of another account than `me`,
+    /// the one signed in.
+    public static func pushedCall(payload: String, me: Int64?) -> PushedCall? {
+        guard !pushIsAnothers(payload: payload, me: me), let p = callPush(payload: payload) else { return nil }
         let state: PushedCall.State = switch p.state {
         case .ring: .ring
         case .answered: .answered

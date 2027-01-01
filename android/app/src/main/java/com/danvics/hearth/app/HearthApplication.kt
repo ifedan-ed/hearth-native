@@ -8,6 +8,7 @@ import com.danvics.hearth.core.paletteOf
 import com.danvics.hearth.platform.CoreEvents
 import com.danvics.hearth.platform.KeystoreSealer
 import com.danvics.hearth.platform.SealedSecretStore
+import com.danvics.hearth.platform.pushIsForHere
 import java.io.File
 import kotlinx.coroutines.launch
 
@@ -87,6 +88,9 @@ class HearthApplication : Application() {
     /** A session is kept on the device (an install from before the
      *  Server field, signed in). */
     fun hasKeptSession(): Boolean = secrets.get("session") != null
+
+    /** A push's [data] is for whoever is signed in ([pushIsForHere]). */
+    fun takesPush(data: Map<String, String>): Boolean = pushIsForHere(secrets, data)
 
     /** The device's name (Cores.deviceName). */
     fun deviceName(): String = Cores.deviceName(this)
