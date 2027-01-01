@@ -92,6 +92,56 @@ impl Store {
         self.conn().execute("DELETE FROM pending WHERE n = ?1", [n])?;
         Ok(())
     }
+
+    /// A folder made offline ended up at `to` on Hearth instead of `from`
+    /// (a file had the name): the changes still waiting and the uploads
+    /// not sent yet that name `from` or anything below it name `to`.
+    pub fn rebase_waiting(&self, from: &str, to: &str) -> Result<(), Error> {
+        let mut conn = self.conn();
+        let tx = conn.transaction()?;
+        for col in ["path", "target"] {
+            tx.execute(
+                &format!(
+                    "UPDATE pending SET {col} = ?3 || substr({col}, length(?1) + 1)
+                     WHERE state = 'waiting' AND ({col} = ?1 OR {col} LIKE ?2 ESCAPE '\\')"
+                ),
+                params![from, super::below(from), to],
+            )?;
+        }
+        tx.execute(
+            "UPDATE transfers SET remote = ?3 || substr(remote, length(?1) + 1)
+             WHERE kind = 'upload' AND state IN ('queued', 'failed', 'conflict')
+               AND remote LIKE ?2 ESCAPE '\\'",
+            params![from, super::below(from), to],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Hearth moved `from` to `to`, and its version went from `old` to
+    /// `new` (Hearth gives a moved file a new etag, its bytes the same):
+    /// the uploads not sent yet go to the new place, and an edit made on
+    /// the old version, and the device's copy, are of the new one.
+    pub fn moved_on_hearth(&self, from: &str, to: &str, old: &str, new: &str) -> Result<(), Error> {
+        let mut conn = self.conn();
+        let tx = conn.transaction()?;
+        tx.execute(
+            "UPDATE transfers SET remote = ?3 || substr(remote, length(?1) + 1)
+             WHERE kind = 'upload' AND state IN ('queued', 'failed', 'conflict')
+               AND (remote = ?1 OR remote LIKE ?2 ESCAPE '\\')",
+            params![from, super::below(from), to],
+        )?;
+        if !old.is_empty() {
+            tx.execute(
+                "UPDATE transfers SET base_etag = ?3
+                 WHERE kind = 'upload' AND state IN ('queued', 'failed', 'conflict') AND remote = ?1 AND base_etag = ?2",
+                params![to, old, new],
+            )?;
+            tx.execute("UPDATE copies SET etag = ?3 WHERE path = ?1 AND etag = ?2", params![to, old, new])?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
 }
 
 fn pending_of(r: &rusqlite::Row<'_>) -> rusqlite::Result<Pending> {

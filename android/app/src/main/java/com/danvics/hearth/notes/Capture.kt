@@ -127,11 +127,25 @@ object Captures {
 
     /** A picked picture copied into a folder of its own in the
      *  capture's (the picker's grant ends with the sheet), under its own
-     *  name: the note's attachment is called that. */
-    suspend fun keep(context: Context, uri: Uri): File? = withContext(Dispatchers.IO) {
+     *  name: the note's attachment is called that. Null when it cannot
+     *  be read. */
+    private suspend fun keep(context: Context, uri: Uri): File? = withContext(Dispatchers.IO) {
         val name = com.danvics.hearth.transfers.Uploads.nameOf(context, uri)
         val out = File(File(dir(context), System.nanoTime().toString()).apply { mkdirs() }, name.replace('/', '_'))
-        context.contentResolver.openInputStream(uri)?.use { input -> out.outputStream().use { input.copyTo(it) } }?.let { out }
+        try {
+            context.contentResolver.openInputStream(uri)?.use { input -> out.outputStream().use { input.copyTo(it) } }?.let { out }
+        } catch (e: java.io.IOException) {
+            null
+        } catch (e: SecurityException) {
+            null
+        }
+    }
+
+    /** The pictures of [uris] kept; that some could not be read is said. */
+    suspend fun keepAll(context: Context, uris: List<Uri>): List<File> {
+        val kept = uris.mapNotNull { keep(context, it) }
+        if (kept.size < uris.size) android.widget.Toast.makeText(context, R.string.pictures_not_read, android.widget.Toast.LENGTH_LONG).show()
+        return kept
     }
 }
 
@@ -165,7 +179,7 @@ fun CaptureSheet(
 
     fun addPictures(uris: List<Uri>) {
         scope.launch {
-            val kept = uris.mapNotNull { Captures.keep(context, it) }
+            val kept = Captures.keepAll(context, uris)
             draft = draft.copy(pictures = draft.pictures + kept)
         }
     }
@@ -199,7 +213,6 @@ fun CaptureSheet(
     }
     // A sheet closed while recording keeps nothing of it.
     DisposableEffect(Unit) { onDispose { if (recorder.startedAt != 0L) recorder.discard() } }
-    LaunchedEffect(Unit) { focus.requestFocus() }
 
     ModalBottomSheet(onDismissRequest = ::cancel, sheetState = sheet, containerColor = MaterialTheme.colorScheme.surfaceContainer) {
         Column(Modifier.navigationBarsPadding().imePadding().testTag("capture-sheet")) {
@@ -225,6 +238,8 @@ fun CaptureSheet(
                     cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                     modifier = Modifier.fillMaxWidth().focusRequester(focus).testTag("capture-text"),
                 )
+                // The sheet has its own composition. Request focus once the field is attached.
+                LaunchedEffect(focus) { focus.requestFocus() }
             }
             if (draft.links.isNotEmpty()) {
                 for (l in draft.links) {

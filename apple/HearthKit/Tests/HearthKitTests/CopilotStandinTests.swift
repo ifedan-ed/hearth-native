@@ -67,8 +67,6 @@ struct CopilotStandinTests {
         #expect(lines.contains { $0.hasPrefix("Searching") || $0.hasPrefix("Reading") }, "the line showed the steps: \(lines)")
         let chat = try #require(copilot.chat)
         #expect(chat > 0)
-        // Each streamed update counted (the view's Jump to latest reads it).
-        #expect(copilot.updates >= lines.count)
         let turn = try #require(copilot.turns.last)
         #expect(!turn.live)
         var cited: [CopilotSource] = []

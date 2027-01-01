@@ -118,33 +118,28 @@ struct PdfAnnotateBar: View {
     @Bindable var model: PdfModel
     let done: () -> Void
 
-    private static let tools: [(PdfTool, String, String)] = [
-        (.pen, "ic_pen", "Pen"), (.highlighter, "ic_highlighter", "Highlighter"), (.text, "ic_pdf_textbox", "Text"),
-        (.rectangle, "ic_pdf_rectangle", "Rectangle"), (.oval, "ic_pdf_oval", "Oval"), (.line, "ic_pdf_line", "Line"),
-        (.arrow, "ic_pdf_arrow", "Arrow"), (.eraser, "ic_eraser", "Eraser"),
-    ]
-
     var body: some View {
         VStack(spacing: 6) {
-            // The tools, scrolling when the screen is narrow.
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 4) {
-                    ForEach(Self.tools, id: \.0) { tool, icon, label in
-                        Button { model.tool = tool } label: {
-                            Image(icon).frame(width: 40, height: 40)
-                                .background(model.tool == tool ? Color.accentColor.opacity(0.18) : .clear, in: Circle())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(label)
-                        .accessibilityAddTraits(model.tool == tool ? .isSelected : [])
-                        .accessibilityIdentifier("pdf.tool.\(tool.rawValue)")
+            // Delete stays visible when the last shapes scroll away.
+            HStack(spacing: 4) {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 4) {
+                        toolButton(.pen, "ic_pen", "Pen")
+                        toolButton(.highlighter, "ic_highlighter", "Highlighter")
+                        toolButton(.text, "ic_pdf_textbox", "Text")
+                        marks
+                        toolButton(.rectangle, "ic_pdf_rectangle", "Rectangle")
+                        toolButton(.oval, "ic_pdf_oval", "Oval")
+                        toolButton(.line, "ic_pdf_line", "Line")
+                        toolButton(.arrow, "ic_pdf_arrow", "Arrow")
                     }
                 }
-                .padding(.horizontal, 12)
+                toolButton(.eraser, "ic_delete", "Delete annotation")
             }
+            .padding(.horizontal, 12)
             // The colours, then undo, redo and Done, always in view.
             HStack(spacing: 12) {
-                if model.tool != .eraser {
+                if model.tool != .eraser && model.tool.mark == nil {
                     ForEach(PdfInk.allCases, id: \.self) { c in
                         let on = c == (model.tool == .highlighter ? model.marker : model.ink)
                         Button {
@@ -185,6 +180,48 @@ struct PdfAnnotateBar: View {
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("pdf.annotate.bar")
     }
+
+    /// A tool's icon, including its selected state and accessible name.
+    private func toolButton(_ tool: PdfTool, _ icon: String, _ label: String) -> some View {
+        Button { model.useTool(tool) } label: {
+            Image(icon).frame(width: 40, height: 40)
+                .background(model.tool == tool ? Color.accentColor.opacity(0.18) : .clear, in: Circle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+        .accessibilityAddTraits(model.tool == tool ? .isSelected : [])
+        .accessibilityIdentifier("pdf.tool.\(tool.rawValue)")
+    }
+
+    /// One place for printed boxes. Show the selected mark in the bar.
+    private var marks: some View {
+        Menu {
+            markButton(.tick, "Add a tick")
+            markButton(.cross, "Add a cross")
+            markButton(.dot, "Add a dot")
+        } label: {
+            markIcon(model.tool).frame(width: 40, height: 40)
+                .background(model.tool.mark != nil ? Color.accentColor.opacity(0.18) : .clear, in: Circle())
+        }
+        .accessibilityLabel("Tick, cross or dot")
+        .accessibilityAddTraits(model.tool.mark != nil ? .isSelected : [])
+        .accessibilityIdentifier("pdf.marks")
+    }
+
+    private func markButton(_ tool: PdfTool, _ label: String) -> some View {
+        Button { model.useTool(tool) } label: {
+            Label { Text(label) } icon: { markIcon(tool) }
+        }
+        .accessibilityIdentifier("pdf.tool.\(tool.rawValue)")
+    }
+
+    @ViewBuilder private func markIcon(_ tool: PdfTool) -> some View {
+        switch tool {
+        case .dot: Circle().fill(.primary).frame(width: 12, height: 12)
+        case .cross: Image("ic_close")
+        default: Image("ic_check")
+        }
+    }
 }
 
 /// Filling the form, a field at a time: "2 of 4 · its label", its
@@ -193,7 +230,6 @@ struct PdfAnnotateBar: View {
 struct PdfFormBar: View {
     let model: PdfModel
     let index: Int
-    @State private var text = ""
     @FocusState private var typing: Bool
 
     private var field: PdfFormField { model.fieldOrder[index] }
@@ -214,7 +250,7 @@ struct PdfFormBar: View {
                     .disabled(index + 1 >= model.fieldOrder.count)
                     .accessibilityLabel("Next")
                     .accessibilityIdentifier("pdf.field.next")
-                Button("Done") { commitText(); model.goToField(nil); model.tool = .read }
+                Button("Done") { model.goToField(nil) }
                     .accessibilityIdentifier("pdf.field.done")
             }
             control
@@ -223,8 +259,7 @@ struct PdfFormBar: View {
         .background(.bar)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("pdf.form.bar")
-        .onAppear { load() }
-        .onChange(of: index) { load() }
+        .onChange(of: index, initial: true) { typing = field.kind == .text }
     }
 
     /// The field's name for people: its tooltip, else its own name.
@@ -233,15 +268,12 @@ struct PdfFormBar: View {
     @ViewBuilder private var control: some View {
         switch field.kind {
         case .text:
-            TextField("", text: $text, axis: field.multiline ? .vertical : .horizontal)
-                .textFieldStyle(.roundedBorder)
-                .focused($typing)
-                .onSubmit { move(1) }
-                .onChange(of: text) {
-                    if let max = field.maxLen, text.count > Int(max) { text = String(text.prefix(Int(max))) }
-                }
-                .onChange(of: typing) { if !typing { commitText() } }
-                .accessibilityIdentifier("pdf.field.text")
+            let words = Binding(get: { model.fieldText }, set: { model.editFieldText($0) })
+            #if os(iOS)
+            if field.multiline { box(words) } else { PdfFormLine(text: words, index: index) { move(1) } }
+            #else
+            box(words)
+            #endif
         case .checkBox:
             Toggle(label, isOn: Binding(get: { (field.value.first ?? "Off") != "Off" }, set: { model.fill(field.name, .check(on: $0)) }))
                 .accessibilityIdentifier("pdf.field.check")
@@ -269,22 +301,87 @@ struct PdfFormBar: View {
         }
     }
 
-    private func load() {
-        text = field.kind == .text ? (field.value.first ?? "") : ""
-        typing = field.kind == .text
-    }
-
-    /// The typed text into the field, when it changed.
-    private func commitText() {
-        guard field.kind == .text, text != (field.value.first ?? "") else { return }
-        model.fill(field.name, .text(text: text))
+    /// SwiftUI's own field: a form's box of several lines, and every text
+    /// field on the Mac.
+    private func box(_ words: Binding<String>) -> some View {
+        TextField("", text: words, axis: field.multiline ? .vertical : .horizontal)
+            .textFieldStyle(.roundedBorder)
+            .focused($typing)
+            .onSubmit { move(1) }
+            .autocorrectionDisabled(!field.multiline)
+            .accessibilityIdentifier("pdf.field.text")
     }
 
     private func move(_ by: Int) {
-        commitText()
         model.goToField(index + by)
     }
 }
+
+#if os(iOS)
+/// A form's single line. It holds names and numbers, none of them a
+/// misspelling: iOS selects a word it takes for one whole when tapped
+/// beside, and the next letter replaces it. SwiftUI's TextField can turn
+/// the correction off but not that check, so this is UIKit's field.
+private struct PdfFormLine: UIViewRepresentable {
+    @Binding var text: String
+    /// The form's field shown here: another one takes the keyboard again.
+    let index: Int
+    /// Return: on to the next field.
+    let next: () -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    func makeUIView(context: Context) -> Line {
+        let line = Line()
+        line.borderStyle = .roundedRect
+        line.font = .preferredFont(forTextStyle: .body)
+        line.adjustsFontForContentSizeCategory = true
+        line.autocorrectionType = .no
+        line.spellCheckingType = .no
+        line.accessibilityIdentifier = "pdf.field.text"
+        line.text = text
+        line.delegate = context.coordinator
+        line.addTarget(context.coordinator, action: #selector(Coordinator.changed(_:)), for: .editingChanged)
+        line.setContentHuggingPriority(.required, for: .vertical)
+        line.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        return line
+    }
+
+    func updateUIView(_ line: Line, context: Context) {
+        let moved = context.coordinator.parent.index != index
+        context.coordinator.parent = self
+        if line.text != text { line.text = text }
+        if moved { line.becomeFirstResponder() }
+    }
+
+    /// The field, with the keyboard as soon as it is on the screen.
+    final class Line: UITextField {
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            if window != nil { becomeFirstResponder() }
+        }
+    }
+
+    @MainActor
+    final class Coordinator: NSObject, UITextFieldDelegate {
+        var parent: PdfFormLine
+
+        init(_ parent: PdfFormLine) { self.parent = parent }
+
+        /// Each change goes to the model, which cuts it to the form's own
+        /// limit: what it kept is what the field shows.
+        @objc func changed(_ line: UITextField) {
+            parent.text = line.text ?? ""
+            if line.text != parent.text { line.text = parent.text }
+        }
+
+        func textFieldShouldReturn(_ line: UITextField) -> Bool {
+            parent.next()
+            return false
+        }
+    }
+}
+#endif
 
 /// The search: its field and the hits as they are found (page and the
 /// words around); a tap shows one.

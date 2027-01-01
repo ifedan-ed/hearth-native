@@ -270,8 +270,6 @@ struct PdfReaderView: PlatformViewRepresentable {
         reader.attached(v)
         #if os(iOS)
         v.accessibilityIdentifier = "pdf.pages"
-        #else
-        v.setAccessibilityIdentifier("pdf.pages")
         #endif
         return v
     }
@@ -289,7 +287,8 @@ struct PdfReaderView: PlatformViewRepresentable {
         }
         // The place in view, kept across the new copy (same pages).
         let keep = v.currentDestination
-        let keptPage = keep?.page.flatMap { v.document?.index(for: $0) }
+        let keptPage = (keep?.page ?? v.currentPage).flatMap { v.document?.index(for: $0) }
+        let zoom = v.autoScales ? nil : v.scaleFactor
         c.shownVersion = version
         CATransaction.begin()
         CATransaction.setCompletionBlock { [reader] in
@@ -297,14 +296,19 @@ struct PdfReaderView: PlatformViewRepresentable {
         }
         reader.quietly {
             v.document = doc
-            if let keep, let keptPage, let same = doc.page(at: keptPage) {
-                v.go(to: PDFDestination(page: same, at: keep.point))
+            if let zoom { v.scaleFactor = zoom }
+            if let keptPage, let same = doc.page(at: keptPage) {
+                if let keep { v.go(to: PDFDestination(page: same, at: keep.point)) }
+                else { v.go(to: same) }
             }
         }
         #if os(iOS)
         v.layoutIfNeeded()
         #else
         v.layoutSubtreeIfNeeded()
+        // On Mac, PDFKit exposes the document's scroll view to VoiceOver.
+        // Installing an edited document can replace that view.
+        v.documentView?.enclosingScrollView?.setAccessibilityIdentifier("pdf.pages")
         #endif
         CATransaction.commit()
         reader.pageChanged()

@@ -47,7 +47,27 @@ enum TalkStartup {
                 let talk = try CoreTalk(core: core, emojiNames: EmojiNames.words)
                 return (talk, talk.events)
             }
-            app.onUnread = { count in Badge.set(count) }
+            // The badge, and the notifications of chats read since (ChatPushes).
+            app.onUnread = { count in
+                Badge.set(count)
+                ChatPushes.tidy()
+            }
+            // The model was made with the count: the icon may hold an older
+            // one, and is told though nothing changes.
+            if !samples { Badge.set(app.unread) }
+            if !samples { ChatPushes.app = app }
+            // The newest chats in the Home Screen's menu; told also when
+            // there are none (a session that ended leaves none there).
+            app.onNewestChats = NewestChatsMenu.set
+            NewestChatsMenu.set(app.newestChats)
+            HomeScreenMenu.picked.follow = { [weak app] item in
+                guard let app else { return }
+                switch TalkHomeMenu.ask(item) {
+                case .newChat: app.asksNewChat = true
+                case .chat(let id): if app.session.account != nil { app.askedChat = id }
+                case nil: break
+                }
+            }
             // Voice notes' words on this device; the samples' fixed words
             // where simulators recognise nothing.
             app.recognizer = samples ? SampleRecognizer() : DeviceRecognizer()
@@ -55,13 +75,13 @@ enum TalkStartup {
             // The session ended: what Talk holds outside the core goes
             // (TalkWipe; a wiped device loses everything).
             app.onSignedOut = { wiped in TalkWipe.sessionEnded(wiped: wiped) }
-            let calls = CallCenter(app: app, useCallKit: !samples) { () -> any CallMedia & CallStage in
+            let calls = CallCenter(app: app, useCallKit: !samples) { sound -> any CallMedia & CallStage in
                 if samples {
                     return SampleMedia(sample: Samples.url, breakout: Samples.breakoutRoom > 0) { id in
                         (try? app.talk?.room(id: id))?.kind == .group
                     }
                 }
-                return LiveKitMedia()
+                return LiveKitMedia(sound: sound)
             }
             if !samples { Badge.ask() }
             guard let origin = URL(string: settings.origin) else { throw LaunchSettings.Failure.badOrigin(settings.origin) }
@@ -130,18 +150,29 @@ enum Samples {
         #endif
     }
 
-    /// A sample's file by its name; a PNG unless the name gives its type
-    /// ("sticker_wave.webp", "voice_sample.wav").
-    /// A sample call's other side answers after this many seconds (test
-    /// builds' HEARTH_TEST_ANSWER_AFTER, TalkUITests.testRingback); 0: at once.
-    static var answerAfter: Double {
+    /// What a sample call goes on without (HEARTH_TEST_TROUBLE: microphone,
+    /// camera or sound), or "failed": it does not connect
+    /// (TalkUITests.testCallNotices). Nil: all is well.
+    static var trouble: String? {
         #if HEARTH_TEST_SEAMS
-        Double(ProcessInfo.processInfo.environment["HEARTH_TEST_ANSWER_AFTER"] ?? "") ?? 0
+        ProcessInfo.processInfo.environment["HEARTH_TEST_TROUBLE"]
         #else
-        0
+        nil
         #endif
     }
 
+    /// In the ringback test the sample peer waits for the caller's
+    /// screen to be observed. All other sample calls answer immediately.
+    static var manualAnswer: Bool {
+        #if HEARTH_TEST_SEAMS
+        ProcessInfo.processInfo.environment["HEARTH_TEST_MANUAL_ANSWER"] == "1"
+        #else
+        false
+        #endif
+    }
+
+    /// A sample's file by its name; a PNG unless the name gives its type
+    /// ("sticker_wave.webp", "voice_sample.wav").
     @Sendable static func url(_ name: String) -> URL? {
         let ext = (name as NSString).pathExtension
         return Bundle.main.url(forResource: ext.isEmpty ? name : (name as NSString).deletingPathExtension,

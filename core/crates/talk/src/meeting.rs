@@ -60,6 +60,10 @@ pub struct MeetingView {
     pub admits: bool,
     /// Who waits in the lobby.
     pub waiting: Vec<Waiter>,
+    /// The meeting is held on another service (plugNmeet, Zoom, ...): its
+    /// page on the web, where it is joined. Talk has no part in it. None:
+    /// Talk's own.
+    pub web_page: Option<String>,
 }
 
 /// LiveKit's address and token for the meeting's call.
@@ -112,7 +116,7 @@ impl Meeting {
     /// The meeting now.
     pub async fn view(&self) -> Result<MeetingView, ApiError> {
         let g = self.guest();
-        Ok(view_of(self.api.talk_meeting(&self.token, g.as_deref()).await?))
+        Ok(self.view_of(self.api.talk_meeting(&self.token, g.as_deref()).await?))
     }
 
     /// Comes in as a guest under `name`; the meeting then as that guest.
@@ -125,7 +129,7 @@ impl Meeting {
     /// Asks for the call: in, still waiting (knocked), or turned away.
     pub async fn call(&self, video: bool) -> Result<MeetingCall, ApiError> {
         let g = self.guest();
-        match self.api.talk_meeting_call(&self.token, g.as_deref(), &types::MeetCallInputBody { video }).await {
+        match self.api.talk_meeting_call(&self.token, g.as_deref(), None, &types::MeetCallInputBody { video }).await {
             Ok(j) => Ok(MeetingCall::Joined(MeetingJoin { call_id: j.call.id, url: j.url, token: j.token })),
             Err(ApiError::Api { code, .. }) if code == LOBBY => Ok(MeetingCall::Waiting),
             Err(ApiError::Api { code, .. }) if code == TURNED_AWAY => Ok(MeetingCall::TurnedAway),
@@ -136,7 +140,7 @@ impl Meeting {
     /// Hangs up in the meeting's call.
     pub async fn leave(&self, call_id: i64) -> Result<(), ApiError> {
         let g = self.guest();
-        self.api.talk_meeting_leave(&self.token, call_id, g.as_deref()).await?;
+        self.api.talk_meeting_leave(&self.token, call_id, g.as_deref(), None, None).await?;
         Ok(())
     }
 
@@ -144,12 +148,12 @@ impl Meeting {
     /// empty: everyone waiting.
     pub async fn decide(&self, who: Vec<i64>, admit: bool) -> Result<MeetingView, ApiError> {
         let body = types::MeetLobbyInputBody { admit, who: (!who.is_empty()).then_some(who) };
-        Ok(view_of(self.api.talk_meeting_lobby(&self.token, &body).await?))
+        Ok(self.view_of(self.api.talk_meeting_lobby(&self.token, &body).await?))
     }
 
     /// The organiser's "Let people in directly".
     pub async fn set_door(&self, open: bool) -> Result<MeetingView, ApiError> {
-        Ok(view_of(self.api.talk_meeting_door(&self.token, &types::MeetDoorInputBody { open }).await?))
+        Ok(self.view_of(self.api.talk_meeting_door(&self.token, &types::MeetDoorInputBody { open }).await?))
     }
 
     /// End for everyone in the meeting's call (those who may let people
@@ -168,26 +172,29 @@ impl Meeting {
     pub async fn end(&self) -> Result<(), ApiError> {
         self.api.talk_meeting_end(&self.token).await
     }
-}
 
-/// Hearth's view in the apps' terms.
-fn view_of(v: types::TalkMeetingView) -> MeetingView {
-    let call = v.call.filter(|c| c.ended_at.is_none());
-    MeetingView {
-        title: v.title,
-        organiser: v.organiser,
-        starts_at_ms: crate::ms(&v.starts_at),
-        ends_at_ms: v.ends_at.as_deref().map(crate::ms),
-        ended: v.ended,
-        organising: v.organising,
-        me: v.me,
-        calls: v.calls,
-        call_id: call.as_ref().map(|c| c.id),
-        in_call: call.as_ref().map(|c| c.joined.len() as u32).unwrap_or(0),
-        door: v.door,
-        lobby: v.lobby.unwrap_or_default(),
-        admits: v.admits,
-        waiting: v.waiting.unwrap_or_default().into_iter().map(|w| Waiter { who: w.who, name: w.name }).collect(),
+    /// Hearth's view in the apps' terms.
+    fn view_of(&self, v: types::TalkMeetingView) -> MeetingView {
+        let call = v.call.filter(|c| c.ended_at.is_none());
+        let elsewhere = v.provider.is_some() || v.provider_state.is_some();
+        let web_page = elsewhere.then(|| self.api.site_url(&format!("/meet/{}", self.token)));
+        MeetingView {
+            title: v.title,
+            organiser: v.organiser,
+            starts_at_ms: crate::ms(&v.starts_at),
+            ends_at_ms: v.ends_at.as_deref().map(crate::ms),
+            ended: v.ended,
+            organising: v.organising,
+            me: v.me,
+            calls: v.calls,
+            call_id: call.as_ref().map(|c| c.id),
+            in_call: call.as_ref().map(|c| c.joined.len() as u32).unwrap_or(0),
+            door: v.door,
+            lobby: v.lobby.unwrap_or_default(),
+            admits: v.admits,
+            waiting: v.waiting.unwrap_or_default().into_iter().map(|w| Waiter { who: w.who, name: w.name }).collect(),
+            web_page,
+        }
     }
 }
 

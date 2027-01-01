@@ -5,10 +5,12 @@
 // rest: the Keychain items of the app's service, the URL cache, the app's
 // caches and temporary files and its settings (AppDataWipe, shared with
 // Hearth Talk), the File Provider domain (the system deletes its items
-// with it), what Spotlight holds of the account's files, and the web
-// places' cookies and storage. A plain 401 (`unauthorized`) is a
-// sign-out: the core's own deletion, the domain, the web session and
-// Spotlight's notes go (AppModel, Startup).
+// with it), what Spotlight holds of the account's files, the newest file
+// in the Home Screen's menu of the icon, and the web places' cookies and
+// storage. A plain 401 (`unauthorized`) is a
+// sign-out: the core's own deletion, the domain, the web session,
+// Spotlight's notes, the notifications shown and the caches go
+// (AppModel, Startup).
 //
 // When the File Provider extension is the process that heard of the
 // session's end, it can do none of this: it leaves a mark
@@ -16,6 +18,7 @@
 
 import Foundation
 import HearthKit
+import UserNotifications
 import WebKit
 
 @MainActor
@@ -26,9 +29,28 @@ enum DeviceWipe {
         // What Spotlight holds of the account's files (the running app's
         // index; nil before a server is kept).
         SystemSearch.shared?.clear()
+        forgetHomeScreen()
         forgetWebData()
         // The share sheet's last folders (the App Group's shared values).
         GroupSettings().removeAll(prefix: ShareToFiles.storePrefix)
+        forgetFilesRequests()
+        forgetShown()
+    }
+
+    /// Hearth's notifications on the lock screen and in Notification
+    /// Centre, and the number on the icon: they go at every end of a
+    /// session, with the rest of what the person was shown.
+    static func forgetShown() {
+        let notifications = UNUserNotificationCenter.current()
+        notifications.removeAllDeliveredNotifications()
+        Task { try? await notifications.setBadgeCount(0) }
+    }
+
+    /// Which upload answers which request of the Files app: gone at every
+    /// end of a session, as the uploads are. The next sign-in numbers its
+    /// transfers from the start, and an old number would name another's.
+    static func forgetFilesRequests() {
+        GroupSettings().removeAll(prefix: ProviderRetry.storePrefix)
     }
 
     /// At start, before the core is made: the session ended while only the
@@ -43,9 +65,22 @@ enum DeviceWipe {
         case .wiped: run()
         case .signedOut:
             FilesDomain.signedOut()
+            forgetFilesRequests()
+            forgetHomeScreen()
             forgetWebData()
+            forgetShown()
+            AppDataWipe.caches()
         }
         NoteSpotlight().removeAll()
+    }
+
+    /// The newest files in the Home Screen's menu of the icon and in the
+    /// widget.
+    private static func forgetHomeScreen() {
+        #if os(iOS)
+        HomeScreenMenu.set([])
+        WidgetFiles.set(nil)
+        #endif
     }
 
     private static func forgetWebData() {

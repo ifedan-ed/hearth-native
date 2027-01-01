@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.selectable
@@ -58,6 +59,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -127,21 +129,25 @@ fun CopilotPlace(
         onDispose { lifecycle.lifecycle.removeObserver(o) }
     }
     val snackbar = remember { SnackbarHostState() }
+    val offlineWord = stringResource(R.string.offline)
     val savedWord = stringResource(R.string.copilot_saved, "%s")
     val deletedWord = stringResource(R.string.copilot_deleted, "%s")
     val show = stringResource(R.string.copilot_show)
     val undo = stringResource(R.string.copilot_undo)
-    // A failure's snackbar, shown or waiting, goes once Hearth answers a
-    // read again (cancelling showSnackbar takes its snackbar away).
-    val failures = remember { mutableListOf<Job>() }
+    // A retry can only retire the matching read failure. Uploads,
+    // refused sends and read-aloud errors remain in the snackbar queue.
     LaunchedEffect(model) {
-        model.problem.collect {
-            val shown = scope.launch { snackbar.showSnackbar(it) }
-            failures += shown
-            shown.invokeOnCompletion { failures -= shown }
+        val reads = mutableMapOf<CopilotModel.Read, Job>()
+        model.notice.collect { notice ->
+            when (notice) {
+                is CopilotModel.Notice.Failure -> {
+                    val shown = launch { snackbar.showSnackbar(notice.words.ifEmpty { offlineWord }) }
+                    notice.read?.let { reads.put(it, shown)?.cancel() }
+                }
+                is CopilotModel.Notice.Settled -> reads.remove(notice.read)?.cancel()
+            }
         }
     }
-    LaunchedEffect(model) { model.settled.collect { failures.toList().forEach(Job::cancel) } }
     LaunchedEffect(model) {
         model.banner.collect { b ->
             scope.launch {
@@ -175,6 +181,20 @@ fun CopilotPlace(
             Chat(model, aloud, wide = false, onBack = onBack, onList = { Timings.start(CopilotModel.LIST_SPAN); model.reload(); listing = true }, onLink, pickFile)
         }
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 96.dp).testTag("copilot-banner"))
+    }
+}
+
+/** A retry stays with the list or chat it reads, above the cached data. */
+@Composable
+internal fun CopilotOffline(tag: String, retry: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Icon(painterResource(R.drawable.ic_offline), null, Modifier.size(20.dp))
+        Text(stringResource(R.string.offline), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+        TextButton(onClick = retry, modifier = Modifier.testTag(tag)) { Text(stringResource(R.string.retry)) }
     }
 }
 
@@ -240,12 +260,13 @@ private fun Chat(
     // After each layout, as the web's scroll handler: the rule reads where
     // the list is now.
     LaunchedEffect(list) {
-        snapshotFlow { list.place to list.layoutInfo.below() }
-            .collect { (now, below) -> follows = rule.follows(follows, now, below, near) }
+        snapshotFlow { Triple(list.place, list.layoutInfo.below(), list.layoutInfo.viewportSize.height) }
+            .collect { (now, below, tall) -> follows = rule.follows(follows, now, below, near, tall) }
     }
     // To the end in a task of its own: a drag that starts meanwhile
     // cancels the scroll, not the watch below.
-    val toEnd = { scope.launch { list.toEnd(model.turns.size) } }
+    val end = rememberChatEnd(list, turns.size)
+    val toEnd = { scope.launch { end() } }
     // While it follows, whatever grew (words, a table or picture drawn, a
     // step opened, the keyboard, a finished turn's actions row) is
     // scrolled to, after its layout, as the web's resize observer does.
@@ -303,6 +324,12 @@ private fun Chat(
             IconButton(onClick = { model.newChat() }, modifier = Modifier.testTag("copilot-new-chat")) {
                 Icon(painterResource(R.drawable.ic_compose), stringResource(R.string.copilot_new_chat))
             }
+        }
+        val current = model.chat
+        if (model.threadOffline && current != null && !model.writing) {
+            CopilotOffline("copilot-retry-chat") { model.retryThread(current) }
+        } else if (!wide && model.historyOffline && current == 0L && !model.writing) {
+            CopilotOffline("copilot-retry-history", model::refresh)
         }
         Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
             LazyColumn(
@@ -383,22 +410,48 @@ private fun Shortcuts(onDismiss: () -> Unit) {
 @Composable
 private fun Composer(model: CopilotModel, field: FocusRequester, pickFile: (onPick: (FileEntry) -> Unit) -> Unit) {
     var text by rememberSaveable { mutableStateOf("") }
-    // Words Hearth refused (or a question taken out of the queue) come
-    // back to the field.
+    // Restore into an empty field. If the person has already typed
+    // something else, leave the unsent question on its own chip.
     LaunchedEffect(model.returned) {
-        model.returned?.let { if (text.isEmpty()) text = it; model.returned = null }
+        if (text.isEmpty()) text = model.recover(text)
     }
     var models by remember { mutableStateOf(false) }
     var attach by remember { mutableStateOf(false) }
     val context = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
     val photoWord = stringResource(R.string.copilot_photo, "%s")
+    val unreadable = stringResource(R.string.copilot_attach_unreadable)
     // A file of the device: copied into the app's cache (its permission
     // ends with the picker's), then uploaded.
-    val take: (android.net.Uri) -> Unit = { uri ->
+    var pickingFor by rememberSaveable { mutableStateOf<Int?>(null) }
+    val take: (android.net.Uri) -> Unit = take@{ uri ->
+        val target = pickingFor
+        if (model.composer != target) return@take
         scope.launch {
-            val picked = withContext(Dispatchers.IO) { DevicePick.copy(context, uri, photoWord) }
-            if (picked != null) model.upload(picked.file, picked.name, picked.mime)
+            // If navigation cancels the copy while the device is reading,
+            // this scope still owns the file until upload takes it.
+            var pending: DevicePick.Picked? = null
+            try {
+                withContext(Dispatchers.IO) {
+                    pending = try {
+                        DevicePick.copy(context, uri, photoWord)
+                    } catch (_: java.io.IOException) {
+                        null
+                    } catch (_: SecurityException) {
+                        null
+                    } catch (_: IllegalArgumentException) {
+                        null
+                    }
+                }
+                if (model.composer != target) return@launch
+                val picked = pending
+                if (picked == null) model.failed(unreadable) else {
+                    model.upload(picked.file, picked.name, picked.mime)
+                    pending = null
+                }
+            } finally {
+                pending?.file?.delete()
+            }
         }
     }
     val photos = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(10)) { it.forEach(take) }
@@ -410,13 +463,14 @@ private fun Composer(model: CopilotModel, field: FocusRequester, pickFile: (onPi
     val taken: (Boolean) -> Unit = taken@{ ok ->
         val f = shot ?: return@taken
         shot = null
-        if (ok && f.length() > 0) model.upload(f, DevicePick.takenName(photoWord, java.time.LocalDateTime.now()), "image/jpeg") else f.delete()
+        if (ok && pickingFor == model.composer && f.length() > 0) model.upload(f, DevicePick.takenName(photoWord, java.time.LocalDateTime.now()), "image/jpeg") else f.delete()
     }
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture(), taken)
     val hasCamera = remember {
         context.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_CAMERA_ANY) || TestSeams.takePhoto != null
     }
     fun takePhoto() {
+        pickingFor = model.composer
         val dir = java.io.File(context.cacheDir, "camera").apply { mkdirs() }
         val f = java.io.File(dir, "copilot-${System.nanoTime()}.jpg").also { shot = it }
         val seam = TestSeams.takePhoto
@@ -428,8 +482,7 @@ private fun Composer(model: CopilotModel, field: FocusRequester, pickFile: (onPi
     val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
     val focus = androidx.compose.ui.platform.LocalFocusManager.current
     val send = {
-        if (text.isNotBlank()) {
-            model.send(text)
+        if (model.send(text)) {
             text = ""
             keyboard?.hide()
             focus.clearFocus()
@@ -446,6 +499,17 @@ private fun Composer(model: CopilotModel, field: FocusRequester, pickFile: (onPi
                             leadingIcon = { Icon(painterResource(R.drawable.ic_branch), null, Modifier.size(16.dp)) },
                             trailingIcon = { Icon(painterResource(R.drawable.ic_close), stringResource(R.string.copilot_remove), Modifier.size(16.dp)) },
                             modifier = Modifier.testTag("copilot-branching"),
+                        )
+                    }
+                    model.returned?.let { q ->
+                        InputChip(
+                            selected = false, onClick = { text = model.recover(text) },
+                            label = {
+                                Text(stringResource(R.string.copilot_unsent, q), maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 220.dp))
+                            },
+                            leadingIcon = { Icon(painterResource(R.drawable.ic_edit), null, Modifier.size(16.dp)) },
+                            modifier = Modifier.testTag("copilot-unsent"),
                         )
                     }
                     model.queued?.let { q ->
@@ -507,11 +571,16 @@ private fun Composer(model: CopilotModel, field: FocusRequester, pickFile: (onPi
                         DropdownMenu(attach, onDismissRequest = { attach = false }) {
                             DropdownMenuItem(text = { Text(stringResource(R.string.copilot_attach_files)) },
                                 leadingIcon = { Icon(painterResource(R.drawable.ic_app_files), null) },
-                                onClick = { attach = false; pickFile { model.attach(it.id) } }, modifier = Modifier.testTag("copilot-attach-files"))
+                                onClick = {
+                                    attach = false
+                                    val target = model.composer
+                                    pickFile { if (model.composer == target) model.attach(it.id) }
+                                }, modifier = Modifier.testTag("copilot-attach-files"))
                             DropdownMenuItem(text = { Text(stringResource(R.string.copilot_attach_photos)) },
                                 leadingIcon = { Icon(painterResource(R.drawable.ic_image), null) },
                                 onClick = {
                                     attach = false
+                                    pickingFor = model.composer
                                     photos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                                 }, modifier = Modifier.testTag("copilot-attach-photos"))
                             if (hasCamera) {
@@ -521,7 +590,11 @@ private fun Composer(model: CopilotModel, field: FocusRequester, pickFile: (onPi
                             }
                             DropdownMenuItem(text = { Text(stringResource(R.string.copilot_attach_device)) },
                                 leadingIcon = { Icon(painterResource(R.drawable.ic_upload), null) },
-                                onClick = { attach = false; documents.launch(arrayOf("*/*")) }, modifier = Modifier.testTag("copilot-attach-device"))
+                                onClick = {
+                                    attach = false
+                                    pickingFor = model.composer
+                                    documents.launch(arrayOf("*/*"))
+                                }, modifier = Modifier.testTag("copilot-attach-device"))
                         }
                     }
                     // The model, as the web offers it: when there is a choice.
@@ -553,7 +626,7 @@ private fun Composer(model: CopilotModel, field: FocusRequester, pickFile: (onPi
                     Spacer(Modifier.weight(1f))
                     if (model.writing) {
                         if (text.isNotBlank() && model.queued == null) {
-                            IconButton(onClick = send, modifier = Modifier.testTag("copilot-queue")) {
+                            IconButton(onClick = send, enabled = model.canSend(text), modifier = Modifier.testTag("copilot-queue")) {
                                 Icon(painterResource(R.drawable.ic_send), stringResource(R.string.copilot_send))
                             }
                         }
@@ -563,7 +636,7 @@ private fun Composer(model: CopilotModel, field: FocusRequester, pickFile: (onPi
                     } else {
                         FilledIconButton(
                             onClick = send,
-                            enabled = text.isNotBlank() && !model.blind && model.uploading.isEmpty(),
+                            enabled = model.canSend(text),
                             modifier = Modifier.testTag("copilot-send"),
                         ) { Icon(painterResource(R.drawable.ic_send), stringResource(R.string.copilot_send)) }
                     }
@@ -600,12 +673,15 @@ internal object DevicePick {
         }
         val dir = java.io.File(context.cacheDir, "copilot-uploads").apply { mkdirs() }
         val copy = java.io.File.createTempFile("pick", null, dir)
-        val ok = resolver.openInputStream(uri)?.use { i -> copy.outputStream().use { o -> i.copyTo(o) }; true } ?: false
-        if (!ok) {
-            copy.delete()
-            return null
+        var kept = false
+        try {
+            val source = resolver.openInputStream(uri) ?: return null
+            source.use { i -> copy.outputStream().use { o -> i.copyTo(o) } }
+            kept = true
+            return Picked(copy, name, mime)
+        } finally {
+            if (!kept) copy.delete()
         }
-        return Picked(copy, name, mime)
     }
 }
 
@@ -654,10 +730,23 @@ fun CopilotButton(onClick: () -> Unit) {
     }
 }
 
-/** To the chat's very end, the last turn's foot (a long answer is taller
- *  than the screen, and its newest words are at its foot), in one step:
- *  an offset past the end is held at it. Two steps (the turn's top, then
- *  its foot) showed a move up between them, which stopped the following. */
-private suspend fun androidx.compose.foundation.lazy.LazyListState.toEnd(lastIndex: Int) {
-    scrollToItem(lastIndex, Int.MAX_VALUE / 2)
+/**
+ * Scrolls [list] to the chat's very end, the foot of its item [last] (a
+ * long answer is taller than the screen, and its newest words are at its
+ * foot), in one step: an offset past the end is held at it. Two steps (the
+ * turn's top, then its foot) showed a move up between them, which stopped
+ * the following.
+ *
+ * [last] is the one of the composition that filled the list, never the
+ * model's own count read as it scrolls: a turn added since the last frame
+ * is not in the list yet, and a list asked for an item past its end goes
+ * to the TOP of its last one. That was the top of the turn before, a move
+ * up, so the chat stopped following and the question just asked stayed out
+ * of sight. The new turn is scrolled to once it is laid out (the watch on
+ * the list's size, in Chat).
+ */
+@Composable
+internal fun rememberChatEnd(list: LazyListState, last: Int): suspend () -> Unit {
+    val held by rememberUpdatedState(last)
+    return remember(list) { suspend { list.scrollToItem(held, Int.MAX_VALUE / 2) } }
 }

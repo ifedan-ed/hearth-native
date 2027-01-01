@@ -25,8 +25,8 @@ Hearth's side first or is queued behind the above.
 | Contacts, Calendar, Tasks and Hearth Mail set up in the phone's own apps; Mail not in the app | Done |
 | Server typed at sign-in, empty at first | Done |
 | Talk out of the Hearth app; bar is Home, Files, Notes, Library | Build 15 (on branch polish-15) |
-| Hearth Talk, an app of its own (chats, calls through the system's call screen) | Test build today: Android APK and iPhone ad hoc. Calls ring while the app is open; ringing a closed Android phone waits for Firebase |
-| Push straight from Hearth to APNs and FCM, never Expo | Done on Hearth's side and in the core; APNs in the Talk build; FCM waits for the Firebase project |
+| Hearth Talk, an app of its own (chats, calls through the system's call screen) | Released: Hearth Talk 0.2.5 (14), 2026-12-17 (the APK and ad hoc IPA on Get the apps; Play and App Store builds uploaded, not submitted). Calls ring closed phones; a notification per chat for new messages |
+| Push straight from Hearth to APNs and FCM, never Expo | Done (2026-12-17): Hearth's side, the core, APNs and FCM in Hearth and Talk |
 | Apple-quality look (the build 14 critique, docs/plans/polish-15.md) | Build 15 |
 | New as part of each screen's own bar, normal size, same place on every tab | Build 15 |
 | Notes like Apple Notes (list by date, full-page editor, keyboard bar, checklists, tables, attachments) | Build 15 |
@@ -84,9 +84,7 @@ native apps.
   notification) Hearth is given opens Hearth Talk at that chat (Apple:
   its "hearthtalk:" scheme; Android: its package,
   com.danvics.hearth.talk, with the link as the intent's data); when it
-  is not installed, a small "Get Hearth Talk" sheet whose Get the apps
-  opens Hearth's Get the apps page (/admin/apps, an administrator's page
-  today). Copilot's header button waits for the native Copilot
+  is not installed, a small sheet offers the same place in the browser. Copilot's header button waits for the native Copilot
   (section 7); build 15 has none.
 - Mail is not in either app: phones use their own Mail app over Hearth
   Mail's ActiveSync (the profile's Mail payload); Mail stays on the web.

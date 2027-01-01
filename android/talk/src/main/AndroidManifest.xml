@@ -16,6 +16,13 @@
     <uses-permission android:name="android.permission.MANAGE_OWN_CALLS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_PHONE_CALL" />
+    <!-- The microphone and the camera of a call behind other apps. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CAMERA" />
+    <!-- The screen off at the ear. -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- The ring's vibration. -->
+    <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- No photo permission: photos come through the system's photo
@@ -27,6 +34,10 @@
     <!-- Hearth itself: whether it is signed in here (the sign-in handoff). -->
     <queries>
         <package android:name="com.danvics.hearth" />
+        <!-- The browser another service's meeting opens in (MeetingBrowser). -->
+        <intent>
+            <action android:name="android.support.customtabs.action.CustomTabsService" />
+        </intent>
     </queries>
 
     <application
@@ -50,6 +61,14 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- A long press on the icon (platform/ChatShortcuts.kt): New
+                 chat, and the newest chats. -->
+            <intent-filter>
+                <action android:name="com.danvics.hearth.talk.NEW_CHAT" />
+                <action android:name="com.danvics.hearth.talk.OPEN_CHAT" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
         </activity>
 
         <!-- A Talk meeting's link (https://<Hearth>/meet/<token>): joined
@@ -85,7 +104,12 @@
         <service
             android:name=".platform.CallService"
             android:exported="false"
-            android:foregroundServiceType="phoneCall" />
+            android:foregroundServiceType="phoneCall|microphone|camera" />
+        <!-- A meeting's, from its link (MeetingService). -->
+        <service
+            android:name=".meet.MeetingService"
+            android:exported="false"
+            android:foregroundServiceType="phoneCall|microphone|camera" />
 
         <!-- The camera's photo for a chat. -->
         <provider

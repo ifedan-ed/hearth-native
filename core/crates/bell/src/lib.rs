@@ -26,7 +26,7 @@
 //! [`Bell::withdrawn`] which of the notifications the phone still shows
 //! are read or gone, and takes those off the lock screen.
 
-use hearth_core_api::{Client, Error as ApiError, types};
+use hearth_core_api::{Client, Error as ApiError, Heard, Subscription, types};
 use hearth_core_store::{BellOp, BellRow, Store, now_ms};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -115,7 +115,8 @@ impl Bell {
     }
 
     /// Marks one notification read (`id`), or every one (`None`): shown
-    /// at once, sent when Hearth can be reached.
+    /// at once, sent when Hearth can be reached. Also one the list does
+    /// not hold yet: the phone showed it, and it was dismissed there.
     pub fn mark_read(&self, id: Option<i64>) -> Result<(), Error> {
         self.change(id.map_or(BellOp::ReadAll, BellOp::Read))
     }
@@ -177,8 +178,14 @@ impl Bell {
     /// Offline when Hearth cannot be reached, and the device's list stays.
     pub async fn refresh(&self, api: &Client) -> Result<(), Error> {
         let _one = self.busy.lock().await;
-        self.send_queued(api).await?;
-        self.fetch(api).await
+        let sent = self.send_queued(api).await;
+        // Hearth answered, though it could not take a change now: what it
+        // has shows all the same.
+        if !matches!(&sent, Ok(_) | Err(Error::Api(ApiError::Api { .. }))) {
+            return sent.map(|_| ());
+        }
+        self.fetch(api).await?;
+        sent.map(|_| ())
     }
 
     /// Sends what is queued and, when Hearth dropped a change, reads its
@@ -197,7 +204,7 @@ impl Bell {
         // Taken before the question is sent: whatever the phone showed
         // before this moment was made before Hearth answered.
         let asked_ms = now_ms();
-        let out = api.notifications().await?;
+        let out = api.notifications(None).await?;
         let rows: Vec<BellRow> = out.items.into_iter().map(row_of).collect();
         self.store.put_bell_snapshot(&rows, u32::try_from(out.unread).unwrap_or(0), asked_ms)?;
         self.sink.changed();
@@ -218,9 +225,10 @@ impl Bell {
             };
             match sent {
                 Ok(()) => {}
-                // Not now: the change waits (offline), or the session is
-                // gone and the app signs out.
-                Err(e @ (ApiError::Offline | ApiError::SignedOut | ApiError::Wiped | ApiError::UpdateRequired)) => {
+                // Not now: the change waits.
+                Err(e) if e.passing() => return Err(e.into()),
+                // The session is gone and the app signs out.
+                Err(e @ (ApiError::SignedOut | ApiError::Wiped | ApiError::UpdateRequired)) => {
                     return Err(e.into());
                 }
                 // Refused for good (Hearth does not know the notification,
@@ -234,10 +242,12 @@ impl Bell {
 
     /// Keeps the bell in step with Hearth until [`Bell::stop`]: reads
     /// Hearth at once, sends each change as it is queued, reads again
-    /// when Hearth's live events say a notification arrived or was read
-    /// or removed elsewhere, and while Hearth cannot be reached tries
-    /// again, waiting longer each time (a new change tries at once).
-    pub async fn run(&self, api: Client) -> Result<(), Error> {
+    /// when the account's live connection (`live`) says a notification
+    /// arrived or was read or removed elsewhere, or that it was opened
+    /// again (what was sent meanwhile was never heard), and while Hearth
+    /// cannot be reached tries again, waiting longer each time (a new
+    /// change tries at once).
+    pub async fn run(&self, api: Client, mut live: Subscription) -> Result<(), Error> {
         if self.running.swap(true, Ordering::SeqCst) {
             return Ok(());
         }
@@ -250,7 +260,6 @@ impl Bell {
         let _done = Done(&self.running);
         self.stopping.store(false, Ordering::SeqCst);
         let mut retry = RETRY_FIRST;
-        let mut events: Option<hearth_core_api::EventStream> = None;
         let mut read = true;
         loop {
             if self.stopping.load(Ordering::SeqCst) {
@@ -262,43 +271,25 @@ impl Bell {
                     read = false;
                     retry = RETRY_FIRST;
                 }
-                Err(Error::Api(ApiError::Offline)) => {
-                    events = None;
+                Err(Error::Api(e)) if e.passing() => {
                     read = true;
                     tokio::select! {
                         _ = tokio::time::sleep(retry) => {}
                         _ = self.wake.notified() => {}
+                        // Anything heard on the connection: Hearth is there.
+                        _ = live.next() => {}
                     }
                     retry = (retry * 2).min(RETRY_MOST);
                     continue;
                 }
                 Err(e) => return Err(e),
             }
-            if events.is_none() {
-                events = api.open_events(&api.events_request()).await.ok();
-                if events.is_some() && !read {
-                    // Changes made while no stream was open.
-                    read = true;
-                    continue;
-                }
-            }
             tokio::select! {
                 _ = self.wake.notified() => {}
-                ev = next_event(&mut events) => match ev {
-                    Some(ev) if ev.kind == "notification" || ev.kind == "notifications" => {
-                        read = true;
-                        // A run of changes is one read.
-                        let settle = tokio::time::sleep(EVENTS_SETTLE);
-                        tokio::pin!(settle);
-                        loop {
-                            tokio::select! {
-                                _ = &mut settle => break,
-                                more = next_event(&mut events) => if more.is_none() { events = None; break },
-                            }
-                        }
-                    }
-                    Some(_) => {}
-                    None => events = None,
+                h = live.next() => if concerns_bell(&h) {
+                    // A run of changes is one read.
+                    live.settle(EVENTS_SETTLE, |_| false).await;
+                    read = true;
                 },
             }
         }
@@ -312,11 +303,12 @@ impl Bell {
     }
 }
 
-/// The next event of an open stream; never, without one.
-async fn next_event(s: &mut Option<hearth_core_api::EventStream>) -> Option<hearth_core_api::Event> {
-    match s {
-        Some(st) => st.next().await.ok(),
-        None => std::future::pending().await,
+/// What makes the bell read Hearth again: a notification arrived, or
+/// was read or removed elsewhere, or the connection was opened again.
+fn concerns_bell(h: &Heard) -> bool {
+    match h {
+        Heard::Resumed => true,
+        Heard::Event(e) => e.kind == "notification" || e.kind == "notifications",
     }
 }
 

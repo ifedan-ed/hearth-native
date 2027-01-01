@@ -2,6 +2,25 @@
 
 Choices with lasting effect, and why. Newest first.
 
+## A server may ask only for its own passkeys (2026-12-22)
+
+The core hands a passkey prompt to the system only when its `rpId` is the
+host the app talks to. The system lets the app use the passkeys of every
+server it is associated with and cannot know which one asks, so a hostile
+server could pass on another Hearth's challenge under that Hearth's name and
+sign in there with the answer. Equal, not "equal or a domain above": Hearth
+sends PUBLIC_URL's host name and has no setting for another. Someone who
+types another address of the same server (an alias) is refused a passkey
+there; the server's own address works. Talk's unlock makes its own prompt
+and always named its own host.
+
+Nor may a sign-in carry WebAuthn extensions, either way. PRF has a passkey
+give a secret, and Talk's keys open with the secret for one published input:
+a dishonest server could ask for it in an ordinary sign-in and open the
+person's Talk key with the wrap it keeps. Hearth asks for no extension at
+sign-in, so the core takes all of them out of the prompt and sends none of
+their results; a new one that Hearth needs is let through by name.
+
 ## The built-in address moves with Hearth (2026-12-06)
 
 Hearth moves from its first address to hearth.example with no
@@ -42,9 +61,6 @@ commit, and builds made from it are released only after the move.
   suffixed name stays unused on the device until the app is removed;
   transfers still queued in it are not sent, so they are let finish
   before updating.
-- The in-app updater asks the Hearth the app is signed in to and trusts
-  the built-in release key, so it follows the move once the new
-  deployment serves the releases folder.
 - The public copy's placeholder stays one name. release/release.sh sets
   the release environment's HEARTH_RELEASE_HOST from main's
   build.gradle.kts at each release (and refuses when the Apple setting
@@ -188,61 +204,23 @@ the web's reader (453 ms) or jump chapters as fast (81 ms).
 - Android's Readium is measured the same way and forked only if it
   shows the same fixed waits.
 
-## In-app updates (2026-12-01)
+## The stores update the apps (2026-12-23)
 
-Maintainer: native code cannot be replaced over the air, so the apps check
-Hearth for a newer signed build and offer it; they never install
-silently.
+Maintainer: the apps update through the app stores only. Apple had refused
+Hearth 1.5.1 (14) under guideline 2.5.2 for the link that installs an iOS
+build, although the store build had the updater switched off. So the
+in-app updater of 2026-12-01 is gone from every build, not switched off:
+its core crate, the row in Settings, the release key, Android's
+REQUEST_INSTALL_PACKAGES and Gradle's hearth.distribution.
 
-- Trust is a signature, not the connection: Hearth signs a small JSON
-  manifest (platform, package, version, build, the file's path, size and
-  SHA-256) with an Ed25519 key whose private half stays on the server.
-  The apps carry the public half, built in and written once per platform
-  like Hearth's address (`hearthReleaseKey` in build.gradle.kts,
-  `HEARTH_RELEASE_KEY` in Hearth.xcconfig). The core
-  (hearth-core-updates) checks the signature over the manifest's exact
-  bytes before reading them, then the platform, the package and that the
-  build is higher than the running one (no downgrade, no same build);
-  after a download, the size and the SHA-256 before the platform sees
-  the file. A failed check is just no update.
-- Ed25519 through ring, which rustls already links: no second crypto
-  library in the apps.
-- Asked at start and then at most once a day (each start of the app's
-  screen makes one Updater, which keeps Hearth's last answer for a day);
-  the apps call it whenever they come to the front. Only an answer counts
-  (an offer, none, or a refused offer): a check that found Hearth
-  unreachable or unable to answer (a 5xx, 408, 429) is asked again at the
-  next call, and the apps try again by themselves after the core's wait
-  (15 s, doubling up to 15 minutes). 2026-12-08: a check made while
-  Hearth restarted (503) had counted as the day's answer, and an iPhone
-  was not offered the new build.
-- Android: the core downloads, the app hands the checked APK to
-  PackageInstaller (a session, REQUEST_INSTALL_PACKAGES, user action
-  required). The system's confirmation always shows and Android installs
-  only over the same signing key. iOS (ad hoc builds): Install opens
-  Hearth's short-lived itms-services link; iOS asks.
-- Store builds have no updater, one explicit rule per platform, decided
-  when the app is built. Android (2026-12-04, before Play's review; it
-  replaced a check of the installer package at run time, which left
-  REQUEST_INSTALL_PACKAGES in Play's build): Gradle's required
-  `hearth.distribution`, no default. `direct` (the APK on Get the apps,
-  and every debug, benchmark and test build) has the updater and the
-  permission; `play` (fastlane's play lane, the AAB) is Play's to update
-  (its policy, its key): BuildConfig.HEARTH_DISTRIBUTION turns the
-  updater off (updates/Distribution.kt) and src/play/AndroidManifest.xml
-  removes the permission and the installation receiver from the merged
-  manifest. fastlane's release lane names `direct`, its play lane `play`
-  and checks the AAB has no such permission; ci/lanes/android.sh's
-  release and play steps dump both builds' permissions and fail on a
-  wrong one. Hearth Talk has no updater and never the permission. Apple: a build setting, `HEARTH_UPDATER`,
-  `NO` in Hearth.xcconfig (what Xcode Cloud's App Store and TestFlight
-  archives read), and set for each type by the release lane
-  (fastlane/Fastfile: `YES` for adhoc, `NO` for appstore; CI.xcconfig
-  `YES` for the UI tests). The Mac has no updater.
-- Shown as one row in Settings ("Update available", the version, Update
-  or Install), label and control only, above the version.
-- Tests use a test key pair made in the tests or the stand-in's own fixed
-  test seed (core/crates/standin/src/releases.rs), never the real key.
+- No build may declare REQUEST_INSTALL_PACKAGES: ci/lanes/android.sh
+  (release, play) and fastlane's play lane check it.
+- An iOS build may not contain the install link: fastlane's iOS lane
+  searches every file of the IPA and fails when one does.
+- Hearth's pages inside the app lead to pages, mail addresses and numbers
+  only (HearthKit's WebLinks); any other scheme is refused.
+- A Talk link without Hearth Talk offers the same place in the browser,
+  never a page that hands out apps.
 
 ## A Server field at sign-in (2026-11-30)
 
@@ -527,8 +505,9 @@ Note, on iPhone, iPad and Android:
   the core's staging folder in the App Group; Save queues them and hands
   the first steps to a background session of the App Group's container
   (com.danvics.hearth.share), which the app reconnects to for the answers
-  and the rest. Android: copied into staging as uploads, sent by
-  WorkManager under the transfers' notification.
+  and the rest. Android: copied into staging as uploads, sent under the
+  transfers' notification by a user-initiated job (Android 14 on) or
+  WorkManager (before it).
 - Save says what happened before the sheet closes: Apple shows a tick
   with "Uploading" or "Saved" (a spinner while it works, the error in an
   alert with the sheet left open); Android says "Uploading" or "Added to
@@ -571,3 +550,11 @@ the same before it is merged. The PDF engine stays MIT OR Apache-2.0 (a
 private fork of PdfCraft). Copies published before today stay MIT; the
 apps carry the change in their next normal build. No screen named a
 licence, so none changed.
+
+## Dismissed on the phone is read (2026-12-22)
+
+A notification swiped away or cleared on the phone is marked read on
+Hearth, never deleted. On Android the app shows Firebase's pushes itself
+(PushService.handleIntent), chosen over data-only messages because Hearth
+would have to know each install's version, and older apps show nothing of
+those. ShadeDismissTest guards the two Firebase keys it relies on.

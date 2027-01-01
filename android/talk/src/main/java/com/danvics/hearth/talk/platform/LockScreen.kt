@@ -36,16 +36,17 @@ object LockScreen {
         App,
         /** Locked, a call on the screen: the call. */
         Call,
-        /** Locked, a call ringing: its name, Answer and Decline. */
+        /** A call ringing, locked or opened: its name, Answer and Decline. */
         Ringing,
         /** Locked, no call: nothing of the account. */
         Nothing,
     }
 
     /** The one rule: [locked] the lock screen is up; [onCall] a call is on
-     *  the screen; [ringing] the system holds a ringing call of Talk's. */
-    fun view(locked: Boolean, onCall: Boolean, ringing: Boolean): View = when {
-        !locked -> View.App
+     *  the screen; [ringing] the system holds a ringing call of Talk's;
+     *  [shown] that call is to show in the app itself, not locked too. */
+    fun view(locked: Boolean, onCall: Boolean, ringing: Boolean, shown: Boolean = false): View = when {
+        !locked -> if (ringing && shown && !onCall) View.Ringing else View.App
         onCall -> View.Call
         ringing -> View.Ringing
         else -> View.Nothing

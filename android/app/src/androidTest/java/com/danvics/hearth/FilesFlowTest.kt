@@ -15,11 +15,13 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeRight
+import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.danvics.hearth.Flows.WAIT
 import androidx.compose.ui.test.hasContentDescription
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import com.danvics.hearth.Flows.backIfShown
 import com.danvics.hearth.Flows.password
@@ -28,7 +30,8 @@ import com.danvics.hearth.Flows.files
 import com.danvics.hearth.Flows.row
 import com.danvics.hearth.Flows.shownRow
 import com.danvics.hearth.Flows.until
-import com.danvics.hearth.Flows.webPage
+import com.danvics.hearth.Flows.webContent
+import com.danvics.hearth.Flows.officeContent
 import com.danvics.hearth.app.MainActivity
 import com.danvics.hearth.app.Timings
 import com.danvics.hearth.files.FilesModel
@@ -45,9 +48,67 @@ class FilesFlowTest {
 
     @Before fun clean() = Device.signedOut()
 
+    /** An App Link reaches the same resumed activity. Check both the
+     *  intent Android delivered and the signed-in page Hearth opened. */
+    private fun follow(scenario: ActivityScenario<MainActivity>, path: String) {
+        val uri = Uri.parse(Device.origin + path)
+        scenario.onActivity { a ->
+            a.startActivity(Intent(Intent.ACTION_VIEW, uri)
+                .setClass(a, MainActivity::class.java)
+                .putExtra(com.danvics.hearth.app.LaunchOrigin.EXTRA, Device.origin))
+        }
+        compose.webContent(scenario, path)
+        scenario.onActivity { a ->
+            assertEquals(Lifecycle.State.RESUMED, a.lifecycle.currentState)
+            assertEquals(Intent.ACTION_VIEW, a.intent.action)
+            assertEquals(uri, a.intent.data)
+        }
+    }
+
+    /** Back on the web page. A link just taken in can still pause the
+     *  activity for a moment, and the test sees no screen while it is. */
+    private fun closePage(back: String) {
+        compose.waitUntil(WAIT) {
+            runCatching { compose.onAllNodes(hasContentDescription(back)).fetchSemanticsNodes().size == 1 }.getOrDefault(false)
+        }
+        compose.onNode(hasContentDescription(back)).performClick()
+        compose.waitUntilDoesNotExist(hasTestTag("web-page"), WAIT)
+    }
+
+    /** The stand-in advertises Spaces to this account. Its signed-in web
+     *  screen shows the destination, and Back returns to the Files list. */
+    @Test
+    fun spacesOpensOverFiles() {
+        Device.withNewIntents { scenario ->
+            compose.password("demo", "demo")
+            compose.files()
+            compose.row("Documents")
+            compose.onNodeWithTag("place:Spaces").performScrollTo().performClick()
+            compose.webContent(scenario, "/spaces")
+            Device.shot("spaces")
+            val back = InstrumentationRegistry.getInstrumentation().targetContext.getString(SharedR.string.back)
+            closePage(back)
+            compose.until("places")
+            compose.row("Documents")
+
+            // These links arrive through the existing Files App Link.
+            follow(scenario, "/files/spaces")
+            Flows.inPage(scenario, "/files/spaces", "document.querySelector('a').click()")
+            compose.webContent(scenario, "/further/files/spaces")
+            // Replace the first sheet without closing it. Following the
+            // first link again must open it at the requested page.
+            // (One version of a file is the web's; a plain number is native.)
+            follow(scenario, "/files/id/45?version=2")
+            follow(scenario, "/files/spaces")
+            closePage(back)
+            compose.until("places")
+            compose.row("Documents")
+        }
+    }
+
     @Test
     fun demoBrowsesAndSignsOut() {
-        Device.launch().use { scenario ->
+        Device.withNewIntents { scenario ->
             compose.until("login")
             Device.shot("signin")
             compose.password("demo", "demo")
@@ -113,14 +174,7 @@ class FilesFlowTest {
             // A page of Hearth the app has no screen for (a Calendar link):
             // Hearth's web screen over everything, through a ticket (the
             // stand-in's plain page).
-            scenario.onActivity { a ->
-                a.startActivity(
-                    android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("${Device.origin}/calendar"))
-                        .setClass(a, com.danvics.hearth.app.MainActivity::class.java)
-                        .putExtra(com.danvics.hearth.app.LaunchOrigin.EXTRA, Device.origin),
-                )
-            }
-            compose.webPage("/calendar")
+            follow(scenario, "/calendar")
             Device.shot("web-screen")
             // The page is told how much of its foot the app covers.
             val inset = Flows.inPage(scenario, "/calendar", "getComputedStyle(document.documentElement).getPropertyValue('--app-bottom-inset').trim()").trim('"')
@@ -132,11 +186,11 @@ class FilesFlowTest {
             val at = Flows.inPage(scenario, "/calendar", "(()=>{const b=document.querySelector('a').getBoundingClientRect();return [(b.left+b.width/2)*devicePixelRatio,(b.top+b.height/2)*devicePixelRatio]})()")
                 .trim('[', ']').split(',').map { it.trim().toFloat() }
             compose.onNode(hasTestTag("web-page") and androidx.compose.ui.test.SemanticsMatcher.expectValue(com.danvics.hearth.links.WebPath, "/calendar")).performTouchInput { click(androidx.compose.ui.geometry.Offset(at[0], at[1])) }
-            compose.webPage("/further/calendar")
+            compose.webContent(scenario, "/further/calendar")
             compose.waitUntilAtLeastOneExists(hasContentDescription(back), WAIT)
             Device.shot("web-further")
             compose.onNode(hasContentDescription(back)).performClick()
-            compose.webPage("/calendar")
+            compose.webContent(scenario, "/calendar")
             compose.onNode(hasContentDescription(back)).performClick()
             // New note: Notes with a new note in the native editor (the New
             // button's sheet on phones, Files' New menu on tablets).
@@ -174,7 +228,7 @@ class FilesFlowTest {
             // its name in the bar; back returns to Files.
             compose.files()
             compose.openRow("Budget 2026.xlsx")
-            compose.webPage("/office/6")
+            compose.officeContent(scenario, "/office/6", "Budget 2026.xlsx")
             Device.shot("office-web")
             compose.backIfShown()
             // The New button's sheet (phones), from Home.
@@ -210,10 +264,6 @@ class FilesFlowTest {
                 connect(scenario)
             } else {
                 compose.waitUntilDoesNotExist(hasTestTag("connect"), WAIT)
-                // The Calendar link above left the activity holding the
-                // link's intent; on tablets connect's way back from the
-                // browser gives it the launcher's again, here this does.
-                Device.launcherStart()
                 compose.waitUntilExactlyOneExists(hasTestTag("settings"), WAIT)
             }
 

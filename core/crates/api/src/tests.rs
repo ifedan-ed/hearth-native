@@ -75,7 +75,7 @@ async fn a_validator_answers_not_modified_and_raw_requests_are_complete() {
     let c = Client::new(&server.uri(), &app()).unwrap();
     c.set_token(Some("t1".into()));
     assert_eq!(c.files_list(Some("/"), Some("\"v\""), None).await.unwrap(), Conditional::NotModified);
-    let r = c.files_upload_request(Some("/a b.txt"), None, Some(false), Some("\"e\""));
+    let r = c.files_upload_request(Some("/a b.txt"), None, None, Some(false), Some("\"e\""));
     assert_eq!(r.method, "PUT");
     assert!(r.url.ends_with("/api/v1/files/content?path=%2Fa+b.txt&overwrite=false"), "{}", r.url);
     for h in [("Authorization", "Bearer t1"), ("If-Match", "\"e\""), ("X-Hearth-App", "ios/7")] {

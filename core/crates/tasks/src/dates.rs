@@ -100,6 +100,15 @@ mod tests {
     }
 
     #[test]
+    fn a_time_is_late_only_once_it_has_passed() {
+        let d = due_of("2026-12-03T09:00:00Z", 0).unwrap();
+        let nine = 20_790 * DAY_MS + 9 * 3_600_000;
+        assert!(!d.overdue(nine - 60_000, 0));
+        assert!(!d.overdue(nine, 0));
+        assert!(d.overdue(nine + 60_000, 0));
+    }
+
+    #[test]
     fn a_day_is_due_at_its_end() {
         let d = due_of("2026-12-03", 0).unwrap();
         let end = 20_791 * DAY_MS;

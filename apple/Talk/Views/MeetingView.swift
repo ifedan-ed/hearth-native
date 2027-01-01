@@ -3,7 +3,8 @@
 // or audio only, the lobby's wait, then the call: the others' video, one's
 // own in the corner, who waits (Admit, Deny, for those who let people in),
 // "Let people in directly" for the organiser, the chat over the call, and
-// the controls. Label and control only.
+// the controls. A meeting held on another service is the browser's at once.
+// Label and control only.
 
 import HearthCore
 import HearthKit
@@ -27,6 +28,10 @@ struct MeetingView: View {
                 ended(why)
             case .turnedAway:
                 ended("You were not let into this meeting")
+            case .elsewhere(let page):
+                // The browser is given the address itself: the system
+                // would hand Talk's own link back to Talk.
+                InAppBrowser(url: page, done: close).ignoresSafeArea().accessibilityIdentifier("meeting.browser")
             case .inCall:
                 inCall
             default:
@@ -34,7 +39,11 @@ struct MeetingView: View {
             }
         }
         .task { await model.load() }
-        .onChange(of: model.stage) { _, now in if now == .left { close() } }
+        .onChange(of: model.stage) { _, now in
+            if now == .left { close() }
+            // The call closed under its chat or its question.
+            if model.callOver { (chatOpen, ending) = (false, false) }
+        }
         .sheet(isPresented: $chatOpen, onDismiss: { model.media.chatSeen(false) }) {
             MeetingChat(media: model.media)
                 .onAppear { model.media.chatSeen(true) }
@@ -97,9 +106,13 @@ struct MeetingView: View {
                 .controlSize(.large)
                 .accessibilityIdentifier("meeting.joinAudio")
             }
+            if model.callOver {
+                Text("Call ended").font(.footnote).foregroundStyle(.secondary).accessibilityIdentifier("meeting.callOver")
+            }
             if let error = model.error {
                 Text(error).font(.footnote).foregroundStyle(Color(colours.danger)).multilineTextAlignment(.center)
             }
+            Button("Close", action: close).padding(.top, 8).accessibilityIdentifier("meeting.close")
         }
         .padding(24)
         .frame(maxWidth: 440)
@@ -117,8 +130,14 @@ struct MeetingView: View {
                         .accessibilityIdentifier("meeting.inCall")
                     Spacer()
                     if let mine = stage.localVideo {
-                        mine.frame(width: 96, height: 128).clipShape(RoundedRectangle(cornerRadius: 16))
+                        VStack(alignment: .trailing, spacing: 12) {
+                            mine.frame(width: 96, height: 128).clipShape(RoundedRectangle(cornerRadius: 16))
+                            if stage.effects { VideoEffectsButton().foregroundStyle(.white) }
+                        }
                     }
+                }
+                if let error = model.error {
+                    Text(error).font(.footnote).foregroundStyle(.white).accessibilityIdentifier("meeting.error")
                 }
                 if let info = model.info, info.admits, !info.waiting.isEmpty { lobby(info) }
                 if let info = model.info, info.organising {

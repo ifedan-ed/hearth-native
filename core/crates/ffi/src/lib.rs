@@ -22,6 +22,7 @@ mod breakouts;
 mod copilot;
 mod dav;
 mod files;
+mod live;
 mod meeting;
 mod notes;
 mod office;
@@ -31,12 +32,12 @@ mod signing;
 mod talk;
 mod talk_composer;
 mod tasks;
-mod updates;
 pub use bell::*;
 pub use breakouts::*;
 pub use copilot::*;
 pub use dav::*;
 pub use files::*;
+pub use live::*;
 pub use meeting::*;
 pub use notes::*;
 pub use office::*;
@@ -46,9 +47,25 @@ pub use signing::*;
 pub use talk::*;
 pub use talk_composer::*;
 pub use tasks::*;
-pub use updates::*;
 
 uniffi::setup_scaffolding!();
+
+/// The runtime the core's own background work runs on (the account's
+/// live connection and what follows it, Talk's sends after the bubble
+/// shows and its stream): two threads of the core's own, so it runs
+/// whatever thread the app called from. Made at its first use, so an
+/// extension that never goes live starts none.
+pub(crate) fn runtime() -> &'static tokio::runtime::Runtime {
+    static RT: std::sync::OnceLock<tokio::runtime::Runtime> = std::sync::OnceLock::new();
+    RT.get_or_init(|| {
+        tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .thread_name("hearth-core")
+            .enable_all()
+            .build()
+            .expect("the core's runtime starts")
+    })
+}
 
 /// The app's settings, fixed for the process.
 #[derive(uniffi::Record)]
@@ -480,6 +497,18 @@ pub struct Hearth {
     /// The platform's last word on the network (metered or not), handed
     /// to each account's transfers as they open (`set_metered`).
     metered: std::sync::atomic::AtomicBool,
+    /// The app is in front (`live_front`): the account's live connection
+    /// is open only then.
+    front: std::sync::atomic::AtomicBool,
+    /// The signed-in account's live connection and what follows it (live.rs);
+    /// made when the app is in front or a part asks to hear it, dropped
+    /// with the account.
+    live: Mutex<Option<live::AccountLive>>,
+    /// What the screens show that the live connection keeps current.
+    watched: Arc<Mutex<live::Watched>>,
+    /// Where the connection tells the app of contacts' and calendars'
+    /// changes (`live_observe`).
+    live_observer: Arc<Mutex<Option<Arc<dyn LiveObserver>>>>,
 }
 
 #[uniffi::export(async_runtime = "tokio")]
@@ -509,6 +538,10 @@ impl Hearth {
             bell: Mutex::new(None),
             bell_observer: Default::default(),
             metered: Default::default(),
+            front: Default::default(),
+            live: Mutex::new(None),
+            watched: Default::default(),
+            live_observer: Default::default(),
         }))
     }
 
@@ -523,7 +556,9 @@ impl Hearth {
             }
             session::Restored::Wiped => {
                 self.remove_files(user);
-                self.observer.wiped();
+                if !self.session.passed_on() {
+                    self.observer.wiped();
+                }
                 Ok(Restored { account: None, offline: false })
             }
             session::Restored::SignedIn { account, offline } => {
@@ -743,7 +778,8 @@ impl Hearth {
         let user = self.session.kept_user();
         self.session.forget();
         self.remove_files(user);
-        if wiped {
+        // A wipe of a session that ended before is not the next person's.
+        if wiped && !self.session.passed_on() {
             self.observer.wiped();
         } else {
             self.observer.signed_out();
@@ -779,6 +815,11 @@ impl Hearth {
         let dir = self.account_dir(user_id);
         let transfers = Arc::new(Transfers::new(store.clone(), dir.clone()));
         transfers.set_metered(self.metered.load(std::sync::atomic::Ordering::Relaxed));
+        // Android's app is one process: whoever held a transfer is gone.
+        // (Apple's has extensions beside it, and background sessions.)
+        if self.config.platform == "android" {
+            transfers.take_over().map_err(CoreError::from)?;
+        }
         let sink = Arc::new(notes::Sink(self.notes_observer.clone()));
         *self.notes.lock().unwrap_or_else(|e| e.into_inner()) =
             Some(Arc::new(hearth_core_notes::Notes::new(store.clone(), dir.clone(), sink)));
@@ -789,6 +830,13 @@ impl Hearth {
         *self.bell.lock().unwrap_or_else(|e| e.into_inner()) =
             Some(Arc::new(hearth_core_bell::Bell::new(store.clone(), sink)));
         *f = Some((user_id, Arc::new(Files::new(store, transfers, dir))));
+        drop(f);
+        // Another account's connection never outlives it (remove_files
+        // drops it; this covers an account opened over another).
+        drop(self.live.lock().unwrap_or_else(|e| e.into_inner()).take());
+        if self.front.load(std::sync::atomic::Ordering::SeqCst) {
+            self.live_tap()?;
+        }
         Ok(())
     }
 
@@ -797,14 +845,21 @@ impl Hearth {
     /// by an earlier one is nobody's), and Talk's keys from the secret
     /// store. `user`: whose session ended, when the caller could still
     /// read it; else the account whose files are open.
+    /// Where somebody signed in since by another process of the app, only
+    /// what is open here closes: what is on the device is theirs.
     fn remove_files(&self, user: Option<i64>) {
+        // The account's live connection closes first: nothing follows it
+        // into the store removed below.
+        drop(self.live.lock().unwrap_or_else(|e| e.into_inner()).take());
+        *self.watched.lock().unwrap_or_else(|e| e.into_inner()) = live::Watched::default();
+        let theirs = self.session.passed_on();
         let open = self.files.lock().unwrap_or_else(|e| e.into_inner()).take().map(|(id, _)| id);
         // Talk's keys go whether or not Talk was opened in this process
         // (they were kept by an earlier one).
         match self.talk.lock().unwrap_or_else(|e| e.into_inner()).take() {
             Some(t) => t.sign_out(),
             None => {
-                if let Some(id) = user.or(open) {
+                if let Some(id) = user.or(open).filter(|_| !theirs) {
                     hearth_core_talk::forget_secrets(&Secrets(self.secrets.clone()), id);
                 }
             }
@@ -816,6 +871,9 @@ impl Hearth {
         }
         if let Some(b) = self.bell.lock().unwrap_or_else(|e| e.into_inner()).take() {
             b.stop();
+        }
+        if theirs {
+            return;
         }
         let Ok(dir) = std::fs::read_dir(&self.config.data_dir) else { return };
         for f in dir.flatten() {

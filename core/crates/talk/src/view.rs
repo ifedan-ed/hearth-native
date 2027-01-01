@@ -7,7 +7,7 @@
 use crate::payload::{Body, Kind, Payload};
 use crate::{Opened, Result, Talk};
 use hearth_core_store::{TalkMessageRow, TalkOutboxRow, TalkRoomRow};
-use hearth_crypt::talk::kind;
+use hearth_crypt::talk::{HEAD_LEN, Head, kind};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
@@ -118,6 +118,8 @@ pub struct Room {
     pub copilot: bool,
     /// The person's messages to send later in the room.
     pub scheduled: u32,
+    /// The person owns the group, and may delete it for everyone.
+    pub owner: bool,
     /// A direct chat whose other person has a second direct chat with one,
     /// of the other kind (Hearth keeps one Standard and one Encrypted per
     /// pair): the list then marks the Encrypted one too, as the web does,
@@ -199,27 +201,68 @@ pub struct Message {
 impl Talk {
     /// Opens a numbered message (once per process; then from memory).
     pub(crate) fn open_row(&self, m: &TalkMessageRow) -> Arc<Opened> {
-        if let Some(o) = self.lock_opened().get(&(m.room, m.seq)) {
+        let head = m.body.get(..HEAD_LEN).unwrap_or_default();
+        let fits = names_row(m);
+        if fits
+            && let Some(o) = self.lock_opened().get(&(m.room, m.seq))
+            && o.head == head
+        {
             return o.clone();
         }
-        // The magic says how: a Standard room's message is read as it is
-        // (no keys), a sealed one is verified and opened with the ring.
-        let payload = if crate::plain::is_plain(&m.body) {
-            crate::plain::open(&m.body).ok().and_then(|p| serde_json::from_slice(p.payload).ok())
-        } else {
-            self.with_ring(|r| Ok(r.open(&m.body)?)).ok().and_then(|(_, p)| serde_json::from_slice(&p).ok())
-        };
-        let mut opened = Opened { payload };
+        let payload = if fits { self.read_body(m) } else { None };
+        let mut opened = Opened { payload, head: head.to_vec() };
         // A call's key leaves the payload here: it is only ever handed to
         // LiveKit (calls.rs), never drawn or kept beside the message.
         if let Some(p) = opened.payload.as_mut()
             && let Some(key) = p.key.take()
         {
-            self.remember_call_key(m.room, m.seq, &key, p);
+            self.remember_call_key(m, &key, p);
         }
         let opened = Arc::new(opened);
+        // A message can come before the room's key (the first in a new
+        // generation always may): it is tried again each time it is asked
+        // for, until the key is here. Kept as it was, it could not be read
+        // until the app started again.
+        if opened.payload.is_none() {
+            if self.waits_for_key(m) {
+                self.lock_live().keyless.insert(m.room);
+            }
+            return opened;
+        }
         self.lock_opened().insert((m.room, m.seq), opened.clone());
         opened
+    }
+
+    /// A message's payload, or None when it does not open here. The magic
+    /// says how it is written: a Standard room's message is read as it is
+    /// (no keys), and only in a room this device knows as Standard; a
+    /// sealed one is verified and opened with the ring.
+    fn read_body(&self, m: &TalkMessageRow) -> Option<Payload> {
+        if crate::plain::is_plain(&m.body) {
+            if !self.is_standard(m.room) {
+                return None;
+            }
+            return serde_json::from_slice(crate::plain::open(&m.body).ok()?.payload).ok();
+        }
+        let (_, p) = self
+            .with_ring(|r| Ok(r.open(&m.body)?))
+            .ok()
+            .or_else(|| self.lock_making().get(&m.room).and_then(|r| r.open(&m.body).ok()))?;
+        serde_json::from_slice(&p).ok()
+    }
+
+    /// The room is a Standard one, as this device learned it at first
+    /// sight (the store keeps that; see its put_talk_rooms).
+    pub(crate) fn is_standard(&self, room: i64) -> bool {
+        self.store.talk_room(room).ok().flatten().is_some_and(|r| r.standard)
+    }
+
+    /// The room's key this message is sealed with has not come yet. A
+    /// generation this device is still offering Hearth is not the room's:
+    /// another's message may be sealed in the one Hearth took instead.
+    pub(crate) fn waits_for_key(&self, m: &TalkMessageRow) -> bool {
+        let (room, g) = (m.room as u64, m.generation as u32);
+        !crate::plain::is_plain(&m.body) && self.with_ring(|r| Ok(r.room_key(room, g).is_none())).unwrap_or(false)
     }
 
     /// The chat list: pinned first, then the newest.
@@ -242,8 +285,15 @@ impl Talk {
     /// The rooms whose name (or other person's name) has `query` in it,
     /// ignoring case.
     pub fn search_rooms(&self, query: &str) -> Result<Vec<Room>> {
+        let matches = Self::room_name_filter(query);
+        Ok(self.rooms()?.into_iter().filter(|r| matches(&r.name)).collect())
+    }
+
+    /// Also used when the app has the list already. Searching that copy
+    /// must match the store's search, without opening the previews again.
+    pub fn room_name_filter(query: &str) -> impl Fn(&str) -> bool {
         let q = query.to_lowercase();
-        Ok(self.rooms()?.into_iter().filter(|r| r.name.to_lowercase().contains(&q)).collect())
+        move |name| name.to_lowercase().contains(&q)
     }
 
     /// Unread written messages in every room not muted (the badge).
@@ -268,6 +318,7 @@ impl Talk {
         };
         let peer = people.get(&r.peer).filter(|_| r.peer != 0);
         let name = match (kind, peer, r.name.is_empty()) {
+            (RoomKind::Own, _, _) => "Saved Messages".into(),
             (RoomKind::Direct, Some(p), _) => p.name.clone(),
             (_, _, false) => r.name.clone(),
             (_, Some(p), true) => p.name.clone(),
@@ -298,6 +349,7 @@ impl Talk {
             standard: r.standard,
             copilot: r.copilot,
             scheduled: r.scheduled.max(0) as u32,
+            owner: kind == RoomKind::Group && r.owner,
             twin: kind == RoomKind::Direct && twins.contains(&r.peer),
         })
     }
@@ -336,9 +388,23 @@ impl Talk {
     /// reads every room's last line with one set of names, rather than
     /// reading everyone's names again for each room.
     fn page(&self, room: i64, before_seq: Option<i64>, limit: u32, ctx: &PageContext) -> Result<Vec<Message>> {
-        let mut rows = self.store.talk_lines(room, before_seq, limit)?;
-        rows.reverse();
-        let mut out = self.rows_view(room, &rows, ctx)?;
+        // A deleted message leaves no line, so a page of rows can show
+        // fewer than asked: older rows are read until it is full, or the
+        // app would take a short page for the chat's beginning.
+        let going = self.deletes_waiting(room)?;
+        let mut out: Vec<Message> = Vec::new();
+        let mut before = before_seq;
+        loop {
+            let want = limit - out.len() as u32;
+            let mut rows = self.store.talk_lines(room, before, want)?;
+            rows.reverse();
+            let shown = self.shown(self.rows_view(room, &rows, ctx)?, &going);
+            out.splice(0..0, shown);
+            match rows.first() {
+                Some(oldest) if rows.len() == want as usize && out.len() < limit as usize => before = Some(oldest.seq),
+                _ => break,
+            }
+        }
         if before_seq.is_none() {
             // The chat's own sends; a thread's replies wait in the thread.
             let waiting: Vec<_> = self
@@ -356,7 +422,26 @@ impl Talk {
         Ok(out)
     }
 
-    /// One message by its key, as the page would show it.
+    /// The messages whose deletion for everyone still waits to be sent:
+    /// they leave the chat at once. One Hearth refused is back.
+    pub(crate) fn deletes_waiting(&self, room: i64) -> Result<HashSet<i64>> {
+        Ok(self
+            .store
+            .talk_outbox(Some(room))?
+            .into_iter()
+            .filter(|o| o.kind == kind::DELETE as i64 && o.failed.is_none())
+            .map(|o| o.reference)
+            .collect())
+    }
+
+    /// `messages` without the deleted ones and those in `going`.
+    pub(crate) fn shown(&self, mut messages: Vec<Message>, going: &HashSet<i64>) -> Vec<Message> {
+        messages.retain(|m| m.body != Body::Deleted && !going.contains(&m.seq));
+        messages
+    }
+
+    /// One message by its key, as the page would show it; a deleted one
+    /// still answers here, as Deleted.
     pub fn message(&self, room: i64, key: &str) -> Result<Option<Message>> {
         if let Some(o) = self.store.talk_outbox_one(key)? {
             let ctx = self.page_context(room)?;
@@ -447,7 +532,11 @@ impl Talk {
         ctx: &PageContext,
     ) -> Message {
         let own = m.sender == self.me;
-        let mut body = p.map(|p| Body::of(m.kind as u8, p)).unwrap_or(Body::Unreadable);
+        let mut body = match p {
+            Some(p) => Body::of(m.kind as u8, p),
+            None if self.waits_for_key(m) => Body::Waiting,
+            None => Body::Unreadable,
+        };
         let mut edited = false;
         if let Some(f) = fold {
             if f.deleted_by(m.sender) {
@@ -532,6 +621,23 @@ impl Talk {
             forwarded_from: p.as_ref().and_then(|p| p.fwd.as_ref()).map(|f| f.from.clone()),
         }
     }
+}
+
+/// Whether a message's own header says what its row says. A sealed
+/// message's header is its sender's word, under their signature: room,
+/// sender, generation, kind and reference must all be the row's. A
+/// Standard room's has no signature, and names its room.
+pub(crate) fn names_row(m: &TalkMessageRow) -> bool {
+    if crate::plain::is_plain(&m.body) {
+        return m.body.get(6..14).is_some_and(|b| b == m.room.to_be_bytes());
+    }
+    Head::parse(&m.body).is_ok_and(|h| {
+        h.room == m.room as u64
+            && h.sender == m.sender as u64
+            && i64::from(h.generation) == m.generation
+            && i64::from(h.kind) == m.kind
+            && h.reference == m.reference as u64
+    })
 }
 
 /// Who wrote a message, when that is not simply a member: a bot (the

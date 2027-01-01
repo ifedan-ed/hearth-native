@@ -83,9 +83,11 @@ appId: com.danvics.hearth
     direction: UP
 - tapOn:
     id: "sharing.link.delete"
+- tapOn:
+    id: "sharing.link.delete.confirm"
 - extendedWaitUntil:
-    visible:
-      id: "sharing.createlink"
+    notVisible:
+      id: "sharing.link.delete"
     timeout: 20000
 - runScript:
     file: ../../api.js

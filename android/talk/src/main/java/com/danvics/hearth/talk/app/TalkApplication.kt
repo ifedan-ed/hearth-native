@@ -5,12 +5,20 @@ import android.app.NotificationManager
 import android.content.Context
 import com.danvics.hearth.app.Cores
 import com.danvics.hearth.platform.AppData
+import com.danvics.hearth.core.CoreException
 import com.danvics.hearth.core.HearthInterface
 import com.danvics.hearth.platform.CoreEvents
 import com.danvics.hearth.platform.KeystoreSealer
 import com.danvics.hearth.platform.SealedSecretStore
+import com.danvics.hearth.signin.ServerChoice
 import com.danvics.hearth.talk.BuildConfig
+import com.danvics.hearth.talk.model.CoreTalk
+import com.danvics.hearth.talk.platform.ChatShortcuts
 import java.io.File
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * The process: holds the one core (one per process, as Hearth's), made by
@@ -33,6 +41,9 @@ class TalkApplication : Application() {
     /** The secret store: the session's token and the kept account. */
     private val secrets by lazy { SealedSecretStore(File(noBackupFilesDir, "secrets.bin"), KeystoreSealer()) }
 
+    /** Somebody is signed in, as kept on the device. */
+    fun hasKeptSession(): Boolean = secrets.get("session") != null
+
     /** The core for [origin], made on first use; made again for another server. */
     @Synchronized
     fun services(origin: String): TalkCore {
@@ -42,7 +53,24 @@ class TalkApplication : Application() {
         // A wiped device (Hearth's remote wipe): Talk deletes what it holds
         // itself, on the core's thread, before sign-in shows (TalkWipe).
         events.onWiped = { TalkWipe.wiped(this, secrets) }
+        // Hearth ended the session, whatever the screens do: out of the call
+        // and its LiveKit room, also behind other apps.
+        scope.launch { events.signedOut.collect { OnCall.signedOut(this@TalkApplication) } }
         return TalkCore(hearth, events, origin).also { services = it }
+    }
+
+    private val scope = MainScope()
+
+    /** What a call needs with Talk not open (answered or declined from its
+     *  notification or a headset): the kept session's Talk; null when
+     *  nobody is signed in. */
+    internal suspend fun signedInParts(): TalkParts? {
+        val origin = ServerChoice.chosen(this) ?: return null
+        return withContext(Dispatchers.IO) {
+            val core = services(origin)
+            val account = runCatching { core.hearth.account() ?: core.hearth.restoreKept() }.getOrNull() ?: return@withContext null
+            core.talk()?.let { TalkParts.live(this@TalkApplication, it, account.displayName) }
+        }
     }
 }
 
@@ -52,7 +80,8 @@ class TalkApplication : Application() {
  * session, the store with the chats, Talk's keys and its opened media):
  *
  * - every sign-out, by the person or by Hearth ([signedOut]): the calls'
- *   and messages' notifications, the call on the screen, and the caches
+ *   and messages' notifications, the launcher's shortcuts to chats, the
+ *   call on the screen, and the caches
  *   (photos taken, voice notes and files staged for sending);
  * - a remote wipe ([wiped]): those, then the settings (the server, the
  *   push token) and the sealed secrets with their Keystore key.
@@ -60,7 +89,8 @@ class TalkApplication : Application() {
 internal object TalkWipe {
     fun signedOut(context: Context) {
         context.getSystemService(NotificationManager::class.java)?.cancelAll()
-        OnCall.args.value = null
+        ChatShortcuts.clear(context)
+        OnCall.signedOut(context)
         AppData.sessionEnded(context)
     }
 
@@ -71,4 +101,25 @@ internal object TalkWipe {
 }
 
 /** The process's core, what it reports, and the Hearth it talks to. */
-class TalkCore(val hearth: HearthInterface, val events: CoreEvents, val origin: String)
+class TalkCore(val hearth: HearthInterface, val events: CoreEvents, val origin: String) {
+    private var held: Pair<Long, CoreTalk>? = null
+
+    /** The signed-in account's Talk: one for the screens and the calls (a
+     *  second would not hear of the first's calls). Null when it cannot run. */
+    @Synchronized
+    fun talk(): CoreTalk? {
+        val user = hearth.account()?.userId ?: return null
+        held?.let { (of, talk) -> if (of == user) return talk }
+        return try {
+            CoreTalk.of(hearth).also { held = user to it }
+        } catch (e: CoreException) {
+            null
+        }
+    }
+
+    /** The session ended: the next one gets a Talk of its own. */
+    @Synchronized
+    fun forgetTalk() {
+        held = null
+    }
+}

@@ -7,10 +7,12 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- Office kept ready only on an unmetered network (links/KeptOffice.kt). -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
-    <!-- Transfers that go on with the app closed: WorkManager's
-         data-sync foreground service and its notification. -->
+    <!-- Transfers that go on with the app closed: from Android 14 a job of
+         the person's own (transfers/TransferJobService.kt), before it
+         WorkManager's foreground service. The typed permission Android 14
+         asks for such a service is not held: none starts there. -->
+    <uses-permission android:name="android.permission.RUN_USER_INITIATED_JOBS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Read aloud goes on with the screen off: a media playback
          foreground service (aloud/AloudService.kt). -->
@@ -27,10 +29,6 @@
     <uses-permission android:name="android.permission.READ_SYNC_SETTINGS" />
     <uses-permission android:name="android.permission.WRITE_SYNC_SETTINGS" />
     <uses-permission android:name="android.permission.READ_SYNC_STATS" />
-    <!-- The in-app updater: a newer build from Hearth, checked against
-         its signed manifest, offered through the system's installer, which
-         always asks the person (updates/SystemInstaller.kt). -->
-    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- Quick capture's voice notes (notes/VoiceRecorder.kt), asked for
          at the first recording. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
@@ -44,13 +42,11 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.Hearth">
 
-        <!-- The system's answers about an update's installation. -->
-        <receiver
-            android:name=".updates.InstallStatusReceiver"
-            android:exported="false" />
-
+        <!-- Compose already adapts to changes in width. Keep the live
+             Office WebView and pending PDF prompts across a resize. -->
         <activity
             android:name=".app.MainActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden"
             android:exported="true"
             android:launchMode="singleTask"
             android:windowSoftInputMode="adjustResize">
@@ -128,6 +124,12 @@
                 <action android:name="com.danvics.hearth.SCAN" />
                 <action android:name="com.danvics.hearth.SEARCH" />
                 <action android:name="com.danvics.hearth.OPEN_FILE" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <!-- Upload files and Upload photos (shortcuts/AppShortcuts.kt). -->
+            <intent-filter>
+                <action android:name="com.danvics.hearth.UPLOAD_FILES" />
+                <action android:name="com.danvics.hearth.UPLOAD_PHOTOS" />
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
             <!-- New task (shortcuts/AppShortcuts.kt). -->
@@ -259,10 +261,19 @@
             <meta-data android:name="android.content.SyncAdapter" android:resource="@xml/sync_tasks" />
         </service>
 
-        <!-- WorkManager's foreground service, as a data sync (Android 14). -->
+        <!-- The person's transfers, Android 14 and later. -->
+        <service
+            android:name=".transfers.TransferJobService"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE"
+            tools:targetApi="34" />
+        <!-- WorkManager's foreground service, for transfers before Android 14
+             alone (TransferWorker), where a data sync needs no permission of
+             its own. -->
         <service
             android:name="androidx.work.impl.foreground.SystemForegroundService"
             android:foregroundServiceType="dataSync"
+            tools:ignore="ForegroundServicePermission"
             tools:node="merge" />
         <!-- ML Kit's start-up provider ran its set-up (and its usage
              reporting's) at every launch for a scanner most launches never
@@ -280,15 +291,18 @@
             android:authorities="${applicationId}.firebaseinitprovider"
             tools:node="remove" />
 
-        <!-- Push: a new token, and a notification that arrives while the
-             app is in front (push/PushService.kt). In the background
-             Android shows Hearth's notification itself, on this channel
-             with this icon. -->
+        <!-- Push: a new token, and Hearth's notifications, which the app
+             shows (push/PushService.kt). The channel and icon are for one
+             Firebase would show itself. -->
         <service android:name=".push.PushService" android:exported="false">
             <intent-filter>
                 <action android:name="com.google.firebase.MESSAGING_EVENT" />
             </intent-filter>
         </service>
+        <!-- One swiped off the shade is read in Hearth. -->
+        <receiver android:name=".push.DismissedReceiver" android:exported="false" />
+        <!-- Cancel on the transfers' notification. -->
+        <receiver android:name=".transfers.CancelTransfersReceiver" android:exported="false" />
         <meta-data android:name="com.google.firebase.messaging.default_notification_channel_id" android:value="notifications" />
         <meta-data android:name="com.google.firebase.messaging.default_notification_icon" android:resource="@drawable/ic_notifications" />
     </application>

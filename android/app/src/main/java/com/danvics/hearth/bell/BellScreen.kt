@@ -186,10 +186,12 @@ private fun BellRow(item: AppNotification, onOpen: () -> Unit, onRead: () -> Uni
                     .padding(horizontal = 24.dp),
                 contentAlignment = if (deleting) Alignment.CenterEnd else Alignment.CenterStart,
             ) {
-                Text(
-                    stringResource(if (deleting) R.string.delete else R.string.mark_read),
-                    color = if (deleting) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSecondaryContainer,
-                )
+                // Material's swipe pattern: the action's icon beside its word.
+                val tint = if (deleting) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSecondaryContainer
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Icon(painterResource(if (deleting) R.drawable.ic_delete else R.drawable.ic_check), null, tint = tint)
+                    Text(stringResource(if (deleting) R.string.delete else R.string.mark_read), color = tint, style = MaterialTheme.typography.labelLarge)
+                }
             }
         },
         enableDismissFromStartToEnd = !item.read,

@@ -1,7 +1,7 @@
 //! hearth-standin: a stand-in Hearth for the apps' UI tests, screenshots
 //! and speed budgets, so CI never needs the live server or real data.
 //!
-//!   hearth-standin --listen 127.0.0.1:18990 [--release-apk PATH] [--state DIR]
+//!   hearth-standin --listen 127.0.0.1:18990 [--state DIR]
 //!
 //! It answers the few operations the apps call in their shape of Hearth's
 //! API (the core reads them with the same generated types), from fixed
@@ -57,20 +57,18 @@
 //!     (`notification`, `notifications`); `POST /standin/bell/web` does
 //!     what the person does on the web or another device, and
 //!     `GET /standin/bell` lists what Hearth has;
-//!   - native releases for the in-app updater (releases.rs): nothing until
-//!     a test offers a build with `POST /standin/release` (and nothing
-//!     again after `{"case":"none"}`; `/standin/reset` leaves the offer, so
-//!     tests resetting the tree beside an updater test do not take it
-//!     away), signed with a test key (`GET /standin/release-key`);
-//!     `--release-apk PATH` is the Android build's file;
 //!   - a lost answer: after `POST /standin/dav/lose` with
 //!     `{"method": "PUT"}` the next DAV request of that method is done
 //!     and its answer never arrives;
+//!   - sharing's rules: `POST /standin/sharing` with `{"noLinks",
+//!     "linkPassword", "viewOnly"}` sets the organisation's rules for
+//!     links and a folder one may only view (gone with a reset);
 //!   - no network: after `POST /standin/network` with `{"up": false}`
 //!     every call but the stand-in's own is answered with bytes that are
 //!     no HTTP, so a client fails as it does with no network (the core's
 //!     Offline) while the test runner can still bring it back with
-//!     `{"up": true}`; the open event streams end at once (the emulator reaches the stand-in through adb's
+//!     `{"up": true}` (with `"parts": N` it goes by itself after N more
+//!     parts of files sent, in the middle of an upload); the open event streams end at once (the emulator reaches the stand-in through adb's
 //!     reverse tunnel, which airplane mode leaves up);
 //!   - remote wipe: the account `wipe` (password `wipe`) sees demo's
 //!     files; after `POST /standin/wipe` its calls answer 401
@@ -87,7 +85,8 @@
 //!     answer streamed as Hearth streams one (steps, a failed one, a
 //!     source, a page, Markdown with a citation), stop, Show steps, models,
 //!     attachments and a page's HTML; `POST /standin/copilot`
-//!     `{"delay_ms": N}` slows the stream;
+//!     `{"delay_ms": N}` slows the stream, `{"long_chat": N}` adds a chat
+//!     of N long answers (several windows of turns);
 //!   - the Library and reader (reader.rs): a small EPUB and PDF in
 //!     /Documents/Books, the shelf with the book half read and on a
 //!     shelf, opening, chapters as clean HTML, places, shelves;
@@ -134,7 +133,6 @@ mod notes;
 mod office;
 mod png;
 mod reader;
-mod releases;
 mod shares;
 mod signing;
 mod talk;
@@ -168,14 +166,6 @@ fn main() {
     // themselves and starting the binary on it raced with each other).
     let bound = server.server_addr().to_ip().map(|a| a.to_string()).unwrap_or(listen);
     eprintln!("hearth-standin: listening on {bound}");
-    // The Android build the releases offer: a real APK when given (the
-    // system's installer then has a package to confirm), else fixed bytes.
-    let apk = args.iter().position(|a| a == "--release-apk").and_then(|i| args.get(i + 1)).map(|p| {
-        std::fs::read(p).unwrap_or_else(|e| {
-            eprintln!("hearth-standin: {p}: {e}");
-            std::process::exit(1);
-        })
-    });
     if let Some(dir) = args.iter().position(|a| a == "--state").and_then(|i| args.get(i + 1)) {
         keep::keep_in(std::path::Path::new(dir));
     }
@@ -185,7 +175,6 @@ fn main() {
         asked: HashMap::new(),
         tree: files::Tree::fixed().with_uploads(keep::uploads()),
         notes: notes::Notes::fixed(),
-        releases: apk.map(releases::Releases::new).unwrap_or_default(),
         reports: Vec::new(),
         signins: sessions.len() as u32,
         sessions,
@@ -229,6 +218,14 @@ fn handle(shared: &Mutex<State>, mut req: Request) {
         keep::chunk_arrived();
     }
     let mut state = shared.lock().unwrap_or_else(|e| e.into_inner());
+    if *req.method() == Method::Put && url.path().starts_with("/api/v1/files/") {
+        // The line cut with a file under way: this part never arrived.
+        match state.parts {
+            Some(0) => (state.down, state.parts) = (true, None),
+            Some(n) => state.parts = Some(n - 1),
+            None => {}
+        }
+    }
     if state.down && !url.path().starts_with("/standin/") {
         drop(state);
         no_answer(req);
@@ -251,6 +248,10 @@ fn handle(shared: &Mutex<State>, mut req: Request) {
                 state.tasks.add_stream(tx.clone());
             }
             state.bell.add_stream(tx.clone());
+            state.file_streams.push(tx.clone());
+            // Counted as calls are: a test can tell how many streams a
+            // device opened.
+            *state.asked.entry("GET /api/v1/events".into()).or_default() += 1;
             state.notes.add_stream(&bearer, tx);
             drop(state);
             if std::env::var_os("HEARTH_STANDIN_TRACE").is_some() {
@@ -307,8 +308,11 @@ fn handle(shared: &Mutex<State>, mut req: Request) {
         no_answer(req);
         return;
     }
-    drop(state);
     let status = answer.status_code().0;
+    if method != Method::Get && url.path().starts_with("/api/v1/files") && (200..300).contains(&status) {
+        state.files_changed(&method, url.path());
+    }
+    drop(state);
     let _ = req.respond(answer);
     // HEARTH_STANDIN_TRACE=1: each answer's method, path, status and time
     // (finding which call a test waited on).
@@ -460,6 +464,9 @@ struct State {
     wiped: bool,
     /// `POST /standin/network` `{"up": false}`: no call is answered.
     down: bool,
+    /// How many more parts of files sent are taken before the network goes
+    /// (`POST /standin/network` `{"up": true, "parts": N}`).
+    parts: Option<u32>,
     /// `POST /standin/dav/lose` `{"method": "REPORT"}`: the next DAV
     /// request of that method is done but its answer never arrives (a
     /// network that goes between a write and its answer).
@@ -476,8 +483,6 @@ struct State {
     notes: notes::Notes,
     /// The Library and reader: the shelf, shelves, places.
     library: reader::Library,
-    /// The native builds offered to the in-app updater.
-    releases: releases::Releases,
     /// Problem reports the apps sent (`GET /standin/reports` lists them).
     reports: Vec<Value>,
     /// The bell: the notifications, their changes and the event stream.
@@ -496,6 +501,9 @@ struct State {
     webapp: Option<web::WebApp>,
     /// The web reader's timings its page posted (web.rs).
     web_timings: Vec<Value>,
+    /// Every open event stream, for Files' `files` events (a change in
+    /// the tree, from any session, as Hearth tells everyone who sees it).
+    file_streams: Vec<std::sync::mpsc::Sender<String>>,
 }
 
 /// The app handoff as Hearth has it (internal/auth handoff.go): one-time
@@ -511,6 +519,20 @@ struct Handoffs {
 }
 
 impl State {
+    /// Tells every open stream that files changed, as Hearth's `files`
+    /// event does (its action; the stand-in names no file).
+    fn files_changed(&mut self, m: &Method, path: &str) {
+        let action = match (m, path) {
+            (&Method::Post, "/api/v1/files/folder") => "mkdir",
+            (&Method::Post, "/api/v1/files/move") => "move",
+            (&Method::Post, "/api/v1/files/copy") => "copy",
+            (&Method::Delete, _) => "delete",
+            _ => "write",
+        };
+        let msg = format!("event: files\ndata: {}\n\n", json!({"action": action, "fileId": 0, "name": ""}));
+        self.file_streams.retain(|tx| tx.send(msg.clone()).is_ok());
+    }
+
     fn answer(&mut self, m: &Method, url: &url::Url, headers: &[(String, String)], raw: Vec<u8>) -> Answer {
         let text = String::from_utf8_lossy(&raw).to_string();
         if *m == Method::Post && url.path() == "/standin/dav/lose" {
@@ -524,14 +546,6 @@ impl State {
                 self.lost = true;
             }
             return res;
-        }
-        // The releases' controls (`/standin/release...`), before the web
-        // side's plain page for any address that is not the API's.
-        if url.path().starts_with("/standin/release") {
-            let body: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
-            if let Some(res) = self.releases.route(m, url.path(), &body, false) {
-                return res;
-            }
         }
         // The web side a web view sees: the ticket's exchange (a form,
         // answered with a redirect) and a plain page for any web address.
@@ -581,6 +595,7 @@ impl State {
             self.library = reader::Library::fixed();
             self.wiped = false;
             self.down = false;
+            self.parts = None;
             self.talk = talk::Talk::seeded();
             self.meet = meet::Meetings::default();
             self.copilot = copilot::Copilot::seeded();
@@ -588,9 +603,17 @@ impl State {
             self.sessions.extend(web_session());
             return json_answer(204, &Value::Null);
         }
+        if *m == Method::Post && url.path() == "/standin/sharing" {
+            let v: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
+            self.tree.shares.no_links = v["noLinks"].as_bool().unwrap_or(false);
+            self.tree.shares.link_password = v["linkPassword"].as_bool().unwrap_or(false);
+            self.tree.shares.view_only = v["viewOnly"].as_str().map(String::from);
+            return json_answer(204, &Value::Null);
+        }
         if *m == Method::Post && url.path() == "/standin/network" {
             let up: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
             self.down = !up["up"].as_bool().unwrap_or(true);
+            self.parts = up["parts"].as_u64().and_then(|n| u32::try_from(n).ok());
             if self.down {
                 // No network ends the open event streams too, as a phone
                 // leaving its network does.
@@ -611,6 +634,9 @@ impl State {
             }
             if let Some(n) = v["unavailable"].as_u64() {
                 self.copilot.unavailable = n;
+            }
+            if let Some(n) = v["long_chat"].as_u64() {
+                self.copilot.add_long_chat(n as usize);
             }
             return json_answer(204, &Value::Null);
         }
@@ -667,9 +693,6 @@ impl State {
         let host = headers.iter().find(|(k, _)| k == "host").map(|(_, v)| v.as_str()).unwrap_or("127.0.0.1");
         let user = signed_in.then(|| bearer.trim_start_matches("s-"));
         if let Some(res) = self.dav.api(m, url, host, user, &body) {
-            return res;
-        }
-        if let Some(res) = self.releases.route(m, url.path(), &body, signed_in) {
             return res;
         }
         if url.path().starts_with("/standin/talk/")
@@ -774,6 +797,12 @@ impl State {
                     .with_header(Header::from_bytes("Content-Type", "text/html; charset=utf-8").unwrap()),
             );
         }
+        if *m == Method::Get && path == "/standin/signed-form.pdf" {
+            return Some(
+                Response::from_data(hearth_core_pdf::corpus::signed_form())
+                    .with_header(Header::from_bytes("Content-Type", "application/pdf").unwrap()),
+            );
+        }
         if *m == Method::Get && path == "/standin/link-picture.png" {
             return Some(
                 Response::from_data(png::picture(240, 160, [214, 120, 60], [90, 140, 200]))
@@ -864,7 +893,11 @@ impl State {
                 self.sessions.remove(token);
                 (204, Value::Null)
             }
-            (Method::Get, "/api/v1/auth/me") if signed_in => (200, boot(token, Some(&bearer[2..]), &[])),
+            (Method::Get, "/api/v1/auth/me") if signed_in => {
+                let mut b = boot(token, Some(&bearer[2..]), &[]);
+                b["sharing"] = self.tree.shares.rules();
+                (200, b)
+            }
             // The mailed code: demo@example.org gets 123456; the start's
             // state is "st-<n>", and a verify with another state is refused
             // as Hearth refuses it.
@@ -909,7 +942,12 @@ impl State {
                 } else {
                     body["environment"].is_null()
                 };
-                if !matches!(kind, "alert" | "voip") || !(ios || body["platform"] == "android") || !env_ok {
+                // A chat token (Talk's notifications of messages) is an iPhone's alone.
+                if !matches!(kind, "alert" | "voip" | "chat")
+                    || (kind == "chat" && !ios)
+                    || !(ios || body["platform"] == "android")
+                    || !env_ok
+                {
                     return problem(400, "bad_device", "Unknown platform, environment, kind or token");
                 }
                 self.talk.register_push(kind, body["token"].as_str().unwrap_or(""));
@@ -991,6 +1029,7 @@ fn boot(token: &str, user: Option<&str>, pending: &[&str]) -> Value {
         ("notes", "Notes"),
         ("tasks", "Tasks"),
         ("office", "Office"),
+        ("spaces", "Spaces"),
         ("talk", "Talk"),
         ("reader", "Library"),
         // The Copilot is on (copilot.rs answers it).

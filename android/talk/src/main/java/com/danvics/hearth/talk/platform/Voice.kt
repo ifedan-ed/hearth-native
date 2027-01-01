@@ -149,19 +149,25 @@ class VoicePlayer {
     private val state = MutableStateFlow<Pair<String, Float>?>(null)
     val playing: StateFlow<Pair<String, Float>?> = state.asStateFlow()
 
-    /** Plays [path] as message [key], or pauses it when it is the one playing. */
-    fun toggle(scope: CoroutineScope, key: String, path: String, onEnd: () -> Unit = {}) {
+    /** Plays [path] as message [key], or pauses it when it is the one
+     *  playing; false when it cannot be played. */
+    fun toggle(scope: CoroutineScope, key: String, path: String, onEnd: () -> Unit = {}): Boolean {
         if (state.value?.first == key) {
             stop()
-            return
+            return true
         }
         stop()
-        val p = MediaPlayer().apply {
-            setDataSource(path)
-            prepare()
-            setOnCompletionListener { stop(); onEnd() }
-            start()
+        val p = MediaPlayer()
+        try {
+            p.setDataSource(path)
+            p.prepare()
+        } catch (e: java.io.IOException) {
+            // A note cut off on its way, or in a format this phone lacks.
+            p.release()
+            return false
         }
+        p.setOnCompletionListener { stop(); onEnd() }
+        p.start()
         player = p
         state.value = key to 0f
         ticking = scope.launch {
@@ -170,6 +176,7 @@ class VoicePlayer {
                 delay(50)
             }
         }
+        return true
     }
 
     fun stop() {
@@ -208,8 +215,7 @@ class VoiceRun(
 
     private suspend fun play(m: com.danvics.hearth.talk.model.Message) {
         val path = runCatching { open(m) }.getOrNull() ?: return stopped()
-        started(m)
-        player.toggle(scope, m.key, path) {
+        val plays = player.toggle(scope, m.key, path) {
             val following = next(m)
             if (following == null) {
                 stopped()
@@ -220,6 +226,8 @@ class VoiceRun(
                 }
             }
         }
+        // Marked played only when it does.
+        if (plays) started(m) else stopped()
     }
 
     /** WhatsApp's short tone between two notes of a run. */

@@ -75,6 +75,7 @@ public final class CoreTalk: TalkService, @unchecked Sendable {
         try await talk.forward(roomId: roomId, key: key, to: to)
     }
     public func markRead(roomId: Int64) async throws { try await talk.markRead(roomId: roomId) }
+    public func readVisible(roomId: Int64, seq: Int64) async throws { try await talk.readVisible(roomId: roomId, seq: seq) }
     /// Keystrokes: Hearth is told in the background (the core throttles;
     /// a lost typing mark matters to no one).
     public func typing(roomId: Int64) {
@@ -218,6 +219,9 @@ public final class CoreTalk: TalkService, @unchecked Sendable {
         URL(fileURLWithPath: try await talk.attachment(roomId: roomId, key: key))
     }
     public func leave(roomId: Int64) async throws { try await talk.leave(roomId: roomId) }
+    public func deleteChat(roomId: Int64, forEveryone: Bool) async throws {
+        try await talk.deleteChat(roomId: roomId, forEveryone: forEveryone)
+    }
 
     // MARK: Pins and threads
 
@@ -242,6 +246,7 @@ public final class CoreTalk: TalkService, @unchecked Sendable {
     // MARK: People and calls
 
     public func people(query: String) async throws -> [Person] { try await talk.people(query: query).map(Self.person) }
+    public func savedMessages() async throws -> Int64 { try await talk.savedMessages() }
     public func openDirect(userId: Int64, standard: Bool) async throws -> Int64 {
         try await talk.openDirect(userId: userId, standard: standard)
     }
@@ -273,6 +278,10 @@ public final class CoreTalk: TalkService, @unchecked Sendable {
     }
 
     // MARK: Push
+
+    public func registerChatPush(token: String, apnsEnvironment: String) async throws {
+        try await talk.registerChatPush(token: token, apnsEnvironment: apnsEnvironment)
+    }
 
     public func registerPush(token: String, apnsEnvironment: String) async throws {
         try await talk.registerPush(token: token, apnsEnvironment: apnsEnvironment)
@@ -326,6 +335,7 @@ public final class CoreTalk: TalkService, @unchecked Sendable {
         case .notice: .notice
         case .poll: .poll
         case .deleted: .deleted
+        case .waiting: .waiting
         case .unreadable: .unreadable
         }
     }
@@ -345,7 +355,7 @@ public final class CoreTalk: TalkService, @unchecked Sendable {
         return Chat(id: r.id, kind: roomKind, name: r.name, picture: r.picture, peer: r.peer.map(person), last: last,
                     lastAtMs: r.lastAtMs, unread: r.unread, pinned: r.pinned, muted: r.muted, typing: r.typing,
                     online: r.online, call: call, members: r.members, standard: r.standard, copilot: r.copilot,
-                    scheduled: r.scheduled, twin: r.twin)
+                    scheduled: r.scheduled, owner: r.owner, twin: r.twin)
     }
 
     static func media(_ m: TalkMedia) -> Media {
@@ -369,6 +379,7 @@ public final class CoreTalk: TalkService, @unchecked Sendable {
             .poll(question: question,
                   options: options.map { PollOption(text: $0.text, emoji: $0.emoji, votes: $0.votes, mine: $0.mine) })
         case .deleted: .deleted
+        case .waiting: .waiting
         case .unreadable: .unreadable
         }
     }
@@ -395,6 +406,7 @@ public final class CoreTalk: TalkService, @unchecked Sendable {
         let events: TalkEvents
         init(_ events: TalkEvents) { self.events = events }
 
+        func streamResumed() { events.yield(.streamResumed) }
         func roomsChanged() { events.yield(.roomsChanged) }
         func roomChanged(roomId: Int64) { events.yield(.roomChanged(roomId)) }
         func typing(roomId: Int64, names: [String]) { events.yield(.typing(roomId: roomId, names: names)) }

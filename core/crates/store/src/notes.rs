@@ -4,6 +4,8 @@
 //! hearth-core-notes decides what goes in; this module only keeps it.
 
 use super::{Error, Store};
+use crate::note_tags::key;
+use rusqlite::types::Value;
 use rusqlite::{OptionalExtension, params};
 
 /// A notebook.
@@ -25,6 +27,8 @@ pub struct NoteBook {
     pub can_edit: bool,
     /// Hearth marks it as the notebook holding the default folder.
     pub default: bool,
+    /// A diary: one page a day, named by its date.
+    pub diary: bool,
 }
 
 /// A section of a notebook.
@@ -61,6 +65,18 @@ pub struct NotePageRow {
     pub level: i64,
     /// Filed here from another section.
     pub placed: bool,
+    /// The day it is, in a diary (`2026-12-23`); empty for no day's page
+    /// and in every other notebook.
+    pub day: String,
+}
+
+/// A month of a diary: `2026-12`, and its days that have a page.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NoteMonth {
+    /// The month.
+    pub month: String,
+    /// The days' numbers, newest first.
+    pub days: Vec<u32>,
 }
 
 /// A page's row with where it is, for the lists.
@@ -102,6 +118,8 @@ pub struct NoteBody {
     pub acked: Vec<u8>,
     /// Edits not yet saved into the page's file.
     pub dirty: bool,
+    /// The title (its row's) was changed here and Hearth has not been told.
+    pub title_dirty: bool,
 }
 
 /// A change to a page waiting for Hearth.
@@ -122,7 +140,7 @@ pub struct NoteOut {
     pub error: String,
 }
 
-const PAGE_COLS: &str = "p.id, p.section, p.title, p.snippet, p.created, p.updated, p.level, p.placed";
+const PAGE_COLS: &str = "p.id, p.section, p.title, p.snippet, p.created, p.updated, p.level, p.placed, p.day";
 
 fn page_of(r: &rusqlite::Row<'_>) -> rusqlite::Result<NotePageRow> {
     Ok(NotePageRow {
@@ -134,11 +152,12 @@ fn page_of(r: &rusqlite::Row<'_>) -> rusqlite::Result<NotePageRow> {
         updated: r.get(5)?,
         level: r.get(6)?,
         placed: r.get(7)?,
+        day: r.get(8)?,
     })
 }
 
 /// Which pages a list shows.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum NoteScope {
     /// Every page of every notebook.
     All,
@@ -146,7 +165,12 @@ pub enum NoteScope {
     Book(i64),
     /// A section's.
     Section(i64),
+    /// A tag's, as last read from Hearth (note_tags.rs).
+    Tag(String),
 }
+
+/// The pages of the tag whose key is the first argument.
+const OF_TAG: &str = "p.id IN (SELECT id FROM note_tag_pages WHERE key = ?1)";
 
 impl Store {
     /// Replaces the notebooks and sections with Hearth's list (pages of
@@ -158,9 +182,9 @@ impl Store {
         tx.execute("DELETE FROM note_sections", [])?;
         for (pos, b) in books.iter().enumerate() {
             tx.execute(
-                "INSERT INTO note_books (id, name, color, path, shared, owner, can_edit, pos, is_default) \
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
-                params![b.id, b.name, b.color, b.path, b.shared, b.owner, b.can_edit, pos as i64, b.default],
+                "INSERT INTO note_books (id, name, color, path, shared, owner, can_edit, pos, is_default, is_diary) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+                params![b.id, b.name, b.color, b.path, b.shared, b.owner, b.can_edit, pos as i64, b.default, b.diary],
             )?;
         }
         for (pos, s) in sections.iter().enumerate() {
@@ -181,7 +205,7 @@ impl Store {
     pub fn note_books(&self) -> Result<Vec<NoteBook>, Error> {
         let conn = self.conn();
         let mut st = conn.prepare_cached(
-            "SELECT id, name, color, path, shared, owner, can_edit, is_default FROM note_books ORDER BY pos",
+            "SELECT id, name, color, path, shared, owner, can_edit, is_default, is_diary FROM note_books ORDER BY pos",
         )?;
         let rows = st.query_map([], |r| {
             Ok(NoteBook {
@@ -193,6 +217,7 @@ impl Store {
                 owner: r.get(5)?,
                 can_edit: r.get(6)?,
                 default: r.get(7)?,
+                diary: r.get(8)?,
             })
         })?;
         Ok(rows.collect::<Result<_, _>>()?)
@@ -239,9 +264,10 @@ impl Store {
     pub fn note_list(&self, scope: NoteScope, limit: i64, offset: i64) -> Result<Vec<NoteListed>, Error> {
         let conn = self.conn();
         let (filter, arg) = match scope {
-            NoteScope::All => ("1 = ?1", 1),
-            NoteScope::Book(b) => ("s.book = ?1", b),
-            NoteScope::Section(s) => ("p.section = ?1", s),
+            NoteScope::All => ("1 = ?1", Value::from(1)),
+            NoteScope::Book(b) => ("s.book = ?1", Value::from(b)),
+            NoteScope::Section(s) => ("p.section = ?1", Value::from(s)),
+            NoteScope::Tag(t) => (OF_TAG, Value::from(key(&t))),
         };
         // Pinned pages are few: read first, then the rest by the index.
         let sql = format!(
@@ -250,6 +276,74 @@ impl Store {
         );
         let mut st = conn.prepare_cached(&sql)?;
         let rows = st.query_map(params![arg, limit, offset], listed_of)?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    /// Whether a section is a diary's.
+    pub fn note_section_is_diary(&self, section: i64) -> Result<bool, Error> {
+        Ok(self.conn().query_row(
+            "SELECT EXISTS (SELECT 1 FROM note_sections s JOIN note_books b ON b.id = s.book \
+             WHERE s.id = ?1 AND b.is_diary = 1)",
+            params![section],
+            |r| r.get(0),
+        )?)
+    }
+
+    /// The page of a day in a diary's section: the one named by the date
+    /// alone before one with words after it, those before one whose title
+    /// is the date written out; never a day's subpage.
+    pub fn note_day_page(&self, section: i64, day: &str) -> Result<Option<String>, Error> {
+        Ok(self
+            .conn()
+            .query_row(
+                "SELECT id FROM note_pages WHERE section = ?1 AND day = ?2 AND level = 0 \
+                 ORDER BY (title <> ?2), (substr(title, 1, 10) <> ?2), title, id LIMIT 1",
+                params![section, day],
+                |r| r.get(0),
+            )
+            .optional()?)
+    }
+
+    /// A diary's months that have a page, newest first, with their days.
+    pub fn note_months(&self, section: i64) -> Result<Vec<NoteMonth>, Error> {
+        let conn = self.conn();
+        let mut st = conn
+            .prepare_cached("SELECT DISTINCT day FROM note_pages WHERE section = ?1 AND day <> '' ORDER BY day DESC")?;
+        let days = st.query_map(params![section], |r| r.get::<_, String>(0))?.collect::<Result<Vec<_>, _>>()?;
+        let mut out: Vec<NoteMonth> = Vec::new();
+        for d in days {
+            // "2026-12-23": the month, and the day's number.
+            let (Some(month), Some(day)) = (d.get(..7), d.get(8..).and_then(|n| n.parse().ok())) else { continue };
+            if out.last().is_none_or(|m| m.month != month) {
+                out.push(NoteMonth { month: month.to_string(), days: Vec::new() });
+            }
+            if let Some(m) = out.last_mut() {
+                m.days.push(day);
+            }
+        }
+        Ok(out)
+    }
+
+    /// A month of a diary: its pages, newest day first, a day's own page
+    /// before its subpages.
+    pub fn note_month_pages(&self, section: i64, month: &str) -> Result<Vec<NoteListed>, Error> {
+        self.diary_rows(
+            "p.section = ?1 AND substr(p.day, 1, 7) = ?2",
+            "p.day DESC, p.level, (p.title <> p.day), p.title, p.id",
+            section,
+            month,
+        )
+    }
+
+    /// A diary's pages that are no day's, newest first.
+    pub fn note_other_pages(&self, section: i64) -> Result<Vec<NoteListed>, Error> {
+        self.diary_rows("p.section = ?1 AND p.day = ?2", "p.updated DESC, p.id", section, "")
+    }
+
+    fn diary_rows(&self, filter: &str, order: &str, section: i64, arg: &str) -> Result<Vec<NoteListed>, Error> {
+        let conn = self.conn();
+        let mut st = conn.prepare_cached(&format!("{} WHERE {filter} ORDER BY {order}", listed_sql()))?;
+        let rows = st.query_map(params![section, arg], listed_of)?;
         Ok(rows.collect::<Result<_, _>>()?)
     }
 
@@ -266,26 +360,41 @@ impl Store {
                 params![b],
                 |r| r.get(0),
             )?,
+            NoteScope::Tag(t) => {
+                conn.query_row(&format!("SELECT count(*) FROM note_pages p WHERE {OF_TAG}"), params![key(&t)], |r| {
+                    r.get(0)
+                })?
+            }
         })
     }
 
-    /// Removes a page from the device (its row, body, pin and words).
+    /// Removes a page from the device (its row, body, pin, words and tags).
     pub fn remove_note_page(&self, id: &str) -> Result<(), Error> {
         let mut conn = self.conn();
         let tx = conn.transaction()?;
-        for t in ["note_pages", "note_bodies", "note_pins", "note_words"] {
+        for t in ["note_pages", "note_bodies", "note_pins", "note_words", "note_tags", "note_tag_pages"] {
             tx.execute(&format!("DELETE FROM {t} WHERE id = ?1"), params![id])?;
         }
         tx.commit()?;
         Ok(())
     }
 
-    /// A page made on the device got Hearth's id: every row follows.
+    /// A page made on the device got Hearth's id: every row follows. Where
+    /// the device has rows of that page already (a day another device made
+    /// first), those stay and the local page's go.
     pub fn rename_note_page(&self, from: &str, to: &str) -> Result<(), Error> {
         let mut conn = self.conn();
         let tx = conn.transaction()?;
-        for t in ["note_pages", "note_bodies", "note_pins", "note_words"] {
-            tx.execute(&format!("UPDATE {t} SET id = ?2 WHERE id = ?1"), params![from, to])?;
+        for t in ["note_pages", "note_bodies", "note_pins", "note_tags", "note_tag_pages"] {
+            tx.execute(&format!("UPDATE OR IGNORE {t} SET id = ?2 WHERE id = ?1"), params![from, to])?;
+            tx.execute(&format!("DELETE FROM {t} WHERE id = ?1"), params![from])?;
+        }
+        // The words' table has no key: the local page's replace the others.
+        let words: bool =
+            tx.query_row("SELECT EXISTS (SELECT 1 FROM note_words WHERE id = ?1)", params![from], |r| r.get(0))?;
+        if words {
+            tx.execute("DELETE FROM note_words WHERE id = ?1", params![to])?;
+            tx.execute("UPDATE note_words SET id = ?2 WHERE id = ?1", params![from, to])?;
         }
         tx.execute("UPDATE note_outbox SET page = ?2 WHERE page = ?1", params![from, to])?;
         tx.commit()?;
@@ -303,7 +412,7 @@ impl Store {
         let conn = self.conn();
         Ok(conn
             .query_row(
-                "SELECT id, base_doc, etag, path, can_edit, base_sv, yseq, state, acked, dirty FROM note_bodies WHERE id = ?1",
+                "SELECT id, base_doc, etag, path, can_edit, base_sv, yseq, state, acked, dirty, title_dirty FROM note_bodies WHERE id = ?1",
                 params![id],
                 |r| {
                     Ok(NoteBody {
@@ -317,6 +426,7 @@ impl Store {
                         state: r.get(7)?,
                         acked: r.get(8)?,
                         dirty: r.get(9)?,
+                        title_dirty: r.get(10)?,
                     })
                 },
             )
@@ -326,9 +436,21 @@ impl Store {
     /// Keeps an opened page's body.
     pub fn put_note_body(&self, b: &NoteBody) -> Result<(), Error> {
         self.conn().execute(
-            "INSERT OR REPLACE INTO note_bodies (id, base_doc, etag, path, can_edit, base_sv, yseq, state, acked, dirty)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
-            params![b.id, b.base_doc, b.etag, b.path, b.can_edit, b.base_sv, b.yseq, b.state, b.acked, b.dirty],
+            "INSERT OR REPLACE INTO note_bodies (id, base_doc, etag, path, can_edit, base_sv, yseq, state, acked, dirty, title_dirty)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+            params![
+                b.id,
+                b.base_doc,
+                b.etag,
+                b.path,
+                b.can_edit,
+                b.base_sv,
+                b.yseq,
+                b.state,
+                b.acked,
+                b.dirty,
+                b.title_dirty
+            ],
         )?;
         Ok(())
     }
@@ -347,10 +469,11 @@ impl Store {
         Ok(())
     }
 
-    /// Pages with edits Hearth has not saved.
+    /// Pages with edits (or a title) Hearth has not saved.
     pub fn dirty_note_pages(&self) -> Result<Vec<String>, Error> {
         let conn = self.conn();
-        let mut st = conn.prepare_cached("SELECT id FROM note_bodies WHERE dirty = 1 ORDER BY id")?;
+        let mut st =
+            conn.prepare_cached("SELECT id FROM note_bodies WHERE dirty = 1 OR title_dirty = 1 ORDER BY id")?;
         let rows = st.query_map([], |r| r.get(0))?;
         Ok(rows.collect::<Result<_, _>>()?)
     }
@@ -435,19 +558,20 @@ impl Store {
     }
 
     /// Moves every page of one section into another (a section Hearth
-    /// would not make gives its pages made meanwhile to another).
+    /// would not make gives its pages made meanwhile to another). They are
+    /// no diary's days there.
     pub fn move_note_pages(&self, from: i64, to: i64) -> Result<(), Error> {
-        self.conn().execute("UPDATE note_pages SET section = ?2 WHERE section = ?1", params![from, to])?;
+        self.conn().execute("UPDATE note_pages SET section = ?2, day = '' WHERE section = ?1", params![from, to])?;
         Ok(())
     }
 
     /// Removes the pages of the given sections from the device, with
-    /// their bodies, pins and words (the sections were deleted).
+    /// their bodies, pins, words and tags (the sections were deleted).
     pub fn remove_note_pages_in(&self, sections: &[i64]) -> Result<(), Error> {
         let mut conn = self.conn();
         let tx = conn.transaction()?;
         for s in sections {
-            for t in ["note_bodies", "note_pins", "note_words"] {
+            for t in ["note_bodies", "note_pins", "note_words", "note_tags", "note_tag_pages"] {
                 tx.execute(
                     &format!("DELETE FROM {t} WHERE id IN (SELECT id FROM note_pages WHERE section = ?1)"),
                     params![s],
@@ -525,9 +649,9 @@ impl Store {
 
 fn put_page(conn: &rusqlite::Connection, p: &NotePageRow) -> rusqlite::Result<usize> {
     conn.execute(
-        "INSERT OR REPLACE INTO note_pages (id, section, title, snippet, created, updated, level, placed)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
-        params![p.id, p.section, p.title, p.snippet, p.created, p.updated, p.level, p.placed],
+        "INSERT OR REPLACE INTO note_pages (id, section, title, snippet, created, updated, level, placed, day)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+        params![p.id, p.section, p.title, p.snippet, p.created, p.updated, p.level, p.placed, p.day],
     )
 }
 
@@ -545,9 +669,9 @@ fn listed_sql() -> String {
 fn listed_of(r: &rusqlite::Row<'_>) -> rusqlite::Result<NoteListed> {
     Ok(NoteListed {
         page: page_of(r)?,
-        section_name: r.get(8)?,
-        book: r.get(9)?,
-        book_name: r.get(10)?,
-        pinned: r.get(11)?,
+        section_name: r.get(9)?,
+        book: r.get(10)?,
+        book_name: r.get(11)?,
+        pinned: r.get(12)?,
     })
 }

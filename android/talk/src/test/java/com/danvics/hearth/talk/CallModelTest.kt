@@ -1,13 +1,18 @@
 package com.danvics.hearth.talk
 
+import com.danvics.hearth.talk.call.CallAudio
+import com.danvics.hearth.talk.call.CallAudioSwitch
 import com.danvics.hearth.talk.call.CallEngine
 import com.danvics.hearth.talk.call.CallModel
 import com.danvics.hearth.talk.call.CallPerson
 import com.danvics.hearth.talk.call.CallPacket
 import com.danvics.hearth.talk.call.CallPhase
+import com.danvics.hearth.talk.call.CallRoute
 import com.danvics.hearth.talk.call.CallTopic
 import com.danvics.hearth.talk.model.CallJoin
+import com.danvics.hearth.talk.model.TalkEvent
 import com.danvics.hearth.talk.model.TalkService
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -21,9 +26,15 @@ import org.junit.Test
 class CallModelTest {
     @get:Rule val main = MainRule()
 
-    private class Recorder(private val fail: Boolean = false) : CallEngine {
+    private class Recorder(
+        private val fail: Boolean = false,
+        private val connecting: CompletableDeferred<Unit>? = null,
+        /** What the microphone and the camera answer when asked for. */
+        var works: Boolean = true,
+    ) : CallEngine, CallAudioSwitch {
         val asked = ArrayList<String>()
         var joined: CallJoin? = null
+        var microphoneAtJoin: Boolean? = null
         override val remoteVideo: StateFlow<Boolean> = MutableStateFlow(false)
         override val people = MutableStateFlow<List<CallPerson>>(emptyList())
         override val reconnecting = MutableStateFlow(false)
@@ -31,15 +42,24 @@ class CallModelTest {
         var bytes: Long? = 0
         override suspend fun receivedBytes(): Long? = bytes
         override var onLost: () -> Unit = {}
-        override suspend fun connect(join: CallJoin, video: Boolean) {
+        override var onCameraFailed: () -> Unit = {}
+        override suspend fun connect(join: CallJoin, microphone: Boolean, video: Boolean) {
             if (fail) error("no route")
             joined = join
+            microphoneAtJoin = microphone
             asked += "connect video=$video"
+            connecting?.await()
         }
-        override fun setMicrophone(on: Boolean) { asked += "mic $on" }
-        override fun setCamera(on: Boolean) { asked += "camera $on" }
+        override suspend fun setMicrophone(on: Boolean): Boolean { asked += "mic $on"; return on && works }
+        override suspend fun setCamera(on: Boolean): Boolean { asked += "camera $on"; return on && works }
         override fun flipCamera() { asked += "flip" }
-        override fun setSpeaker(on: Boolean) { asked += "speaker $on" }
+        override fun setHeld(held: Boolean) { asked += "held $held" }
+        override val now = MutableStateFlow<CallAudio?>(null)
+        override fun select(route: CallRoute) {
+            asked += "sound $route"
+            now.value = CallAudio(route, CallRoute.entries)
+        }
+        override fun preferSpeaker() { asked += "prefer speaker" }
         override fun rekey(key: ByteArray, index: Int) { asked += "rekey $index" }
         override suspend fun leave() { asked += "leave" }
         val packets = MutableSharedFlow<CallPacket>(extraBufferCapacity = 8)
@@ -47,6 +67,15 @@ class CallModelTest {
         override suspend fun move(url: String, token: String) { asked += "move $url" }
         override suspend fun send(data: ByteArray, topic: String) { asked += "send $topic ${String(data)}" }
     }
+
+    /** A call whose sound the recorder switches too. */
+    private fun CallModel(
+        talk: TalkService, engine: Recorder, roomId: Long, name: String, video: Boolean, callId: Long?,
+        clock: () -> Long = System::currentTimeMillis, endsUnanswered: Boolean = false, ringForMs: Long = 45_000, direct: Boolean = false,
+        microphone: Boolean = true, camera: Boolean = video, onOver: (Boolean) -> Unit = {}, onTold: () -> Unit = {},
+    ) = com.danvics.hearth.talk.call.CallModel(
+        talk, engine, roomId, name, video, callId, clock, endsUnanswered, ringForMs, direct, engine, microphone, camera, onOver, onTold,
+    )
 
     /**
      * Breakout rooms: Hearth's word moves the call into the room the plan
@@ -97,16 +126,123 @@ class CallModelTest {
         m.hangUp()
         assertEquals(CallPhase.Ended(null), m.ui.value.phase)
         assertEquals(
-            listOf("connect video=true", "speaker true", """send hearth.board {"t":"q"}""", "mic false", "speaker false", "flip", "leave"),
+            listOf("prefer speaker", "connect video=true", """send hearth.board {"t":"q"}""", "mic false", "sound Earpiece", "flip", "leave"),
             engine.asked,
         )
     }
 
     /** What the model tells Hearth as a call ends, over the samples. */
-    private class Told(private val talk: TalkService) : TalkService by talk {
+    private class Told(
+        private val talk: TalkService,
+        private val ticket: CompletableDeferred<Unit>? = null,
+        private val hangingUp: CompletableDeferred<Unit>? = null,
+    ) : TalkService by talk {
         val said = ArrayList<String>()
+        override val events = MutableSharedFlow<TalkEvent>(extraBufferCapacity = 8)
+        override suspend fun startCall(roomId: Long, video: Boolean): CallJoin {
+            val result = talk.startCall(roomId, video)
+            ticket?.await()
+            return result
+        }
+        override suspend fun joinCall(roomId: Long, callId: Long): CallJoin {
+            val result = talk.joinCall(roomId, callId)
+            ticket?.await()
+            return result
+        }
         override fun leftCall(callId: Long) { said += "left"; talk.leftCall(callId) }
-        override suspend fun hangUpCall(callId: Long) { said += "hung up"; talk.hangUpCall(callId) }
+        override suspend fun hangUpCall(callId: Long) {
+            hangingUp?.await()
+            said += "hung up"
+            talk.hangUpCall(callId)
+        }
+    }
+
+    /** A slow ticket must never open the microphone after Hang up.
+     *  Either side can end an incoming call while its answer is pending. */
+    @Test fun a_late_ticket_cannot_reopen_an_ended_call() {
+        for (incoming in listOf(null, 77L)) {
+            val ticket = CompletableDeferred<Unit>()
+            val told = Told(Samples.talk(), ticket)
+            val engine = Recorder()
+            val call = CallModel(told, engine, 2, "Ada", video = true, callId = incoming)
+            assertEquals(CallPhase.Connecting, call.ui.value.phase)
+            call.hangUp()
+            call.hangUp()
+            assertEquals(CallPhase.Ended(null), call.ui.value.phase)
+            assertTrue(told.said.isEmpty())
+            ticket.complete(Unit)
+            assertEquals(listOf("hung up"), told.said)
+            assertEquals(listOf("prefer speaker", "leave"), engine.asked)
+            assertEquals(CallPhase.Ended(null), call.ui.value.phase)
+        }
+    }
+
+    @Test fun a_remote_end_while_answering_only_forgets_the_late_ticket() {
+        val ticket = CompletableDeferred<Unit>()
+        val told = Told(Samples.talk(), ticket)
+        val engine = Recorder()
+        val call = CallModel(told, engine, 2, "Ada", video = false, callId = 77)
+        told.events.tryEmit(TalkEvent.CallChanged(2, 78, active = false))
+        assertEquals(CallPhase.Connecting, call.ui.value.phase)
+        told.events.tryEmit(TalkEvent.CallChanged(2, 77, active = false))
+        ticket.complete(Unit)
+        assertEquals(listOf("left"), told.said)
+        assertEquals(listOf("leave"), engine.asked)
+        assertEquals(CallPhase.Ended(null), call.ui.value.phase)
+        assertFalse(call.ui.value.endedHere)
+    }
+
+    @Test fun controls_pressed_while_waiting_for_a_ticket_decide_what_is_published() {
+        val ticket = CompletableDeferred<Unit>()
+        val told = Told(Samples.talk(), ticket)
+        val engine = Recorder()
+        val call = CallModel(told, engine, 2, "Ada", video = true, callId = null)
+        call.toggleMicrophone()
+        call.toggleCamera()
+        call.toggleSpeaker()
+        assertEquals("the devices wait for the ticket, the sound does not", listOf("prefer speaker", "sound Earpiece"), engine.asked)
+        ticket.complete(Unit)
+        assertEquals(false, engine.microphoneAtJoin)
+        assertEquals("connect video=false", engine.asked[2])
+        call.hangUp()
+    }
+
+    @Test fun an_ended_call_ignores_late_media_and_stops_listening() {
+        val connecting = CompletableDeferred<Unit>()
+        val engine = Recorder(connecting = connecting)
+        val told = Told(Samples.talk())
+        val call = CallModel(told, engine, 2, "Ada", video = false, callId = 77)
+        assertEquals(1, told.events.subscriptionCount.value)
+        call.hangUp()
+        connecting.complete(Unit)
+        engine.people.value = listOf(CallPerson("ada", "Ada", video = true))
+        engine.reconnecting.value = true
+        engine.onLost()
+        call.toggleMicrophone()
+        call.toggleCamera()
+        assertEquals(0, told.events.subscriptionCount.value)
+        assertEquals(listOf("hung up"), told.said)
+        assertEquals(listOf("connect video=false", "leave"), engine.asked)
+        assertEquals(CallPhase.Ended(null), call.ui.value.phase)
+        assertFalse(call.ui.value.ringing || call.ui.value.reconnecting)
+        assertTrue(call.ui.value.people.isEmpty())
+    }
+
+    /** The ring timer cancels itself when it ends a direct call. The
+     *  suspended hang-up must finish before the engine is released. */
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    @Test fun an_unanswered_call_finishes_its_suspended_hang_up() {
+        val hangingUp = CompletableDeferred<Unit>()
+        val told = Told(Samples.talk(), hangingUp = hangingUp)
+        val engine = Recorder()
+        val call = CallModel(told, engine, 2, "Ada", video = false, callId = null, endsUnanswered = true, ringForMs = 1000)
+        main.dispatcher.scheduler.advanceTimeBy(1_001)
+        assertEquals(CallPhase.Ended(CallModel.NO_ANSWER), call.ui.value.phase)
+        assertFalse("leave" in engine.asked)
+        hangingUp.complete(Unit)
+        main.dispatcher.scheduler.runCurrent()
+        assertEquals(listOf("hung up"), told.said)
+        assertEquals("leave", engine.asked.last())
     }
 
     @Test fun hanging_up_tells_hearth_and_a_lost_call_only_ends_here() {
@@ -165,6 +301,109 @@ class CallModelTest {
         val lost = CallModel(Samples.talk(), engine, 2, "Ada Okafor", video = false, callId = null)
         engine.onLost()
         assertFalse(lost.ui.value.endedHere)
+    }
+
+    /** A camera that cannot start is shown off; the call goes on. */
+    @Test fun a_camera_that_fails_is_shown_off() {
+        val engine = Recorder()
+        val m = CallModel(Samples.talk(), engine, 2, "Ada Okafor", video = true, callId = null)
+        assertTrue(m.ui.value.camera)
+        engine.onCameraFailed()
+        assertFalse(m.ui.value.camera)
+        assertTrue(m.ui.value.phase !is CallPhase.Ended)
+    }
+
+    /** The buttons show what the microphone and the camera are, not what was
+     *  asked of them. */
+    @Test fun a_camera_and_a_microphone_that_do_not_start_are_shown_off() {
+        val engine = Recorder(works = false)
+        val m = CallModel(Samples.talk(), engine, 2, "Ada Okafor", video = false, callId = null, microphone = false)
+        assertEquals("joined muted: not allowed yet", false, engine.microphoneAtJoin)
+        m.toggleCamera()
+        m.toggleMicrophone()
+        assertEquals(listOf("camera true", "mic true"), engine.asked.takeLast(2))
+        assertFalse(m.ui.value.camera || m.ui.value.microphone)
+        // Allowed now.
+        engine.works = true
+        m.setCamera(true)
+        m.setMicrophone(true)
+        assertTrue(m.ui.value.camera && m.ui.value.microphone)
+        m.hangUp()
+    }
+
+    /** Over is told the moment it is over: before Hearth answered the
+     *  hang-up and before "Call ended" leaves the screen, so the next call
+     *  can ring. That Hearth was told comes after, and once. */
+    @Test fun over_is_told_at_once_and_told_once_hearth_knows() {
+        val hangingUp = CompletableDeferred<Unit>()
+        val heard = ArrayList<String>()
+        val m = CallModel(Told(Samples.talk(), hangingUp = hangingUp), Recorder(), 2, "Ada", video = false, callId = null,
+            onOver = { heard += "over at once=$it" }, onTold = { heard += "told" })
+        m.hangUp()
+        m.hangUp()
+        assertEquals(listOf("over at once=true"), heard)
+        hangingUp.complete(Unit)
+        assertEquals(listOf("over at once=true", "told"), heard)
+
+        heard.clear()
+        val told = Told(Samples.talk())
+        CallModel(told, Recorder(), 2, "Ada", video = false, callId = 77, onOver = { heard += "over at once=$it" }, onTold = { heard += "told" })
+        told.events.tryEmit(TalkEvent.CallChanged(2, 77, active = false))
+        assertEquals("the screen says Call ended first", listOf("over at once=false", "told"), heard)
+    }
+
+    /** Hung up before Hearth gave the call: told only once it was given back. */
+    @Test fun a_hang_up_before_the_ticket_is_told_when_the_ticket_went_back() {
+        val ticket = CompletableDeferred<Unit>()
+        val told = Told(Samples.talk(), ticket)
+        var known = false
+        val m = CallModel(told, Recorder(), 2, "Ada", video = false, callId = null, onTold = { known = true })
+        m.hangUp()
+        assertFalse(known)
+        ticket.complete(Unit)
+        assertEquals(listOf("hung up"), told.said)
+        assertTrue(known)
+    }
+
+    /** A call is placed once, whatever the person presses after: ending it
+     *  asks Hearth for no other. */
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    @Test fun ending_a_call_never_starts_another() {
+        var started = 0
+        val talk = Samples.talk()
+        val counting = object : TalkService by talk {
+            override suspend fun startCall(roomId: Long, video: Boolean): CallJoin { started++; return talk.startCall(roomId, video) }
+        }
+        val m = CallModel(counting, Recorder(), 2, "Ada", video = false, callId = null)
+        repeat(3) { m.hangUp(); m.toggleMicrophone(); m.toggleCamera() }
+        main.dispatcher.scheduler.advanceTimeBy(60_000)
+        assertEquals(1, started)
+    }
+
+    @Test fun an_ordinary_phone_call_holds_it_and_gives_it_back() {
+        val engine = Recorder()
+        val m = CallModel(Samples.talk(), engine, 2, "Ada", video = false, callId = 77)
+        m.hold(true)
+        m.hold(true)
+        assertTrue(m.ui.value.held && m.ui.value.microphone)
+        m.hold(false)
+        assertFalse(m.ui.value.held)
+        assertEquals(listOf("held true", "held false"), engine.asked.takeLast(2))
+        m.hangUp()
+    }
+
+    /** A voice call leaves the sound where the phone has it (a headset, the
+     *  car); the screen follows the system's word. */
+    @Test fun the_sound_stays_where_the_phone_has_it() {
+        val engine = Recorder()
+        val m = CallModel(Samples.talk(), engine, 2, "Ada", video = false, callId = 77)
+        assertTrue(engine.asked.none { it.startsWith("sound") || it == "prefer speaker" })
+        engine.now.value = CallAudio(CallRoute.Bluetooth, listOf(CallRoute.Earpiece, CallRoute.Speaker, CallRoute.Bluetooth), "Car")
+        assertEquals(CallRoute.Bluetooth, m.ui.value.audio?.route)
+        assertFalse(m.ui.value.speaker)
+        m.route(CallRoute.Speaker)
+        assertTrue(m.ui.value.speaker)
+        m.hangUp()
     }
 
     @Test fun a_failed_connect_ends_with_its_reason() {

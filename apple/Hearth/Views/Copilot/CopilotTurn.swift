@@ -30,6 +30,10 @@ struct TurnView: View {
             } else {
                 question
             }
+            ForEach(Array(turn.parts.enumerated()), id: \.offset) { _, p in part(p, steps) }
+            // The live line at the turn's foot, as the web draws it: coming
+            // and going above the answer (a step between its words), it
+            // moved the words a person was reading.
             if turn.live, let working = turn.working {
                 switch steps {
                 case .hidden: if !answered { Dots() }
@@ -37,7 +41,6 @@ struct TurnView: View {
                 case .listed: EmptyView()
                 }
             }
-            ForEach(Array(turn.parts.enumerated()), id: \.offset) { _, p in part(p, steps) }
             if !turn.error.isEmpty {
                 Text(turn.error).font(.subheadline).foregroundStyle(Color(colours.danger))
                     .accessibilityIdentifier("copilot.error")
@@ -259,22 +262,45 @@ private struct EditQuestion: View {
     @FocusState private var focused: Bool
     @Environment(\.colours) private var colours
 
+    #if os(iOS)
+    @Environment(\.dynamicTypeSize) private var typeSize
+    #endif
+
     var body: some View {
-        VStack(alignment: .trailing, spacing: 8) {
+        #if os(iOS)
+        // The keyboard brings the field into view. Put its actions beside
+        // it so a large type size cannot leave them under the keyboard.
+        let layout = AnyLayout(HStackLayout(spacing: 8))
+        let lines = typeSize.isAccessibilitySize ? 4 : 8
+        #else
+        let layout = AnyLayout(VStackLayout(alignment: .trailing, spacing: 8))
+        let lines = 8
+        #endif
+        layout {
             TextField("Question", text: $text, axis: .vertical)
-                .lineLimit(1...8)
+                .lineLimit(1...lines)
                 .textFieldStyle(.plain)
                 .focused($focused)
                 .padding(12)
                 .background(Color(colours.fill), in: RoundedRectangle(cornerRadius: 16))
                 .accessibilityIdentifier("copilot.edit.field")
             HStack {
-                Button("Cancel", action: cancel).buttonStyle(.bordered)
+                Button(action: cancel) { Label { Text("Cancel") } icon: { Image("ic_close") } }
+                    .buttonStyle(.bordered)
                     .accessibilityIdentifier("copilot.edit.cancel")
-                Button("Send") { send(text) }.buttonStyle(.borderedProminent)
+                Button { send(text) } label: { Label { Text("Send") } icon: { Image("ic_send") } }
+                    .buttonStyle(.borderedProminent)
                     .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     .accessibilityIdentifier("copilot.edit.send")
             }
+            #if os(iOS)
+            .labelStyle(.iconOnly)
+            .buttonBorderShape(.circle)
+            .controlSize(.large)
+            .fixedSize()
+            #else
+            .labelStyle(.titleOnly)
+            #endif
         }
         .frame(maxWidth: .infinity, alignment: .trailing)
         .onAppear { focused = true }

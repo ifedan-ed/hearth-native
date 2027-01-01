@@ -77,6 +77,10 @@ class BubblesTest {
             compose.onNode(hasContentDescription("Copy code")).assertExists()
             compose.onNodeWithTag("code-copy").performClick()
             compose.waitUntilAtLeastOneExists(hasContentDescription("Copied"), 3_000)
+            // The second and a half it says so is the test clock's, which a
+            // wait moves on by a frame at a time: a slow emulator drew too
+            // few of them in the seconds given.
+            compose.mainClock.advanceTimeBy(1_600)
             compose.waitUntilAtLeastOneExists(hasContentDescription("Copy code"), 5_000)
             reveal("trip-9")
             assertEquals("the table is drawn", 1, count("table"))

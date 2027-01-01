@@ -179,6 +179,78 @@ fn ink_underline_and_note() {
 }
 
 #[test]
+fn printed_boxes_take_one_erasable_mark_each_even_on_a_turned_page() {
+    let mut pdf = open(corpus::text_with(1, 90));
+    let size = pdf.page_sizes()[0];
+    assert!(matches!(pdf.mark_box(0, [f64::NAN, 1.0], FormMark::Tick, "ada"), Err(PdfError::Invalid(_))));
+    assert!(!pdf.is_modified());
+    pdf.mark_box(0, [0.0, 0.0], FormMark::Tick, "ada").unwrap();
+    pdf.mark_box(0, [123.0, 300.0], FormMark::Cross, "ada").unwrap();
+    pdf.mark_box(0, [size.width, size.height], FormMark::Dot, "ada").unwrap();
+    assert!(pdf.undo());
+    assert_eq!(pdf.comments().len(), 2);
+    assert!(pdf.redo());
+    let mut again = open(pdf.save().unwrap().bytes.to_vec());
+    assert_eq!(again.comments().len(), 3);
+    for at in [[6.0, 6.0], [123.0, 300.0], [size.width - 6.0, size.height - 6.0]] {
+        let mark = again.comment_at(0, at, 0.0).unwrap();
+        assert_eq!(mark.kind, "Stamp");
+        assert_eq!(mark.color, Some([0.0; 3]));
+        assert_eq!(mark.author.as_deref(), Some("ada"));
+        let [x0, y0, x1, y1] = mark.rect;
+        assert!(((x0 + x1) / 2.0 - at[0]).abs() < 0.2 && ((y0 + y1) / 2.0 - at[1]).abs() < 0.2);
+        again.delete_comment(0, mark.index).unwrap();
+    }
+    assert!(again.comments().is_empty());
+}
+
+#[test]
+fn android_draws_only_the_requested_marked_page_and_keeps_real_edits() {
+    let bytes = corpus::text_with(3, 90);
+    let mut pdf = open(bytes.clone());
+    assert!(pdf.annotated_page(1).unwrap().is_none());
+    pdf.mark_box(1, [80.0, 100.0], FormMark::Tick, "ada").unwrap();
+    assert!(pdf.annotated_page(0).unwrap().is_none());
+    let before = pdf.shown_bytes().unwrap();
+    let preview = open(pdf.annotated_page(1).unwrap().unwrap());
+    assert_eq!(preview.page_sizes(), vec![pdf.page_sizes()[1]]);
+    assert!(preview.comments().is_empty());
+    assert_eq!(pdf.shown_bytes().unwrap(), before);
+    assert!(pdf.undo());
+    assert!(pdf.annotated_page(1).unwrap().is_none());
+    assert_eq!(pdf.shown_bytes().unwrap().as_slice(), bytes);
+    assert!(pdf.redo());
+    let saved = open(pdf.save().unwrap().bytes.to_vec());
+    assert_eq!(saved.page_count(), 3);
+    assert_eq!(saved.comments()[0].kind, "Stamp");
+    assert!(saved.annotated_page(1).unwrap().is_some());
+}
+
+#[test]
+fn android_keeps_the_form_widgets_when_drawing_a_marked_page() {
+    let mut pdf = open(corpus::form());
+    assert!(pdf.annotated_page(0).unwrap().is_none());
+    pdf.mark_box(0, [80.0, 20.0], FormMark::Cross, "ada").unwrap();
+    let preview = open(pdf.annotated_page(0).unwrap().unwrap());
+    assert_eq!(preview.form_fields(), pdf.form_fields());
+    assert_eq!(pdf.comments().len(), 1);
+}
+
+#[test]
+fn a_tick_on_a_checkbox_changes_the_value_without_covering_the_widget() {
+    let mut pdf = open(corpus::form());
+    let [x, y, x1, y1] = pdf.form_fields()[1].widgets[0].rect;
+    let at = [(x + x1) / 2.0, (y + y1) / 2.0];
+    pdf.mark_box(0, at, FormMark::Tick, "ada").unwrap();
+    let mut again = open(pdf.save().unwrap().bytes.to_vec());
+    assert!(again.form_fields()[1].value.first().is_some_and(|v| v != "Off"));
+    again.mark_box(0, at, FormMark::Tick, "ada").unwrap();
+    assert!(again.form_fields()[1].value.first().is_none_or(|v| v == "Off"));
+    assert!(again.comments().is_empty());
+    assert_eq!(open(corpus::signed()).mark_box(0, at, FormMark::Dot, "ada"), Err(PdfError::Signed));
+}
+
+#[test]
 fn edits_refused_leave_the_document_alone() {
     let mut pdf = open(corpus::text(1));
     let style = CommentStyle::default();

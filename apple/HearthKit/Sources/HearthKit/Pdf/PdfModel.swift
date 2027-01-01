@@ -18,7 +18,17 @@ import Observation
 
 /// What a press on the page does.
 public enum PdfTool: String, CaseIterable, Sendable {
-    case read, pen, highlighter, text, rectangle, oval, line, arrow, eraser, fill
+    case read, pen, highlighter, text, tick, cross, dot, rectangle, oval, line, arrow, eraser, fill
+
+    /// Marks for a printed box, drawn by the same core on every device.
+    public var mark: PdfFormMark? {
+        switch self {
+        case .tick: .tick
+        case .cross: .cross
+        case .dot: .dot
+        default: nil
+        }
+    }
 }
 
 /// The few colours the annotate bar offers (the web's defaults among them).
@@ -42,6 +52,21 @@ actor PdfWorker {
     let doc: PdfDocument
 
     init(_ doc: PdfDocument) { self.doc = doc }
+
+    // saveTo marks the copy clean before queuing can fail. Retry the
+    // same bytes without writing another revision of a signed PDF.
+    private var needsUpload = false
+
+    func save(local: String, path: String, core: any HearthProtocol) throws -> Int64? {
+        if doc.isModified() {
+            _ = try doc.saveTo(path: local)
+            needsUpload = true
+        }
+        guard needsUpload else { return nil }
+        let upload = try core.saveEdit(path: path, local: local)
+        needsUpload = false
+        return upload
+    }
 
     func run<T: Sendable>(_ body: @Sendable (PdfDocument) throws -> T) throws -> T { try body(doc) }
 }
@@ -86,13 +111,15 @@ public final class PdfModel: Identifiable {
     public var editable: Bool { mayEdit && (!reading || editing) }
     /// A signed PDF whose change waits for the person's agreement.
     public private(set) var askSignatures = false
+    public private(set) var closing = false
+    @ObservationIgnored private var editCount = 0
     /// A short line to show (a refusal, a failure); cleared when shown.
     public var notice: String?
     /// The form needs its scripts: it is filled on the web (the screen
     /// offers Hearth's PDF page); cleared when answered.
     public var needsWeb = false
     /// The tool in hand.
-    public var tool: PdfTool = .read
+    public private(set) var tool: PdfTool = .read
     /// The colour of the pen, shapes and text boxes, and the highlighter's.
     public var ink: PdfInk = .black
     public var marker: PdfInk = .yellow
@@ -104,6 +131,10 @@ public final class PdfModel: Identifiable {
     public var hit: PdfHit?
     /// The form field being filled (its place in `fieldOrder`).
     public private(set) var field: Int?
+    /// Keep a draft with the document so saving never depends on focus
+    /// notifications arriving before the field leaves the screen.
+    public private(set) var fieldText = ""
+    @ObservationIgnored private var originalText = ""
 
     @ObservationIgnored public let core: any HearthProtocol
     /// When it was asked for, and where its first page's time goes (the
@@ -118,6 +149,8 @@ public final class PdfModel: Identifiable {
     @ObservationIgnored private let cacheDir: URL
     @ObservationIgnored private var worker: PdfWorker?
     @ObservationIgnored private var local: String?
+    /// A background save may still be queued when the person signs.
+    @ObservationIgnored private var lastUpload: Int64?
     @ObservationIgnored private var password: String?
     @ObservationIgnored private var searchTask: Task<Void, Never>?
     @ObservationIgnored private var searchStop: SearchStop?
@@ -210,6 +243,12 @@ public final class PdfModel: Identifiable {
         edit { _ = try $0.addShape(page: UInt32(page), shape: shape, style: style, contents: "", author: author) }
     }
 
+    /// A printed box, or a checkbox with a real value.
+    public func markBox(page: Int, at: PdfPoint, mark: PdfFormMark) {
+        let author = author
+        edit { try $0.markBox(page: UInt32(page), at: at, mark: mark, author: author) }
+    }
+
     /// A text box with `text` whose top left is at `at`.
     public func textBox(page: Int, at: PdfPoint, text: String) {
         let lines = Double(text.split(separator: "\n", omittingEmptySubsequences: false).count)
@@ -284,9 +323,40 @@ public final class PdfModel: Identifiable {
         fields.filter { !$0.widgets.isEmpty && !$0.readOnly && $0.kind != .pushButton && $0.kind != .signature }
     }
 
+    /// Changing tools ends a field before its bar disappears.
+    public func useTool(_ next: PdfTool) {
+        if next != .fill { goToField(nil) }
+        tool = next
+    }
+
     /// Starts filling at the field `index` of `fieldOrder` (nil: ends).
     public func goToField(_ index: Int?) {
-        field = index.flatMap { fieldOrder.indices.contains($0) ? $0 : nil }
+        let order = fieldOrder
+        let next = index.flatMap { order.indices.contains($0) ? $0 : nil }
+        guard next != field else { return }
+        commitFieldText()
+        field = next
+        tool = next == nil ? .read : .fill
+        originalText = next.flatMap { order[$0].value.first } ?? ""
+        fieldText = originalText
+    }
+
+    /// The native text control owns selection and deletion. Keep its value
+    /// until the draft is committed, even when the last character goes.
+    public func editFieldText(_ value: String) {
+        guard let field, fieldOrder.indices.contains(field) else { return }
+        let f = fieldOrder[field]
+        guard f.kind == .text else { return }
+        fieldText = f.maxLen.map { String(value.prefix(Int($0))) } ?? value
+    }
+
+    /// One undo step on leaving the field or saving, including an empty value.
+    private func commitFieldText() {
+        guard fieldText != originalText, let field, fieldOrder.indices.contains(field) else { return }
+        let f = fieldOrder[field]
+        guard f.kind == .text else { return }
+        fill(f.name, .text(text: fieldText))
+        originalText = fieldText
     }
 
     /// The field whose widget is at `at` on `page`, to fill it.
@@ -305,8 +375,7 @@ public final class PdfModel: Identifiable {
 
     // MARK: Saving and signing
 
-    /// Waits for the edits under way (a field's value goes in as its bar
-    /// leaves it, which may be as the screen closes).
+    /// Waits for the edits already queued, including the last field.
     public func settle() async {
         await edits?.value
     }
@@ -316,21 +385,46 @@ public final class PdfModel: Identifiable {
     /// (nil: nothing to save).
     @discardableResult
     public func save() async -> Int64? {
-        await settle()
-        guard let worker, let local else { return nil }
-        let core = core, path = entry.path
         do {
-            let id: Int64? = try await worker.run { d in
-                guard d.isModified() else { return nil }
-                _ = try d.saveTo(path: local)
-                return try core.saveEdit(path: path, local: local)
-            }
-            await refreshHistory()
-            return id
+            return try await saveEdits()
         } catch {
             notice = Self.words(error)
             return nil
         }
+    }
+
+    /// Keep the field and the sheet in place until the last edit and
+    /// any consent question are settled and the copy has been queued.
+    enum Close: Equatable {
+        case saved, stay, failed(String)
+    }
+
+    /// An unchanged file succeeds. Earlier notices have no bearing on
+    /// the result of this particular save.
+    func saveForClose() async -> Close {
+        guard !closing else { return .stay }
+        closing = true
+        defer { closing = false }
+        commitFieldText()
+        let atStart = editCount
+        do {
+            _ = try await saveEdits()
+        } catch {
+            return .failed(Self.words(error))
+        }
+        guard !askSignatures, !needsWeb, atStart == editCount, fieldText == originalText else { return .stay }
+        return .saved
+    }
+
+    /// Signing needs to tell a failed save apart from an unchanged file.
+    private func saveEdits() async throws -> Int64? {
+        commitFieldText()
+        await settle()
+        guard let worker, let local else { return nil }
+        let id = try await worker.save(local: local, path: entry.path, core: core)
+        if let id { lastUpload = id }
+        await refreshHistory()
+        return id
     }
 
     /// The form's empty signature field a tap at `at` on `page` means
@@ -371,9 +465,12 @@ public final class PdfModel: Identifiable {
             notice = refusal
             return nil
         }
-        let upload = await save()
+        useTool(.read)
         do {
+            let upload = try await saveEdits() ?? lastUpload
+            guard !askSignatures, !needsWeb else { return nil }
             let signed = try await core.signPdf(path: entry.path, upload: upload, place: place, signature: signature, with: with, reason: "", nameDate: nameDate)
+            lastUpload = nil
             local = signed.local
             let password = password
             let doc = try await Task.detached { try PdfDocument.open(path: signed.local, password: password) }.value
@@ -389,16 +486,21 @@ public final class PdfModel: Identifiable {
     /// signatures invalid (as the web asks); the edit is tried again.
     public func agreeSignaturesMayBreak() {
         askSignatures = false
-        guard let retry = pendingSigned, let worker else { return }
+        guard let retry = pendingSigned else { return }
         pendingSigned = nil
-        Task {
-            _ = try? await worker.run { $0.agreeSignaturesMayBreak() }
-            edit(retry)
+        // Track the retry immediately so even a prompt Close waits for it.
+        edit { d in
+            d.agreeSignaturesMayBreak()
+            try retry(d)
         }
     }
 
     public func declineSignatures() {
         askSignatures = false
+        if pendingSigned != nil, fieldText == originalText, let field, fieldOrder.indices.contains(field) {
+            originalText = fieldOrder[field].value.first ?? ""
+            fieldText = originalText
+        }
         pendingSigned = nil
     }
 
@@ -426,6 +528,7 @@ public final class PdfModel: Identifiable {
     /// asks first; a refusal is shown.
     private func edit(_ change: @escaping @Sendable (PdfDocument) throws -> Void) {
         guard let worker else { return }
+        editCount += 1
         let before = edits
         let shownFile = shownURL
         edits = Task {
@@ -445,6 +548,9 @@ public final class PdfModel: Identifiable {
             } catch PdfError.NeedsScripts {
                 needsWeb = true
             } catch {
+                // Keep the screen for a refused edit even when saving
+                // the other edits succeeded.
+                editCount += 1
                 notice = Self.words(error)
             }
             await refreshHistory()

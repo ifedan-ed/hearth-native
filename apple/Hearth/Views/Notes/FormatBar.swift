@@ -16,6 +16,27 @@ enum NoteAttachKind: String, Identifiable {
     var id: String { rawValue }
 }
 
+#if os(iOS)
+/// Time asked of the system to go on for a while after the app is left;
+/// given back when the work or the time is over.
+@MainActor
+private final class BackgroundTime {
+    private var id = UIBackgroundTaskIdentifier.invalid
+
+    init(_ name: String) {
+        id = UIApplication.shared.beginBackgroundTask(withName: name) { [weak self] in
+            MainActor.assumeIsolated { self?.end() }
+        }
+    }
+
+    func end() {
+        guard id != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(id)
+        id = .invalid
+    }
+}
+#endif
+
 /// The floating bar: a capsule of five tools, glass, as Apple Notes'.
 struct FormatBar: View {
     let controller: NoteEditorController
@@ -70,9 +91,13 @@ enum NoteDrawings {
     static func new(_ c: NoteEditorController) {
         let column = Double(max(240, c.textView.bounds.width - 40))
         Task {
-            guard let src = try? await c.session.newInk(column: column) else { return }
-            c.insertBlock(.make(.ink, src: src))
-            c.drawing = src
+            do {
+                let src = try await c.session.newInk(column: column)
+                c.insertBlock(.make(.ink, src: src))
+                c.drawing = src
+            } catch {
+                c.onProblem?(CoreErrors.message(error))
+            }
         }
     }
 }
@@ -87,9 +112,11 @@ struct AttachMenu: View {
         #if os(iOS)
         if CameraPicker.supported {
             Button { attach = .camera } label: { Label { Text("Take Photo") } icon: { Image("ic_camera") } }
+                .accessibilityIdentifier("note.attach.camera")
         }
         if DocumentCamera.supported {
             Button { attach = .scan } label: { Label { Text("Scan Documents") } icon: { Image("ic_scan") } }
+                .accessibilityIdentifier("note.attach.scan")
         }
         #endif
         Button { attach = .file } label: { Label { Text("Choose File") } icon: { Image("ic_file") } }
@@ -257,15 +284,15 @@ struct NoteAttachments: ViewModifier {
             .onChange(of: photos) {
                 let items = photos
                 photos = []
-                Task { for item in items { await addPhoto(item) } }
+                Task { await addPhotos(items) }
             }
             .fileImporter(isPresented: shown(.file), allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
                 guard case .success(let urls) = result else { return }
-                Task { for url in urls { await addFile(url) } }
+                Task { await send(urls.compactMap(keepFile)) }
             }
             #if os(iOS)
             .fullScreenCover(isPresented: shown(.camera)) {
-                CameraPicker { url in Task { await add(url, name: url.lastPathComponent) } }.ignoresSafeArea()
+                CameraPicker { url in Task { await send([keep(url)].compactMap(\.self)) } }.ignoresSafeArea()
             }
             .fullScreenCover(isPresented: shown(.scan)) {
                 DocumentCamera { pages in Task { await addScan(pages) } }.ignoresSafeArea()
@@ -277,36 +304,84 @@ struct NoteAttachments: ViewModifier {
         Binding(get: { kind == k }, set: { if !$0, kind == k { kind = nil } })
     }
 
-    private func addPhoto(_ item: PhotosPickerItem) async {
-        guard let data = try? await item.loadTransferable(type: Data.self) else { return }
-        let ext = item.supportedContentTypes.first?.preferredFilenameExtension ?? "jpg"
-        guard let url = staged("Photo \(Self.stamp.string(from: Date())).\(ext)", data) else { return }
-        await add(url, name: url.lastPathComponent)
+    /// The photos chosen, all kept before the first is sent: one still in
+    /// iCloud is fetched by the system first.
+    private func addPhotos(_ items: [PhotosPickerItem]) async {
+        var kept: [Kept] = []
+        for item in items {
+            guard let data = try? await item.loadTransferable(type: Data.self) else {
+                unread()
+                continue
+            }
+            let ext = item.supportedContentTypes.first?.preferredFilenameExtension ?? "jpg"
+            if let one = keep(staged("Photo \(Self.stamp.string(from: Date())).\(ext)", data)) { kept.append(one) }
+        }
+        await send(kept)
     }
 
-    private func addFile(_ url: URL) async {
+    private func keepFile(_ url: URL) -> Kept? {
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-        guard let data = try? Data(contentsOf: url), let copy = staged(url.lastPathComponent, data) else { return }
-        await add(copy, name: url.lastPathComponent)
+        guard let data = try? Data(contentsOf: url) else {
+            unread()
+            return nil
+        }
+        return keep(staged(url.lastPathComponent, data))
     }
+
+    private func unread() { notes.failed("Could not read this file. Choose it again.") }
 
     /// A scan's pages as one PDF (the core's), put in as a file.
     private func addScan(_ pages: [URL]) async {
         defer { if let dir = pages.first?.deletingLastPathComponent() { try? FileManager.default.removeItem(at: dir) } }
         guard let url = staged(ScanNames.fileName(ScanNames.defaultName(), pdf: true), Data()),
-              (try? ScanFiles.pdf(pages, to: url)) != nil else { return }
-        await add(url, name: url.lastPathComponent)
+              (try? ScanFiles.pdf(pages, to: url)) != nil else { return unread() }
+        await send([keep(url)].compactMap(\.self))
     }
 
-    /// A file stored beside the page and put in at the caret.
-    private func add(_ url: URL, name: String) async {
+    /// A file the core keeps for the page.
+    private struct Kept {
+        let number: Int64
+        let name: String
+        let image: Bool
+    }
+
+    /// Hands a file to the core, which keeps a copy until it is stored
+    /// beside the page.
+    private func keep(_ url: URL?) -> Kept? {
+        guard let url else {
+            unread()
+            return nil
+        }
         do {
-            let src = try await controller.session.addFile(local: url.path, name: name)
+            let name = url.lastPathComponent
             let image = UTType(filenameExtension: url.pathExtension)?.conforms(to: .image) ?? false
-            controller.insertBlock(image ? .make(.image, src: src) : .make(.attachment, src: src, name: name))
+            let number = try controller.session.keepFile(local: url.path, name: name, picture: image)
+            return Kept(number: number, name: name, image: image)
         } catch {
             notes.failed(CoreErrors.message(error))
+            return nil
+        }
+    }
+
+    /// Kept files stored beside the page and put in at the caret, one
+    /// after another. The system lets it go on for a while with the app
+    /// left; what it does not get to is sent later by the core.
+    private func send(_ kept: [Kept]) async {
+        #if os(iOS)
+        let time = BackgroundTime("note files")
+        defer { time.end() }
+        #endif
+        for file in kept {
+            do {
+                guard let src = try await controller.session.addFile(file.number) else {
+                    if !controller.session.isLeft { notes.failed("Added when connected") }
+                    continue
+                }
+                controller.insertBlock(file.image ? .make(.image, src: src) : .make(.attachment, src: src, name: file.name))
+            } catch {
+                notes.failed(CoreErrors.message(error))
+            }
         }
     }
 

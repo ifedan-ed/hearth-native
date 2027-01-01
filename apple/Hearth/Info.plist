@@ -23,12 +23,6 @@
 	     extensions (Hearth Talk keeps its own). -->
 	<key>HearthSecretsService</key>
 	<string>com.danvics.hearth.core</string>
-	<!-- The in-app updater: the trusted release key, and whether this
-	     build has the updater (ad hoc builds only). -->
-	<key>HearthReleaseKey</key>
-	<string>$(HEARTH_RELEASE_KEY)</string>
-	<key>HearthUpdater</key>
-	<string>$(HEARTH_UPDATER)</string>
 	<!-- The background refresh that catches up (TransferRunner). -->
 	<key>BGTaskSchedulerPermittedIdentifiers</key>
 	<array>
@@ -45,6 +39,36 @@
 		<!-- Hearth's silent push when notifications were read or removed
 		     elsewhere: the app withdraws what the phone shows of them. -->
 		<string>remote-notification</string>
+	</array>
+	<!-- The menu of the icon held on the Home Screen (HomeScreenMenu):
+	     what the app adds comes after these. The pictures are the
+	     app's own. -->
+	<key>UIApplicationShortcutItems</key>
+	<array>
+		<dict>
+			<key>UIApplicationShortcutItemType</key>
+			<string>com.danvics.hearth.upload-files</string>
+			<key>UIApplicationShortcutItemTitle</key>
+			<string>Upload files</string>
+			<key>UIApplicationShortcutItemIconFile</key>
+			<string>ic_upload</string>
+		</dict>
+		<dict>
+			<key>UIApplicationShortcutItemType</key>
+			<string>com.danvics.hearth.upload-photos</string>
+			<key>UIApplicationShortcutItemTitle</key>
+			<string>Upload photos</string>
+			<key>UIApplicationShortcutItemIconFile</key>
+			<string>ic_image_add</string>
+		</dict>
+		<dict>
+			<key>UIApplicationShortcutItemType</key>
+			<string>com.danvics.hearth.scan</string>
+			<key>UIApplicationShortcutItemTitle</key>
+			<string>Scan</string>
+			<key>UIApplicationShortcutItemIconFile</key>
+			<string>ic_scan</string>
+		</dict>
 	</array>
 	<!-- The camera for uploads (iPhone and iPad). -->
 	<key>NSCameraUsageDescription</key>

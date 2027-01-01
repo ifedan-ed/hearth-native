@@ -16,8 +16,9 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
 
-/// How long someone shows as typing after their last signal.
-const TYPING_MS: i64 = 6000;
+/// How long someone shows as typing after their last signal (the web's
+/// time too; a writer says it again every three seconds, send.rs).
+const TYPING_MS: i64 = 5000;
 /// The first wait before a dropped stream is opened again; it doubles up
 /// to [`RETRY_MAX`] while it keeps failing (as the web's).
 const RETRY: Duration = Duration::from_secs(1);
@@ -26,15 +27,20 @@ const RETRY_MAX: Duration = Duration::from_secs(30);
 /// The live state kept in memory: who types, the stream, calls' keys.
 #[derive(Default)]
 pub(crate) struct Live {
-    /// When this device last said it is typing (Unix ms).
-    pub(crate) typing_sent: i64,
+    /// When this device last said it is typing (Unix ms), by room.
+    pub(crate) typing_sent: HashMap<i64, i64>,
     /// Per room: who types, until when.
     pub(crate) typing: HashMap<i64, Vec<(i64, i64)>>,
+    /// The app is in front: the stream runs. Behind, it runs for as long
+    /// as this device is in a call ([Talk::listen]).
+    pub(crate) front: bool,
     /// The running stream.
     pub(crate) stream: Option<tokio::task::AbortHandle>,
     /// Calls' media keys opened from their notices, by (room, seq): the
     /// key and its place in LiveKit's ring.
     pub(crate) call_keys: HashMap<(i64, i64), ([u8; 32], u32)>,
+    /// Rooms with a message that waits for its key: told when it comes.
+    pub(crate) keyless: HashSet<i64>,
     /// The calls this device is in: call id -> (room, the call notice's
     /// seq, the key's place now).
     pub(crate) joined: HashMap<i64, (i64, i64, u32)>,
@@ -45,9 +51,17 @@ pub(crate) struct Live {
     /// How many call events the live stream has told, and per room the
     /// count at its last one: a chat list asked for before a room's last
     /// call event is older than that event, and its word on the call is
-    /// not taken over the event's ([Talk::call_stamp], take_list).
+    /// not taken over the event's ([Talk::list_stamp], take_list).
     pub(crate) calls_told: u64,
     pub(crate) call_told: HashMap<i64, u64>,
+    /// Local time before requesting the last list applied to the store.
+    /// A notification posted since can be ahead of that list.
+    pub(crate) list_requested_ms: i64,
+    /// Rooms whose removed messages Hearth refused, until the stream is
+    /// opened again.
+    pub(crate) removal_refused: HashSet<i64>,
+    /// Member requests currently collecting newer read events.
+    pub(crate) member_fetches: HashMap<i64, crate::sync::MemberFetch>,
 }
 
 /// A `talk` event's data (Hearth's internal/talk event).
@@ -62,6 +76,10 @@ pub(crate) struct TalkEvent {
     pub(crate) user: i64,
     #[serde(default)]
     pub(crate) seq: i64,
+    /// Written messages in the main chat through this message or read
+    /// point. Older servers leave it out on messages.
+    #[serde(default)]
+    pub(crate) n: Option<i64>,
     #[serde(default)]
     pub(crate) signer: Option<types::TalkSigner>,
     #[serde(default)]
@@ -90,6 +108,10 @@ pub(crate) struct TalkEvent {
     /// With a reply's deletion, and `thread_read`: the thread's root.
     #[serde(default)]
     pub(crate) root: i64,
+    /// With `removed`: the messages the person just deleted for
+    /// themselves, on any device (`n`: how many of the room's in all).
+    #[serde(default)]
+    pub(crate) seqs: Vec<i64>,
 }
 
 /// Whether a call event ends its ring on this person's devices: the call
@@ -107,6 +129,15 @@ impl Talk {
     /// Starts the live stream (the app in the foreground); nothing when
     /// it runs already.
     pub fn start(self: &Arc<Self>) {
+        self.lock_live().front = true;
+        self.listen();
+    }
+
+    /// Runs the stream unless it runs. Also as a call is joined: one
+    /// answered from the lock screen never brings the app in front, and
+    /// the call's next key (someone was taken out of the room) comes by
+    /// the stream alone. Without it everyone's sound went dead here.
+    pub(crate) fn listen(self: &Arc<Self>) {
         let mut live = self.lock_live();
         if live.stream.as_ref().is_some_and(|h| !h.is_finished()) {
             return;
@@ -115,9 +146,20 @@ impl Talk {
         live.stream = Some(self.rt.spawn(async move { me.run_stream().await }).abort_handle());
     }
 
-    /// Stops the live stream (the app in the background).
+    /// The app went behind: the live stream stops, or goes on until the
+    /// call this device is in is over.
     pub fn stop(&self) {
-        if let Some(h) = self.lock_live().stream.take() {
+        self.lock_live().front = false;
+        self.hush();
+    }
+
+    /// Stops the stream once nothing needs it.
+    pub(crate) fn hush(&self) {
+        let mut live = self.lock_live();
+        if live.front || !live.joined.is_empty() {
+            return;
+        }
+        if let Some(h) = live.stream.take() {
             h.abort();
         }
     }
@@ -131,8 +173,11 @@ impl Talk {
                         wait = RETRY;
                         match ev.kind.as_str() {
                             "hello" => {
+                                self.lock_live().removal_refused.clear();
                                 let _ = self.sync_rooms().await;
-                                self.flush().await;
+                                self.observer.stream_resumed();
+                                self.current_call_keys().await;
+                                self.spawn_flush();
                             }
                             "talk" => {
                                 if let Ok(t) = serde_json::from_str::<TalkEvent>(&ev.data) {
@@ -164,6 +209,18 @@ impl Talk {
         }
     }
 
+    /// Who a ringing call is shown as from: the caller in a chat of two,
+    /// a group by its own name, as the chat is named in the list.
+    fn ring_name(&self, room: i64, caller: i64) -> Result<String> {
+        if let Some(r) = self.store.talk_room(room)?
+            && r.kind == "group"
+            && !r.name.is_empty()
+        {
+            return Ok(r.name);
+        }
+        Ok(self.store.talk_people()?.into_iter().find(|p| p.user == caller).map(|p| p.name).unwrap_or_default())
+    }
+
     /// Takes one `talk` event into the store and tells the app.
     pub(crate) fn take_event(self: &Arc<Self>, ev: TalkEvent) -> Result<()> {
         match ev.t.as_str() {
@@ -176,7 +233,7 @@ impl Talk {
                 let known = self.store.talk_room(row.room)?.is_some();
                 self.store.put_talk_messages(std::slice::from_ref(&row))?;
                 if row.kind == hearth_crypt::talk::kind::MESSAGE as i64 && row.reference == 0 {
-                    self.store.talk_room_arrived(row.room, row.seq, row.at, row.sender != self.me)?;
+                    self.store.talk_room_arrived(row.room, row.seq, row.at, row.sender != self.me, ev.n)?;
                 }
                 if row.kind == hearth_crypt::talk::kind::NOTICE as i64 {
                     // A call's key is taken out as the notice opens.
@@ -197,23 +254,26 @@ impl Talk {
                     self.store.delete_talk_pin(row.room, row.reference)?;
                 }
                 self.stop_typing(row.room, row.sender);
-                if !known {
-                    self.spawn_sync();
+                // A message in a key not held here: the list brings the key
+                // (nothing else says that a room has a new one).
+                if !known || (self.waits_for_key(&row) && self.open_row(&row).payload.is_none()) {
+                    self.spawn_sync(None);
                 }
                 self.observer.room_changed(row.room);
                 self.observer.rooms_changed();
             }
             "read" => {
-                let r = self.store.talk_room(ev.room)?.unwrap_or_default();
                 if ev.user == self.me {
-                    let unread = if ev.seq >= r.last_seq { 0 } else { r.unread };
-                    self.store.set_talk_read(ev.room, ev.seq, unread)?;
+                    if self.store.confirm_talk_read(ev.room, ev.seq, self.me, ev.n)? {
+                        self.spawn_sync(None);
+                    }
                     self.observer.rooms_changed();
                 } else {
+                    let r = self.store.talk_room(ev.room)?.unwrap_or_default();
                     if r.peer == ev.user {
                         self.store.set_talk_peer_read(ev.room, ev.seq)?;
                     }
-                    self.store.set_talk_member_read(ev.room, ev.user, ev.seq)?;
+                    self.member_read(ev.room, ev.user, ev.seq)?;
                     self.observer.room_changed(ev.room);
                 }
             }
@@ -229,9 +289,19 @@ impl Talk {
                     list.push((ev.user, until));
                 }
                 self.tell_typing(ev.room);
-                // Told again when it runs out, so the line goes away.
                 let me = self.clone();
                 let room = ev.room;
+                let met = ev.user == 0 || self.store.talk_people()?.iter().any(|p| p.user == ev.user);
+                self.rt.spawn(async move {
+                    // Someone this device has not met: a group's members are
+                    // read as it is opened, and until then nothing showed in
+                    // the list, having no name to show.
+                    if !met && me.sync_members(room).await.is_ok() {
+                        me.tell_typing(room);
+                    }
+                });
+                // Told again when it runs out, so the line goes away.
+                let me = self.clone();
                 self.rt.spawn(async move {
                     tokio::time::sleep(Duration::from_millis(TYPING_MS as u64 + 50)).await;
                     me.tell_typing(room);
@@ -257,13 +327,7 @@ impl Talk {
                 }
                 self.store.set_talk_call(c.room, json.as_deref())?;
                 if ev.ring && active && !self.started_here(&c) {
-                    let caller_name = self
-                        .store
-                        .talk_people()?
-                        .into_iter()
-                        .find(|p| p.user == c.started_by)
-                        .map(|p| p.name)
-                        .unwrap_or_default();
+                    let caller_name = self.ring_name(c.room, c.started_by)?;
                     self.observer.call_incoming(CallInvite {
                         call_id: c.id,
                         room_id: c.room,
@@ -273,7 +337,7 @@ impl Talk {
                     });
                 }
                 if !active {
-                    self.lock_live().joined.remove(&c.id);
+                    self.out_of_call(c.id);
                 } else if ev.rekey && self.lock_live().joined.contains_key(&c.id) {
                     self.spawn_rekey(c.room, c.id);
                 }
@@ -290,7 +354,8 @@ impl Talk {
             }
             // A message to send later kept, changed, sent or gone stale:
             // the counts again (and a stale one sealed again).
-            "room" | "keys" | "scheduled" => self.spawn_sync(),
+            "room" | "keys" => self.spawn_sync(Some(ev.room)),
+            "scheduled" => self.spawn_sync(None),
             // The chat's pins changed (pinned, unpinned, a pinned message
             // deleted): the list again.
             "pins" => {
@@ -299,6 +364,20 @@ impl Talk {
                 self.rt.spawn(async move {
                     let _ = me.sync_pins(room).await;
                 });
+            }
+            // Deleted for me, on any of the person's devices, this one's
+            // own come back. The list has the exact unread count and the
+            // room's last message.
+            "removed" => {
+                self.store.remove_talk_messages(ev.room, &ev.seqs, self.me, true)?;
+                self.store.talk_removed_sent(ev.room, &ev.seqs, ev.n.unwrap_or(0))?;
+                if ev.root > 0 {
+                    self.thread_moved(ev.room, ev.root, ev.replies, false)?;
+                    self.spawn_thread_count(ev.room, ev.root);
+                }
+                self.observer.room_changed(ev.room);
+                self.observer.rooms_changed();
+                self.spawn_sync(None);
             }
             // The person read a thread on another device.
             "thread_read" if ev.root > 0 => {
@@ -321,11 +400,21 @@ impl Talk {
         c.started_by == self.me || live.starting.contains(&c.room) || live.joined.contains_key(&c.id)
     }
 
-    /// Reads the list again in the background.
-    fn spawn_sync(self: &Arc<Self>) {
+    /// Reads the list again in the background. A membership change also
+    /// invalidates an in-flight member list and refreshes the affected group's
+    /// ticks if its members have already been loaded.
+    fn spawn_sync(self: &Arc<Self>, changed: Option<i64>) {
+        let fetching = changed.is_some_and(|id| self.lock_live().member_fetches.remove(&id).is_some());
         let me = self.clone();
         self.rt.spawn(async move {
             let _ = me.sync_rooms().await;
+            if let Some(id) = changed
+                && let Ok(Some(row)) = me.store.talk_room(id)
+                && (fetching || row.kind == "group" && me.store.talk_members(id).is_ok_and(|m| !m.is_empty()))
+                && me.sync_members(id).await.is_ok()
+            {
+                me.observer.room_changed(id);
+            }
         });
     }
 

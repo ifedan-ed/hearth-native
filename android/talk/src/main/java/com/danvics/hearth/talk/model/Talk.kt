@@ -24,7 +24,7 @@ enum class KeyState {
 enum class RoomKind { Direct, Group, Own }
 
 /** A message's kind, for the list's one-line preview. */
-enum class Kind { Text, Photo, Video, File, Voice, Sticker, Gif, Xkcd, Card, Call, Notice, Poll, Deleted, Unreadable }
+enum class Kind { Text, Photo, Video, File, Voice, Sticker, Gif, Xkcd, Card, Call, Notice, Poll, Deleted, Waiting, Unreadable }
 
 /** Where a message stands. There is no "delivered": the second tick means
  *  read (Hearth keeps read marks only). */
@@ -79,6 +79,8 @@ data class Room(
     val copilot: Boolean = false,
     /** The person's messages to send later in the chat. */
     val scheduled: Int = 0,
+    /** The person owns the group, and may delete it for everyone. */
+    val owner: Boolean = false,
     /** A direct chat whose person has another direct chat with one, of the
      *  other kind (Hearth keeps one Standard and one Encrypted a pair): the
      *  list then marks the Encrypted one with a closed lock, as the web does. */
@@ -113,6 +115,8 @@ sealed interface Body {
      *  as a reaction. */
     data class Poll(val question: String, val options: List<PollOption>) : Body
     data object Deleted : Body
+    /** Its key has not come yet: it opens by itself once it has. */
+    data object Waiting : Body
     data object Unreadable : Body
 }
 
@@ -208,6 +212,7 @@ data class PasskeyRequest(val requestJson: String)
 
 /** What the core tells the screens, from any thread. */
 sealed interface TalkEvent {
+    data object StreamResumed : TalkEvent
     data object RoomsChanged : TalkEvent
     data class RoomChanged(val roomId: Long) : TalkEvent
     data class Typing(val roomId: Long, val names: List<String>) : TalkEvent

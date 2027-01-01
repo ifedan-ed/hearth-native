@@ -55,12 +55,37 @@ struct NotesListTests {
         #expect(core.listReads == reads)
     }
 
+    @Test(.timeLimit(.minutes(1))) func pagingDuringADeleteFollowsTheDevice() async {
+        let core = FakeCore()
+        let size = Int(NotesModel.pageSize)
+        let notes = (0..<(2 * size + 5)).map { noteRow("p\($0)", .today) }
+        core.noteRows[.all] = notes
+        let model = NotesModel(core: core)
+        defer { model.stop() }
+        model.show(.all)
+        let (gate, open) = AsyncStream<Void>.makeStream()
+        core.beforeNoteDeletion = { for await _ in gate { break } }
+        let deleting = Task { await model.delete("p0") }
+        await observed { model.count == notes.count - 1 }
+        model.more()
+        let first = model.groups.flatMap(\.rows)
+        #expect(first.count > size)
+        #expect(first == Array(notes.dropFirst().prefix(first.count)))
+        open.finish()
+        await deleting.value
+        // The store changes again before the list gets the event.
+        let current = [noteRow("new", .today)] + Array(notes.dropFirst())
+        core.noteRows[.all] = current
+        model.more()
+        #expect(model.groups.flatMap(\.rows) == current)
+        #expect(model.count == current.count)
+    }
+
     @Test func deleteTakesTheRowAwayAtOnce() async {
         let core = FakeCore()
         core.noteRows[.all] = [noteRow("a", .today), noteRow("b", .today)]
         let model = NotesModel(core: core)
         model.show(.all)
-        core.noteRows[.all] = [noteRow("b", .today)]
         await model.delete("a")
         #expect(core.calls.contains("notes delete a"))
         #expect(model.groups.flatMap(\.rows).map(\.id) == ["b"])
@@ -217,7 +242,7 @@ final class MemoryIndex: NotesIndexer {
 
 @MainActor
 struct NotesIndexTests {
-    @Test func spotlightFollowsTheDevicesNotes() async throws {
+    @Test(.timeLimit(.minutes(1))) func spotlightFollowsTheDevicesNotes() async {
         let core = FakeCore()
         core.noteRows[.all] = (0..<1200).map { noteRow("p\($0)", .today) }
         let index = MemoryIndex()
@@ -227,7 +252,8 @@ struct NotesIndexTests {
         // Nothing changed: nothing handed over again.
         let passes = index.passes
         core.notesObserver?.notesChanged()
-        try await Task.sleep(for: .milliseconds(100))
+        // The list and the index are updated in the same main actor turn.
+        await observed { model.count == 1200 }
         #expect(index.passes == passes)
         // One renamed, one gone: only those.
         var rows = core.noteRows[.all]!
@@ -236,7 +262,7 @@ struct NotesIndexTests {
         rows[0].updatedMs = 5
         core.noteRows[.all] = rows
         core.notesObserver?.notesChanged()
-        for _ in 0..<50 where index.held.count == 1200 { try await Task.sleep(for: .milliseconds(10)) }
+        await observed { model.count == 1199 }
         #expect(index.held.count == 1199)
         #expect(index.held["p0"] == "Renamed")
         // Deleted here: out at once; signed out: all out.
@@ -244,6 +270,61 @@ struct NotesIndexTests {
         #expect(index.held["p1"] == nil)
         model.stop()
         #expect(index.held.isEmpty)
+    }
+
+    /// An older event may arrive as delete yields to the core. Spotlight
+    /// should still get other changes while the deleted note stays out.
+    @Test(.timeLimit(.minutes(1))) func anEarlierListChangeCannotPutADeletingNoteBack() async {
+        let core = FakeCore()
+        core.noteRows[.all] = [noteRow("a", .today)]
+        let index = MemoryIndex()
+        let model = NotesModel(core: core)
+        defer { model.stop() }
+        model.show(.all)
+        model.indexInto(index)
+        #expect(index.held == ["a": "a"])
+        let (gate, open) = AsyncStream<Void>.makeStream()
+        core.beforeNoteDeletion = { for await _ in gate { break } }
+        let deleting = Task { await model.delete("a") }
+        await observed { model.count == 0 }
+        #expect(index.held.isEmpty)
+        core.noteRows[.all]?.append(noteRow("b", .today))
+        core.notesObserver?.notesChanged()
+        await observed { model.groups.flatMap(\.rows).contains { $0.id == "b" } }
+        #expect(index.held == ["b": "b"])
+        #expect(model.groups.flatMap(\.rows).map(\.id) == ["b"])
+        #expect(model.count == 1)
+        open.finish()
+        await deleting.value
+        #expect(index.held == ["b": "b"])
+        // A genuine restore after the delete is visible again.
+        core.noteRows[.all]?.append(noteRow("a", .today, title: "Restored"))
+        core.notesObserver?.notesChanged()
+        await observed { model.count == 2 }
+        #expect(index.held == ["a": "Restored", "b": "b"])
+    }
+
+    /// A store failure can leave the row in place. Hearth's refusal
+    /// can arrive after the row has already left the device.
+    @Test(arguments: [false, true]) func aFailedDeleteFollowsTheDevice(removed: Bool) async {
+        let core = FakeCore()
+        core.noteRows[.all] = [noteRow("a", .today)]
+        core.beforeNoteDeletion = { [weak core] in
+            if removed {
+                core?.noteRows = [:]
+                throw CoreError.Refused(status: 403, code: "refused", message: "Refused")
+            }
+            throw CoreError.Internal(message: "Store unavailable")
+        }
+        let index = MemoryIndex()
+        let model = NotesModel(core: core)
+        defer { model.stop() }
+        model.indexInto(index)
+        await model.delete("a")
+        #expect(model.notice != nil)
+        #expect(index.held == (removed ? [:] : ["a": "a"]))
+        #expect(model.groups.flatMap(\.rows).map(\.id) == (removed ? [] : ["a"]))
+        #expect(model.count == (removed ? 0 : 1))
     }
 }
 
@@ -539,6 +620,19 @@ struct NotesFoldersTests {
         #expect(m.books[1].name == "Office")
     }
 
+    /// The folders' counts are drawn again when the pages were read again
+    /// (a note written in a list over them), not when only another list is
+    /// shown.
+    @Test func theFoldersCountsFollowThePages() {
+        let (m, _) = model()
+        let changed = ChangeSeen()
+        withObservationTracking { _ = m.count(of: .section(21)) } onChange: { changed.set() }
+        m.show(.all)
+        #expect(!changed.value)
+        m.reload()
+        #expect(changed.value)
+    }
+
     @Test func eachFolderAllowsWhatTheWebAllows() {
         let (m, _) = model()
         #expect(m.actions(notebook: 1) == FolderActions(newSection: true, rename: true, move: true, delete: true))
@@ -611,6 +705,99 @@ struct NotesFoldersTests {
         #expect(m.title(of: .section(-3)) == "Japan")
         // Travel is gone: a view still on it shows every note.
         #expect(m.current(.section(12)) == .all)
+    }
+}
+
+@MainActor
+struct NotesTagsTests {
+    private func model() -> (NotesModel, FakeCore) {
+        let core = FakeCore()
+        core.noteTags = [NoteTagInfo(tag: "home", count: 2), NoteTagInfo(tag: "work", count: 1)]
+        core.noteRows[.tag("home")] = [noteRow("a", .today), noteRow("b", .previous7)]
+        return (NotesModel(core: core), core)
+    }
+
+    @Test func aTagsPagesAreAListLikeAnyOther() async {
+        let (m, core) = model()
+        #expect(m.tags.map(\.tag) == ["home", "work"])
+        m.show(.tag("home"))
+        await m.listOpened(.tag("home"))
+        #expect(core.calls == ["tag load home", "notes refresh"])
+        #expect(m.count == 2)
+        #expect(m.count(of: .tag("Home")) == 2)
+        #expect(m.title(of: .tag("home")) == "#home")
+        #expect(m.showsSection)
+        #expect(m.section(for: .tag("home")) == nil)
+        #expect(!m.loadingTag)
+    }
+
+    /// Without Hearth the pages last known show with no word; a tag whose
+    /// pages the device does not have says why.
+    @Test func withoutHearthTheKnownPagesStand() async {
+        let (m, core) = model()
+        core.tagAnswer = .failure(.Offline)
+        m.show(.tag("home"))
+        await m.listOpened(.tag("home"))
+        #expect(m.notice == nil)
+        m.show(.tag("work"))
+        await m.listOpened(.tag("work"))
+        #expect(m.notice == "Not connected")
+    }
+
+    @Test func aRenameSaysWhatItTouchesAndItsListFollows() async {
+        let (m, core) = model()
+        #expect(m.renaming("home", to: "house") == "On 2 pages")
+        #expect(m.renaming("home", to: "work") == "On 2 pages. #work is already on 1 page: they become one tag")
+        m.show(.tag("home"))
+        core.tagRenamed = .success(NoteTagRenamed(tag: "house", changed: 1, skipped: 1))
+        core.noteTags = [NoteTagInfo(tag: "house", count: 1)]
+        await m.rename(tag: "home", to: "house")
+        #expect(m.notice == "1 page changed, 1 page kept #home")
+        #expect(m.scope == .tag("house"))
+        #expect(m.tags.map(\.tag) == ["house"])
+        // And back again: the first name is its own once more.
+        core.tagRenamed = .success(NoteTagRenamed(tag: "home", changed: 1, skipped: 0))
+        await m.rename(tag: "house", to: "home")
+        #expect(m.current(.tag("home")) == .tag("home"))
+        #expect(m.current(.tag("house")) == .tag("home"))
+    }
+
+    @Test func aRenameWithoutHearthSaysSo() async {
+        let (m, _) = model()
+        m.show(.tag("home"))
+        await m.rename(tag: "home", to: "house")
+        #expect(m.notice == "Not connected")
+        #expect(m.scope == .tag("home"))
+    }
+
+    @Test func anOpenNotesTagsArePutOnAndTakenOff() async throws {
+        let (m, core) = model()
+        let editor = FakeNoteEditor(id: "a", title: "A", lines: [.make(.paragraph, runs: [.plain("#home stay")])])
+        editor.pageTags = ["home"]
+        core.noteEditors["a"] = editor
+        let note = try m.open("a")
+        #expect(note.tags == ["home"])
+        await m.add(tag: "food", to: note)
+        #expect(note.tags == ["home", "food"])
+        editor.tagTaken = NoteSplice(at: 0, remove: 1, insert: [.make(.paragraph, runs: [.plain("home stay")])])
+        #expect(try note.remove(tag: "home") == editor.tagTaken)
+        #expect(note.lines.map(\.plain) == ["home stay"])
+        #expect(note.tags == ["food"])
+        editor.tagsSent = .failure(.Refused(status: 403, code: "forbidden", message: "You may only read this"))
+        await m.sendTags(of: note)
+        #expect(m.notice == "You may only read this")
+    }
+
+    /// Typing reads the tags once it pauses.
+    @Test(.timeLimit(.minutes(1))) func aTagTypedShowsAfterAPause() async throws {
+        let (m, core) = model()
+        let editor = FakeNoteEditor(id: "a", title: "A", lines: [.make(.paragraph)])
+        core.noteEditors["a"] = editor
+        let note = try m.open("a")
+        editor.pageTags = ["new"]
+        note.replace(0, with: .make(.paragraph, runs: [.plain("#new")]))
+        #expect(note.tags.isEmpty)
+        await observed { note.tags == ["new"] }
     }
 }
 

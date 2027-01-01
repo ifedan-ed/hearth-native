@@ -83,6 +83,9 @@ fun Modifier.pageTools(
     Tool.Text -> pointerInput(model.tool, page, scale) {
         detectTapGestures { at -> askText(page, at.points(scale)) }
     }
+    Tool.Tick, Tool.Cross, Tool.Dot -> pointerInput(model.tool, page, scale) {
+        detectTapGestures { at -> model.tool.mark?.let { model.markBox(page, at.points(scale), it) } }
+    }
     Tool.Eraser -> pointerInput(model.tool, page, scale) {
         var last: PdfPoint? = null
         val rub = { p: PdfPoint ->

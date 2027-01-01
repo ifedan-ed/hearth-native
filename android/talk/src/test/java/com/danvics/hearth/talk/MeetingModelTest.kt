@@ -2,14 +2,18 @@ package com.danvics.hearth.talk
 
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import com.danvics.hearth.core.CoreException
 import com.danvics.hearth.core.MeetingCallState
 import com.danvics.hearth.core.MeetingInfo
 import com.danvics.hearth.core.MeetingWaiter
 import com.danvics.hearth.core.TalkMeetingInterface
 import com.danvics.hearth.talk.meet.ChatLine
+import com.danvics.hearth.talk.meet.MeetingDevices
 import com.danvics.hearth.talk.meet.MeetingMedia
 import com.danvics.hearth.talk.meet.MeetingModel
 import com.danvics.hearth.talk.meet.MeetingStage
+import com.danvics.hearth.talk.meet.MeetingUse
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import org.junit.Assert.assertEquals
@@ -26,10 +30,10 @@ import org.junit.Test
 class MeetingModelTest {
     @get:Rule val main = MainRule()
 
-    private fun info(me: String = "", lobby: String = "ask", admits: Boolean = false, waiting: List<MeetingWaiter> = emptyList(), organising: Boolean = false) =
+    private fun info(me: String = "", lobby: String = "ask", admits: Boolean = false, waiting: List<MeetingWaiter> = emptyList(), organising: Boolean = false, webPage: String? = null) =
         MeetingInfo(
             title = "Weekly planning", organiser = "Demo Person", startsAtMs = 0, endsAtMs = null, ended = false, organising = organising,
-            me = me, calls = true, callId = null, inCall = 0u, door = false, lobby = lobby, admits = admits, waiting = waiting,
+            me = me, calls = true, callId = null, inCall = 0u, door = false, lobby = lobby, admits = admits, waiting = waiting, webPage = webPage,
         )
 
     /** A meeting whose call answers what the test says, counting knocks. */
@@ -42,23 +46,28 @@ class MeetingModelTest {
         var mayEndCall = true
         val callsEnded = ArrayList<Long>()
         override fun guestToken(): String? = null
-        override suspend fun info() = info
+        /** What fails, when the test says so. */
+        var infoFails: CoreException? = null
+        var endFails: CoreException? = null
+        override suspend fun info() = infoFails?.let { throw it } ?: info
         override suspend fun joinAsGuest(name: String) = info.copy(me = name).also { info = it }
         override suspend fun call(video: Boolean): MeetingCallState { knocks++; return answers.removeFirst() }
         override suspend fun leave(callId: Long) { left = callId }
         override suspend fun decide(who: List<Long>, admit: Boolean): MeetingInfo { decided = who to admit; return info.copy(waiting = emptyList()) }
         override suspend fun setDoor(open: Boolean) = info.copy(door = open)
-        override suspend fun end() { ended = true }
-        override suspend fun endCall(callId: Long): Boolean { if (mayEndCall) callsEnded += callId; return mayEndCall }
+        override suspend fun end() { endFails?.let { throw it }; ended = true }
+        override suspend fun endCall(callId: Long): Boolean { endFails?.let { throw it }; if (mayEndCall) callsEnded += callId; return mayEndCall }
     }
 
     private class Media : MeetingMedia {
         var connected: String? = null
         var leaves = 0
-        override suspend fun connect(url: String, token: String, video: Boolean) { connected = token }
-        override fun setMicrophone(on: Boolean) = Unit
-        override fun setCamera(on: Boolean) = Unit
+        var connectFails: Exception? = null
+        override suspend fun connect(url: String, token: String, video: Boolean): MeetingDevices { connectFails?.let { throw it }; connected = token; return MeetingDevices(true, video) }
+        override suspend fun setMicrophone(on: Boolean) = on
+        override suspend fun setCamera(on: Boolean) = on
         override suspend fun leave() { leaves++ }
+        override val lost = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
         override val chat: StateFlow<List<ChatLine>> = MutableStateFlow(emptyList())
         override val unread: StateFlow<Int> = MutableStateFlow(0)
         override suspend fun say(text: String) = true
@@ -66,6 +75,13 @@ class MeetingModelTest {
         override val people: StateFlow<List<String>> = MutableStateFlow(emptyList())
         @Composable override fun Remote(modifier: Modifier) = Unit
         @Composable override fun Self(modifier: Modifier) = Unit
+    }
+
+    /** Held on another service: the browser's, with no name asked here. */
+    @Test fun another_services_meeting_is_the_browsers() {
+        val meeting = Meeting(info(webPage = "https://hearth.example/meet/x"), ArrayDeque())
+        assertEquals(MeetingStage.Elsewhere("https://hearth.example/meet/x"), MeetingModel(meeting, Media()).ui.value.stage)
+        assertEquals(0, meeting.knocks)
     }
 
     @Test fun a_guest_names_themselves_waits_and_is_let_in() {
@@ -87,6 +103,42 @@ class MeetingModelTest {
         m.leave()
         assertEquals(900L, meeting.left)
         assertEquals(MeetingStage.Left, m.ui.value.stage)
+    }
+
+    /** Kept going behind other apps from the lobby to the end, as what is
+     *  on: a camera turned off is no longer named. */
+    @Test fun it_is_held_from_the_lobby_to_the_end() {
+        val meeting = Meeting(info(me = "Bo"), ArrayDeque(listOf(MeetingCallState.Waiting, MeetingCallState.Joined(900, "wss://lk", "t-1"))))
+        val held = ArrayList<MeetingUse?>()
+        val m = MeetingModel(meeting, Media(), everyMs = 1000, hold = { held += it })
+        assertTrue("nothing is held before Join", held.isEmpty())
+        m.join(video = true)
+        assertEquals(MeetingStage.Waiting, m.ui.value.stage)
+        assertEquals(listOf<MeetingUse?>(MeetingUse("Weekly planning", microphone = true, camera = true)), held)
+        main.dispatcher.scheduler.advanceTimeBy(1001)
+        m.toggleCamera()
+        assertEquals(MeetingUse("Weekly planning", microphone = true, camera = false), held.last())
+        m.leave()
+        assertEquals(null, held.last())
+        assertEquals(3, held.size)
+    }
+
+    /** The room closed from the other side: said to be over when the
+     *  meeting ended, offered again when only its call did. */
+    @Test fun a_call_closed_from_the_other_side_does_not_stay_on() {
+        for (over in listOf(true, false)) {
+            val meeting = Meeting(info(me = "Bo", lobby = ""), ArrayDeque(listOf(MeetingCallState.Joined(900, "wss://lk", "t-1"))))
+            val media = Media()
+            val held = ArrayList<MeetingUse?>()
+            val m = MeetingModel(meeting, media, hold = { held += it })
+            m.join(video = false)
+            assertEquals(MeetingStage.InCall(900), m.ui.value.stage)
+            meeting.info = meeting.info.copy(ended = over)
+            media.lost.tryEmit(Unit)
+            assertEquals(if (over) MeetingStage.Gone(ended = true) else MeetingStage.Ready, m.ui.value.stage)
+            assertTrue(m.ui.value.callOver)
+            assertEquals(null, held.last())
+        }
     }
 
     @Test fun turned_away_is_said() {
@@ -132,5 +184,34 @@ class MeetingModelTest {
         stays.leave(endForEveryone = true)
         assertEquals(MeetingStage.InCall(901), stays.ui.value.stage)
         assertTrue(stays.ui.value.endRefused)
+    }
+
+    /** Hearth out of reach, or a fault of its own, is no ended meeting. */
+    @Test fun a_meeting_that_cannot_be_read_has_not_ended() {
+        for ((fault, said) in listOf(CoreException.Offline() to "", CoreException.Refused(503u, "unavailable", "Try again later.") to "Try again later.")) {
+            val m = MeetingModel(Meeting(info(), ArrayDeque()).apply { infoFails = fault }, Media())
+            assertEquals(MeetingStage.Gone(ended = false), m.ui.value.stage)
+            assertEquals(said, m.ui.value.error)
+        }
+    }
+
+    /** End for everyone that did not reach Hearth: still in the call, and
+     *  told, for the organiser and for the event's other people. */
+    @Test fun an_end_that_failed_is_not_shown_as_ended() {
+        for (organising in listOf(true, false)) {
+            val meeting = Meeting(info(me = "Demo Person", lobby = "", admits = true, organising = organising), ArrayDeque(listOf(MeetingCallState.Joined(900, "wss://lk", "t-1"))))
+            meeting.endFails = CoreException.Offline()
+            val media = Media()
+            val m = MeetingModel(meeting, media)
+            m.join(video = false)
+            m.leave(endForEveryone = true)
+            assertEquals(MeetingStage.InCall(900), m.ui.value.stage)
+            assertEquals("", m.ui.value.error)
+            assertEquals(0, media.leaves)
+            assertFalse("may be tried again", m.ui.value.endRefused)
+            meeting.endFails = null
+            m.leave(endForEveryone = true)
+            assertEquals(MeetingStage.Left, m.ui.value.stage)
+        }
     }
 }

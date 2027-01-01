@@ -143,7 +143,7 @@ impl Tree {
         let shared = self.shares.mark(n.id);
         json!({
             "id": n.id, "path": path, "name": name, "isDir": n.is_dir, "size": n.size, "mtime": n.mtime,
-            "etag": format!("e{}-{}", n.id, n.version), "mime": mime(name, n.is_dir), "permissions": 31,
+            "etag": format!("e{}-{}", n.id, n.version), "mime": mime(name, n.is_dir), "permissions": self.shares.perms(path),
             "favourite": n.favourite, "tags": [], "comments": 0, "preview": !n.is_dir && has_preview(name),
             "shared": shared
         })

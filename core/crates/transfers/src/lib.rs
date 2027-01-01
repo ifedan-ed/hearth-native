@@ -200,6 +200,22 @@ pub struct RunReport {
 /// is made free, never a conflict.
 const FREE_NAME: &str = "free-name";
 
+/// What a download Hearth answered 404 (or 410) shows: the file is no
+/// longer where the device asked for it (moved, renamed or deleted on
+/// Hearth), in plain words, not "HTTP 404". The files crate settles such
+/// a download by listing its folder again.
+pub const GONE: &str = "No longer in this folder";
+
+/// What an upload shows whose file is no longer on the device, instead of
+/// the system's words with the file's path.
+pub const MISSING: &str = "The file is no longer on this device";
+
+/// What a waiting transfer shows: the network or Hearth was out of reach.
+pub const NO_CONNECTION: &str = "Waiting for a connection";
+
+/// What a waiting transfer shows: Hearth answered that it could not now.
+pub const HEARTH_BUSY: &str = "Waiting for Hearth";
+
 enum Next {
     /// The step committed; the transfer goes on.
     Continue,
@@ -246,6 +262,24 @@ pub struct Transfers {
 /// The setting (the store's settings row) that holds downloads keeping
 /// files offline back from metered networks: `on` or `off`.
 pub const WIFI_ONLY: &str = "offline-wifi-only";
+
+/// Whether two files hold the same bytes.
+fn same_bytes(a: &Path, b: &Path) -> std::io::Result<bool> {
+    use std::io::{BufRead, BufReader};
+    let (mut a, mut b) = (BufReader::new(std::fs::File::open(a)?), BufReader::new(std::fs::File::open(b)?));
+    loop {
+        let (x, y) = (a.fill_buf()?, b.fill_buf()?);
+        let n = x.len().min(y.len());
+        if n == 0 {
+            return Ok(x.len() == y.len());
+        }
+        if x[..n] != y[..n] {
+            return Ok(false);
+        }
+        a.consume(n);
+        b.consume(n);
+    }
+}
 
 impl Transfers {
     /// The transfers of the account whose folder is `dir`.
@@ -395,9 +429,12 @@ impl Transfers {
                 return Ok(report);
             }
             rounds += 1;
+            let mut claims = Claims { of: self, ids: Vec::new() };
             let mut claimed = Vec::new();
             for t in due {
                 if self.claim(t.id, LEASE_MS)? {
+                    claims.ids.push(t.id);
+                    self.store.transfer_moves(t.id)?;
                     claimed.push(t);
                 }
             }
@@ -411,15 +448,7 @@ impl Transfers {
             // one transfer's error ends the run, and the others of its
             // round once stayed claimed in this process, never tried
             // again until the app was started anew.
-            let mut failed = None;
-            for (id, _) in &results {
-                if let Err(e) = self.unclaim(*id) {
-                    failed.get_or_insert(e);
-                }
-            }
-            if let Some(e) = failed {
-                return Err(e);
-            }
+            claims.give_back()?;
             for (id, r) in results {
                 match r? {
                     Next::Finished(f) => report.finished.push(*f),
@@ -434,7 +463,8 @@ impl Transfers {
     }
 
     /// Sends one transfer's steps until it ends, Hearth is gone or the
-    /// budget is out.
+    /// budget is out. The person stopping it stops the request under way
+    /// too: let go on, it put on Hearth what they had just cancelled.
     async fn drive(
         &self,
         api: &Client,
@@ -445,7 +475,14 @@ impl Transfers {
     ) -> (i64, Result<Next, Error>) {
         let id = t.id;
         loop {
-            let r = self.step(api, &mut t, start, budget, progress).await;
+            let r = tokio::select! {
+                r = self.step(api, &mut t, start, budget, progress) => r,
+                r = self.given_up(id) => r.and_then(|()| {
+                    self.remove_files(&t);
+                    self.ended(id)?;
+                    Ok(Next::Stopped)
+                }),
+            };
             match r {
                 Ok(Next::Continue) if start.elapsed() < budget => {
                     if let Err(e) = self.store.renew_transfer(id, LEASE_MS) {
@@ -453,6 +490,19 @@ impl Transfers {
                     }
                 }
                 other => return (id, other),
+            }
+        }
+    }
+
+    /// Returns once the person stopped transfer `id`. Read from the store,
+    /// so it is seen whichever process they stopped it in.
+    async fn given_up(&self, id: i64) -> Result<(), Error> {
+        let mut every = tokio::time::interval(TICK);
+        every.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        loop {
+            every.tick().await;
+            if self.store.transfer_cancelled(id)? {
+                return Ok(());
             }
         }
     }
@@ -469,6 +519,9 @@ impl Transfers {
         progress: &Progress,
     ) -> Result<Next, Error> {
         let part = self.part_of(t)?;
+        if self.file_missing(t, part)? {
+            return Ok(Next::Stopped);
+        }
         let answer = match part {
             Part::Get if self.ranged(t) => return self.fetch_ranges(api, t, start, budget, progress).await,
             Part::Get => {
@@ -486,7 +539,7 @@ impl Transfers {
                 if let Some(p) = dest.parent() {
                     std::fs::create_dir_all(p).map_err(|e| Error::Local(format!("{}: {e}", p.display())))?;
                 }
-                let req = api.files_download_request(Some(&t.remote), None, None, range.as_deref());
+                let req = api.files_download_request(Some(&t.remote), None, None, None, None, range.as_deref());
                 let (id, size) = (t.id, t.size);
                 let base = if range.is_some() { have } else { 0 };
                 let answer =
@@ -542,11 +595,45 @@ impl Transfers {
             Ok(a) => a,
             Err(e) => RawAnswer::from_error(&e),
         };
+        // Tried before, and now Hearth has the name, another version or no
+        // such upload: maybe the earlier try got through and only its
+        // answer was lost.
+        let met = matches!(part, Part::Put | Part::Finish) && matches!(answer.status, 404 | 409 | 412);
+        let answer = if met && t.tries > 0 { self.sent_already(api, t).await?.unwrap_or(answer) } else { answer };
         let next = self.apply(t, part, &answer)?;
         if matches!(next, Next::Continue | Next::Finished(_)) {
             self.tell(progress, t.id, t.done_bytes, t.size);
         }
         Ok(next)
+    }
+
+    /// Whether the file on Hearth where `t` goes is `t`'s own (byte for
+    /// byte: Hearth's etag says nothing of the content): the answer then
+    /// is that it is there. None: it is not. Hearth out of reach meanwhile
+    /// is the answer too, so the upload waits instead of being a conflict.
+    async fn sent_already(&self, api: &Client, t: &Transfer) -> Result<Option<RawAnswer>, Error> {
+        let got = self.staging()?.join(format!("sent-{}", t.id));
+        let same = async {
+            let item = api.files_stat(Some(&t.remote)).await?;
+            if item.is_dir || item.size != t.size || item.etag == t.base_etag {
+                return Ok(None);
+            }
+            let a =
+                api.fetch_to(&api.files_download_request(Some(&t.remote), None, None, None, None, None), &got).await?;
+            Ok::<_, ApiError>((a.status == 200).then_some(item))
+        }
+        .await;
+        let answer = match same {
+            Ok(Some(item)) if same_bytes(&got, Path::new(&t.local)).unwrap_or(false) => Some(RawAnswer {
+                status: 200,
+                body: serde_json::to_vec(&item).unwrap_or_default(),
+                ..Default::default()
+            }),
+            Err(e) if e.passing() => Some(RawAnswer::from_error(&e)),
+            _ => None,
+        };
+        let _ = std::fs::remove_file(&got);
+        Ok(answer)
     }
 
     /// Awaits `work`, calling `tick` every [`TICK`] meanwhile (an upload's
@@ -682,7 +769,7 @@ impl Transfers {
                 let got = Arc::new(AtomicU64::new(0));
                 under_way.insert(n, got.clone());
                 let (req, file, (off, len)) = (
-                    api.files_download_request(Some(&t.remote), None, None, None),
+                    api.files_download_request(Some(&t.remote), None, None, None, None, None),
                     partial.clone(),
                     chunk_range(t.size, n),
                 );
@@ -844,7 +931,15 @@ impl Transfers {
             Ok(up) => up,
             Err(e) => {
                 let a = RawAnswer::from_error(&e);
-                return if a.status == 404 { self.restart(t) } else { self.apply(t, Part::Chunk(0), &a) };
+                if a.status != 404 {
+                    return self.apply(t, Part::Chunk(0), &a);
+                }
+                // Hearth lets an upload go once it is a file, too: one
+                // whose finish was answered into the void is done.
+                return match self.sent_already(api, t).await? {
+                    Some(sent) => self.apply(t, Part::Finish, &sent),
+                    None => self.restart(t),
+                };
             }
         };
         self.store.forget_chunks(t.id)?;
@@ -877,7 +972,9 @@ impl Transfers {
             }
             if self.ranged(&t) {
                 self.platform_ranges(api, &t, max, &mut out)?;
-            } else if matches!(self.part_of(&t)?, Part::Chunk(_)) {
+            } else if let part @ Part::Chunk(_) = self.part_of(&t)?
+                && !self.file_missing(&t, part)?
+            {
                 self.platform_chunks(api, &t, max, &mut out)?;
             }
         }
@@ -891,7 +988,12 @@ impl Transfers {
             }
             // The platform holds it now, not this process.
             self.busy.lock().unwrap_or_else(|e| e.into_inner()).remove(&t.id);
-            let made = match self.part_of(&t)? {
+            let part = self.part_of(&t)?;
+            if self.file_missing(&t, part)? {
+                self.store.release_transfer(t.id)?;
+                continue;
+            }
+            let made = match part {
                 Part::Get if self.ranged(&t) => self.platform_ranges(api, &t, max, &mut out),
                 Part::Chunk(_) => self.platform_chunks(api, &t, max, &mut out),
                 part => self.platform_step(api, &t, part, &mut out),
@@ -977,7 +1079,7 @@ impl Transfers {
                     std::fs::create_dir_all(p).map_err(|e| Error::Local(e.to_string()))?;
                 }
                 let f = part_file(&dest);
-                (api.files_download_request(Some(&t.remote), None, None, None), None, Some(f.clone()), f)
+                (api.files_download_request(Some(&t.remote), None, None, None, None, None), None, Some(f.clone()), f)
             }
             Part::Put => (self.put_request(api, t), Some(PathBuf::from(&t.local)), None, PathBuf::new()),
             Part::Start => {
@@ -994,7 +1096,7 @@ impl Transfers {
             }
             Part::Range(n) => {
                 let (off, len) = chunk_range(t.size, n);
-                let mut req = api.files_download_request(Some(&t.remote), None, None, None);
+                let mut req = api.files_download_request(Some(&t.remote), None, None, None, None, None);
                 req.headers.push(("Range".into(), format!("bytes={off}-{}", off + len - 1)));
                 let f = files.join(format!("{step}.range"));
                 (req, None, Some(f.clone()), f)
@@ -1038,6 +1140,12 @@ impl Transfers {
             m.values().filter(|(t, _)| *t == transfer).map(|(_, n)| n).sum()
         };
         let Some(t) = self.store.transfer(transfer)? else { return Ok(()) };
+        if t.state != TransferState::Queued {
+            return Ok(());
+        }
+        if !t.error.is_empty() {
+            self.store.transfer_moves(t.id)?;
+        }
         self.tell(progress, t.id, (t.done_bytes + moving).min(t.size), t.size);
         Ok(())
     }
@@ -1156,6 +1264,11 @@ impl Transfers {
     /// refusal comes as `Part::Chunk` (any number: the answer, not the
     /// chunk, decides).
     fn apply(&self, t: &mut Transfer, part: Part, a: &RawAnswer) -> Result<Next, Error> {
+        // Stopped while the answer was on its way: it means nothing now.
+        if self.store.transfer_cancelled(t.id)? {
+            self.remove_files(t);
+            return Ok(Next::Stopped);
+        }
         let ok = (200..300).contains(&a.status);
         if a.status == 401 {
             match a.refusal() {
@@ -1214,6 +1327,12 @@ impl Transfers {
             Part::Put | Part::Finish if a.status == 412 => self.conflict(t, "changed"),
             Part::Put | Part::Finish if a.status == 409 && t.purpose == FREE_NAME => self.next_free_name(t),
             Part::Put | Part::Finish if a.status == 409 => self.conflict(t, "exists"),
+            _ if t.kind == TransferKind::Download && matches!(a.status, 404 | 410) => {
+                t.state = TransferState::Failed;
+                t.error = GONE.into();
+                self.store.save_transfer(t)?;
+                Ok(Next::Stopped)
+            }
             _ => {
                 t.state = TransferState::Failed;
                 t.error = match a.refusal() {
@@ -1229,6 +1348,7 @@ impl Transfers {
 
     fn commit(&self, t: &mut Transfer) -> Result<Next, Error> {
         t.tries = 0;
+        t.error.clear();
         self.store.save_transfer(t)?;
         Ok(Next::Continue)
     }
@@ -1236,9 +1356,7 @@ impl Transfers {
     fn finish(&self, t: &mut Transfer, item: Option<types::FileItem>) -> Result<Next, Error> {
         t.state = TransferState::Done;
         t.error.clear();
-        if t.kind == TransferKind::Upload && t.owned {
-            let _ = std::fs::remove_file(&t.local);
-        }
+        self.remove_files(t);
         self.store.save_transfer(t)?;
         self.ended(t.id)?;
         Ok(Next::Finished(Box::new(Finished { transfer: t.clone(), item })))
@@ -1281,6 +1399,7 @@ impl Transfers {
         t.tries += 1;
         let wait = (2_000i64 << t.tries.min(9)).min(LONGEST_WAIT_MS);
         t.not_before_ms = now_ms() + wait;
+        t.error = if offline { NO_CONNECTION } else { HEARTH_BUSY }.into();
         self.unchecked(t.id);
         self.store.save_transfer(t)?;
         Ok(if offline { Next::Offline } else { Next::Stopped })
@@ -1314,20 +1433,68 @@ impl Transfers {
         Ok(self.store.save_transfer(&t)?)
     }
 
-    /// Stops a transfer for good; a handed-over file goes with it.
+    /// Stops a transfer for good; a handed-over file goes with it, never
+    /// anything on Hearth but the chunks of an upload not finished
+    /// ([`Transfers::drop_cancelled`]). Its steps out with the platform
+    /// are taken back: an answer that still comes is of no step.
     pub fn cancel(&self, id: i64) -> Result<(), Error> {
-        let mut t = self.store.transfer(id)?.ok_or(Error::NotFound)?;
+        // First, so a sender that meets a file gone finds it stopped.
+        self.store.cancel_transfer(id)?;
+        let t = self.store.transfer(id)?.ok_or(Error::NotFound)?;
         if t.state == TransferState::Done {
             return Ok(());
         }
-        t.state = TransferState::Cancelled;
-        if t.kind == TransferKind::Upload && t.owned {
-            let _ = std::fs::remove_file(&t.local);
-        } else if t.kind == TransferKind::Download {
-            let _ = std::fs::remove_file(part_file(Path::new(&t.local)));
-        }
-        self.store.save_transfer(&t)?;
+        self.take_steps_back(&t)?;
+        self.remove_files(&t);
         self.ended(id)
+    }
+
+    /// Has Hearth drop the chunks of uploads the person stopped (it would
+    /// keep them a day). Out of reach, they are asked for again next time.
+    pub async fn drop_cancelled(&self, api: &Client) -> Result<(), Error> {
+        for (id, upload) in self.store.uploads_to_drop()? {
+            match api.uploads_abort(&upload).await {
+                Err(ApiError::Offline) => return Ok(()),
+                Err(ApiError::SignedOut) => return Err(Error::SignedOut),
+                Err(ApiError::Wiped) => return Err(Error::Wiped),
+                Err(ApiError::Api { status, .. }) if status >= 500 || status == 429 => return Ok(()),
+                // Dropped, or Hearth knows it no longer.
+                _ => self.store.upload_dropped(id)?,
+            }
+        }
+        Ok(())
+    }
+
+    /// What a transfer that ended leaves on the device: an upload's
+    /// handed-over file, with the folder made for it alone; a download's
+    /// part file.
+    fn remove_files(&self, t: &Transfer) {
+        let local = Path::new(&t.local);
+        if t.kind == TransferKind::Download {
+            let _ = std::fs::remove_file(part_file(local));
+        } else if t.owned {
+            let _ = std::fs::remove_file(local);
+            let staging = self.dir.join("staging");
+            if let Some(folder) = local.parent()
+                && folder != staging
+                && folder.starts_with(&staging)
+            {
+                // Only when empty.
+                let _ = std::fs::remove_dir(folder);
+            }
+        }
+    }
+
+    /// Whether `part` of an upload needs a file that is no longer on the
+    /// device: the upload has failed then, in plain words. (One such row
+    /// kept every other transfer from the platform, too.)
+    fn file_missing(&self, t: &Transfer, part: Part) -> Result<bool, Error> {
+        let needed = matches!(part, Part::Put | Part::Start | Part::Chunk(_));
+        if !needed || !matches!(Path::new(&t.local).try_exists(), Ok(false)) {
+            return Ok(false);
+        }
+        self.store.save_transfer(&Transfer { state: TransferState::Failed, error: MISSING.into(), ..t.clone() })?;
+        Ok(true)
     }
 
     /// Puts a failed transfer back in the queue.
@@ -1347,6 +1514,14 @@ impl Transfers {
     /// minute.
     pub fn list(&self) -> Result<Vec<Transfer>, Error> {
         Ok(self.store.transfers(60_000)?)
+    }
+
+    /// Gives back what a process that is gone still held: one that was
+    /// killed gave nothing back, and a run within its lease found nothing
+    /// to do and ended, leaving the upload standing. Only where the app is
+    /// a single process and hands no steps to the platform (Android).
+    pub fn take_over(&self) -> Result<(), Error> {
+        Ok(self.store.release_transfers()?)
     }
 
     /// Lets every queued transfer be tried now (the network came back).
@@ -1435,7 +1610,7 @@ impl Transfers {
         // Hearth's overwrite defaults to true: a new name says false, so
         // a file of that name made meanwhile is a conflict, not lost.
         let cond = quoted(&t.base_etag);
-        api.files_upload_request(Some(&t.remote), None, Some(t.overwrite || cond.is_some()), cond.as_deref())
+        api.files_upload_request(Some(&t.remote), None, None, Some(t.overwrite || cond.is_some()), cond.as_deref())
     }
 
     fn finish_body(&self, t: &Transfer) -> types::UploadFinishBody {
@@ -1559,6 +1734,33 @@ fn copy_range(from: &Path, to: &Path, off: u64, len: u64) -> Result<(), Error> {
     let mut out = std::fs::File::create(to).map_err(|e| Error::Local(format!("{}: {e}", to.display())))?;
     std::io::copy(&mut f.take(len), &mut out).map_err(|e| Error::Local(e.to_string()))?;
     Ok(())
+}
+
+/// The transfers one round of [`Transfers::run`] holds. Given back when the
+/// round ends, and also when the run is dropped in the middle of it (the
+/// platform ended the work): held on, they were never tried again until
+/// the app was started anew.
+struct Claims<'a> {
+    of: &'a Transfers,
+    ids: Vec<i64>,
+}
+
+impl Claims<'_> {
+    /// Gives every one back; the first error, if any.
+    fn give_back(&mut self) -> Result<(), Error> {
+        let mut all = Ok(());
+        for id in self.ids.drain(..) {
+            all = all.and(self.of.unclaim(id));
+        }
+        all
+    }
+}
+
+impl Drop for Claims<'_> {
+    fn drop(&mut self) {
+        // Nobody is left to hear of an error; the lease runs out by itself.
+        let _ = self.give_back();
+    }
 }
 
 /// Runs the transfers' drives together and collects them.

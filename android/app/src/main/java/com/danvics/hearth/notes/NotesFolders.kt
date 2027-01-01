@@ -2,6 +2,7 @@ package com.danvics.hearth.notes
 
 import com.danvics.hearth.shared.R as SharedR
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -12,9 +13,16 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -25,6 +33,7 @@ import androidx.compose.ui.unit.dp
 import com.danvics.hearth.R
 import com.danvics.hearth.core.NoteBookInfo
 import com.danvics.hearth.core.NoteFolderKind
+import com.danvics.hearth.core.NoteRow
 import com.danvics.hearth.core.NoteScopeArg
 import com.danvics.hearth.files.NameDialog
 import com.danvics.hearth.ui.Gutter
@@ -60,6 +69,12 @@ sealed interface FolderEdit {
 
     /** Deleting (or leaving a shared notebook): confirmed first. */
     data class Delete(val folder: NoteFolder, val leave: Boolean) : FolderEdit
+
+    /** A long press's sheet of a tag's actions (NoteTags.kt). */
+    data class TagSheet(val tag: String) : FolderEdit
+
+    /** A new name for a tag. */
+    data class RenameTag(val tag: String) : FolderEdit
 }
 
 /** What a folder allows (the web's menu: hidden where Hearth refuses). */
@@ -89,11 +104,14 @@ object Folders {
             val b = books.firstOrNull { it.id == folder.id }
             when {
                 b == null -> FolderActions()
-                b.shared -> FolderActions(newSection = b.canEdit, delete = true, leave = true)
+                b.shared -> FolderActions(newSection = b.canEdit && !b.diary, delete = true, leave = true)
+                // A diary holds only its days, and leads the notebooks
+                // wherever Hearth keeps it.
+                b.diary -> FolderActions(rename = b.canEdit, delete = b.canEdit)
                 // The Notes notebook holding the default folder stays as it is.
                 else -> FolderActions(
                     newSection = b.canEdit, rename = b.canEdit && !b.fixed,
-                    move = b.canEdit && books.count { !it.shared } > 1, delete = b.canEdit && !b.fixed,
+                    move = b.canEdit && books.count { !it.shared && !it.diary } > 1, delete = b.canEdit && !b.fixed,
                 )
             }
         }
@@ -109,7 +127,7 @@ object Folders {
      *  notebooks, or its notebook's sections), its own place marked. */
     fun places(books: List<NoteBookInfo>, folder: NoteFolder): List<FolderPlace> {
         val siblings: List<Pair<Long, String>> = when (folder.kind) {
-            NoteFolderKind.NOTEBOOK -> books.filter { !it.shared }.map { it.id to it.name }
+            NoteFolderKind.NOTEBOOK -> books.filter { !it.shared && !it.diary }.map { it.id to it.name }
             NoteFolderKind.SECTION -> books.firstOrNull { nb -> nb.sections.any { it.id == folder.id } }?.sections.orEmpty().map { it.id to it.name }
         }
         val at = siblings.indexOfFirst { it.first == folder.id }
@@ -119,10 +137,23 @@ object Folders {
             siblings.filter { it.first != folder.id }.map { (id, name) -> FolderPlace(id, name, id == before) }
     }
 
+    /** The notebooks as the folders list them: one's own diary first. */
+    fun ordered(books: List<NoteBookInfo>): List<NoteBookInfo> = books.sortedByDescending { it.diary && !it.shared }
+
+    /** The diary [scope] shows, or null. */
+    fun diaryOf(books: List<NoteBookInfo>, scope: NoteScopeArg): NoteBookInfo? =
+        (scope as? NoteScopeArg.Section)?.let { s -> books.firstOrNull { b -> b.diary && b.sections.any { it.id == s.id } } }
+
+    /** Where [row] is, for its line in a list: its section, or the diary,
+     *  whose one section is all of it. */
+    fun placeOf(books: List<NoteBookInfo>, row: NoteRow): String =
+        if (books.any { it.id == row.notebookId && it.diary }) row.notebook else row.section
+
     /** [scope] as it stands now: a placeholder Hearth has made since
      *  ([made]: placeholder to Hearth's id) becomes Hearth's id; a folder
-     *  no longer here becomes every note. */
-    fun current(books: List<NoteBookInfo>, scope: NoteScopeArg, made: Map<Long, Long>): NoteScopeArg = when (scope) {
+     *  no longer here becomes every note; a tag renamed since ([renamed]:
+     *  its old name in small letters to the new) goes by its new name. */
+    fun current(books: List<NoteBookInfo>, scope: NoteScopeArg, made: Map<Long, Long>, renamed: Map<String, String>): NoteScopeArg = when (scope) {
         NoteScopeArg.All -> scope
         is NoteScopeArg.Notebook -> {
             val id = made[scope.id] ?: scope.id
@@ -132,6 +163,7 @@ object Folders {
             val id = made[scope.id] ?: scope.id
             if (books.any { nb -> nb.sections.any { it.id == id } }) NoteScopeArg.Section(id) else NoteScopeArg.All
         }
+        is NoteScopeArg.Tag -> renamed[scope.tag.lowercase()]?.let { NoteScopeArg.Tag(it) } ?: scope
     }
 }
 
@@ -143,10 +175,16 @@ fun FolderDialogs(model: NotesModel) {
     when (val e = model.editing) {
         null -> {}
         is FolderEdit.Sheet -> FolderSheet(model, e.folder)
-        FolderEdit.NewNotebook -> NameDialog(R.string.new_notebook, R.string.create, "", onDismiss = done, onDone = {
-            done()
-            model.createNotebook(it)
-        })
+        FolderEdit.NewNotebook -> {
+            var diary by remember { mutableStateOf(false) }
+            NameDialog(
+                R.string.new_notebook, R.string.create, "", onDismiss = done, onDone = {
+                    done()
+                    model.createNotebook(it, diary)
+                },
+                above = if (model.canMakeDiary) ({ KindChoice(diary) { diary = it } }) else null,
+            )
+        }
         is FolderEdit.NewSection -> NameDialog(R.string.new_section, R.string.create, "", onDismiss = done, onDone = {
             done()
             model.createSection(e.book, it)
@@ -159,6 +197,11 @@ fun FolderDialogs(model: NotesModel) {
             },
         )
         is FolderEdit.Move -> PlacesSheet(model, e.folder)
+        is FolderEdit.TagSheet -> TagSheet(e.tag, onDismiss = done, onRename = { model.editing = FolderEdit.RenameTag(e.tag) })
+        is FolderEdit.RenameTag -> RenameTagDialog(model, e.tag, onDismiss = done, onDone = {
+            done()
+            model.renameTag(e.tag, it)
+        })
         is FolderEdit.Delete -> AlertDialog(
             onDismissRequest = done,
             title = { Text(stringResource(if (e.leave) R.string.leave_confirm else R.string.delete_confirm, e.folder.name)) },
@@ -169,6 +212,22 @@ fun FolderDialogs(model: NotesModel) {
             },
             dismissButton = { TextButton(onClick = done) { Text(stringResource(SharedR.string.cancel)) } },
         )
+    }
+}
+
+/** Notebook or Diary, for a new notebook. */
+@Composable
+private fun KindChoice(diary: Boolean, onPick: (Boolean) -> Unit) {
+    val kinds = listOf(false to R.string.notebook, true to R.string.diary)
+    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
+        kinds.forEachIndexed { i, (kind, label) ->
+            SegmentedButton(
+                selected = diary == kind, onClick = { onPick(kind) }, shape = SegmentedButtonDefaults.itemShape(i, kinds.size),
+                modifier = Modifier.testTag(if (kind) "kind:diary" else "kind:notebook"), icon = {},
+                // Room for "Notebook" at the largest text on a phone.
+                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp),
+            ) { Text(stringResource(label), maxLines = 1, overflow = TextOverflow.Ellipsis) }
+        }
     }
 }
 

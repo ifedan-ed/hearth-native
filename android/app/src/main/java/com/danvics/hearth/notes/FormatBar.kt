@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -117,7 +118,7 @@ fun FormatPanel(model: PageModel, target: Target?, line: Line?, type: PageType, 
         color = MaterialTheme.colorScheme.background,
         border = BorderStroke(1.dp, hearthColours.edge),
     ) {
-        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 val now = line?.let { model.styleOf(it.key) }
                 StyleChip(R.string.style_title, type.h1, now == TextStyle.Title, "style-title") { target?.let { model.setStyle(it.key, TextStyle.Title) } }

@@ -248,6 +248,8 @@ pub struct TasksNav {
     pub important: u32,
     /// All tasks'.
     pub all: u32,
+    /// Tasks finished today.
+    pub done_today: u32,
     /// The list new tasks go to when none is named (0: not known yet).
     pub default_list: i64,
 }
@@ -434,6 +436,7 @@ impl Hearth {
             upcoming: counts.upcoming,
             important: counts.important,
             all: counts.all,
+            done_today: counts.done_today,
             default_list: settings.map(|s| s.default_list).unwrap_or(0),
         })
     }
@@ -510,7 +513,7 @@ impl Hearth {
         utc_offset_min: i32,
     ) -> Result<QuickReading, CoreError> {
         let t = self.tasks()?;
-        let r = t.parse(self.session.api(), &text, list, &zone).await;
+        let r = t.parse(&self.session.api(), &text, list, &zone).await;
         let r = self.signed_out_check(r)?;
         let c = clock(now_ms, utc_offset_min);
         let due = r.due.as_ref().and_then(|d| {
@@ -600,7 +603,7 @@ impl Hearth {
     /// refresh); Offline when Hearth cannot be reached.
     pub async fn tasks_refresh(&self) -> Result<(), CoreError> {
         let t = self.tasks()?;
-        let r = t.refresh(self.session.api()).await;
+        let r = t.refresh(&self.session.api()).await;
         self.signed_out_check(r)
     }
 
@@ -608,7 +611,8 @@ impl Hearth {
     /// in front): changes sent as they are made, others' brought in live.
     pub async fn tasks_run(&self) -> Result<(), CoreError> {
         let t = self.tasks()?;
-        let r = t.run(self.session.api().clone()).await;
+        let live = self.live_subscribe()?;
+        let r = t.run(self.session.api(), live).await;
         self.signed_out_check(r)
     }
 

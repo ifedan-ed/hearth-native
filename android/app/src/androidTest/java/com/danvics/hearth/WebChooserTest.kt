@@ -10,6 +10,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.danvics.hearth.files.TestSeams
+import com.danvics.hearth.links.LeaveAsk
 import com.danvics.hearth.links.WebPage
 import com.danvics.hearth.links.WebViews
 import com.danvics.hearth.links.chosenFiles
@@ -76,7 +77,7 @@ class WebChooserTest {
               onchange="document.title = this.files.length + ':' + this.files[0].name">"""
         compose.setContent {
             HearthTheme("#0f6cbd") {
-                WebPage("Chooser", views, place, onBack = null, tag = "chooser-page")
+                WebPage("Chooser", views, place, onBack = null, ask = LeaveAsk(false) {}, tag = "chooser-page")
             }
         }
         compose.runOnUiThread {

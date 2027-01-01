@@ -3,7 +3,8 @@
 // session, the store with the chats, Talk's keys and its opened media.
 //
 // - Every sign-out, by the person or by Hearth: the notifications on the
-//   screen and the caches and temporary files (photos, voice notes and
+//   screen, the chats in the Home Screen's menu (by the app model's own
+//   word, TalkAppModel.onNewestChats) and the caches and temporary files (photos, voice notes and
 //   files picked for sending).
 // - A remote wipe (401 `device_wiped`): those, then every Keychain item
 //   of Talk's service and the settings (AppDataWipe, shared with Hearth).

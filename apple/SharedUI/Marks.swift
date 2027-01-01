@@ -72,3 +72,15 @@ struct ProminentButton: View {
         .accessibilityIdentifier(id)
     }
 }
+
+extension View {
+    /// The sign-in screens' form: a column in the middle of a wide screen,
+    /// on the form's own ground from edge to edge.
+    func signInColumn() -> some View {
+        frame(maxWidth: 520)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            #if os(iOS)
+            .background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea())
+            #endif
+    }
+}

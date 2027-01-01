@@ -8,7 +8,8 @@
 #             emulator (x86_64), and lint
 #   test      the JVM tests (the bindings over the host's core, against
 #             the stand-in Hearth); HN_UNIT_TESTS=<filter> HN_UNIT_REPEAT=N
-#             runs one class or test N times instead
+#             runs one class or test N times instead (use the full
+#             package com.danvics.hearth.talk for the Talk module)
 #   emulator  the UI tests of both apps on a phone and a tablet AVD, each in
 #             light, dark and at font scale 2.0, against the stand-in
 #             started here; the screenshots (Talk's: talk-<device>-<mode>-*);
@@ -19,11 +20,10 @@
 #             HN_UI_REPEAT=N runs each UI test run N times anew (with
 #             HN_ONLY or HN_CLASS, to judge a flake; ui-repeat.txt)
 #   release   the release APK for phones (arm64-v8a, R8), unsigned:
-#             ci/android-sign.sh signs it where the key is; the direct
-#             build (Get the apps), so Hearth's must hold
-#             REQUEST_INSTALL_PACKAGES, and Talk's neither it nor photo
+#             ci/android-sign.sh signs it where the key is; neither
+#             app's may hold REQUEST_INSTALL_PACKAGES, nor Talk's photo
 #             access (release/*-permissions.txt)
-#   play      both apps' Google Play AABs (hearth.distribution=play),
+#   play      both apps' Google Play AABs,
 #             unsigned, and the proof that neither holds
 #             REQUEST_INSTALL_PACKAGES nor Talk photo access
 #             (play/*-permissions.txt)
@@ -69,6 +69,10 @@ mkdir -p "$out"
 # a run of one step (talk, handoff) never clears another's.
 shots=$out/shots/${HN_ONLY:-all}
 export CARGO_BUILD_JOBS=${HN_JOBS:-$(nproc)}
+# Use the Android image's installed compiler. Reading every target in
+# rust-toolchain.toml through rustup would install Apple targets here too.
+rust_version=$(sed -n 's/^channel = "\(.*\)"/\1/p' core/rust-toolchain.toml)
+export RUSTUP_TOOLCHAIN=${rust_version:?missing Rust version in core/rust-toolchain.toml}
 step() { echo "== $* ($(date +%H:%M:%S))"; }
 
 # The core's own crates as changed now: a build machine's cargo target is
@@ -85,30 +89,30 @@ apks=android/app/build/outputs/apk
 talk_apks=android/talk/build/outputs/apk
 
 # Gradle as the image has it (8.14.3, no wrapper jar in git):
-# gradle_ ABIS DISTRIBUTION TASKS... Both settings are required by the
+# gradle_ ABIS TASKS... Both settings are required by the
 # build files; every build here but the play step's is `direct`. The
 # lane's test builds have the core's speed-lane switch on (LiveTransferSpeed
 # calls it); its release and play steps and fastlane's builds have it off.
 # Either way coreSwitchCheck, before every build, fails one whose core
 # disagrees (docs/decisions.md, "The speed lane's switch").
 gradle_() {
-  local abis=$1 distribution=$2; shift 2
+  local abis=$1; shift
   # No app build without the pinned Readium in place.
   readium_fork || return 1
-  (cd android && gradle --no-daemon --console=plain --stacktrace -Phearth.abis="$abis" -Phearth.distribution="$distribution" -Phearth.speedLane=on -Phearth.push="${HN_PUSH:-off}" "$@")
+  (cd android && gradle --no-daemon --console=plain --stacktrace -Phearth.abis="$abis" -Phearth.speedLane=on -Phearth.push="${HN_PUSH:-off}" "$@")
 }
 
-# gradle_release ABIS DISTRIBUTION TASKS...: as gradle_, the switch off,
+# gradle_release ABIS TASKS...: as gradle_, the switch off,
 # as a release ships.
 gradle_release() {
-  local abis=$1 distribution=$2; shift 2
+  local abis=$1; shift
   # No app build without the pinned Readium in place.
   readium_fork || return 1
-  (cd android && gradle --no-daemon --console=plain --stacktrace -Phearth.abis="$abis" -Phearth.distribution="$distribution" -Phearth.speedLane=off -Phearth.push="${HN_PUSH:-off}" "$@")
+  (cd android && gradle --no-daemon --console=plain --stacktrace -Phearth.abis="$abis" -Phearth.speedLane=off -Phearth.push="${HN_PUSH:-off}" "$@")
 }
 
-# Permissions Google Play reviews: the updater's (decisions.md, "In-app
-# updates"), only in Hearth's direct build; and broad photo access, which
+# Permissions Google Play reviews: installing apps, which no build holds
+# (decisions.md, "The stores update the apps"); and broad photo access, which
 # Talk never holds (photos come through the system's photo picker).
 install_permission=android.permission.REQUEST_INSTALL_PACKAGES
 photo_permissions="android.permission.READ_MEDIA_IMAGES android.permission.READ_MEDIA_VISUAL_USER_SELECTED android.permission.READ_EXTERNAL_STORAGE"
@@ -132,6 +136,10 @@ permissions_of() {
   esac
 }
 
+# Hearth's foreground services: read aloud's alone. Transfers have jobs of
+# the person's own from Android 14 on, so Play has no data sync to review.
+hearth_services="android.permission.FOREGROUND_SERVICE_DATA_SYNC=no android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK=yes android.permission.RUN_USER_INITIATED_JOBS=yes"
+
 # expect_permissions FILE REPORT PERMISSION=yes|no...: writes FILE's
 # permissions to REPORT and fails unless each PERMISSION is there (yes)
 # or absent (no).
@@ -150,6 +158,16 @@ expect_permissions() {
 # The no's for each of Talk's photo permissions.
 no_photos() { local p; for p in $photo_permissions; do echo "$p=no"; done; }
 
+# A stopped publication can leave a revision stamp but no usable module.
+# Check every module even on a cache hit.
+readium_present() {
+  local repo=$1 version=$2 name file
+  for name in readium-shared readium-streamer readium-navigator; do
+    file="$repo/$name/$version/$name-$version"
+    [ -s "$file.pom" ] && [ -s "$file.aar" ] || return 1
+  done
+}
+
 # Hearth's own Readium Kotlin (projects/hearth-readium-kotlin, branch
 # hearth: upstream 3.3.0 plus Hearth's patches; never updated from
 # upstream by itself), at the commit android/READIUM_REV pins. Its files
@@ -165,13 +183,16 @@ no_photos() { local p; for p in $photo_permissions; do echo "$p=no"; done; }
 # app's: as an included build its plugins and Gradle version would meet
 # the app's.
 readium_fork() {
-  local version rev src m2 got
+  local version rev src m2 got repo
   version=$(sed -n 's/^readium = { strictly = "\(.*\)" }$/\1/p' android/gradle/libs.versions.toml)
   [ -n "$version" ] || { echo "readium: no 'readium = { strictly = \"...\" }' in android/gradle/libs.versions.toml" >&2; return 1; }
   rev=$(tr -d '[:space:]' < android/READIUM_REV)
   src=.engine/readium-kotlin
-  m2=${HOME}/.m2/repository/org/readium/kotlin-toolkit/readium-navigator/$version
-  [ "$(cat "$m2/.hearth-rev" 2>/dev/null)" = "$rev" ] && return 0
+  repo=${HOME}/.m2/repository/org/readium/kotlin-toolkit
+  m2=$repo/readium-navigator/$version
+  if [ "$(cat "$m2/.hearth-rev" 2>/dev/null)" = "$rev" ] && readium_present "$repo" "$version"; then
+    return 0
+  fi
   got=$(cat "$src/.engine-rev" 2>/dev/null || true)
   if [ "$got" != "$rev" ]; then
     echo "readium: .engine/readium-kotlin is ${got:-missing}, android/READIUM_REV pins $rev (ci/readium.sh unpack kotlin)" >&2
@@ -184,10 +205,15 @@ readium_fork() {
   # (hearth-3.3.0-2), and a copy only this machine's builds read needs
   # none. Skipping the sign tasks from here is not enough: the
   # publication still lists the signature files and the publish fails.
+  # Local builds consume compiled Android libraries and Maven metadata.
+  # Skip Dokka's HTML rendering here. It can fail while rendering the
+  # navigator's Javadoc, even with all three libraries built.
   (cd "$src" && ./gradlew --no-daemon --console=plain -Ppom.version="$version" \
+    -x javaDocReleaseGeneration \
     :readium:readium-shared:publishToMavenLocal \
     :readium:readium-streamer:publishToMavenLocal \
     :readium:readium-navigator:publishToMavenLocal) || return 1
+  readium_present "$repo" "$version" || { echo "readium: missing published AAR or POM for $version" >&2; return 1; }
   echo "$rev" > "$m2/.hearth-rev"
 }
 
@@ -195,7 +221,7 @@ build() {
   step build
   local rc=0
   # --continue: every module's lint report is written, failing or not.
-  gradle_ x86_64 direct --continue assembleDebug assembleBenchmark assembleDebugAndroidTest lintDebug || rc=$?
+  gradle_ x86_64 --continue assembleDebug assembleBenchmark assembleDebugAndroidTest lintDebug || rc=$?
   rm -rf "$out/apks" && mkdir -p "$out/apks"
   for m in app talk shared; do
     cp "android/$m/build/reports/lint-results-debug.html" "$out/apks/$m-lint-results-debug.html" 2>/dev/null || true
@@ -208,6 +234,20 @@ build() {
   ls -l "$out/apks"
 }
 
+# Gradle can complete a filtered task with no executed cases. Require
+# evidence from its own module, including when a filter matched only skips.
+unit_results() {
+  python3 - "$1" <<'PY'
+import pathlib, sys, xml.etree.ElementTree as ET
+folder = pathlib.Path("android", sys.argv[1], "build", "test-results", "testDebugUnitTest")
+cases = [case for report in folder.glob("TEST-*.xml") for case in ET.parse(report).iter("testcase")]
+ran = [case for case in cases if case.find("skipped") is None]
+print(f"{sys.argv[1]}: {len(ran)} JVM cases ran, {len(cases) - len(ran)} skipped")
+if not ran or any(case.find("failure") is not None or case.find("error") is not None for case in ran):
+    sys.exit("No successful JVM run for " + sys.argv[1])
+PY
+}
+
 unit() {
   step JVM tests
   local rc=0
@@ -215,21 +255,25 @@ unit() {
   # run HN_UNIT_REPEAT times (default 1), each run anew (--rerun): a
   # flaky test's proof. The count of runs passed goes to unit-repeat.txt.
   if [ -n "${HN_UNIT_TESTS:-}" ]; then
-    local n=${HN_UNIT_REPEAT:-1} passed=0 i
+    local n=${HN_UNIT_REPEAT:-1} passed=0 i module=app
+    [[ "$n" =~ ^[1-9][0-9]*$ ]] || { echo "HN_UNIT_REPEAT must be positive" >&2; return 2; }
+    case "$HN_UNIT_TESTS" in com.danvics.hearth.talk.*) module=talk ;; esac
     for i in $(seq 1 "$n"); do
-      if gradle_ x86_64 direct :app:testDebugUnitTest --rerun --tests "$HN_UNIT_TESTS"; then
+      if gradle_ x86_64 ":${module}:testDebugUnitTest" --rerun --tests "$HN_UNIT_TESTS" && unit_results "$module"; then
         passed=$((passed + 1))
       else
         rc=1
         mkdir -p "$out/unit-failed/$i"
-        cp -r android/app/build/test-results/testDebugUnitTest/. "$out/unit-failed/$i/" 2>/dev/null || true
+        cp -r "android/$module/build/test-results/testDebugUnitTest/." "$out/unit-failed/$i/" 2>/dev/null || true
       fi
       echo "== $HN_UNIT_TESTS: run $i of $n, $passed passed"
     done
     echo "$HN_UNIT_TESTS: $passed of $n runs passed" | tee "$out/unit-repeat.txt"
     return $rc
   fi
-  gradle_ x86_64 direct testDebugUnitTest || rc=$?
+  gradle_ x86_64 testDebugUnitTest || rc=$?
+  unit_results app || rc=1
+  unit_results talk || rc=1
   rm -rf "$out/unit" && mkdir -p "$out/unit"
   cp -r android/app/build/test-results/testDebugUnitTest/. "$out/unit/" 2>/dev/null || true
   cp -r android/talk/build/test-results/testDebugUnitTest/. "$out/unit/" 2>/dev/null || true
@@ -238,12 +282,12 @@ unit() {
 
 release() {
   step release
-  gradle_release arm64-v8a direct assembleRelease
+  gradle_release arm64-v8a assembleRelease
   rm -rf "$out/release" && mkdir -p "$out/release"
   cp "$apks/release/app-release-unsigned.apk" "$out/release/"
   cp "$talk_apks/release/talk-release-unsigned.apk" "$out/release/"
-  # The direct APK keeps the updater's permission; Talk has no updater.
-  expect_permissions "$out/release/app-release-unsigned.apk" "$out/release/app-permissions.txt" "$install_permission=yes"
+  # shellcheck disable=SC2086
+  expect_permissions "$out/release/app-release-unsigned.apk" "$out/release/app-permissions.txt" "$install_permission=no" $hearth_services
   # shellcheck disable=SC2046
   expect_permissions "$out/release/talk-release-unsigned.apk" "$out/release/talk-permissions.txt" "$install_permission=no" $(no_photos)
   cp android/app/build/outputs/mapping/release/mapping.txt "$out/release/" 2>/dev/null || true
@@ -252,15 +296,16 @@ release() {
 }
 
 # Both apps' Google Play AABs, unsigned (fastlane's play lane signs its
-# own on GitHub), and the proof that Play's build has no updater
-# permission.
+# own on GitHub), and the proof that neither may
+# install apps.
 play() {
   step play
-  gradle_release arm64-v8a play :app:bundleRelease :talk:bundleRelease
+  gradle_release arm64-v8a :app:bundleRelease :talk:bundleRelease
   rm -rf "$out/play" && mkdir -p "$out/play"
   cp android/app/build/outputs/bundle/release/app-release.aab android/talk/build/outputs/bundle/release/talk-release.aab "$out/play/"
   cp android/app/build/intermediates/merged_manifests/release/processReleaseManifest/AndroidManifest.xml "$out/play/app-merged-manifest.xml" 2>/dev/null || true
-  expect_permissions "$out/play/app-release.aab" "$out/play/app-permissions.txt" "$install_permission=no"
+  # shellcheck disable=SC2086
+  expect_permissions "$out/play/app-release.aab" "$out/play/app-permissions.txt" "$install_permission=no" $hearth_services
   # shellcheck disable=SC2046
   expect_permissions "$out/play/talk-release.aab" "$out/play/talk-permissions.txt" "$install_permission=no" $(no_photos)
   ls -l "$out/play"
@@ -287,8 +332,8 @@ bundletool_jar() {
 # made for this run (Play re-signs anyway; only the code and manifest
 # matter here), installed fresh on a phone AVD and launched. It passes
 # when the app is in front 10 s later, logcat has no crash of it, nothing
-# on screen offers an update (Play's build has no updater: decisions.md,
-# "In-app updates"), and Hearth shows its Server screen. The release AAB
+# on screen offers an update (decisions.md, "The stores update
+# the apps"), and Hearth shows its Server screen. The release AAB
 # is arm64-v8a; the x86_64 image runs it through Android's ARM translation.
 play_start() {
   step play-start
@@ -341,11 +386,7 @@ failed=()
 standin() {
   local bin=$target/debug/hearth-standin
   [ -x "$bin" ] || (cd core && cargo build -p hearth-core-standin --locked)
-  # The releases offer the app's own debug APK as the Android build, so
-  # the updater's flow (UpdateFlowTest) reaches the system's real
-  # confirmation of a package signed with the same key.
-  local apk=(); [ -f "$apks/debug/app-debug.apk" ] && apk=(--release-apk "$apks/debug/app-debug.apk")
-  "$bin" --listen 127.0.0.1:18990 "${apk[@]}" > "$out/standin.log" 2>&1 &
+  "$bin" --listen 127.0.0.1:18990 > "$out/standin.log" 2>&1 &
   standin_pid=$!
   for _ in $(seq 1 50); do (echo > /dev/tcp/127.0.0.1/18990) 2>/dev/null && return 0; sleep 0.2; done
   echo "the stand-in did not start" >&2; return 1
@@ -377,6 +418,11 @@ boot() {
   # call's audio is captured and sent; otherwise none at all.
   local audio=(-no-audio)
   [ -n "${HN_EMU_AUDIO:-}" ] && { audio=(); export QEMU_AUDIO_DRV=none; }
+  # HN_EMU_CAMERA=1 (the live call check): both cameras emulated (a moving
+  # test picture drawn by the emulator, no host camera), so a video call
+  # sends a real picture.
+  local camera=()
+  [ -n "${HN_EMU_CAMERA:-}" ] && camera=(-camera-back emulated -camera-front emulated)
   # HN_EMU_DNS (optional, comma-separated addresses): the device's DNS
   # servers instead of the host's. A host whose resolver is a local stub
   # (127.0.0.53) can leave the device's lookups refused: its network is
@@ -384,7 +430,7 @@ boot() {
   # which wait for a validated network, never run.
   local dns=()
   [ -n "${HN_EMU_DNS:-}" ] && dns=(-dns-server "$HN_EMU_DNS")
-  emulator -avd "$name" -no-window "${audio[@]}" "${dns[@]}" -no-boot-anim -no-snapshot -gpu "${HN_GPU:-swiftshader_indirect}" \
+  emulator -avd "$name" -no-window "${audio[@]}" "${camera[@]}" "${dns[@]}" -no-boot-anim -no-snapshot -gpu "${HN_GPU:-swiftshader_indirect}" \
     -accel on -cores 4 > "$out/emulator-$name.log" 2>&1 &
   emu_pid=$!
   timeout 120 adb wait-for-device
@@ -483,6 +529,8 @@ instrument() {
 instrument_once() {
   local prefix=$1; shift
   local log=$out/instrument-$prefix.txt
+  # Check before am instrument takes the device's UI automation connection.
+  wait_past_anr
   adb logcat -c 2>/dev/null || true
   # Each run starts with the stand-in reachable (a device lost in an
   # earlier run's last seconds came back without its tunnel).
@@ -500,7 +548,7 @@ instrument_once() {
       device_ready
     fi
   fi
-  grep -q '^OK (' "$log" || { failed+=("$prefix"); echo "UI tests failed: $prefix" >&2; adb logcat -d > "$out/logcat-$prefix.txt" 2>/dev/null || true; }
+  grep -Eq '^OK \([1-9][0-9]* tests?\)' "$log" || { failed+=("$prefix"); echo "UI tests failed or empty: $prefix" >&2; adb logcat -d > "$out/logcat-$prefix.txt" 2>/dev/null || true; }
 }
 
 pull_shots() {
@@ -513,6 +561,41 @@ pull_shots() {
   adb shell rm -rf /data/local/tmp/hearth-shots
 }
 
+# talk_unasked: Hearth Talk's permissions as on a phone that was never asked.
+# Taking one away ends the app's process, so only between runs.
+# GitHub's emulator drops off adb now and then: waited for, as before each run.
+talk_unasked() {
+  local perm
+  device_ready
+  for perm in RECORD_AUDIO CAMERA POST_NOTIFICATIONS; do
+    adb shell pm revoke $talk_pkg android.permission.$perm 2>/dev/null || true
+    adb shell pm clear-permission-flags $talk_pkg android.permission.$perm user-set user-fixed || device_ready
+  done
+}
+
+# talk_refuse: refused for good; Android does not ask again.
+talk_refuse() {
+  local perm
+  talk_unasked
+  for perm in RECORD_AUDIO CAMERA POST_NOTIFICATIONS; do adb shell pm set-permission-flags $talk_pkg android.permission.$perm user-set user-fixed || device_ready; done
+}
+
+# talk_permissions NAME: calls on a phone that allowed nothing beforehand
+# (CallPermissionsTest), each test on a phone never asked, the last on one
+# that refused for good. The permissions come back after.
+talk_permissions() {
+  local name=$1 t perm
+  local use_runner=$talk_runner c=com.danvics.hearth.talk.CallPermissionsTest
+  for t in aCallAsksAndTurnsThemOn aRingShowsAndAnsweringAsks aPhotoAndAVoiceNoteAsk; do
+    talk_unasked
+    instrument "talk-$name-$t" -e class $c#$t
+  done
+  talk_refuse
+  instrument "talk-$name-refused" -e class $c#refusedForGoodACallGoesOn
+  talk_unasked
+  for perm in RECORD_AUDIO CAMERA POST_NOTIFICATIONS; do adb shell pm grant $talk_pkg android.permission.$perm 2>/dev/null || true; done
+}
+
 # talk_tests NAME: Hearth Talk's UI tests on the device adb sees, in light,
 # dark and at the largest text, screenshots talk-NAME-<mode>-*.png.
 talk_tests() {
@@ -522,15 +605,28 @@ talk_tests() {
   # The permissions its flows use, granted as a person would.
   for perm in RECORD_AUDIO CAMERA POST_NOTIFICATIONS; do adb shell pm grant $talk_pkg android.permission.$perm 2>/dev/null || true; done
   # Hearth too, for the handoff flow (signed in before each round).
+  # HN_TALK_CLASS: only these Talk tests (Class or Class#test, a run each), light (a
+  # quick look at one while fixing it, as HN_CLASS for Hearth's);
+  # `permissions` is the runs with nothing allowed beforehand.
+  if [ -n "${HN_TALK_CLASS:-}" ]; then
+    mode light
+    local c
+    for c in $HN_TALK_CLASS; do
+      if [ "$c" = permissions ]; then talk_permissions "$name"
+      else use_runner=$talk_runner instrument "talk-$name-${c##*[.#]}" -e class "$c"; fi
+    done
+    return 0
+  fi
   adb install -r -t "$apks/debug/app-debug.apk" >/dev/null
   adb install -r -t "$apks/androidTest/debug/app-debug-androidTest.apk" >/dev/null
   for m in light dark large; do
     mode $m
     instrument "handoff-$name-$m" -e class com.danvics.hearth.HandoffSide#signIn
-    # LiveTalkPresence and LiveTalkCall run against live Hearth only (live, HN_ONLY=talk-presence, talk-call).
-    use_runner=$talk_runner instrument "talk-$name-$m" -e notClass com.danvics.hearth.talk.LiveTalkPresence,com.danvics.hearth.talk.LiveTalkCall
+    # LiveTalkPresence and LiveTalkMatrix run against live Hearth only (live, HN_ONLY=talk-presence, talk-call).
+    use_runner=$talk_runner instrument "talk-$name-$m" -e notClass com.danvics.hearth.talk.LiveTalkPresence,com.danvics.hearth.talk.LiveTalkMatrix,com.danvics.hearth.talk.LiveCallPair,com.danvics.hearth.talk.LiveTyping,com.danvics.hearth.talk.CallPermissionsTest
   done
   mode light
+  talk_permissions "$name"
   talk_scroll "$name"
 }
 
@@ -1101,6 +1197,94 @@ transfer_budgets() {
   awk -v d="$d" -v u="$u" 'BEGIN { exit !(d >= 40 && u >= 25) }' || { failed+=(transfer-budgets); echo "transfer budgets missed" >&2; }
 }
 
+# transfers_check: transfers as a person meets them, the app started plainly
+# (Android lifts its rules on what may start when for an app under test).
+# First an upload: the app opened, left at once and the upload going on with
+# its notification, in the person's job (before Android 14 in WorkManager's
+# foreground service); on Android 14 and later stopped as the shade's Stop
+# does (am stop-app), it stays stopped; the app opened again, it goes on.
+# It arrives with the app left, its notification gone. Then what was done
+# offline (a folder made, one kept, a long upload): the app left, it goes
+# by itself once there is a network. Its story is transfers-check.txt.
+transfers_check() {
+  step transfers with the app left
+  local log=$out/transfers-check.txt before after ok=1 web=(-fsS -H "Authorization: Bearer s-demo")
+  local sdk service=transfers.TransferJobService
+  sdk=$(adb shell getprop ro.build.version.sdk | tr -d '\r')
+  [ "$sdk" -ge 34 ] || service=SystemForegroundService
+  echo "Android API $sdk" | tee "$log"
+  mkdir -p "$shots"
+  check_() { local what=$1; shift; if "$@"; then echo "ok   $what" | tee -a "$log"; else echo "FAIL $what" | tee -a "$log"; ok=0; fi; }
+  wait_() { local n=$1 i; shift; for ((i = 0; i < n; i++)); do "$@" && return 0; sleep 1; done; return 1; }
+  received() { curl "${web[@]}" "$origin/standin/received" | sed 's/[^0-9]//g'; }
+  fetched() { curl "${web[@]}" "$origin/standin/asked?call=GET%20/api/v1/files/content" | sed 's/[^0-9]//g'; }
+  knob() { curl "${web[@]}" -X POST -H 'Content-Type: application/json' -d "$2" "$origin/standin/$1"; }
+  slow() { knob slow "{\"chunk_ms\":$1}"; }
+  arrived() { curl "${web[@]}" "$origin/api/v1/files/list?path=/Documents" | grep -q "$1"; }
+  # (Read whole before grep: a pipe closed early fails under pipefail.)
+  noticed() { local n; n=$(adb shell dumpsys notification --noredact); grep -Eq "android.title=.*$1" <<<"$n"; }
+  unnoticed() { ! noticed "$1"; }
+  serves() { local n; n=$(adb shell dumpsys activity services $pkg); grep -q "$1" <<<"$n"; }
+  serves_not() { ! serves "$1"; }
+  quiet() { ! grep -E "FATAL EXCEPTION|ANR in $pkg|ForegroundServiceDidNotStart|FOREGROUND_SERVICE_DATA_SYNC" "$out/transfers-logcat.txt"; }
+  more() { [ "$2" -gt "$1" ]; }
+  more_fetched() { more "$1" "$(fetched)"; }
+  open_app() { adb shell am start -W -n $pkg/.app.MainActivity --es hearth.origin "$origin" >/dev/null; }
+  adb shell pm grant $pkg android.permission.POST_NOTIFICATIONS 2>/dev/null || true
+
+  instrument upload-prepare -e class com.danvics.hearth.UploadPrepare#signInAndQueue
+  adb shell am force-stop $pkg
+  adb logcat -c
+  slow 5000
+  open_app
+  check_ "it runs in $service" wait_ 40 serves "$service"
+  adb shell input keyevent KEYCODE_HOME
+  before=$(received); sleep 30; after=$(received)
+  check_ "with the app left it goes on ($before, then $after parts)" more "$before" "$after"
+  check_ "its notification names the file" noticed Leaving.bin
+  adb shell cmd statusbar expand-notifications; sleep 2
+  adb exec-out screencap -p > "$shots/phone-transfers-left.png"
+  adb shell cmd statusbar collapse
+  adb shell dumpsys jobscheduler $pkg > "$out/transfers-jobs.txt"
+  if [ "$sdk" -ge 34 ]; then
+    check_ "no data-sync service" serves_not SystemForegroundService
+    adb shell am stop-app $pkg
+    sleep 8; before=$(received); sleep 30; after=$(received)
+    check_ "stopped by the person it stays stopped ($before, then $after parts)" [ "$before" = "$after" ]
+    check_ "and its notification is gone" unnoticed Leaving.bin
+    open_app
+    check_ "the app opened again, it runs" wait_ 40 serves "$service"
+    adb shell input keyevent KEYCODE_HOME
+  fi
+  slow 1000
+  check_ "it arrives with the app left" wait_ 120 arrived Leaving.bin
+  check_ "and its notification goes" wait_ 20 unnoticed Leaving.bin
+  slow 0
+  # (The next instrument run clears the device's log.)
+  adb logcat -d > "$out/transfers-logcat.txt"
+  instrument offline-prepare -e class com.danvics.hearth.UploadPrepare#signInAndChangeOffline
+  adb shell am force-stop $pkg
+  adb shell cmd connectivity airplane-mode enable
+  open_app; sleep 5
+  adb shell input keyevent KEYCODE_HOME; sleep 15
+  knob network '{"up":true}'
+  # Slow enough for the upload to outlast the catch-up that begins it.
+  slow 6000
+  before=$(fetched)
+  check_ "without a network nothing went" eval '! arrived "Made offline"'
+  adb shell cmd connectivity airplane-mode disable
+  check_ "a network again, the app left: the folder made offline is made" wait_ 120 arrived "Made offline"
+  check_ "the kept folder's files are fetched" wait_ 120 more_fetched "$before"
+  sleep 25
+  if noticed Offline.bin; then echo "     its upload has a notification" | tee -a "$log"; else echo "     its upload has no notification" | tee -a "$log"; fi
+  [ "$sdk" -lt 34 ] || check_ "no service of the person's and no data sync" eval 'serves_not TransferJobService && serves_not SystemForegroundService'
+  check_ "the long upload made offline arrives" wait_ 240 arrived Offline.bin
+  slow 0
+  adb logcat -d >> "$out/transfers-logcat.txt"
+  check_ "no crash and nothing refused" quiet
+  [ $ok = 1 ] || failed+=(transfers-check)
+}
+
 # open_ LINK: the debug app opens LINK (an http link to the stand-in: the
 # activity is named, since the manifest's filter is for Hearth's https
 # host). Quoted for the device's shell: links carry & and #.
@@ -1108,27 +1292,28 @@ open_() {
   adb shell "am start -W -a android.intent.action.VIEW -d '$1' -n $pkg/.app.MainActivity --es hearth.origin $origin" >/dev/null
 }
 
+# Pixel Launcher can stop responding during boot on API 35 (a phone too),
+# even with hide_error_dialogs set. The dialog keeps keyboard focus and
+# intercepts Back through the whole run. Only answer the launcher's own
+# system prompt. An error in either app must remain visible to the test.
+wait_past_anr() {
+  local xml wait x1 y1 x2 y2
+  # Read a fresh dump. A failed dump must never reuse earlier coordinates.
+  xml=$(adb exec-out uiautomator dump /dev/tty 2>/dev/null) || return 0
+  grep -Eq 'text="Pixel Launcher isn[^"]*t responding"[^>]*package="android"' <<<"$xml" || return 0
+  wait=$(grep -o 'text="Wait"[^>]*package="android"[^>]*bounds="[^"]*"' <<<"$xml" |
+    sed -n 's/.*bounds="\[\([0-9]*\),\([0-9]*\)\]\[\([0-9]*\),\([0-9]*\)\]"/\1 \2 \3 \4/p' | head -1 || true)
+  [ -n "$wait" ] || return 0
+  read -r x1 y1 x2 y2 <<<"$wait"
+  echo "Answered Wait on the Pixel Launcher dialog" >&2
+  adb shell input tap "$(((x1+x2)/2))" "$(((y1+y2)/2))"
+  sleep 1
+}
+
 # tap TEXT [last]: taps the middle of what shows TEXT (uiautomator's
 # dump): the first such node, or with "last" the last one (the phones'
 # pill is drawn after the screen, so a tab named like a folder, Notes, is
 # the last node showing that text).
-# wait_past_anr: a system "<app> isn't responding" dialog on the screen
-# (GitHub's slow emulator makes the Pixel Launcher stop answering;
-# hide_error_dialogs does not hide that one on API 35, run 47038582455)
-# is answered Wait, so it stops covering the screen being checked.
-wait_past_anr() {
-  adb shell uiautomator dump /data/local/tmp/anr.xml >/dev/null 2>&1 || return 0
-  # The dump can fail without saying so (no file): nothing to answer then.
-  local x; x=$(adb shell cat /data/local/tmp/anr.xml 2>/dev/null) || return 0
-  grep -q "responding" <<<"$x" || return 0
-  local b; b=$(grep -o 'text="Wait"[^>]*bounds="[^"]*"' <<<"$x" | sed 's/.*bounds="\[\([0-9]*\),\([0-9]*\)\]\[\([0-9]*\),\([0-9]*\)\]"/\1 \2 \3 \4/' | head -1 || true)
-  [ -n "$b" ] || return 0
-  read -r x1 y1 x2 y2 <<<"$b"
-  echo "a system dialog said an app is not responding: answered Wait" >&2
-  adb shell input tap $(((x1 + x2) / 2)) $(((y1 + y2) / 2))
-  sleep 1
-}
-
 tap() {
   wait_past_anr
   adb shell uiautomator dump /data/local/tmp/ui.xml >/dev/null 2>&1 || true
@@ -1293,6 +1478,17 @@ device_tests() {
     pull_shots
     return 0
   fi
+  # HN_ONLY=transfers: the background transfers' tests (or HN_CLASS); on
+  # the phone transfers_check too.
+  if [ "${HN_ONLY:-}" = transfers ]; then
+    adb install -r -t "$apks/debug/app-debug.apk" >/dev/null
+    adb install -r -t "$apks/androidTest/debug/app-debug-androidTest.apk" >/dev/null
+    mode light
+    instrument "$name-light" -e class "${HN_CLASS:-com.danvics.hearth.BackgroundWorkTest}"
+    [ "$name" = phone ] && transfers_check
+    pull_shots
+    return 0
+  fi
   # HN_ONLY=office: Office's flow alone, light, dark and large.
   if [ "${HN_ONLY:-}" = office ]; then
     office_tests "$name"
@@ -1349,21 +1545,23 @@ device_tests() {
   fi
   # First, while the stand-in has started no mailed code.
   [ "$name" = phone ] && [ -z "${HN_CLASS:-}" ] && mail_link_check
-  # HN_CLASS: only that test class, light only, nothing else (a quick
-  # look at one class while fixing it).
+  # HN_CLASS: only that test class, light only unless HN_CLASS_MODES names
+  # the modes, nothing else (a quick look at one class while fixing it).
   if [ -n "${HN_CLASS:-}" ]; then
-    mode light
-    instrument "$name-light" -e class "$HN_CLASS"
+    for m in ${HN_CLASS_MODES:-light}; do
+      mode "$m"
+      instrument "$name-$m" -e class "$HN_CLASS"
+    done
     pull_shots
     return 0
   fi
   for m in light dark large; do
     mode $m
-    instrument "$name-$m" -e notClass com.danvics.hearth.StartupPrepare,com.danvics.hearth.HandoffSide,com.danvics.hearth.MailedCodeStart,com.danvics.hearth.LiveFlow,com.danvics.hearth.LiveSignOut,com.danvics.hearth.LiveFiles,com.danvics.hearth.LiveTransferSpeed,com.danvics.hearth.LiveTypst,com.danvics.hearth.TransferBudget,com.danvics.hearth.DavSyncTest,com.danvics.hearth.DavShowcase,com.danvics.hearth.LiveDav
+    instrument "$name-$m" -e notClass com.danvics.hearth.StartupPrepare,com.danvics.hearth.UploadPrepare,com.danvics.hearth.HandoffSide,com.danvics.hearth.MailedCodeStart,com.danvics.hearth.LiveFlow,com.danvics.hearth.LiveSignOut,com.danvics.hearth.LiveFiles,com.danvics.hearth.LiveTransferSpeed,com.danvics.hearth.LiveTypst,com.danvics.hearth.TransferBudget,com.danvics.hearth.DavSyncTest,com.danvics.hearth.DavShowcase,com.danvics.hearth.LiveDav
   done
   mode light
   talk_tests "$name"
-  [ "$name" = phone ] && cold_start && speed && tasks_speed && files_app_check && links_check && transfer_budgets
+  [ "$name" = phone ] && cold_start && speed && tasks_speed && files_app_check && links_check && transfer_budgets && transfers_check
   [ "$name" = phone ] && dav_check
   pull_shots
 }
@@ -1519,8 +1717,8 @@ emulator_() {
     emulator_end
     return
   fi
-  # HN_ONLY=notes: Notes' flow alone (NotesFlowTest), on the phone and the
-  # tablet in light, dark and large, with its screenshots and budgets.
+  # HN_ONLY=notes: Notes and its folders, on the phone and the tablet
+  # in light, dark and large, with their screenshots and Notes' budgets.
   if [ "${HN_ONLY:-}" = notes ]; then
     for d in phone:pixel_7 tablet:pixel_tablet; do
       step "notes on ${d%%:*}"
@@ -1529,7 +1727,7 @@ emulator_() {
       adb install -r -t "$apks/androidTest/debug/app-debug-androidTest.apk" >/dev/null
       for m in light dark large; do
         mode $m
-        instrument "${d%%:*}-$m" -e class com.danvics.hearth.NotesFlowTest
+        instrument "${d%%:*}-$m" -e class com.danvics.hearth.NotesFlowTest,com.danvics.hearth.NotesFolderTest,com.danvics.hearth.DiaryFlowTest,com.danvics.hearth.NotesTagsTest
       done
       [ "${d%%:*}" = phone ] && notes_speed
       pull_shots
@@ -1609,6 +1807,14 @@ emulator_() {
     emulator_end
     return
   fi
+  # HN_ONLY=transfers: the phone alone (device_tests has the steps).
+  if [ "${HN_ONLY:-}" = transfers ]; then
+    boot phone pixel_7
+    device_tests phone
+    halt
+    emulator_end
+    return
+  fi
   # HN_ONLY=transfer-budgets: the phone and the transfer budgets alone.
   if [ "${HN_ONLY:-}" = transfer-budgets ]; then
     boot phone pixel_7
@@ -1637,6 +1843,37 @@ attached() {
   emulator_end
 }
 
+# GitHub lost adb at the launch command (50651984516), taking the
+# stand-in's connection with it. Retry only that transport failure,
+# before any of the flow's actual interactions or assertions.
+maestro_launch_offline() {
+  python3 - "$1" <<'PY'
+import json
+import pathlib
+import re
+import sys
+
+reports = list(pathlib.Path(sys.argv[1]).rglob("commands.json"))
+if len(reports) != 1:
+    sys.exit(1)
+commands = json.loads(reports[0].read_text())
+for setup in commands[:-1]:
+    if setup["metadata"]["status"] != "COMPLETED" or not set(setup["command"]) <= {"defineVariablesCommand", "applyConfigurationCommand", "runScriptCommand"}:
+        sys.exit(1)
+last = commands[-1]
+error = last["metadata"].get("error") or {}
+offline = re.fullmatch(r"Command failed \(host:transport:emulator-\d+\): device offline", error.get("message", ""))
+sys.exit(0 if offline and "launchAppCommand" in last["command"] and last["metadata"]["status"] == "FAILED" else 1)
+PY
+}
+
+maestro_attempt() {
+  local dir=$1 flow=$2
+  tunnel
+  (cd "$dir" && maestro test "$root/$flow" -e ORIGIN="$origin" -e STANDIN="$origin" \
+    --test-output-dir "$dir" --format junit --output "$dir/report.xml")
+}
+
 # maestro_flows: every flows/maestro/*-android.yaml on the device adb
 # sees, the debug build installed fresh and started by each flow on the
 # stand-in (ORIGIN, through adb reverse; STANDIN is the same address as
@@ -1652,11 +1889,18 @@ maestro_flows() {
   for f in flows/maestro/*-android.yaml; do
     name=$(basename "$f" .yaml)
     dir=$out/maestro/$name
-    rm -rf "$dir" && mkdir -p "$dir"
+    rm -rf "$dir" "$dir-offline" && mkdir -p "$dir"
     step "maestro $name"
-    (cd "$dir" && maestro test "$root/$f" -e ORIGIN="$origin" -e STANDIN="$origin" \
-      --test-output-dir "$dir" --format junit --output "$dir/report.xml") ||
-      { failed+=("maestro-$name"); adb logcat -d > "$dir/logcat.txt" 2>/dev/null || true; }
+    if maestro_attempt "$dir" "$f"; then continue; fi
+    if maestro_launch_offline "$dir"; then
+      step "maestro $name lost adb before launch, retrying once"
+      mv "$dir" "$dir-offline"
+      mkdir "$dir"
+      device_ready
+      if maestro_attempt "$dir" "$f"; then continue; fi
+    fi
+    failed+=("maestro-$name")
+    adb logcat -d > "$dir/logcat.txt" 2>/dev/null || true
   done
   emulator_end
 }
@@ -1678,6 +1922,8 @@ live() {
   [ "${HN_ONLY:-}" = handoff ] && { live_handoff; return; }
   [ "${HN_ONLY:-}" = talk-presence ] && { live_talk_presence; return; }
   [ "${HN_ONLY:-}" = talk-call ] && { live_talk_call; return; }
+  [ "${HN_ONLY:-}" = talk-pair ] && { live_talk_pair; return; }
+  [ "${HN_ONLY:-}" = talk-typing ] && { live_talk_typing; return; }
   [ "${HN_ONLY:-}" = typst ] && { live_typst; return; }
   [ "${HN_ONLY:-}" = speed ] && { live_speed; return; }
   build
@@ -1809,30 +2055,210 @@ live_talk_presence() {
   if [ ${#failed[@]} -gt 0 ]; then echo "failed: ${failed[*]}" >&2; return 1; fi
 }
 
-# live, HN_ONLY=talk-call: a Talk call between the app and a browser
-# against live Hearth (LiveTalkCall): the app signed in as one temporary
-# account (HN_LIVE_USER, "Callq Ada"), the browser as the other, run beside
-# it by Hearth's scripts/golive-dell.sh with web/golive/app-call.spec.ts.
-# HN_CALL_SECONDS: the long call's length (default 300). The test's audio
-# figures and lines land in shots/live-call-*.txt.
+# live, HN_ONLY=talk-call: Hearth Talk's live check (LiveTalkMatrix) on a
+# phone against live Hearth: calls and messages with the web and the
+# iPhone app on the plan's clock (ci/talk-live/plan.py; HN_TALK_PLAN, the
+# plan's JSON). The app signs in as HN_LIVE_USER ("Callq Ada"); the web
+# runs beside it from Hearth's scripts/golive-dell.sh with
+# web/golive/talk-matrix.spec.ts, the iPhone on GitHub
+# (ci/apple/talk-live.sh). The emulator keeps its sound devices (silence)
+# and has emulated cameras (a moving picture) for the video calls; HN_PUSH
+# (Firebase's google-services.json in the checkout) gives the build push,
+# for the notification of a message while the app is in the background.
+# Each scenario's figures land in shots/callq-*.txt (ci/talk-live/report.py).
+# live, HN_ONLY=talk-pair: Hearth Talk and the person at the other end
+# (LiveCallPair: a second core and engine in the test, so what the other
+# side sees is asserted) on the real Hearth and its LiveKit, two temporary
+# accounts (HN_LIVE_USER, _PASSWORD, _USER_B, _PASSWORD_B). First with
+# nothing allowed beforehand, each question answered as it comes; then with
+# no screen of Talk open (Decline from the notification, a headset's
+# answer); then with the microphone and the camera refused for good.
+# Notifications are never allowed: a ring must show without.
+# HN_ATTACHED=1 (GitHub's runners): the APKs are built and the emulator adb
+# sees is running already.
+live_talk_pair() {
+  : "${HN_LIVE_USER_B:?two temporary accounts}" "${HN_LIVE_PASSWORD_B:?}"
+  [ -n "${HN_ATTACHED:-}" ] || build
+  rm -rf "$shots"
+  adb start-server >/dev/null
+  local secret=$root/.work/hearth-live
+  if [ -n "${HN_ATTACHED:-}" ]; then prepare; else HN_EMU_AUDIO=1 HN_EMU_CAMERA=1 boot phone pixel_7; fi
+  adb install -r -t "$talk_apks/debug/talk-debug.apk" >/dev/null
+  adb install -r -t "$talk_apks/androidTest/debug/talk-debug-androidTest.apk" >/dev/null
+  ( umask 077; printf '%s\n%s\n%s\n%s\n' "$HN_LIVE_USER" "$HN_LIVE_PASSWORD" "$HN_LIVE_USER_B" "$HN_LIVE_PASSWORD_B" > "$secret" )
+  adb push "$secret" /data/local/tmp/hearth-live >/dev/null
+  rm -f "$secret"
+  mode light
+  local origin=$HN_LIVE_ORIGIN use_runner=$talk_runner pair=com.danvics.hearth.talk.LiveCallPair
+  instrument live-pair-asked -e permissions asked -e class $pair#calls
+  instrument live-pair-closed -e permissions asked -e class $pair#withTalkClosed
+  talk_refuse
+  instrument live-pair-refused -e permissions refused -e class $pair#calls
+  adb shell rm -f /data/local/tmp/hearth-live
+  pull_shots
+  [ -n "${HN_ATTACHED:-}" ] || halt
+  if [ ${#failed[@]} -gt 0 ]; then echo "failed: ${failed[*]}" >&2; return 1; fi
+}
+
+# live, HN_ONLY=talk-typing: "typing…" between Hearth Talk, Hearth's web
+# page in Chromium on this machine (ci/talk-live/typing-web.mjs; `npm i
+# playwright` and its Chromium in HN_WEB_MODULES beforehand) and a second
+# phone's core (LiveTyping), on the real Hearth with three temporary
+# accounts (HN_LIVE_USER, _USER_B the web's, _USER_C and their passwords).
+# HN_ATTACHED=1 as for talk-pair.
+live_talk_typing() {
+  : "${HN_LIVE_USER_B:?three temporary accounts}" "${HN_LIVE_PASSWORD_B:?}" "${HN_LIVE_USER_C:?}" "${HN_LIVE_PASSWORD_C:?}" "${HN_WEB_MODULES:?}"
+  [ -n "${HN_ATTACHED:-}" ] || build
+  rm -rf "$shots"
+  mkdir -p "$shots"
+  adb start-server >/dev/null
+  local secret=$root/.work/hearth-live web
+  if [ -n "${HN_ATTACHED:-}" ]; then prepare; else boot phone pixel_7; fi
+  adb install -r -t "$talk_apks/debug/talk-debug.apk" >/dev/null
+  adb install -r -t "$talk_apks/androidTest/debug/talk-debug-androidTest.apk" >/dev/null
+  ( umask 077; printf '%s\n%s\n%s\n%s\n%s\n%s\n' "$HN_LIVE_USER" "$HN_LIVE_PASSWORD" "$HN_LIVE_USER_B" "$HN_LIVE_PASSWORD_B" "$HN_LIVE_USER_C" "$HN_LIVE_PASSWORD_C" > "$secret" )
+  adb push "$secret" /data/local/tmp/hearth-live >/dev/null
+  rm -f "$secret"
+  mode light
+  cp ci/talk-live/typing-web.mjs "$HN_WEB_MODULES/"
+  HN_WEB_PORT=18991 HN_WEB_SHOTS=$shots node "$HN_WEB_MODULES/typing-web.mjs" > "$out/typing-web.txt" 2>&1 &
+  web=$!
+  local i
+  for i in $(seq 1 90); do grep -q 'is ready' "$out/typing-web.txt" && break; kill -0 "$web" 2>/dev/null || break; sleep 1; done
+  if grep -q 'is ready' "$out/typing-web.txt"; then
+    adb reverse tcp:18991 tcp:18991 >/dev/null
+    origin=$HN_LIVE_ORIGIN use_runner=$talk_runner instrument live-typing -e class com.danvics.hearth.talk.LiveTyping
+  else
+    cat "$out/typing-web.txt" >&2
+    failed+=("typing-web")
+  fi
+  kill "$web" 2>/dev/null || true
+  adb shell rm -f /data/local/tmp/hearth-live
+  pull_shots
+  [ -n "${HN_ATTACHED:-}" ] || halt
+  if [ ${#failed[@]} -gt 0 ]; then echo "failed: ${failed[*]}" >&2; return 1; fi
+}
+
 live_talk_call() {
+  : "${HN_TALK_PLAN:?the plan, from ci/talk-live/plan.py}"
   build
   rm -rf "$shots"
   adb start-server >/dev/null
   local secret=$root/.work/hearth-live
-  HN_EMU_AUDIO=1 boot phone pixel_7
+  HN_EMU_AUDIO=1 HN_EMU_CAMERA=1 boot phone pixel_7
   adb install -r -t "$talk_apks/debug/talk-debug.apk" >/dev/null
   adb install -r -t "$talk_apks/androidTest/debug/talk-debug-androidTest.apk" >/dev/null
   ( umask 077; printf '%s\n%s\n' "$HN_LIVE_USER" "$HN_LIVE_PASSWORD" > "$secret" )
   adb push "$secret" /data/local/tmp/hearth-live >/dev/null
   rm -f "$secret"
+  printf '%s' "$HN_TALK_PLAN" > "$root/.work/hearth-plan"
+  adb push "$root/.work/hearth-plan" /data/local/tmp/hearth-plan >/dev/null
   mode light
-  origin=$HN_LIVE_ORIGIN use_runner=$talk_runner instrument live-talk-call -e class com.danvics.hearth.talk.LiveTalkCall \
-    -e callSeconds "${HN_CALL_SECONDS:-300}"
+  origin=$HN_LIVE_ORIGIN use_runner=$talk_runner instrument live-talk-call -e class com.danvics.hearth.talk.LiveTalkMatrix#matrix
   adb shell rm -f /data/local/tmp/hearth-live
+  # The main run's figures, before the closed app's run clears the log.
+  adb logcat -d -v time -s HearthCall:D Callq:I > "$out/live-talk-call-figures.txt" 2>/dev/null || true
+  talk_closed
+
   pull_shots
   halt
   if [ ${#failed[@]} -gt 0 ]; then echo "failed: ${failed[*]}" >&2; return 1; fi
+}
+
+# An absent process is expected before the web sends. Convert pidof's
+# no-match on the device so losing adb cannot pass as a closed process.
+talk_pid() {
+  local pid
+  pid=$(adb shell "pidof '$talk_pkg' || [ \$? -eq 1 ]" 2>/dev/null | tr -d '\r') || return 1
+  [[ "$pid" =~ ^[0-9\ ]*$ ]] || return 1
+  echo "${pid:-none}"
+}
+
+# Inspect only the active list on the isolated emulator. Read the whole
+# dump (an early exit gives adb SIGPIPE), return only the match status.
+talk_notification() {
+  adb shell dumpsys notification --noredact 2>/dev/null | tr -d '\r' |
+    awk -v pkg="pkg=$talk_pkg " -v title="android.title=String ($1)" '
+      /^[[:space:]]*Notification List:/ {list=1; supported=1; next}
+      list && /^[[:space:]]*NotificationRecord\(/ {on = index($0, pkg) > 0; next}
+      list && /^[[:space:]]*(Snoozed [Nn]otifications|Ranking Config|Historical notifications|Enqueued Notification List|Notification listeners):/ {list=0}
+      list && on && index($0, title) {seen=1}
+      END {if (!supported) exit 2; print seen ? "present" : "absent"}'
+}
+
+# LiveTalkMatrix ends before the scheduled send. Verify that Talk is
+# stopped and the chat has no stale notification just before that send.
+# Firebase may start Talk again for delivery. Record the first sighting
+# for both the report and the tap test, regardless of the new process.
+talk_closed() {
+  local steps t0
+  # A plan with T0 0 negotiates the start time on the device.
+  # Keep the main run's evidence if it failed before negotiation.
+  t0=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["t0"])' "$root/.work/hearth-plan")
+  if [ "$t0" = 0 ] && ! t0=$(adb shell cat "/sdcard/Android/data/$talk_pkg/files/shots/t0.txt" 2>/dev/null | tr -d '\r'); then
+    t0=
+  fi
+  if ! [[ "$t0" =~ ^[1-9][0-9]{9}$ ]]; then
+    echo "Talk's start time was not available for the closed-app check" >&2
+    failed+=("live-talk-start-time")
+    return 0
+  fi
+  steps=$(python3 - "$root/.work/hearth-plan" "$t0" <<'PY'
+import json, sys
+p = json.load(open(sys.argv[1]))
+if p["t0"] == 0:
+    p["t0"] = int(sys.argv[2])
+for s in p["scenarios"]:
+    if not s.get("after"):
+        continue
+    for st in s["steps"]:
+        if st["who"] == "android" and st["do"] == "tapNotification":
+            sent = next(t for t in s["steps"] if t["who"] == st["chat"] and t["do"] == "send" and t["chat"] == "android")
+            print(p["t0"] + s["at"] + sent["at"], s["id"], p["names"][st["chat"]])
+PY
+)
+  [ -n "$steps" ] || return 0
+  mkdir -p "$shots"
+  local at id name checked running status seen closed send before
+  local stamp="/sdcard/Android/data/$talk_pkg/files/shots/notified-at.txt"
+  while read -r at id name; do
+    send=$((at * 1000))
+    seen=0
+    closed=false
+    while (( $(date +%s%3N) < send - 4000 )); do sleep 0.5; done
+    status=$(talk_notification "$name") || status=unknown
+    before=$(talk_pid) || before=unknown
+    checked=$(date +%s%3N)
+    if [[ "$before" == none && "$status" == absent ]] && (( checked >= send - 5000 && checked < send )); then
+      closed=true
+      while (( $(date +%s%3N) < send + 60000 )); do
+        status=$(talk_notification "$name") || break
+        if [ "$status" = present ]; then
+          seen=$(date +%s%3N)
+          break
+        fi
+        sleep 0.5
+      done
+    else
+      echo "Could not verify closed Talk before $id (process=$before, notification=$status)" >&2
+      failed+=("live-talk-preflight-$id")
+    fi
+    if ! running=$(talk_pid); then
+      running=unknown
+      failed+=("live-talk-process-$id")
+    fi
+    echo "callq {\"actor\":\"android-lane\",\"scenario\":\"$id\",\"checkedAt\":$checked,\"closedBeforeSend\":$closed,\"notifiedAt\":$seen,\"processAtCheck\":\"$running\"}" | tee -a "$shots/callq-closed.txt"
+    if (( seen < send - 500 || seen > send + 60000 )); then
+      echo "No fresh on-time notification for $id" >&2
+      failed+=("live-talk-closed-$id")
+      continue
+    fi
+    if ! adb shell "echo '$seen' > '$stamp'"; then
+      failed+=("live-talk-stamp-$id")
+      continue
+    fi
+    origin=$HN_LIVE_ORIGIN use_runner=$talk_runner instrument live-talk-closed -e class com.danvics.hearth.talk.LiveTalkMatrix#fromNotification
+  done <<<"$steps"
 }
 
 # live, HN_ONLY=walk: only the signed release APK walked against live
@@ -2169,7 +2595,7 @@ walk_apks() {
     return 0
   fi
   step "walk: release APKs for the emulator"
-  gradle_release x86_64 direct :app:assembleRelease :talk:assembleRelease
+  gradle_release x86_64 :app:assembleRelease :talk:assembleRelease
   rm -rf "$keep" && mkdir -p "$keep"
   keytool -genkeypair -keystore "$keep/run.jks" -storepass live-walk -keypass live-walk -alias run \
     -keyalg RSA -keysize 2048 -validity 30 -dname CN=live-walk >/dev/null 2>&1

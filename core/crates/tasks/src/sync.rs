@@ -10,7 +10,7 @@
 use crate::dates::{self, rfc3339_of_ms};
 use crate::view::{self, Clock, Counts, GroupKind, Sort, View};
 use crate::{Error, TasksSink, json_err};
-use hearth_core_api::{Client, Error as ApiError, types};
+use hearth_core_api::{Client, Error as ApiError, Heard, Subscription, types};
 use hearth_core_store::{Store, TaskListRow, TaskOut, TaskRecord, TaskSettingsRow};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -513,8 +513,14 @@ impl Tasks {
     /// into the store.
     pub async fn refresh(&self, api: &Client) -> Result<(), Error> {
         let _one = self.busy.lock().await;
-        self.send_queued(api).await?;
-        self.fetch(api).await
+        let sent = self.send_queued(api).await;
+        // Hearth answered, though it could not take a change now: what it
+        // has shows all the same.
+        if !matches!(&sent, Ok(_) | Err(Error::Api(ApiError::Api { .. }))) {
+            return sent.map(|_| ());
+        }
+        self.fetch(api).await?;
+        sent.map(|_| ())
     }
 
     /// Sends what is queued; reads Hearth again when a change asks for it.
@@ -564,16 +570,17 @@ impl Tasks {
                     self.store.remove_task_out(o.n)?;
                     reread |= matches!(sent, Sent::Reread);
                 }
-                // Not now: the change waits (offline), or the session or
-                // the device's store is gone.
+                // Not now: the change waits, as offline.
+                Err(Error::Api(e)) if e.passing() => return Err(e.into()),
+                // The session or the device's store is gone.
                 Err(
-                    e @ (Error::Store(_)
-                    | Error::Api(
-                        ApiError::Offline | ApiError::SignedOut | ApiError::Wiped | ApiError::UpdateRequired,
-                    )),
+                    e
+                    @ (Error::Store(_) | Error::Api(ApiError::SignedOut | ApiError::Wiped | ApiError::UpdateRequired)),
                 ) => return Err(e),
                 // Gone on Hearth: nothing to change; its row goes at the read.
-                Err(Error::Api(ApiError::Api { status: 404, .. })) => {
+                Err(Error::Api(ApiError::Api { status: 404, .. }))
+                    if !matches!(o.kind.as_str(), "create" | "quick") =>
+                {
                     self.store.remove_task_out(o.n)?;
                     reread = true;
                 }
@@ -604,20 +611,29 @@ impl Tasks {
         match o.kind.as_str() {
             "create" => {
                 let a: arg::Create = serde_json::from_str(&o.arg).map_err(json_err)?;
-                let body = types::TaskCreateInputBody { list: (a.list != 0).then_some(a.list), task: a.task };
-                let t = api.task_create(&body).await?;
-                self.made(api, o, &t).await
+                let mut body = types::TaskCreateInputBody { list: (a.list != 0).then_some(a.list), task: a.task };
+                let mut t = api.task_create(&body).await;
+                if body.list.is_some() && matches!(t, Err(ApiError::Api { status: 404, .. })) {
+                    // Its list is gone: into the default one.
+                    body.list = None;
+                    t = api.task_create(&body).await;
+                }
+                self.made(api, o, &t?).await
             }
             "quick" => {
                 let a: arg::Quick = serde_json::from_str(&o.arg).map_err(json_err)?;
-                let body = types::QuickInputBody {
+                let mut body = types::QuickInputBody {
                     list: (a.list != 0).then_some(a.list),
                     task: Some(a.task),
                     text: a.text,
                     zone: a.zone,
                 };
-                let t = api.task_quick(&body).await?;
-                self.made(api, o, &t).await
+                let mut t = api.task_quick(&body).await;
+                if body.list.is_some() && matches!(t, Err(ApiError::Api { status: 404, .. })) {
+                    body.list = None;
+                    t = api.task_quick(&body).await;
+                }
+                self.made(api, o, &t?).await
             }
             "sections" => {
                 let a: arg::Sections = serde_json::from_str(&o.arg).map_err(json_err)?;
@@ -723,11 +739,12 @@ impl Tasks {
     // --- The run loop ----------------------------------------------------
 
     /// Keeps Tasks in step with Hearth until [`Tasks::stop`]: reads Hearth
-    /// at once, sends each change as it is queued, reads again when
-    /// Hearth's live events say something changed elsewhere, and while
-    /// Hearth cannot be reached tries again, waiting longer each time (a
-    /// new change tries at once).
-    pub async fn run(&self, api: Client) -> Result<(), Error> {
+    /// at once, sends each change as it is queued, reads again when the
+    /// account's live connection (`live`) says something changed
+    /// elsewhere or that it was opened again (what was sent meanwhile was
+    /// never heard), and while Hearth cannot be reached tries again,
+    /// waiting longer each time (a new change tries at once).
+    pub async fn run(&self, api: Client, mut live: Subscription) -> Result<(), Error> {
         if self.running.swap(true, Ordering::SeqCst) {
             return Ok(());
         }
@@ -740,7 +757,6 @@ impl Tasks {
         let _done = Done(&self.running);
         self.stopping.store(false, Ordering::SeqCst);
         let mut retry = RETRY_FIRST;
-        let mut events: Option<hearth_core_api::EventStream> = None;
         let mut read = true;
         loop {
             if self.stopping.load(Ordering::SeqCst) {
@@ -752,43 +768,25 @@ impl Tasks {
                     read = false;
                     retry = RETRY_FIRST;
                 }
-                Err(Error::Api(ApiError::Offline)) => {
-                    events = None;
+                Err(Error::Api(e)) if e.passing() => {
                     read = true;
                     tokio::select! {
                         _ = tokio::time::sleep(retry) => {}
                         _ = self.wake.notified() => {}
+                        // Anything heard on the connection: Hearth is there.
+                        _ = live.next() => {}
                     }
                     retry = (retry * 2).min(RETRY_MOST);
                     continue;
                 }
                 Err(e) => return Err(e),
             }
-            if events.is_none() {
-                events = api.open_events(&api.events_request()).await.ok();
-                if events.is_some() && !read {
-                    // Changes made while no stream was open.
-                    read = true;
-                    continue;
-                }
-            }
             tokio::select! {
                 _ = self.wake.notified() => {}
-                ev = next_event(&mut events) => match ev {
-                    Some(ev) if ev.kind.starts_with("pim.") => {
-                        read = true;
-                        // A burst of changes is one read.
-                        let settle = tokio::time::sleep(EVENTS_SETTLE);
-                        tokio::pin!(settle);
-                        loop {
-                            tokio::select! {
-                                _ = &mut settle => break,
-                                more = next_event(&mut events) => if more.is_none() { events = None; break },
-                            }
-                        }
-                    }
-                    Some(_) => {}
-                    None => events = None,
+                h = live.next() => if concerns_tasks(&h) {
+                    // A burst of changes is one read.
+                    live.settle(EVENTS_SETTLE, |_| false).await;
+                    read = true;
                 },
             }
         }
@@ -807,11 +805,12 @@ impl Tasks {
     }
 }
 
-/// The next event of an open stream; never, without one.
-async fn next_event(s: &mut Option<hearth_core_api::EventStream>) -> Option<hearth_core_api::Event> {
-    match s {
-        Some(st) => st.next().await.ok(),
-        None => std::future::pending().await,
+/// What makes Tasks read Hearth again: a calendar or task changed
+/// elsewhere (`pim.*`), or the connection was opened again.
+fn concerns_tasks(h: &Heard) -> bool {
+    match h {
+        Heard::Resumed => true,
+        Heard::Event(e) => e.kind.starts_with("pim."),
     }
 }
 

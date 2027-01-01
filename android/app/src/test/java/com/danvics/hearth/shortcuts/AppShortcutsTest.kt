@@ -15,6 +15,8 @@ class AppShortcutsTest {
         assertEquals(LinkRoute.NewNote(quick = false), AppShortcuts.routeOf(AppShortcuts.NEW_NOTE, null))
         assertEquals(LinkRoute.NewNote(quick = true), AppShortcuts.routeOf(AppShortcuts.QUICK_NOTE, null))
         assertEquals(LinkRoute.Scan, AppShortcuts.routeOf(AppShortcuts.SCAN, null))
+        assertEquals(LinkRoute.Upload(photos = false), AppShortcuts.routeOf(AppShortcuts.UPLOAD_FILES, null))
+        assertEquals(LinkRoute.Upload(photos = true), AppShortcuts.routeOf(AppShortcuts.UPLOAD_PHOTOS, null))
         assertEquals(LinkRoute.Search, AppShortcuts.routeOf(AppShortcuts.SEARCH, null))
         assertEquals(LinkRoute.NewTask, AppShortcuts.routeOf(AppShortcuts.NEW_TASK, null))
         assertEquals(LinkRoute.OpenFile("/Documents/Report.pdf"), AppShortcuts.routeOf(AppShortcuts.OPEN_FILE, "/Documents/Report.pdf"))
@@ -41,12 +43,17 @@ class AppShortcutsTest {
     @Test
     fun theLaunchersShortcutsFireTheseActionsAtTheActivity() {
         val xml = source("res/xml/shortcuts.xml")
+        // In this order: a long press shows the first three and the
+        // newest file.
         assertEquals(
-            listOf(AppShortcuts.NEW_NOTE, AppShortcuts.QUICK_NOTE, AppShortcuts.SCAN, AppShortcuts.SEARCH, AppShortcuts.NEW_TASK),
+            listOf(
+                AppShortcuts.UPLOAD_FILES, AppShortcuts.UPLOAD_PHOTOS, AppShortcuts.SCAN, AppShortcuts.NEW_NOTE,
+                AppShortcuts.QUICK_NOTE, AppShortcuts.SEARCH, AppShortcuts.NEW_TASK,
+            ),
             actionsIn(xml),
         )
         // Every one of them names the activity, and has a route.
-        assertEquals(5, Regex("""android:targetClass="com\.danvics\.hearth\.app\.MainActivity"""").findAll(xml).count())
+        assertEquals(7, Regex("""android:targetClass="com\.danvics\.hearth\.app\.MainActivity"""").findAll(xml).count())
         assertTrue(actionsIn(xml).all { AppShortcuts.routeOf(it, null) != null })
     }
 
@@ -56,7 +63,7 @@ class AppShortcutsTest {
         assertEquals(
             setOf(
                 AppShortcuts.NEW_NOTE, AppShortcuts.QUICK_NOTE, AppShortcuts.SCAN, AppShortcuts.SEARCH,
-                AppShortcuts.OPEN_FILE, AppShortcuts.NEW_TASK,
+                AppShortcuts.OPEN_FILE, AppShortcuts.NEW_TASK, AppShortcuts.UPLOAD_FILES, AppShortcuts.UPLOAD_PHOTOS,
             ),
             actionsIn(manifest).toSet(),
         )

@@ -97,16 +97,7 @@ class CopilotFlowTest {
             compose.onNodeWithTag("copilot").performClick()
             compose.until("copilot-field")
             Device.shot("copilot-new-chat")
-            compose.onNodeWithTag("copilot-field").performTextInput("Make a page from my welcome file")
-            // Send turns on with the words; a slow first frame can lag the
-            // typing, and a tap on it still off does nothing.
-            compose.waitUntil(WAIT) {
-                compose.onNodeWithTag("copilot-send").fetchSemanticsNode().config.getOrNull(SemanticsProperties.Disabled) == null
-            }
-            compose.onNodeWithTag("copilot-send").performClick()
-            // Known problem (the test machine, tablet, light, 2026-12-14, once, right
-            // after followsAfterContinue failed): the working steps never
-            // showed; docs/todo.md, "Test stability (later)".
+            ask("Make a page from my welcome file", wait = false)
             compose.until("copilot-working")
             Device.shot("copilot-working")
             // The Summary, live: it moves on while open.
@@ -270,7 +261,10 @@ class CopilotFlowTest {
             // Jump to latest shows only while words come: an answer that
             // ended meanwhile takes it away rightly (tablet, light, a
             // repeat on the test machine, 2026-12-14: the check failed there).
-            if (shown("copilot-stop")) check(shown("copilot-jump")) { "Jump to latest went with the keyboard" }
+            // It may also end between the two looks (GitHub's tablet, large,
+            // 2026-12-24): Jump missing counts only with words still coming
+            // after it was looked for.
+            if (!shown("copilot-jump")) check(!shown("copilot-stop")) { "Jump to latest went with the keyboard" }
             // The answer ends (Hearth's copy replaces the one written, the
             // actions row comes under it): nothing moves, Jump goes.
             Device.web("POST", "/standin/copilot", """{"delay_ms":5}""")
@@ -321,11 +315,16 @@ class CopilotFlowTest {
             ask("Write a longer note", wait = false)
             compose.until("copilot-stop")
             Thread.sleep(2_000)
-            compose.onNodeWithTag("copilot-stop").performClick()
-            // Known problem (the test machine, tablet, light, 2026-12-14, once in
-            // three tablet light runs): Continue did not show within 20 s
-            // of Stop; docs/todo.md, "Test stability (later)".
-            compose.waitUntil(20_000) { shown("copilot-go-on") }
+            compose.onNodeWithTag("copilot-stop").press()
+            try {
+                compose.waitUntil(20_000) { shown("copilot-go-on") }
+            } catch (e: androidx.compose.ui.test.ComposeTimeoutException) {
+                // Seen twice (docs/todo.md): kept, to tell a Stop that did
+                // nothing from a Continue that is not shown.
+                Device.shot("failed-copilot-go-on")
+                val seen = listOf("copilot-stop", "copilot-send", "copilot-stopped", "copilot-error", "copilot-jump").filter(::shown)
+                throw AssertionError("no Continue after Stop; shown: $seen; turns at ${turnTops()}", e)
+            }
             // The continuation slow enough to read and flick during it.
             Device.web("POST", "/standin/copilot", """{"delay_ms":150}""")
             compose.onNodeWithTag("copilot-go-on").performClick()

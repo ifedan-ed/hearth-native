@@ -52,6 +52,12 @@ struct RootView: View {
             if !app.open(HandedOver.readable(url)), url.scheme == "https" { openURL(url) }
         }
         .task { if let link = LaunchSettings.testLink { app.open(link) } }
+        .task(id: app.pdf?.id) {
+            guard app.pdf != nil, let link = LaunchSettings.testLinkOverPdf else { return }
+            // Long enough for a busy Mac's test to see the PDF first.
+            try? await Task.sleep(for: .seconds(15))
+            if !Task.isCancelled { app.open(link) }
+        }
         .confirmationDialog("Sign in to Hearth Talk as \(app.account?.displayName ?? "")", isPresented: handoffAsked,
                             titleVisibility: .visible, presenting: handoffNonce) { nonce in
             Button("Allow") { Task { await handOff(nonce: nonce) } }
@@ -85,7 +91,20 @@ struct RootView: View {
         #if os(iOS)
         .fullScreenCover(item: pdfScreen) { PdfScreen(model: $0) }
         #else
-        .sheet(item: pdfScreen) { PdfScreen(model: $0).frame(minWidth: 900, minHeight: 640) }
+        // The sheet starts below this window's toolbar. Keep its bottom
+        // edge and the controls for annotations, forms and signing in view.
+        .background {
+            GeometryReader { window in
+                let insets = window.safeAreaInsets
+                let width = window.size.width - insets.leading - insets.trailing
+                let height = window.size.height - insets.top - insets.bottom
+                Color.clear.sheet(item: pdfScreen) { model in
+                    PdfScreen(model: model)
+                        .frame(width: min(900, max(0, width - 32)), height: min(640, max(0, height - 32)))
+                        .presentationSizing(.fitted)
+                }
+            }
+        }
         #endif
         .sheet(item: publicLink) { link in
             WebSheet(request: URLRequest(url: link.url), title: "Shared link") { app.routeOpened() }
@@ -176,8 +195,21 @@ struct SignedInView: View {
     @Environment(AppModel.self) private var app
     @Environment(\.colours) private var colours
     @State private var offerShown = false
+    /// Where the person is, for both frames: a foldable iPhone opened or
+    /// closed (an iPad window made narrow) goes on where it was.
+    @State private var place = ShellPlace(
+        phone: PhonePlace(tab: LaunchSettings.testLibrary != nil ? .app(Navigation.library)
+            : LaunchSettings.testOpenPath == nil ? .home : .files),
+        wide: WidePlace(selection: LaunchSettings.testLibrary != nil ? .app(Navigation.library)
+            : LaunchSettings.testOpenPath == nil ? .home : .place(.myFiles)))
+    /// The sheets and viewers open over either frame.
+    @State private var presenter = Presenter()
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var sizeClass
+    #if HEARTH_TEST_SEAMS
+    /// The width a UI test asked for (TestTurn).
+    @State private var testWide: Bool?
+    #endif
     #endif
 
     /// `hearth`: Hearth's address (the web places keep their pages to it).
@@ -187,7 +219,9 @@ struct SignedInView: View {
     }
 
     var body: some View {
-        shell
+        framed
+            .modifier(SettingsSheet(shown: settingsShown, account: account))
+            .modifier(CopilotPresentation())
             // Once per account, after sign-in: Contacts and Calendar.
             .task(id: account.userId) {
                 // Test builds: a document handed over once signed in.
@@ -219,6 +253,7 @@ struct SignedInView: View {
                     .environment(app)
                     .environment(\.colours, colours)
             }
+            .modifier(StepsAside(shown: app.reading != nil) { app.readerClosed() })
             #else
             .sheet(item: keptOpen) { open in
                 if let kept { KeptSheet(kept: kept, open: open) }
@@ -231,6 +266,25 @@ struct SignedInView: View {
                 app.routeOpened()
                 Task { await BookOpener.openLink(fileId: id, app: app) }
             }
+            // A note asked for by a shortcut, the widget or the system's
+            // search, once nothing covers the app: to Notes.
+            .onChange(of: app.route, initial: true) {
+                switch app.route {
+                case .newNote(let quick)?:
+                    app.routeOpened()
+                    NoteRequests.shared.ask(quick ? .quick : .new)
+                case .note(let id)?:
+                    app.routeOpened()
+                    NoteRequests.shared.ask(.open(id))
+                default: break
+                }
+            }
+            // A file's link by number (/files/id/<id>): where it is now.
+            .onChange(of: app.route, initial: true) {
+                guard case .item(let id) = app.route else { return }
+                app.routeOpened()
+                Task { await app.openItem(id) }
+            }
             // Signed out: the web session goes with the app's.
             .onDisappear {
                 kept?.stop()
@@ -238,16 +292,86 @@ struct SignedInView: View {
             }
     }
 
+    /// The frame with what opens over it, held above the two frames: a
+    /// sheet, the camera or a file open stays as the one gives way to the
+    /// other.
+    @ViewBuilder private var framed: some View {
+        if let files = app.files {
+            // The sheets' contents see the presenter too: it is set outside
+            // the modifier that presents them.
+            shell
+                .modifier(ItemPresentations(files: files, presenter: presenter))
+                .environment(presenter)
+        } else {
+            shell
+        }
+    }
+
+    /// The frame drawn: the one the place was last turned to.
     @ViewBuilder private var shell: some View {
         #if os(iOS)
-        if sizeClass == .compact {
-            PhoneShell(account: account, places: places)
-        } else {
-            SplitShell(account: account, places: places)
+        Group {
+            if place.isWide ?? wideNow {
+                SplitShell(account: account, places: places, at: $place.wide, presenter: presenter)
+            } else {
+                PhoneShell(account: account, places: places, at: $place.phone, presenter: presenter)
+            }
         }
-        #else
-        SplitShell(account: account, places: places)
+        .onChange(of: wideNow, initial: true) { turn() }
+        #if HEARTH_TEST_SEAMS
+        .task {
+            guard LaunchSettings.testTurns else { return }
+            for await _ in TestTurn.signals() { testWide = !wideNow }
+        }
         #endif
+        #else
+        SplitShell(account: account, places: places, at: $place.wide, presenter: presenter)
+        #endif
+    }
+
+    /// Settings' sheet, in the frame drawn.
+    private var settingsShown: Binding<Bool> {
+        #if os(iOS)
+        (place.isWide ?? wideNow) ? $place.wide.settings : $place.phone.settings
+        #else
+        $place.wide.settings
+        #endif
+    }
+
+    #if os(iOS)
+    /// Whether the screen has room for the sidebar.
+    private var wideNow: Bool {
+        #if HEARTH_TEST_SEAMS
+        if let testWide { return testWide }
+        #endif
+        return sizeClass != .compact
+    }
+
+    /// The width changed: the note and the lists are held over, then the
+    /// other frame drawn at the same place.
+    private func turn() {
+        if place.isWide != nil {
+            FrameTurn.shared.begin()
+        }
+        place.turn(wide: wideNow)
+    }
+    #endif
+}
+
+/// Settings over the app (the account's button; on the Mac its own window
+/// too).
+private struct SettingsSheet: ViewModifier {
+    @Binding var shown: Bool
+    let account: Account
+    @Environment(AppModel.self) private var app
+
+    func body(content: Content) -> some View {
+        content.sheet(isPresented: $shown) {
+            NavigationStack { SettingsView(account: account, core: app.core) }
+            #if os(macOS)
+                .frame(minWidth: 420, minHeight: 360)
+            #endif
+        }
     }
 }
 
@@ -266,10 +390,12 @@ extension SignedInView {
 /// A Talk link (LinkRoute.talk) handed to Hearth Talk, an app of its own
 /// (Maintainer, 2026-12-03: no Talk inside Hearth): opened at the chat through
 /// its "hearthtalk:" scheme; when the system has no app for it, a small
-/// sheet, "Get Hearth Talk", with the way to Hearth's Get the apps page.
+/// sheet with the same place on the web.
 struct TalkHandoff: ViewModifier {
     @Environment(AppModel.self) private var app
     @State private var offer = false
+    /// The place on the web, for the sheet.
+    @State private var page: URL?
 
     func body(content: Content) -> some View {
         content
@@ -277,6 +403,7 @@ struct TalkHandoff: ViewModifier {
                 guard case .talk(let path) = app.route else { return }
                 app.routeOpened()
                 guard let url = LinkRouter.talkAppURL(path) else { return }
+                page = app.links.talkOnTheWeb(path)
                 // SystemLinks answers on the main actor. OpenURLAction's
                 // completion came on another thread on the Mac, and setting
                 // the sheet's state there crashed the app (testLinks).
@@ -285,16 +412,16 @@ struct TalkHandoff: ViewModifier {
                 }
             }
             .sheet(isPresented: $offer) {
-                GetTalkSheet(getTheApps: app.links.getTheApps) { offer = false }
+                NoTalkSheet(page: page) { offer = false }
                     .presentationDetents([.medium])
             }
     }
 }
 
-/// "Get Hearth Talk": the app's name, and Get the apps (Hearth's page,
-/// in the browser) or Not now.
-struct GetTalkSheet: View {
-    let getTheApps: URL
+/// Hearth Talk is not installed: its name, and Open in browser or Not now.
+/// Never a page that hands out apps: the App Store does that.
+struct NoTalkSheet: View {
+    let page: URL?
     let done: () -> Void
     @Environment(\.openURL) private var openURL
     @Environment(\.colours) private var colours
@@ -302,9 +429,9 @@ struct GetTalkSheet: View {
     var body: some View {
         VStack(spacing: 16) {
             HearthIcon(name: "ic_app_talk", size: 48).foregroundStyle(Color(colours.accent))
-            Text("Get Hearth Talk").font(.title2.weight(.semibold))
-            ProminentButton(title: "Get the apps", id: "talk.get") {
-                openURL(getTheApps)
+            Text("Hearth Talk").font(.title2.weight(.semibold))
+            ProminentButton(title: "Open in browser", id: "talk.browser") {
+                if let page { openURL(page) }
                 done()
             }
             Button("Not now", action: done).accessibilityIdentifier("talk.notnow")

@@ -81,6 +81,8 @@ async fn hearth(s: &Standin) -> (Arc<Hearth>, tempfile::TempDir) {
     };
     let h = Hearth::new(config, Arc::new(Mem::default()), Arc::new(Quiet)).unwrap();
     let SignInStep::SignedIn { .. } = h.sign_in("demo".into(), "demo".into()).await.unwrap() else { panic!() };
+    // The app in front: the account's live connection opens.
+    h.live_front(true);
     (h, dir)
 }
 

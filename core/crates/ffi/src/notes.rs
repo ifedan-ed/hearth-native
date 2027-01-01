@@ -5,11 +5,12 @@
 //! The logic is hearth-core-notes'.
 
 use super::{CoreError, Hearth};
+use hearth_core_api::Client;
 use hearth_core_notes::blocks::Kind;
 use hearth_core_notes::lines::{self, Cell, Line, Run};
 use hearth_core_notes::list::{self, Group, Stamp};
 use hearth_core_notes::{self as notes, PageSession};
-use hearth_core_store::{NoteListed, NoteScope};
+use hearth_core_store::{NoteListed, NotePageRow, NoteScope, NoteTag};
 use std::collections::HashSet;
 use std::sync::Arc;
 
@@ -73,6 +74,12 @@ impl From<notes::Error> for CoreError {
             e @ notes::Error::Exists => {
                 CoreError::Refused { status: 409, code: "exists".into(), message: e.to_string() }
             }
+            e @ notes::Error::IntoDiary => {
+                CoreError::Refused { status: 400, code: "into_diary".into(), message: e.to_string() }
+            }
+            e @ notes::Error::BadTag => {
+                CoreError::Refused { status: 400, code: "bad_tag".into(), message: e.to_string() }
+            }
             notes::Error::Internal(m) => CoreError::Internal { message: m },
         }
     }
@@ -112,6 +119,9 @@ pub struct NoteBookInfo {
     /// deleted from the apps (deleting it would take the folder with it).
     #[uniffi(default = false)]
     pub fixed: bool,
+    /// A diary: one page a day, shown by its calendar.
+    #[uniffi(default = false)]
+    pub diary: bool,
 }
 
 /// A notebook or a section, for the changes that take either.
@@ -133,7 +143,7 @@ impl From<NoteFolderKind> for notes::Folder {
 }
 
 /// Which pages a list shows.
-#[derive(Debug, Clone, Copy, uniffi::Enum)]
+#[derive(Debug, Clone, uniffi::Enum)]
 pub enum NoteScopeArg {
     /// Every page.
     All,
@@ -147,6 +157,11 @@ pub enum NoteScopeArg {
         /// Its id.
         id: i64,
     },
+    /// A tag's (`notes_load_tag` brings them).
+    Tag {
+        /// The tag, without `#`.
+        tag: String,
+    },
 }
 
 impl From<NoteScopeArg> for NoteScope {
@@ -155,8 +170,33 @@ impl From<NoteScopeArg> for NoteScope {
             NoteScopeArg::All => NoteScope::All,
             NoteScopeArg::Notebook { id } => NoteScope::Book(id),
             NoteScopeArg::Section { id } => NoteScope::Section(id),
+            NoteScopeArg::Tag { tag } => NoteScope::Tag(tag),
         }
     }
+}
+
+/// A tag and how many pages have it.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct NoteTagInfo {
+    /// The tag, without `#`.
+    pub tag: String,
+    /// The pages that have it, or one under it.
+    pub count: u32,
+}
+
+fn tag_out(t: NoteTag) -> NoteTagInfo {
+    NoteTagInfo { tag: t.tag, count: t.count as u32 }
+}
+
+/// What renaming a tag did.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct NoteTagRenamed {
+    /// The new name as Hearth wrote it.
+    pub tag: String,
+    /// The pages changed.
+    pub changed: u32,
+    /// The pages that keep the old name (the person may only read them).
+    pub skipped: u32,
 }
 
 /// The group a row is listed under.
@@ -220,6 +260,35 @@ pub struct NoteRow {
     pub group: NoteGroup,
     /// How its time is written.
     pub stamp: NoteStamp,
+    /// A diary's page: its day.
+    #[uniffi(default = None)]
+    pub day: Option<NoteDay>,
+}
+
+/// The day a diary's page is.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct NoteDay {
+    /// The day, as `2026-12-23`.
+    pub date: String,
+    /// The page's title is the date, with these words after it (or none):
+    /// the app writes the date out in the phone's language. None: the
+    /// title is shown as it is (a subpage, or a date written out long
+    /// ago).
+    pub words: Option<String>,
+}
+
+fn day_of(page: &NotePageRow) -> Option<NoteDay> {
+    let words = notes::diary::split_day(&page.title).map(|d| d.rest.to_string());
+    (!page.day.is_empty()).then(|| NoteDay { date: page.day.clone(), words })
+}
+
+/// A month of a diary that has pages.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct NoteMonth {
+    /// The month, as `2026-12`.
+    pub month: String,
+    /// The days of the month with a page, newest first.
+    pub days: Vec<u32>,
 }
 
 fn row_of(l: NoteListed, now: i64, offset: i32) -> NoteRow {
@@ -240,6 +309,7 @@ fn row_of(l: NoteListed, now: i64, offset: i32) -> NoteRow {
         Stamp::Date => NoteStamp::Date,
     };
     NoteRow {
+        day: day_of(&l.page),
         id: l.page.id,
         title: l.page.title,
         snippet: l.page.snippet,
@@ -688,8 +758,13 @@ pub fn ink_is_dark(color: String) -> bool {
 #[derive(uniffi::Object)]
 pub struct NoteEditor {
     session: Arc<PageSession>,
+    /// The person's session it was opened in.
+    api: Client,
     hearth: Arc<Hearth>,
 }
+
+/// How often an open page's waiting files are tried again.
+const FILES_EVERY: std::time::Duration = std::time::Duration::from_secs(5);
 
 #[uniffi::export(async_runtime = "tokio")]
 impl NoteEditor {
@@ -759,6 +834,36 @@ impl NoteEditor {
         self.session.set_title(&title)
     }
 
+    /// The page's tags: its own list, then those only in its text.
+    pub fn tags(&self) -> Result<Vec<String>, CoreError> {
+        Ok(self.session.tags()?)
+    }
+
+    /// The known tags to offer for what is typed, without the page's.
+    pub fn tags_offered(&self, typed: String) -> Result<Vec<String>, CoreError> {
+        Ok(self.session.tags_offered(&typed)?)
+    }
+
+    /// Puts a tag, as typed, on the page: on the device at once; call
+    /// `send_tags` after.
+    pub fn add_tag(&self, typed: String) -> Result<(), CoreError> {
+        Ok(self.session.add_tag(&typed)?)
+    }
+
+    /// Takes a tag off the page: from its own list, and from its text,
+    /// where the word stays without its `#` (a step for `undo`). Answers
+    /// the text's change, to apply as `undo`'s; call `send_tags` after.
+    pub fn remove_tag(&self, tag: String) -> Result<Option<NoteSplice>, CoreError> {
+        Ok(self.session.remove_tag(&tag)?.map(splice_out))
+    }
+
+    /// Sends the tags put on or taken off. Hearth out of reach: they wait,
+    /// and no error. One refused is taken back, and the error answered.
+    pub async fn send_tags(&self) -> Result<(), CoreError> {
+        let r = self.session.send_tags(&self.api).await;
+        self.hearth.signed_out_check(r)
+    }
+
     /// The changes made elsewhere since the last call.
     pub fn take_remote(&self) -> Vec<NoteSplice> {
         self.session.take_remote().into_iter().map(splice_out).collect()
@@ -771,8 +876,30 @@ impl NoteEditor {
     /// that trying at once will not change; Hearth being out of reach
     /// never ends it. A run while one is going answers at once.
     pub async fn run(&self) -> Result<(), CoreError> {
-        let api = self.hearth.session.api().clone();
-        let r = self.session.clone().run(api).await;
+        let api = self.api.clone();
+        let live = self.hearth.live_subscribe()?;
+        let n = self.hearth.notes()?;
+        let ended = tokio::sync::Notify::new();
+        let page = async {
+            let r = self.session.clone().run(api.clone(), Some(live)).await;
+            ended.notify_one();
+            r
+        };
+        // Files added while Hearth was out of reach arrive while the page
+        // is still shown. A send under way is let finish, so none is
+        // stored twice.
+        let files = async {
+            loop {
+                tokio::select! {
+                    _ = ended.notified() => return,
+                    _ = tokio::time::sleep(FILES_EVERY) => {}
+                }
+                if n.has_captures(&self.session.id()).unwrap_or(false) {
+                    let _ = n.send_pending(&api).await;
+                }
+            }
+        };
+        let (r, ()) = tokio::join!(page, files);
         match r {
             Err(notes::Error::Api(hearth_core_api::Error::Offline)) => Ok(()),
             other => self.hearth.signed_out_check(other),
@@ -839,6 +966,7 @@ impl Hearth {
                     })
                     .collect(),
                 fixed: b.default,
+                diary: b.diary,
                 id: b.id,
                 name: b.name,
                 color: b.color,
@@ -887,7 +1015,7 @@ impl Hearth {
         utc_offset_min: i32,
     ) -> Result<Vec<NoteRow>, CoreError> {
         let n = self.notes()?;
-        let r = n.search_hearth(self.session.api(), &query).await;
+        let r = n.search_hearth(&self.session.api(), &query).await;
         let rows = self.signed_out_check(r)?;
         Ok(rows.into_iter().map(|l| row_of(l, now_ms, utc_offset_min)).collect())
     }
@@ -901,13 +1029,13 @@ impl Hearth {
     /// `note_paste`.
     pub async fn notes_read_paste(&self, text: String, html: String, plain: bool) -> Vec<NoteLine> {
         let clip = notes::paste::Clip { text: &text, html: &html, plain };
-        notes::paste::lines(self.session.api(), &clip).await.into_iter().map(line_out).collect()
+        notes::paste::lines(&self.session.api(), &clip).await.into_iter().map(line_out).collect()
     }
 
     /// Brings Notes up to date with Hearth (changes waiting first).
     pub async fn notes_refresh(&self) -> Result<(), CoreError> {
         let n = self.notes()?;
-        let r = n.refresh(self.session.api()).await;
+        let r = n.refresh(&self.session.api()).await;
         self.signed_out_check(r)
     }
 
@@ -926,7 +1054,7 @@ impl Hearth {
             (None, true) => n.inbox_now()?,
             (None, false) => match n.notes_folder()? {
                 Some(s) => s,
-                None => match n.ensure_notes_folder(self.session.api()).await {
+                None => match n.ensure_notes_folder(&self.session.api()).await {
                     Ok(s) => s,
                     Err(e) => match n.default_section(None)? {
                         Some(s) => s,
@@ -967,51 +1095,92 @@ impl Hearth {
     /// for the next time.
     pub async fn notes_send_pending(&self) -> Result<(), CoreError> {
         let n = self.notes()?;
-        let r = n.send_pending(self.session.api()).await;
+        let r = n.send_pending(&self.session.api()).await;
         self.signed_out_check(r)
     }
 
     /// Opens a page from the device; run its `run` for the rest.
     pub fn notes_open(self: Arc<Self>, id: String) -> Result<Arc<NoteEditor>, CoreError> {
         let session = self.notes()?.open(&id)?;
-        Ok(Arc::new(NoteEditor { session, hearth: self }))
+        Ok(Arc::new(NoteEditor { session, api: self.session.api(), hearth: self }))
     }
 
     /// Deletes a page (to Hearth's trash).
     pub async fn notes_delete(&self, id: String) -> Result<(), CoreError> {
         let n = self.notes()?;
-        let r = n.delete(self.session.api(), &id).await;
+        let r = n.delete(&self.session.api(), &id).await;
         self.signed_out_check(r)
     }
 
     /// Moves a page into another section.
     pub async fn notes_move(&self, id: String, section: i64) -> Result<(), CoreError> {
         let n = self.notes()?;
-        let r = n.move_to(self.session.api(), &id, section).await;
+        let r = n.move_to(&self.session.api(), &id, section).await;
         self.signed_out_check(r)
     }
 
-    /// Makes a notebook (Hearth adds its first section). Answers its id:
-    /// Hearth's, or a negative placeholder while Hearth cannot be reached
-    /// (`NotesObserver.note_folder_made` tells when it changes).
-    pub async fn notes_create_notebook(&self, name: String) -> Result<i64, CoreError> {
+    /// Makes a notebook, or a diary (Hearth adds its first section, Days
+    /// in a diary). Answers its id: Hearth's, or a negative placeholder
+    /// while Hearth cannot be reached (`NotesObserver.note_folder_made`
+    /// tells when it changes).
+    #[uniffi::method(default(diary = false))]
+    pub async fn notes_create_notebook(&self, name: String, diary: bool) -> Result<i64, CoreError> {
         let n = self.notes()?;
-        let r = n.create_notebook(self.session.api(), &name).await;
+        let r = n.create_notebook(&self.session.api(), &name, diary).await;
         self.signed_out_check(r)
+    }
+
+    /// The page of `day` (`2026-12-23`) in a diary's section, made when
+    /// there is none (offline: on the device). Answers its id; open it with
+    /// `notes_open`.
+    pub async fn notes_open_day(&self, section: i64, day: String) -> Result<String, CoreError> {
+        let n = self.notes()?;
+        let r = n.open_day(&self.session.api(), section, &day).await;
+        self.signed_out_check(r)
+    }
+
+    /// A diary's months that have pages, newest first.
+    pub fn notes_months(&self, section: i64) -> Result<Vec<NoteMonth>, CoreError> {
+        let months = self.notes()?.months(section)?;
+        Ok(months.into_iter().map(|m| NoteMonth { month: m.month, days: m.days }).collect())
+    }
+
+    /// The pages of a month (`2026-12`) of a diary, newest day first.
+    pub fn notes_month_pages(
+        &self,
+        section: i64,
+        month: String,
+        now_ms: i64,
+        utc_offset_min: i32,
+    ) -> Result<Vec<NoteRow>, CoreError> {
+        let rows = self.notes()?.month_pages(section, &month)?;
+        Ok(rows.into_iter().map(|l| row_of(l, now_ms, utc_offset_min)).collect())
+    }
+
+    /// A diary's pages that are no day's, newest first.
+    pub fn notes_other_pages(&self, section: i64, now_ms: i64, utc_offset_min: i32) -> Result<Vec<NoteRow>, CoreError> {
+        let rows = self.notes()?.other_pages(section)?;
+        Ok(rows.into_iter().map(|l| row_of(l, now_ms, utc_offset_min)).collect())
+    }
+
+    /// The account's time zone (`Africa/Lagos`), which says which day is
+    /// today in a diary; empty when it has none, the device's then.
+    pub fn notes_time_zone(&self) -> Result<String, CoreError> {
+        Ok(self.notes()?.time_zone()?)
     }
 
     /// Makes a section at the end of a notebook. Answers its id (as
     /// `notes_create_notebook`).
     pub async fn notes_create_section(&self, notebook: i64, name: String) -> Result<i64, CoreError> {
         let n = self.notes()?;
-        let r = n.create_section(self.session.api(), notebook, &name).await;
+        let r = n.create_section(&self.session.api(), notebook, &name).await;
         self.signed_out_check(r)
     }
 
     /// Renames a notebook or section.
     pub async fn notes_rename_folder(&self, kind: NoteFolderKind, id: i64, name: String) -> Result<(), CoreError> {
         let n = self.notes()?;
-        let r = n.rename_folder(self.session.api(), kind.into(), id, &name).await;
+        let r = n.rename_folder(&self.session.api(), kind.into(), id, &name).await;
         self.signed_out_check(r)
     }
 
@@ -1019,7 +1188,7 @@ impl Hearth {
     /// notebook: just after `after` (a sibling's id), first with 0.
     pub async fn notes_move_folder(&self, kind: NoteFolderKind, id: i64, after: i64) -> Result<(), CoreError> {
         let n = self.notes()?;
-        let r = n.move_folder(self.session.api(), kind.into(), id, after).await;
+        let r = n.move_folder(&self.session.api(), kind.into(), id, after).await;
         self.signed_out_check(r)
     }
 
@@ -1027,8 +1196,35 @@ impl Hearth {
     /// leaves a notebook shared with the person.
     pub async fn notes_delete_folder(&self, kind: NoteFolderKind, id: i64) -> Result<(), CoreError> {
         let n = self.notes()?;
-        let r = n.delete_folder(self.session.api(), kind.into(), id).await;
+        let r = n.delete_folder(&self.session.api(), kind.into(), id).await;
         self.signed_out_check(r)
+    }
+
+    /// Every tag with its number of pages, by name, as last known here.
+    pub fn notes_tags(&self) -> Result<Vec<NoteTagInfo>, CoreError> {
+        Ok(self.notes()?.tags()?.into_iter().map(tag_out).collect())
+    }
+
+    /// Brings a tag's pages from Hearth, for `NoteScopeArg::Tag`'s list.
+    pub async fn notes_load_tag(&self, tag: String) -> Result<(), CoreError> {
+        let n = self.notes()?;
+        let r = n.load_tag(&self.session.api(), &tag).await;
+        self.signed_out_check(r)
+    }
+
+    /// The other tag that `to`, as typed, already names: renaming `from`
+    /// to it makes the two one.
+    pub fn notes_tag_joined(&self, from: String, to: String) -> Result<Option<NoteTagInfo>, CoreError> {
+        Ok(self.notes()?.tag_joined(&from, &to)?.map(tag_out))
+    }
+
+    /// Renames a tag, and those under it, on every page the person may
+    /// change. Needs Hearth.
+    pub async fn notes_rename_tag(&self, from: String, to: String) -> Result<NoteTagRenamed, CoreError> {
+        let n = self.notes()?;
+        let r = n.rename_tag(&self.session.api(), &from, &to).await;
+        let r = self.signed_out_check(r)?;
+        Ok(NoteTagRenamed { tag: r.tag, changed: r.changed as u32, skipped: r.skipped as u32 })
     }
 
     /// Pins or unpins a page on this device.
@@ -1036,11 +1232,21 @@ impl Hearth {
         Ok(self.notes()?.pin(&id, on)?)
     }
 
-    /// Stores a file on the device (`local`) beside a page as `name`.
-    /// Answers the src a line points at.
-    pub async fn notes_add_file(&self, page: String, local: String, name: String) -> Result<String, CoreError> {
+    /// Keeps a file on the device (`local`, which stays the caller's) for
+    /// a page as `name`; `picture`: as a picture, else a file line. From
+    /// here on it reaches the page, also when the app is closed. Answers
+    /// its number for `notes_add_file`. Several files are all kept first.
+    pub fn notes_keep_file(&self, page: String, local: String, name: String, picture: bool) -> Result<i64, CoreError> {
+        Ok(self.notes()?.keep_file(&page, std::path::Path::new(&local), &name, picture)?)
+    }
+
+    /// Sends a kept file to its page; a new note is made on Hearth first.
+    /// Answers the src the line to put in points at; none when the core
+    /// puts the line in itself, at the page's end: once Hearth can be
+    /// reached, or the page was left.
+    pub async fn notes_add_file(&self, kept: i64) -> Result<Option<String>, CoreError> {
         let n = self.notes()?;
-        let r = n.add_file(self.session.api(), &page, std::path::Path::new(&local), &name).await;
+        let r = n.add_file(&self.session.api(), kept).await;
         self.signed_out_check(r)
     }
 
@@ -1048,7 +1254,7 @@ impl Hearth {
     /// from before, else fetched now. Answers the local path.
     pub async fn notes_file(&self, path: String) -> Result<String, CoreError> {
         let n = self.notes()?;
-        let r = n.file(self.session.api(), &path).await;
+        let r = n.file(&self.session.api(), &path).await;
         Ok(self.signed_out_check(r)?.display().to_string())
     }
 
@@ -1056,14 +1262,14 @@ impl Hearth {
     /// src.
     pub async fn notes_new_ink(&self, page: String, column: f64) -> Result<String, CoreError> {
         let n = self.notes()?;
-        let r = n.new_ink(self.session.api(), &page, column).await;
+        let r = n.new_ink(&self.session.api(), &page, column).await;
         self.signed_out_check(r)
     }
 
     /// A drawing's strokes (its file's path in Files).
     pub async fn notes_read_ink(&self, path: String) -> Result<InkDrawing, CoreError> {
         let n = self.notes()?;
-        let r = n.read_ink(self.session.api(), &path).await;
+        let r = n.read_ink(&self.session.api(), &path).await;
         Ok(ink_out(self.signed_out_check(r)?))
     }
 
@@ -1080,7 +1286,7 @@ impl Hearth {
         let n = self.notes()?;
         let (added, erased): (HashSet<String>, HashSet<String>) =
             (added.into_iter().collect(), erased.into_iter().collect());
-        let r = n.save_ink(self.session.api(), &path, &ink_in(drawing), &added, &erased).await;
+        let r = n.save_ink(&self.session.api(), &path, &ink_in(drawing), &added, &erased).await;
         Ok(ink_out(self.signed_out_check(r)?))
     }
 }

@@ -88,22 +88,6 @@ object Device {
         c.disconnect()
     }
 
-    /** What the stand-in's releases offer next (releases.rs's cases). */
-    fun offerRelease(case: String, build: Long) {
-        val c = java.net.URL("$origin/standin/release").openConnection() as java.net.HttpURLConnection
-        c.requestMethod = "POST"
-        c.doOutput = true
-        c.outputStream.use { it.write("""{"case":"$case","build":$build}""".toByteArray()) }
-        check(c.responseCode == 204) { "release: ${c.responseCode}" }
-        c.disconnect()
-    }
-
-    /** The public half of the stand-in's test release key. */
-    fun releaseKey(): String {
-        val text = java.net.URL("$origin/standin/release-key").readText()
-        return Regex("\"key\":\"([^\"]+)\"").find(text)?.groupValues?.get(1) ?: error("no key in $text")
-    }
-
     /** Signed in as demo without the screens (tests of the provider, the
      *  share target, the workers). */
     fun signedInDemo(): com.danvics.hearth.core.HearthInterface {
@@ -123,14 +107,28 @@ object Device {
     }
 
     /** Starts the app on the stand-in; with [link], as that link opened
-     *  in the app does (a cold start by a link); with [releaseKey], its
-     *  updater trusts that key (the stand-in's test key) for this launch. */
-    fun launch(link: String? = null, releaseKey: String? = null): ActivityScenario<MainActivity> {
+     *  in the app does (a cold start by a link). */
+    fun launch(link: String? = null): ActivityScenario<MainActivity> {
         val ctx = instrumentation.targetContext
         val intent = Intent(ctx, MainActivity::class.java).putExtra(LaunchOrigin.EXTRA, origin)
-        if (releaseKey != null) intent.putExtra(LaunchOrigin.KEY_EXTRA, releaseKey)
         if (link != null) intent.setAction(Intent.ACTION_VIEW).setData(Uri.parse(link))
         return ActivityScenario.launch(intent)
+    }
+
+    /** A link or document delivered to the running activity replaces its
+     *  intent. ActivityScenario matches lifecycle events by launch intent.
+     *  Keep the real intent throughout the test, then put the launch one
+     *  back so close observes DESTROYED even when a check fails. */
+    fun withNewIntents(test: (ActivityScenario<MainActivity>) -> Unit) {
+        launch().use { scenario ->
+            lateinit var started: Intent
+            scenario.onActivity { started = it.intent }
+            try {
+                test(scenario)
+            } finally {
+                scenario.onActivity { it.intent = started }
+            }
+        }
     }
 
     /** Starts the app on the stand-in by one of its quick actions
@@ -159,13 +157,8 @@ object Device {
         check(scenario.state == Lifecycle.State.RESUMED) { "the app did not come back: ${scenario.state}" }
     }
 
-    /** Starts the app's activity as the launcher does. As it is
-     *  singleTask the running one takes the start as its intent again:
-     *  after a link has replaced the activity's intent (onNewIntent),
-     *  ActivityScenario follows the activity again only once its intent is
-     *  the scenario's own kind (no action, no data), or its close waits
-     *  for a DESTROYED it never hears of. */
-    fun launcherStart() {
+    /** Brings the running singleTask activity back from the browser. */
+    private fun launcherStart() {
         shell("am start -n ${instrumentation.targetContext.packageName}/.app.MainActivity --es ${LaunchOrigin.EXTRA} $origin")
     }
 

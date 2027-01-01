@@ -9,7 +9,7 @@ import com.danvics.hearth.transfers.Uploads
 import com.danvics.hearth.transfers.Work
 import java.io.File
 
-/** [FilesPlatform] on the device: MediaStore, staging, WorkManager. */
+/** [FilesPlatform] on the device: MediaStore, staging, the transfers' work. */
 class AndroidFilesPlatform(private val context: Context, private val core: HearthInterface) : FilesPlatform {
     override fun saveToDownloads(e: FileEntry) = Saves.save(context, core, e.path, e.name, e.mime)
 

@@ -60,9 +60,11 @@ import com.danvics.hearth.talk.model.Message
 import com.danvics.hearth.talk.model.Person
 import com.danvics.hearth.talk.model.Room
 import com.danvics.hearth.talk.model.RoomKind
+import com.danvics.hearth.talk.model.said
 import com.danvics.hearth.talk.model.TalkEvent
 import com.danvics.hearth.talk.model.TalkService
 import com.danvics.hearth.talk.platform.Media
+import com.danvics.hearth.talk.platform.OpenedFiles
 import com.danvics.hearth.talk.ui.Avatar
 import com.danvics.hearth.talk.ui.talkColours
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -109,7 +111,7 @@ class DetailsModel(private val talk: TalkService, val roomId: Long) : ViewModel(
 
     /** Runs [work]; Hearth's refusal is shown in the details. */
     private suspend fun attempt(work: suspend () -> Unit) {
-        runCatching { work() }.onFailure { e -> state.update { it.copy(error = e.message) } }
+        runCatching { work() }.onFailure { e -> state.update { it.copy(error = e.said()) } }
     }
 
     fun show(kind: MediaKind) = loadMedia(kind)
@@ -146,6 +148,10 @@ class DetailsModel(private val talk: TalkService, val roomId: Long) : ViewModel(
     fun leave(done: () -> Unit) {
         viewModelScope.launch { attempt { talk.leave(roomId); done() } }
     }
+
+    fun deleteChat(forEveryone: Boolean, done: () -> Unit) {
+        viewModelScope.launch { attempt { talk.deleteChat(roomId, forEveryone); done() } }
+    }
 }
 
 @Composable
@@ -160,12 +166,19 @@ fun DetailsScreen(
     val scope = rememberCoroutineScope()
     var adding by remember { mutableStateOf(false) }
     var leaving by remember { mutableStateOf(false) }
+    var deleting by remember { mutableStateOf(false) }
     BackHandler(onBack = onClose)
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         uri?.let { Media.copy(context, it) }?.let { f -> model.setPicture(f.path, f.mime) }
     }
     val me = model.me
     val me0 = ui.members.firstOrNull { it.userId == me }
+    if (deleting) {
+        DeleteDialog(stringResource(R.string.delete_chat, room.name), everyone = room.owner, onDismiss = { deleting = false }) { all ->
+            deleting = false
+            model.deleteChat(all, onLeft)
+        }
+    }
     if (leaving) {
         androidx.compose.material3.AlertDialog(
             onDismissRequest = { leaving = false },
@@ -217,7 +230,7 @@ fun DetailsScreen(
             }
         }
         if (room.kind == RoomKind.Group) item { About(room, model) }
-        ui.error?.let { e -> item { Text(e, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(16.dp)) } }
+        ui.error?.let { e -> item { Text(e.ifEmpty { stringResource(com.danvics.hearth.shared.R.string.error_offline) }, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(16.dp)) } }
         if (room.kind != RoomKind.Own) {
             item { Header(stringResource(R.string.members_title)) }
             items(ui.members, key = { "m-${it.userId}" }) { m ->
@@ -252,7 +265,7 @@ fun DetailsScreen(
         items(ui.media, key = { "x-${it.key}" }) { m ->
             Row(
                 Modifier.fillMaxWidth().clickable {
-                    if (m.body is Body.Photo) onView(m) else scope.launch { runCatching { open(context, model.attachment(m), mediaOf(m)) } }
+                    if (m.body is Body.Photo && !opensAsFile(m)) onView(m) else scope.launch { runCatching { openFile(context, model.attachment(m), mediaOf(m)) } }
                 }.heightIn(min = 52.dp).padding(horizontal = 16.dp).testTag("media:${m.key}"),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -268,6 +281,11 @@ fun DetailsScreen(
                 TextButton(onClick = { leaving = true }, modifier = Modifier.padding(16.dp).testTag("details-leave")) {
                     Text(stringResource(R.string.leave), color = MaterialTheme.colorScheme.error)
                 }
+            }
+        }
+        item {
+            TextButton(onClick = { deleting = true }, modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 16.dp).testTag("details-delete")) {
+                Text(stringResource(R.string.delete_chat_action), color = MaterialTheme.colorScheme.error)
             }
         }
     }
@@ -312,7 +330,7 @@ private fun AddPeople(model: DetailsModel, onDone: () -> Unit) {
     }
 }
 
-private fun mediaOf(m: Message) = when (val b = m.body) {
+internal fun mediaOf(m: Message) = when (val b = m.body) {
     is Body.File -> b.media
     is Body.Voice -> b.media
     is Body.Video -> b.media
@@ -329,11 +347,16 @@ private fun mediaName(m: Message): String = when (val b = m.body) {
 }
 
 /** A chat's file opened by the app that views its kind: copied where the
- *  file provider hands it out (cache/opened), never the core's own copy. */
-private fun open(context: android.content.Context, path: String, media: com.danvics.hearth.talk.model.Media?) {
+ *  file provider hands it out (cache/opened), never the core's own copy.
+ *  A page or an SVG drawing goes out as text (OpenedFiles.handedOut), so
+ *  no browser runs or loads anything for it. */
+internal fun openFile(context: android.content.Context, path: String, media: com.danvics.hearth.talk.model.Media?) {
     val src = File(path)
-    val out = File(context.cacheDir, "opened/${media?.name ?: src.name}").also { it.parentFile?.mkdirs() }
+    val (name, mime) = OpenedFiles.handedOut(media?.name ?: "", media?.mime ?: "", src.name) {
+        android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(it)
+    }
+    val out = OpenedFiles.place(context.cacheDir, name).also { it.parentFile?.mkdirs() }
     src.copyTo(out, overwrite = true)
     val uri = FileProvider.getUriForFile(context, "${context.packageName}.camera", out)
-    context.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri, media?.mime ?: "*/*").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
+    context.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri, mime).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
 }

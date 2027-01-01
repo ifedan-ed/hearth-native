@@ -10,25 +10,18 @@ import HearthCore
 import HearthKit
 import SwiftUI
 
-/// What the phone's Notes stack has over its folders.
-enum NotesRoute: Hashable {
-    /// A folder's list.
-    case list(NotesScope)
-    case note(String, fresh: Bool)
-}
-
 /// iPhone's Notes.
 struct NotesPhone: View {
     let notes: NotesModel
     let account: AccountButton
-    @State private var path: [NotesRoute] = []
+    /// What lies over the folders (the shell's place).
+    @Binding var path: [NotesRoute]
     @State private var requests = NoteRequests.shared
 
     var body: some View {
         NavigationStack(path: $path) {
-            NotesFolders(notes: notes, account: account, compose: { make(quick: false) }) { scope in
-                path.append(.list(scope))
-            }
+            NotesFolders(notes: notes, account: account, compose: { make(quick: false) },
+                         open: { path.append(.list($0)) }, openTags: { path.append(.tags) })
             .navigationDestination(for: NotesRoute.self) { route in
                 switch route {
                 case .list(let scope):
@@ -39,13 +32,22 @@ struct NotesPhone: View {
                         path.append(.note(id, fresh: fresh))
                     }
                     .id(shown)
+                case .tags:
+                    NotesTags(notes: notes) { path.append(.list(.tag($0))) }
                 case .note(let id, let fresh):
-                    NoteScreen(id: id, notes: notes, fresh: fresh) { path.removeLast() }
+                    NoteScreen(id: id, notes: notes, fresh: fresh, openTag: { path.append(.list(.tag($0))) }) {
+                        path.removeLast()
+                    }
                 }
             }
         }
         .modifier(NotesNotice(notes: notes))
         .modifier(FolderDialogs(notes: notes))
+        .onChange(of: notes.toShow) {
+            guard let scope = notes.toShow else { return }
+            notes.toShow = nil
+            path = [.list(scope)]
+        }
         .onChange(of: requests.pending, initial: true) {
             switch requests.take() {
             case .new: make(quick: false)
@@ -76,8 +78,9 @@ struct NotesSplit: View {
     let scope: NotesScope
     /// The account's button (iPad).
     var account: AccountButton?
-    @State private var open: String?
-    @State private var fresh = false
+    /// The note beside the list (the shell's place).
+    @Binding var open: String?
+    @Binding var fresh: Bool
     @State private var requests = NoteRequests.shared
     @Environment(\.colours) private var colours
 
@@ -91,7 +94,7 @@ struct NotesSplit: View {
             Divider()
             Group {
                 if let open {
-                    NoteScreen(id: open, notes: notes, fresh: fresh) { self.open = nil }
+                    NoteScreen(id: open, notes: notes, fresh: fresh, openTag: { notes.toShow = .tag($0) }) { self.open = nil }
                         .id(open)
                 } else {
                     VStack(spacing: 12) {
@@ -123,8 +126,8 @@ struct NotesSplit: View {
 }
 
 /// The sidebar's Notes on iPad and the Mac: Notes (every note; New
-/// Notebook in its context menu), then each notebook and its sections,
-/// with their counts and their changes in context menus.
+/// Notebook in its context menu) and Tags, then each notebook and its
+/// sections, with their counts and their changes in context menus.
 struct NotesSidebarItems<Tag: Hashable>: View {
     let notes: NotesModel
     let name: String
@@ -141,21 +144,36 @@ struct NotesSidebarItems<Tag: Hashable>: View {
                 }
             }
             .accessibilityIdentifier("nav.notes")
-        ForEach(notes.books, id: \.id) { book in
-            Label { Text(book.name) } icon: { Image("ic_app_notes") }
-                .badge(notes.count(of: .notebook(book.id)))
-                .padding(.leading, 12)
-                .tag(tag(.notebook(book.id)))
-                .contextMenu { FolderMenu(notes: notes, folder: NoteFolder(kind: .notebook, id: book.id, name: book.name)) }
-                .accessibilityIdentifier("nav.notes.\(book.name)")
-            ForEach(book.sections, id: \.id) { s in
-                Label { Text(s.name) } icon: { Image("ic_app_files") }
-                    .badge(notes.count(of: .section(s.id)))
-                    .padding(.leading, 28)
-                    .tag(tag(.section(s.id)))
-                    .contextMenu { FolderMenu(notes: notes, folder: NoteFolder(kind: .section, id: s.id, name: s.name)) }
-                    .accessibilityIdentifier("nav.notes.\(book.name).\(s.name)")
+        NotesSidebarTags(notes: notes, tag: tag)
+        ForEach(notes.orderedBooks, id: \.id) { book in
+            if book.diary, book.sections.count == 1, let days = book.sections.first {
+                Label { Text(book.name) } icon: { Image("ic_app_calendar") }
+                    .badge(notes.count(of: .section(days.id)))
+                    .padding(.leading, 12)
+                    .tag(tag(.section(days.id)))
+                    .contextMenu { FolderMenu(notes: notes, folder: NoteFolder(kind: .notebook, id: book.id, name: book.name)) }
+                    .accessibilityIdentifier("nav.notes.\(book.name)")
+            } else {
+                notebook(book)
             }
+        }
+    }
+
+    /// A notebook's rows: itself, then its sections.
+    @ViewBuilder private func notebook(_ book: NoteBookInfo) -> some View {
+        Label { Text(book.name) } icon: { Image("ic_app_notes") }
+            .badge(notes.count(of: .notebook(book.id)))
+            .padding(.leading, 12)
+            .tag(tag(.notebook(book.id)))
+            .contextMenu { FolderMenu(notes: notes, folder: NoteFolder(kind: .notebook, id: book.id, name: book.name)) }
+            .accessibilityIdentifier("nav.notes.\(book.name)")
+        ForEach(book.sections, id: \.id) { s in
+            Label { Text(s.name) } icon: { Image("ic_app_files") }
+                .badge(notes.count(of: .section(s.id)))
+                .padding(.leading, 28)
+                .tag(tag(.section(s.id)))
+                .contextMenu { FolderMenu(notes: notes, folder: NoteFolder(kind: .section, id: s.id, name: s.name)) }
+                .accessibilityIdentifier("nav.notes.\(book.name).\(s.name)")
         }
     }
 }

@@ -19,6 +19,8 @@ rand.workspace = true
 # A captured link's page, read for its title and picture (src/link.rs).
 reqwest.workspace = true
 url.workspace = true
+# Which characters a tag may hold, by Hearth's rule (src/tags.rs).
+unicode-properties = { version = "0.1.4", default-features = false, features = ["general-category"] }
 time = { version = "0.3", default-features = false, features = ["parsing", "formatting", "std"] }
 # The stand-in's Markdown reader (src/paste/markdown.rs, feature
 # `standin`): the parser the Copilot's answers already use.

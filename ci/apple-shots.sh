@@ -2,9 +2,9 @@
 # ci/apple-shots.sh RUN|BRANCH - fetch an Apple run's screenshots to Linux.
 #
 # Waits for the public mirror's apple workflow run (a run id, or the newest
-# run of a branch), downloads its screenshot artifacts (apple-shots-<device>:
+# run of a branch), downloads its screenshot artifacts (apple-shots-<device>-<mode>:
 # the PNGs the UI tests wrote, the end-of-run screens, the budgets) into
-# .work/shots/apple/<run>/<device>/, and prints the list and the budgets.
+# .work/shots/apple/<run>/<device>-<mode>/, and prints the list and the budgets.
 # For a failed run it prints first, per failed job, the failing tests' log
 # lines and its last screenshot's path.
 #
@@ -36,7 +36,8 @@ if [ "$conclusion" != success ]; then
     echo "-- $job"
     gh api "repos/$repo/actions/jobs/$jid/logs" 2>/dev/null | cut -c30- |
       grep -E "FAILED|error:|failed \(|did not appear|OVER|no measurement|XCTAssert|BUILD FAILED" | head -40
-    device=$(echo "$job" | sed -n 's/.*(\(iphone\|ipad\|mac\)).*/\1/p')
+    # "full (iphone light-default)": its artifact's folder, iphone-light-default.
+    device=$(echo "$job" | sed -n 's/^full (\(iphone\|ipad\|mac\) \([a-z-]*\)).*/\1-\2/p')
     if [ -n "$device" ] && [ -d "$dir/$device" ]; then
       last=$(ls -t "$dir/$device"/shots/*.png 2>/dev/null | head -1)
       [ -n "$last" ] && echo "   last screenshot: $last"

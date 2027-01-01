@@ -43,6 +43,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -52,6 +53,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.danvics.hearth.talk.R
+import com.danvics.hearth.talk.ui.rememberAsk
 import com.danvics.hearth.talk.ui.talkColours
 import kotlinx.coroutines.launch
 
@@ -60,7 +62,8 @@ import kotlinx.coroutines.launch
  * title and organiser, a name for a visitor not signed in, Join with video
  * or audio only, the lobby's wait, then the call: the others' video, one's
  * own in the corner, who waits (Admit, Deny, for those who let people in),
- * the chat over the call, and the controls. Label and control only.
+ * the chat over the call, and the controls. A meeting held on another
+ * service goes to the browser at once. Label and control only.
  */
 @Composable
 fun MeetingScreen(model: MeetingModel, media: MeetingMedia, onClose: () -> Unit) {
@@ -71,13 +74,18 @@ fun MeetingScreen(model: MeetingModel, media: MeetingMedia, onClose: () -> Unit)
     Box(Modifier.fillMaxSize().background(if (ui.stage is MeetingStage.InCall) Color.Black else c.page).testTag("meeting")) {
         when (val s = ui.stage) {
             MeetingStage.Loading, MeetingStage.Left -> Unit
-            is MeetingStage.Gone -> Centre(stringResource(if (s.ended) R.string.meeting_ended else R.string.meeting_not_found), onClose)
+            is MeetingStage.Gone -> Centre(if (s.ended) stringResource(R.string.meeting_ended) else ui.error?.let { said(it) } ?: stringResource(R.string.meeting_not_found), onClose)
             MeetingStage.TurnedAway -> Centre(stringResource(R.string.lobby_refused), onClose)
+            is MeetingStage.Elsewhere -> Elsewhere(s.page, onClose)
             is MeetingStage.InCall -> InCall(model, media, ui)
             else -> BeforeJoining(model, ui)
         }
     }
 }
+
+/** A failure's words; it has none of its own when Hearth is not reachable. */
+@Composable
+private fun said(error: String): String = error.ifEmpty { stringResource(com.danvics.hearth.shared.R.string.error_offline) }
 
 /** A line alone in the middle, and Close. */
 @Composable
@@ -86,6 +94,18 @@ private fun Centre(text: String, onClose: () -> Unit) {
         Text(text, style = MaterialTheme.typography.titleMedium, color = talkColours.text, textAlign = TextAlign.Center, modifier = Modifier.testTag("meeting-gone"))
         Spacer(Modifier.height(16.dp))
         TextButton(onClick = onClose) { Text(stringResource(R.string.close)) }
+    }
+}
+
+/** The meeting's page handed to the browser, and this screen closed; the
+ *  button stands while the phone has nothing that opens it. */
+@Composable
+private fun Elsewhere(page: String, onClose: () -> Unit) {
+    val context = LocalContext.current
+    val open = { if (MeetingBrowser.open(context, page)) onClose() }
+    LaunchedEffect(page) { open() }
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Button(onClick = open, modifier = Modifier.testTag("meeting-open-page")) { Text(stringResource(R.string.open_in_browser)) }
     }
 }
 
@@ -137,9 +157,13 @@ private fun BeforeJoining(model: MeetingModel, ui: MeetingUi) {
                 }
             }
         }
+        if (ui.callOver) {
+            Spacer(Modifier.height(12.dp))
+            Text(stringResource(R.string.call_ended), color = c.muted, fontSize = 14.sp, modifier = Modifier.testTag("meeting-call-over"))
+        }
         ui.error?.let {
             Spacer(Modifier.height(12.dp))
-            Text(it, color = MaterialTheme.colorScheme.error, fontSize = 14.sp, textAlign = TextAlign.Center)
+            Text(said(it), color = MaterialTheme.colorScheme.error, fontSize = 14.sp, textAlign = TextAlign.Center)
         }
     }
 }
@@ -159,6 +183,7 @@ private fun InCall(model: MeetingModel, media: MeetingMedia, ui: MeetingUi) {
                 )
                 Box(Modifier.size(96.dp, 128.dp).clip(RoundedCornerShape(16.dp)).background(Color.DarkGray)) { media.Self(Modifier.fillMaxSize()) }
             }
+            ui.error?.let { Text(said(it), color = Color.White, fontSize = 14.sp, modifier = Modifier.padding(top = 8.dp).testTag("meeting-error")) }
             val info = ui.info
             if (info != null && info.admits && info.waiting.isNotEmpty()) Lobby(model, info)
             if (info != null && info.organising) {
@@ -168,12 +193,14 @@ private fun InCall(model: MeetingModel, media: MeetingMedia, ui: MeetingUi) {
                 }
             }
         }
+        val microphone = rememberAsk(android.Manifest.permission.RECORD_AUDIO, model::toggleMic)
+        val camera = rememberAsk(android.Manifest.permission.CAMERA, model::toggleCamera)
         Row(
             Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 24.dp),
             horizontalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            Round(if (ui.mic) R.drawable.ic_mic_on else R.drawable.ic_mic_off, if (ui.mic) R.string.mute else R.string.unmute, "meeting-mic", !ui.mic, onClick = model::toggleMic)
-            Round(if (ui.camera) R.drawable.ic_video_on else R.drawable.ic_video_off, R.string.camera, "meeting-camera", !ui.camera, onClick = model::toggleCamera)
+            Round(if (ui.mic) R.drawable.ic_mic_on else R.drawable.ic_mic_off, if (ui.mic) R.string.mute else R.string.unmute, "meeting-mic", !ui.mic, onClick = if (ui.mic) model::toggleMic else microphone)
+            Round(if (ui.camera) R.drawable.ic_video_on else R.drawable.ic_video_off, R.string.camera, "meeting-camera", !ui.camera, onClick = if (ui.camera) model::toggleCamera else camera)
             Box {
                 Round(R.drawable.ic_chat, R.string.chat, "meeting-chat", false) { model.setChatOpen(true) }
                 if (unread > 0) {

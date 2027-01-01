@@ -90,6 +90,7 @@ import com.danvics.hearth.talk.model.Link
 import com.danvics.hearth.talk.model.Message
 import com.danvics.hearth.talk.model.plainText
 import com.danvics.hearth.talk.model.Room
+import com.danvics.hearth.talk.model.RoomKind
 import com.danvics.hearth.talk.model.Times
 import com.danvics.hearth.talk.platform.VoicePlayer
 import com.danvics.hearth.talk.platform.Links
@@ -123,6 +124,9 @@ fun ChatScreen(
     onCall: (video: Boolean) -> Unit,
     onAttach: () -> Unit,
     onCamera: () -> Unit,
+    /** The call buttons take a press; dimmed for a moment after a call, when
+     *  they do not (OnCall). */
+    mayDial: Boolean,
 ) {
     val ui by model.ui.collectAsState()
     val c = talkColours
@@ -148,6 +152,8 @@ fun ChatScreen(
     var laterCustom by remember { mutableStateOf(false) }
     var laterList by remember { mutableStateOf(false) }
     var forwarding by remember { mutableStateOf<Message?>(null) }
+    var deleting by remember { mutableStateOf<Message?>(null) }
+    var deletingSelected by remember { mutableStateOf(false) }
     // The picker sheet over the composer, at a tab and with words.
     var picking by remember { mutableStateOf<PickerModel?>(null) }
     // A note playing stops when the chat goes.
@@ -160,6 +166,7 @@ fun ChatScreen(
             onLongPress = { acting = it },
             onReply = model::replyTo,
             onView = model::view,
+            onOpen = { m -> scope.launch { runCatching { openFile(context, model.attachment(m), mediaOf(m)) } } },
             onPlay = { m -> voiceRun.tap(m) },
             onRetry = model::retry,
             onReact = model::react,
@@ -172,6 +179,7 @@ fun ChatScreen(
         )
     }
     val list = rememberLazyListState()
+    LaunchedEffect(model) { model.watchStream() }
     // The newest is at the bottom (a reversed column); reaching the oldest
     // shown asks for the next page.
     val atTop by remember { derivedStateOf { list.layoutInfo.visibleItemsInfo.lastOrNull()?.index == list.layoutInfo.totalItemsCount - 1 } }
@@ -199,6 +207,13 @@ fun ChatScreen(
         if (i >= 0 && list.layoutInfo.visibleItemsInfo.none { it.index == i }) list.animateScrollToItem(i)
     }
     val newestItem = ui.items.lastOrNull()
+    if (headerPx > 0 && barPx > 0 && !ui.details &&
+        ui.viewing == null && ui.thread == null && ui.finding == null && !laterList && picking == null &&
+        forwarding == null && acting == null && !forwardingSelected && !laterMenu && !laterCustom &&
+        androidx.compose.ui.platform.LocalWindowInfo.current.isWindowFocused
+    ) {
+        VisibleReceipt(model, ui.items, list)
+    }
     LaunchedEffect(newestItem?.id) {
         val ownSend = (newestItem as? ChatItem.Bubble)?.message?.own == true
         if (following || ownSend) list.scrollToItem(0)
@@ -243,11 +258,11 @@ fun ChatScreen(
                     onClose = model::endSelect,
                     onCopy = { clipboard.setText(AnnotatedString(model.selectedText())); model.endSelect() },
                     onForward = { forwardingSelected = true },
-                    onDelete = { model.deleteSelected(forEveryone = model.selectedMessages().all { it.canDeleteForEveryone }) },
+                    onDelete = { deletingSelected = true },
                 )
             } else if (ui.finding != null) {
                 FindBar(ui.finding.orEmpty(), model::find)
-            } else Header(ui, pictures, showBack, onBack, onCall, onDetails = { model.showDetails(true) }, onFind = { model.find("") })
+            } else Header(ui, pictures, showBack, onBack, mayDial, onCall, onDetails = { model.showDetails(true) }, onFind = { model.find("") })
             if (ui.pins.isNotEmpty() && ui.finding == null) {
                 PinnedBar(ui.pins, ui.pinShown) {
                     ui.pins.getOrNull(ui.pinShown)?.let { p -> jumpTo(p.message) }
@@ -317,13 +332,21 @@ fun ChatScreen(
     val laterContext = LocalContext.current
     val laterSaid = when (val note = ui.laterNote) {
         is LaterNote.Scheduled -> stringResource(R.string.scheduled_for, laterWhen(note.atMs, ui.zone))
-        is LaterNote.Failed -> stringResource(R.string.not_scheduled, note.message)
+        is LaterNote.Failed -> stringResource(R.string.not_scheduled, note.message.ifEmpty { stringResource(com.danvics.hearth.shared.R.string.error_offline) })
         null -> null
     }
     LaunchedEffect(laterSaid) {
         val said = laterSaid ?: return@LaunchedEffect
         android.widget.Toast.makeText(laterContext, said, android.widget.Toast.LENGTH_SHORT).show()
         model.laterNoted()
+    }
+
+    // What could not be done with a file, a photo or a message forwarded.
+    val notSent = stringResource(R.string.not_sent)
+    LaunchedEffect(ui.problem) {
+        val said = ui.problem ?: return@LaunchedEffect
+        android.widget.Toast.makeText(laterContext, said.ifEmpty { notSent }, android.widget.Toast.LENGTH_LONG).show()
+        model.said()
     }
 
     acting?.let { held ->
@@ -348,9 +371,25 @@ fun ChatScreen(
                 onDraft = if (ui.room?.standard == true && ui.room?.copilot == true && !m.own && m.body is Body.Text) {
                     { model.draft(m); acting = null }
                 } else null,
-                onDelete = { everyone -> model.delete(m, everyone); acting = null },
+                onDelete = { deleting = m; acting = null },
                 onTranscribe = if (model.canTranscribe(m)) ({ model.transcribeLater(m); acting = null }) else null,
             )
+        }
+    }
+    deleting?.let { m ->
+        DeleteDialog(stringResource(R.string.delete_message), m.canDeleteForEveryone, onDismiss = { deleting = null }) { all ->
+            deleting = null
+            model.delete(m, all)
+        }
+    }
+    if (deletingSelected) {
+        val chosen = model.selectedMessages()
+        DeleteDialog(
+            pluralStringResource(R.plurals.delete_messages, chosen.size, chosen.size), chosen.all { it.canDeleteForEveryone },
+            onDismiss = { deletingSelected = false },
+        ) { all ->
+            deletingSelected = false
+            model.deleteSelected(all)
         }
     }
     forwarding?.let { m ->
@@ -511,7 +550,7 @@ private fun navBarHeight() = with(androidx.compose.ui.platform.LocalDensity.curr
 
 /** The chat's header over the column: back, photo, name and presence, video, call. */
 @Composable
-private fun Header(ui: ChatUi, pictures: Pictures, showBack: Boolean, onBack: () -> Unit, onCall: (Boolean) -> Unit, onDetails: () -> Unit, onFind: () -> Unit) {
+private fun Header(ui: ChatUi, pictures: Pictures, showBack: Boolean, onBack: () -> Unit, mayDial: Boolean, onCall: (Boolean) -> Unit, onDetails: () -> Unit, onFind: () -> Unit) {
     val c = talkColours
     val room = ui.room ?: return
     // Solid; TopFade follows the last of the top bars.
@@ -555,11 +594,13 @@ private fun Header(ui: ChatUi, pictures: Pictures, showBack: Boolean, onBack: ()
                 IconButton(onClick = onFind, modifier = Modifier.testTag("find")) {
                     Icon(painterResource(R.drawable.ic_search), stringResource(R.string.find_in_chat), tint = c.text)
                 }
-                IconButton(onClick = { onCall(true) }, modifier = Modifier.testTag("video-call")) {
-                    Icon(painterResource(R.drawable.ic_video), stringResource(R.string.video_call), tint = c.text)
-                }
-                IconButton(onClick = { onCall(false) }, modifier = Modifier.testTag("voice-call")) {
-                    Icon(painterResource(R.drawable.ic_call), stringResource(R.string.voice_call), tint = c.text)
+                if (room.kind != RoomKind.Own) {
+                    IconButton(onClick = { onCall(true) }, modifier = Modifier.testTag("video-call")) {
+                        Icon(painterResource(R.drawable.ic_video), stringResource(R.string.video_call), tint = if (mayDial) c.text else c.muted.copy(alpha = 0.5f))
+                    }
+                    IconButton(onClick = { onCall(false) }, modifier = Modifier.testTag("voice-call")) {
+                        Icon(painterResource(R.drawable.ic_call), stringResource(R.string.voice_call), tint = if (mayDial) c.text else c.muted.copy(alpha = 0.5f))
+                    }
                 }
             }
         }
@@ -620,7 +661,7 @@ private const val SHEET_LINKS = 3
 private fun ActionsSheet(
     m: Message, links: List<Link>, onOpenLink: (Link) -> Unit, onCopyLink: (Link) -> Unit, onShareLink: (Link) -> Unit,
     inThread: Boolean, onReact: (String) -> Unit, onReply: () -> Unit, onThread: () -> Unit, onCopy: () -> Unit,
-    onEdit: () -> Unit, onPin: () -> Unit, onForward: () -> Unit, onSelect: () -> Unit, onDelete: (Boolean) -> Unit,
+    onEdit: () -> Unit, onPin: () -> Unit, onForward: () -> Unit, onSelect: () -> Unit, onDelete: () -> Unit,
     onDraft: (() -> Unit)? = null,
     onTranscribe: (() -> Unit)? = null,
 ) {
@@ -659,11 +700,38 @@ private fun ActionsSheet(
         }
         SheetRow(R.drawable.ic_forward, R.string.forward, "action-forward", onClick = onForward)
         if (!inThread) SheetRow(R.drawable.ic_select, R.string.select, "action-select", onClick = onSelect)
-        SheetRow(R.drawable.ic_delete, R.string.delete_for_me, "action-delete", danger = true) { onDelete(false) }
-        if (m.canDeleteForEveryone && m.body !is Body.Deleted) {
-            SheetRow(R.drawable.ic_delete, R.string.delete_for_everyone, "action-delete-all", danger = true) { onDelete(true) }
-        }
+        SheetRow(R.drawable.ic_delete, R.string.delete, "action-delete", danger = true, onClick = onDelete)
     }
+}
+
+/**
+ * Every delete's one question (messages, the chosen ones, a chat): for
+ * everyone, where that may be ([everyone]), or for me. [onDelete] is told
+ * which.
+ */
+@Composable
+fun DeleteDialog(title: String, everyone: Boolean, onDismiss: () -> Unit, onDelete: (Boolean) -> Unit) {
+    val danger = MaterialTheme.colorScheme.error
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        // One below the other: the words do not fit side by side.
+        confirmButton = {
+            Column(horizontalAlignment = Alignment.End) {
+                if (everyone) {
+                    androidx.compose.material3.TextButton(onClick = { onDelete(true) }, modifier = Modifier.testTag("delete-everyone")) {
+                        Text(stringResource(R.string.delete_for_everyone), color = danger)
+                    }
+                }
+                androidx.compose.material3.TextButton(onClick = { onDelete(false) }, modifier = Modifier.testTag("delete-me")) {
+                    Text(stringResource(R.string.delete_for_me), color = danger)
+                }
+                androidx.compose.material3.TextButton(onClick = onDismiss, modifier = Modifier.testTag("delete-cancel")) {
+                    Text(stringResource(R.string.cancel))
+                }
+            }
+        },
+    )
 }
 
 /** One 52 dp row of a sheet (docs/design.md, Sheets). */
@@ -710,6 +778,14 @@ private fun Viewer(m: Message, actions: BubbleActions, onClose: () -> Unit) {
         FilePicture(
             "full-${m.key}", side, Modifier.fillMaxWidth().height(side * 1.4f),
             { actions.picture(m) }, contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+            // Opened from Chat details before the chat had drawn it.
+            onUndrawn = {
+                if (m.body is Body.Photo) {
+                    com.danvics.hearth.talk.ui.Pictures.undrawn[m.key] = Unit
+                    onClose()
+                    actions.onOpen(m)
+                }
+            },
         )
     }
 }

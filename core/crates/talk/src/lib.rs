@@ -57,6 +57,7 @@ pub mod compose;
 pub mod details;
 pub mod events;
 pub mod keys;
+pub(crate) mod kind;
 pub mod links;
 pub mod listening;
 pub mod markdown;
@@ -124,6 +125,9 @@ pub type Result<T> = std::result::Result<T, Error>;
 
 /// What the core tells the app about Talk, from any thread.
 pub trait Observer: Send + Sync {
+    /// A new event stream opened. The on-screen chat can catch up on
+    /// its page, including edits and reactions missed while disconnected.
+    fn stream_resumed(&self);
     /// The chat list changed (order, names, unread, last lines).
     fn rooms_changed(&self);
     /// A chat's messages changed (new, numbered, reactions, ticks).
@@ -152,6 +156,9 @@ pub trait Observer: Send + Sync {
 #[derive(Debug, Clone)]
 pub(crate) struct Opened {
     pub(crate) payload: Option<payload::Payload>,
+    /// The header of the bytes it was opened from: kept in memory by room
+    /// and seq, it stands only for those same bytes.
+    pub(crate) head: Vec<u8>,
 }
 
 /// Talk for one signed-in account. Made by the app's core object once per
@@ -177,6 +184,13 @@ pub struct Talk {
     pub(crate) live: Mutex<events::Live>,
     /// One flush of the outbox at a time, so sends go in the order written.
     pub(crate) flushing: tokio::sync::Mutex<()>,
+    /// One sealing and posting at a time in a room ([`Talk::post_sealed`]).
+    pub(crate) turns: Mutex<HashMap<i64, Arc<tokio::sync::Mutex<()>>>>,
+    /// The ring a room's next key generation is made in, while Hearth has
+    /// yet to take it: it becomes the room's key only once taken.
+    pub(crate) making: Mutex<HashMap<i64, hearth_crypt::talk::Keyring>>,
+    /// A flush waits to try the outbox again.
+    pub(crate) resending: std::sync::atomic::AtomicBool,
     /// One read of the room list at a time, asked and taken together. The
     /// list replaces the store's rooms, so an older answer taken after a
     /// newer one removed a room made in between (a group made while an
@@ -225,6 +239,9 @@ impl Talk {
             opened: Mutex::new(HashMap::new()),
             live: Mutex::new(events::Live::default()),
             flushing: tokio::sync::Mutex::new(()),
+            turns: Mutex::new(HashMap::new()),
+            making: Mutex::new(HashMap::new()),
+            resending: std::sync::atomic::AtomicBool::new(false),
             listing: tokio::sync::Mutex::new(()),
             resealing: tokio::sync::Mutex::new(()),
             held: Mutex::new(HashMap::new()),
@@ -242,6 +259,10 @@ impl Talk {
 
     pub(crate) fn lock_keys(&self) -> std::sync::MutexGuard<'_, keys::Keys> {
         self.keys.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    pub(crate) fn lock_making(&self) -> std::sync::MutexGuard<'_, HashMap<i64, hearth_crypt::talk::Keyring>> {
+        self.making.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     pub(crate) fn lock_opened(&self) -> std::sync::MutexGuard<'_, HashMap<(i64, i64), Arc<Opened>>> {

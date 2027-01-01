@@ -17,6 +17,7 @@
 # A narrower run, for diagnosis (ci/eas-run.sh passes them to the EAS
 # talk-iphone and talk-ipad jobs): HN_UI_MODES the modes ("light:default
 # light:xxxl"), HN_UI_TESTS the tests' names ("testChat testStandinChat").
+# HN_UI_REPEAT=N runs each test N times in a mode, to judge a flake.
 # Unset: every mode and every test, as always (the empty list is spelled
 # ${ui_only[@]+...} for macOS's bash 3.2 under set -u). Hearth is
 # installed beside Talk only when testHandoff, the one test that opens
@@ -35,9 +36,10 @@ dd=$root/.work/derived-talk
 step() { echo "== $* ($(date +%H:%M:%S))"; }
 
 # The simulators of the runner image (macos-26: Xcode 26.6, iOS 26.5).
-ios=26.5
+# HN_SIM and HN_IOS name another iPhone (.github/workflows/duo.yml).
+ios=${HN_IOS:-26.5}
 case "$device" in
-  iphone) sim="iPhone 17" ;;
+  iphone) sim=${HN_SIM:-iPhone 17} ;;
   ipad) sim="iPad Air 11-inch (M4)" ;;
   *) echo "unknown device $device" >&2; exit 2 ;;
 esac
@@ -49,7 +51,14 @@ xcrun simctl boot "$udid" 2>/dev/null
 xcrun simctl bootstatus "$udid" -b >/dev/null
 # The microphone for the voice note's tests (testVoiceLock): granted, as a
 # person would when asked; the system's prompt would stand over the chat.
-xcrun simctl privacy "$udid" grant microphone com.danvics.hearth.talk 2>/dev/null || true
+# The camera for the video call's (testOwnCallNeverRings). Granted again for
+# each mode: the last test of one refuses the microphone
+# (testZMicrophoneIsAskedForAtSignIn).
+allow() { for p in microphone camera; do xcrun simctl privacy "$udid" grant "$p" com.danvics.hearth.talk 2>/dev/null || true; done; }
+
+# Apple's usual status bar for the App Store's pictures (testStoreShots).
+[ "${TEST_RUNNER_HN_STORE:-}" != 1 ] || xcrun simctl status_bar "$udid" override --time "9:41" --dataNetwork wifi \
+  --wifiMode active --wifiBars 3 --cellularMode active --cellularBars 4 --batteryState charged --batteryLevel 100
 
 port=18992
 origin="http://127.0.0.1:$port"
@@ -72,7 +81,11 @@ step "build for testing ($device)"
 }
 
 ui_only=()
+[ -n "${HN_UI_REPEAT:-}" ] && ui_only+=(-test-iterations "$HN_UI_REPEAT")
 for t in ${HN_UI_TESTS:-}; do ui_only+=("-only-testing:TalkUITests/TalkUITests/$t"); done
+# The live case has its own job and needs temporary accounts. Running it
+# here would only add a skipped case to every stand-in run.
+if [ -z "${HN_UI_TESTS:-}" ]; then ui_only+=("-only-testing:TalkUITests/TalkUITests"); fi
 if [ -z "${HN_UI_TESTS:-}" ] || [[ " $HN_UI_TESTS " == *" testHandoff "* ]]; then
   step "Hearth beside Talk ($device)"
   xcodebuild -project apple/Hearth.xcodeproj -scheme Hearth -configuration Release -destination "platform=iOS Simulator,id=$udid" \
@@ -92,13 +105,17 @@ fi
 # (every thread's stacks; the main thread's name the loop or the wait),
 # with the screen at that moment in shots/talk-stall-MODE-N.png. The
 # xxxl freeze of 2026-12-05 was found so (docs/progress.md).
+# A test that fails has the app sampled at once too: a screen that no
+# longer changes while the app answers the test is seen only so.
 watch_stalls() {
-  local log=$1 name=$2 last=-1 quiet=0 n=0 size pid
+  local log=$1 name=$2 last=-1 quiet=0 n=0 size pid errors=0 now
   while [ $n -lt 3 ]; do
     sleep 5
     size=$(stat -f %z "$log" 2>/dev/null || echo 0)
     if [ "$size" = "$last" ]; then quiet=$((quiet + 5)); else quiet=0; last=$size; fi
-    [ $quiet -ge 20 ] || continue
+    now=$(grep -c 'error: -\[' "$log" 2>/dev/null); now=${now:-0}
+    [ $quiet -ge 20 ] || [ "$now" -gt "$errors" ] || continue
+    errors=$now
     quiet=0
     pid=$(pgrep -f '/HearthTalk\.app/HearthTalk( |$)' | head -1)
     [ -n "$pid" ] || continue
@@ -133,17 +150,23 @@ PY
   done
 }
 
+# The longest one test may take, in seconds. An iPhone Duo's waits on Device
+# Hub's buttons (duo-fold.sh).
+longest=300; [ -z "${TEST_RUNNER_HN_FOLD:-}" ] || longest=1200
 rc=0
+ran=0
 for c in ${HN_UI_MODES:-light:default dark:default light:xxxl dark:xxxl}; do
   theme=${c%%:*} text=${c##*:}
   name=$device-$theme-$text
   xcrun simctl ui "$udid" appearance "$theme"
   fresh_standin
+  allow
+  began=$(date '+%Y-%m-%d %H:%M:%S')
   step "UI tests $name"
   env TEST_RUNNER_HN_STANDIN_ORIGIN="$origin" TEST_RUNNER_HN_SHOTS="$out/shots" TEST_RUNNER_HN_DEVICE="$device" \
     TEST_RUNNER_HN_THEME="$theme" TEST_RUNNER_HN_TEXT="$text" \
-    "${xcb[@]}" test-without-building -test-timeouts-enabled YES -default-test-execution-time-allowance 240 \
-    -maximum-test-execution-time-allowance 300 -resultBundlePath "$out/results/$name.xcresult" ${ui_only[@]+"${ui_only[@]}"} >"$out/logs/$name.log" 2>&1 &
+    "${xcb[@]}" test-without-building -test-timeouts-enabled YES -default-test-execution-time-allowance 480 \
+    -maximum-test-execution-time-allowance "$longest" -resultBundlePath "$out/results/$name.xcresult" ${ui_only[@]+"${ui_only[@]}"} >"$out/logs/$name.log" 2>&1 &
   tests=$!
   watch_stalls "$out/logs/$name.log" "$name" &
   watcher=$!
@@ -151,10 +174,21 @@ for c in ${HN_UI_MODES:-light:default dark:default light:xxxl dark:xxxl}; do
   r=$?
   kill $watcher 2>/dev/null; wait $watcher 2>/dev/null
   ls "$out/logs" | grep "^stall-$name-.*-sample" | sed 's/^/  the app stalled: /'
-  grep -E "Test Case .*(passed|failed|skipped)|error:" "$out/logs/$name.log" | sed 's/^/  /'
+  # A timed-out case can restart the runner without a "failed" line.
+  grep -E "Test Case .*(passed|failed|skipped|exceeded execution time allowance)|error:" "$out/logs/$name.log" | sed 's/^/  /'
+  if ! grep -Eq 'Test Case .*TalkUITests\.TalkUITests test.* passed \(' "$out/logs/$name.log"; then
+    echo "  No Talk UI case passed in $name" >&2
+    r=1
+  else
+    ran=1
+  fi
   [ $r = 0 ] || { echo "  FAILED ($name)"; rc=1; }
   crash_reports "$name"
+  # What the app says of the keyboard and the open chat as its frame turns.
+  xcrun simctl spawn "$udid" log show --start "$began" --style compact \
+    --predicate 'subsystem == "com.danvics.hearth.test"' >"$out/logs/turn-$name.log" 2>&1
   xcrun simctl io "$udid" screenshot "$out/shots/talk-end-$name.png" >/dev/null 2>&1
 done
+[ "$ran" = 1 ] || { echo "No completed Talk UI mode" >&2; rc=1; }
 ls "$out/shots" | sed 's/^/  /'
 exit $rc

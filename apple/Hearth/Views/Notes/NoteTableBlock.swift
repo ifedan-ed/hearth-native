@@ -82,7 +82,9 @@ struct NoteTableBlock: View {
             attachment.focusOnShow = false
             DispatchQueue.main.async { focused = Cell(row: 0, column: 0) }
         }
+        #if os(iOS)
         .accessibilityIdentifier("note.block.table")
+        #endif
     }
 
     private func grid(columnWidth: CGFloat) -> some View {
@@ -124,6 +126,9 @@ struct NoteTableBlock: View {
             .disabled(!editable)
             .padding(.horizontal, 10)
             .focused($focused, equals: Cell(row: r, column: c))
+            #if os(macOS)
+            .accessibilityLabel("Row \(r + 1), column \(c + 1)")
+            #endif
             .accessibilityIdentifier("note.table.\(r).\(c)")
     }
 

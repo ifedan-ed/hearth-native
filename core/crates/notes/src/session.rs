@@ -11,12 +11,13 @@
 //! keeps the store and Hearth in step behind it.
 
 use crate::blocks::{self, Block, Splice};
+use crate::diary::split_day;
 use crate::doc::Node;
 use crate::history::History;
 use crate::merge::merge3;
 use crate::ycodec::YPage;
-use crate::{Error, NotesSink, b64, from_api_doc, millis, passing, snippet_of, to_api_doc};
-use hearth_core_api::{Client, Error as ApiError, types};
+use crate::{Error, NotesSink, b64, from_api_doc, millis, passing, snippet_of, tags, to_api_doc};
+use hearth_core_api::{Client, Error as ApiError, Heard, Subscription, types};
 use hearth_core_store::{NoteBody, NotePageRow, Store};
 use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -49,8 +50,13 @@ pub(crate) struct Held {
 
 /// What a run holds of Hearth's live side between its turns.
 struct Live {
-    /// Hearth's event stream, while one is open.
-    events: Option<hearth_core_api::EventStream>,
+    /// The account's live connection (none for a closed page's run, which
+    /// only sends and saves).
+    sub: Option<Subscription>,
+    /// The updates sent before this device joined the page (or while it
+    /// could not hear them) were read: false at first, after Hearth could
+    /// not be reached, and when the connection opens again.
+    caught_up: bool,
     /// When presence was last told.
     last_presence: Option<Instant>,
 }
@@ -66,6 +72,12 @@ pub struct PageSession {
     /// A run loop is going (one per session: a second would create a page
     /// made on the device twice, and send every edit twice).
     running: AtomicBool,
+    /// Held while the page is made on Hearth: its run loop and a file
+    /// added to it may both ask for that, and it is made once.
+    making: tokio::sync::Mutex<()>,
+    /// A file was added to the page: it is made on Hearth, and not dropped
+    /// when left, though nothing is written in it yet.
+    wanted: AtomicBool,
 }
 
 /// The page's state in memory.
@@ -119,6 +131,7 @@ impl PageSession {
         row: &NotePageRow,
     ) -> Result<Arc<PageSession>, Error> {
         let body = store.note_body(&row.id)?;
+        let title_dirty = body.as_ref().is_some_and(|b| b.title_dirty);
         let (y, base_doc, etag, path, can_edit, base_sv, seq, acked, dirty) = match body {
             Some(b) => {
                 let y = YPage::from_state(&b.state).map_err(|e| Error::Internal(e.to_string()))?;
@@ -136,13 +149,17 @@ impl PageSession {
         };
         let doc = y.read();
         let (blocks, tops) = blocks::flatten_nodes(&doc.content);
+        // Files added offline to a new note with no words in it: the note
+        // is still to be made on Hearth.
+        let wanted = row.id.starts_with("local-")
+            && store.note_outbox()?.iter().any(|o| o.page == row.id && crate::capture::is_capture(&o.kind));
         Ok(Arc::new(PageSession {
             store,
             sink,
             inner: Mutex::new(Inner {
                 id: row.id.clone(),
                 title: row.title.clone(),
-                title_dirty: false,
+                title_dirty,
                 can_edit,
                 path,
                 y,
@@ -166,6 +183,8 @@ impl PageSession {
             edited: Notify::new(),
             closed: AtomicBool::new(false),
             running: AtomicBool::new(false),
+            making: tokio::sync::Mutex::new(()),
+            wanted: AtomicBool::new(wanted),
         }))
     }
 
@@ -359,6 +378,72 @@ impl PageSession {
         Ok(())
     }
 
+    /// The page's tags: its own list, then those only in its text.
+    pub fn tags(&self) -> Result<Vec<String>, Error> {
+        let g = self.lock();
+        Ok(tags::of_page(self.store.note_tags(&g.id)?, &g.doc))
+    }
+
+    /// The known tags to offer for what is typed, without the page's.
+    pub fn tags_offered(&self, typed: &str) -> Result<Vec<String>, Error> {
+        Ok(tags::offered(self.store.note_tag_list()?, &self.tags()?, typed))
+    }
+
+    /// Puts a tag, as typed, on the page's own list: on the device at once,
+    /// to Hearth by [`PageSession::send_tags`]. One the page has already
+    /// changes nothing.
+    pub fn add_tag(&self, typed: &str) -> Result<(), Error> {
+        let tag = tags::clean(typed)?;
+        if !self.can_edit() {
+            return Err(Error::ReadOnly);
+        }
+        if self.tags()?.iter().any(|t| tags::same(t, &tag)) {
+            return Ok(());
+        }
+        tags::put_on(&self.store, &self.id(), &tag)?;
+        self.sink.list_changed();
+        Ok(())
+    }
+
+    /// Takes a tag off the page: from its own list (as
+    /// [`PageSession::add_tag`]) and from its text, where the `#` goes and
+    /// the word stays, a step of its own for Undo. Answers the change to
+    /// the text, for the editor to apply as it applies others'.
+    pub fn remove_tag(&self, tag: &str) -> Result<Option<Splice>, Error> {
+        if !self.can_edit() {
+            return Err(Error::ReadOnly);
+        }
+        if !self.tags()?.iter().any(|t| tags::same(t, tag)) {
+            return Ok(None);
+        }
+        let before = self.blocks();
+        if let Some(s) = tags::unhash(&before, tag) {
+            self.undo_cut();
+            self.change(s.at, s.remove, s.insert, true)?;
+            self.undo_cut();
+        }
+        let change = blocks::diff(&before, &self.blocks());
+        tags::take_off(&self.store, &self.id(), tag)?;
+        self.sink.list_changed();
+        Ok((!change.is_empty()).then_some(change))
+    }
+
+    /// Sends the tags put on and taken off (the app calls it after each,
+    /// not waiting for it). Hearth out of reach: they wait, and the open
+    /// page's run tries again. One refused is taken back, and the error
+    /// answered.
+    pub async fn send_tags(&self, api: &Client) -> Result<(), Error> {
+        let sent = tags::send(&self.store, api, &self.id()).await;
+        self.sink.list_changed();
+        match sent {
+            Err(e) if passing(&e) => {
+                self.edited.notify_one();
+                Ok(())
+            }
+            sent => sent,
+        }
+    }
+
     /// Renames the page (the editor's first line).
     pub fn set_title(&self, title: &str) {
         let mut g = self.lock();
@@ -427,6 +512,7 @@ impl PageSession {
             state: g.y.state(),
             acked: g.acked.clone(),
             dirty: g.dirty || g.unsent,
+            title_dirty: g.title_dirty,
         };
         let plain = g.doc.plain_text();
         let row = self.store.note_page(&g.id)?.map(|l| l.page);
@@ -438,6 +524,10 @@ impl PageSession {
             if row.snippet != snip || row.title != title {
                 row.snippet = snip;
                 row.title = title.clone();
+                if let Some(d) = split_day(&title).filter(|_| !row.day.is_empty()) {
+                    // A diary's page renamed to another day.
+                    row.day = d.day.to_string();
+                }
                 row.updated = millis_now();
                 self.store.put_note_page(&row)?;
                 self.sink.list_changed();
@@ -459,7 +549,11 @@ impl PageSession {
     /// One run at a time: a second `run` while one is going answers at
     /// once (a screen's task restarted by the platform must not start a
     /// second loop: two loops made a new note on Hearth twice).
-    pub async fn run(self: Arc<Self>, api: Client) -> Result<(), Error> {
+    ///
+    /// `live` is the account's live connection, for others' updates while
+    /// the page is open; a page closed already (sent and saved, then done)
+    /// needs none.
+    pub async fn run(self: Arc<Self>, api: Client, live: Option<Subscription>) -> Result<(), Error> {
         if self.running.swap(true, Ordering::SeqCst) {
             return Ok(());
         }
@@ -471,7 +565,7 @@ impl PageSession {
         }
         let _done = Done(&self.running);
         let mut retry = RETRY_FIRST;
-        let mut live = Live { events: None, last_presence: None };
+        let mut live = Live { sub: live, caught_up: false, last_presence: None };
         loop {
             let closing = self.closed.load(Ordering::SeqCst);
             match self.round(&api, closing, &mut live).await {
@@ -486,8 +580,9 @@ impl PageSession {
                 // only.
                 Err(e) if passing(&e) => {
                     self.persist()?;
-                    live.events = None;
-                    if closing {
+                    live.caught_up = false;
+                    // Signed out: nothing of it can be sent any more.
+                    if closing || api.is_over() {
                         return Err(e);
                     }
                     tokio::select! {
@@ -513,7 +608,13 @@ impl PageSession {
     /// Hearth. Every call to Hearth of a turn fails through here, so the
     /// run handles them all in one place.
     async fn round(&self, api: &Client, closing: bool, live: &mut Live) -> Result<bool, Error> {
+        let was_local = self.id().starts_with("local-");
         self.step(api, closing).await?;
+        if was_local && !self.id().starts_with("local-") && !self.lock().synced {
+            // A file added to an empty page made it on Hearth just now:
+            // the next round brings it up to date.
+            return Ok(false);
+        }
         if closing {
             self.persist()?;
             let id = self.id();
@@ -534,20 +635,20 @@ impl PageSession {
             let _ = api.notes_page_join(&id).await;
             live.last_presence = Some(Instant::now());
         }
-        if live.events.is_none() {
-            // A stream that cannot be opened is tried again next turn; the
-            // catch-up below is what says whether Hearth is there.
-            live.events = api.open_events(&api.events_request()).await.ok();
-            // Updates sent while no stream was open.
+        if !live.caught_up {
+            // Updates sent before the join, or while this device could not
+            // hear them.
             self.catch_up(api).await?;
+            live.caught_up = true;
         }
         let wait = self.next_wake();
         tokio::select! {
             _ = self.edited.notified() => {}
             _ = tokio::time::sleep(wait) => {}
-            ev = next_event(&mut live.events) => match ev {
-                Some(ev) => self.event(api, &ev.kind, &ev.data).await?,
-                None => live.events = None,
+            h = heard(&mut live.sub) => match h {
+                Heard::Event(ev) => self.event(api, &ev.kind, &ev.data).await?,
+                // The connection opened again: what was sent meanwhile.
+                Heard::Resumed => live.caught_up = false,
             },
         }
         Ok(false)
@@ -567,13 +668,21 @@ impl PageSession {
             if !self.has_content() {
                 return Ok(());
             }
-            self.create(api).await?;
+            self.make(api).await?;
         }
         if !self.lock().synced {
             self.sync(api).await?;
         }
         if self.lock().unsent {
             self.push(api).await?;
+        }
+        // Tags still waiting: put on before Hearth had the page, or while
+        // it was out of reach. One refused is taken back already and no
+        // reason to stop.
+        if let Err(e) = tags::send(&self.store, api, &self.id()).await
+            && passing(&e)
+        {
+            return Err(e);
         }
         let due = {
             let g = self.lock();
@@ -594,10 +703,35 @@ impl PageSession {
         Ok(())
     }
 
-    /// The page has a title or any words: a page made on the device is
-    /// made on Hearth only then (an empty new note is dropped, as Apple
-    /// Notes drops one).
+    /// The page's id on Hearth, for a file to be stored beside it: a page
+    /// made on the device is made on Hearth first, empty or not.
+    pub(crate) async fn on_hearth(&self, api: &Client) -> Result<String, Error> {
+        self.wanted.store(true, Ordering::SeqCst);
+        self.make(api).await?;
+        // The loop, waiting for a first edit, goes on with Hearth's page.
+        self.edited.notify_one();
+        Ok(self.id())
+    }
+
+    /// Whether a file was added to the page (it stays, though nothing is
+    /// written in it yet).
+    pub(crate) fn is_wanted(&self) -> bool {
+        self.wanted.load(Ordering::SeqCst)
+    }
+
+    /// Makes the page on Hearth unless it is there already.
+    async fn make(&self, api: &Client) -> Result<(), Error> {
+        let _one = self.making.lock().await;
+        if self.id().starts_with("local-") { self.create(api).await } else { Ok(()) }
+    }
+
+    /// The page has a title, any words or a file added to it: a page made
+    /// on the device is made on Hearth only then (an empty new note is
+    /// dropped, as Apple Notes drops one).
     fn has_content(&self) -> bool {
+        if self.is_wanted() {
+            return true;
+        }
         let g = self.lock();
         !g.title.trim().is_empty()
             || !g.doc.plain_text().trim().is_empty()
@@ -625,6 +759,14 @@ impl PageSession {
             section = crate::sync::ensure_inbox(&self.store, &self.sink, api).await?;
         } else if section < 0 {
             return Err(Error::Api(ApiError::Offline));
+        }
+        // A diary's day is asked for by its day: Hearth answers the page
+        // another device made for it meanwhile, or makes it.
+        if let Some(d) = split_day(&title).filter(|d| d.rest.is_empty())
+            && self.store.note_section_is_diary(section)?
+        {
+            let made = api.notes_day(section, d.day).await?;
+            return self.become_day(&local, &made.id);
         }
         let p = api
             .notes_page_create(section, &types::NewNotePage { title: title.clone(), doc: Some(to_api_doc(&doc)) })
@@ -660,10 +802,51 @@ impl PageSession {
             updated: millis(&p.updated),
             level: 0,
             placed: false,
+            day: String::new(),
         })?;
         self.sink.page_renamed(&local, &p.id);
         self.persist()?;
         Ok(())
+    }
+
+    /// A day made on the device is Hearth's page `id` now. What was typed
+    /// here has no base in common with that page: the next sync merges it
+    /// into the words the page has already. Edits of that page the device
+    /// still holds unsent are taken along the same way.
+    fn become_day(&self, local: &str, id: &str) -> Result<(), Error> {
+        let kept = match self.store.note_body(id)?.filter(|b| b.dirty) {
+            Some(b) => Some(YPage::from_state(&b.state).map_err(|e| Error::Internal(e.to_string()))?.read()),
+            None => None,
+        };
+        {
+            let mut g = self.lock();
+            if let Some(kept) = kept {
+                let doc = merge_lines(&Node::empty_doc(), &g.doc, &kept);
+                let cur = g.y.read();
+                g.y.reconcile(&cur, &doc);
+                let (new_blocks, tops) = blocks::flatten_nodes(&doc.content);
+                let splice = blocks::diff(&g.blocks, &new_blocks);
+                g.history.remote(&splice);
+                g.remote.push(splice);
+                g.doc = doc;
+                g.blocks = new_blocks;
+                g.tops = tops;
+            }
+            let typed = g.blocks.iter().any(|b| !b.kind.has_text() || !b.plain().trim().is_empty());
+            g.id = id.to_string();
+            g.title_dirty = false;
+            g.base_doc = Node::empty_doc();
+            g.base_sv = Vec::new();
+            g.etag = String::new();
+            g.dirty = typed;
+            g.unsent = typed;
+            g.synced = false;
+        }
+        // The words under the new id first, so no crash can lose them.
+        self.persist()?;
+        self.store.rename_note_page(local, id)?;
+        self.sink.page_renamed(local, id);
+        self.persist()
     }
 
     /// Brings the page up to date with Hearth, keeping the device's edits
@@ -683,7 +866,9 @@ impl PageSession {
         };
         // In memory, at once; the state Hearth must be given first (no
         // live state yet) is answered.
-        let (init, old_blocks) = self.take_sync(&p, theirs, &server_doc)?;
+        let init = self.take_sync(&p, theirs, &server_doc)?;
+        self.sink.page_changed(&id);
+        tags::keep(&self.store, &id, &p.tags)?;
         if let Some(seed) = init {
             let body = types::NYInitInputBody { etag: p.etag.clone(), state: b64::encode(&seed) };
             match api.notes_page_ystate(&id, &body).await {
@@ -697,16 +882,7 @@ impl PageSession {
                 Ok(()) => self.lock().live = true,
             }
         }
-        let (live, id) = {
-            let mut g = self.lock();
-            let splice = blocks::diff(&old_blocks, &g.blocks);
-            if !splice.is_empty() {
-                g.history.remote(&splice);
-                g.remote.push(splice);
-            }
-            (g.live, g.id.clone())
-        };
-        if live {
+        if self.lock().live {
             self.catch_up(api).await?;
         }
         self.persist()?;
@@ -717,13 +893,15 @@ impl PageSession {
     /// [`PageSession::sync`]'s work in memory: Hearth's page `p` (with its
     /// live state `theirs`) taken in with the device's edits kept.
     /// Answers the seed Hearth must be given when it has no live state
-    /// (and the page may be edited), and the blocks as they were before.
+    /// (and the page may be edited). What it changes goes to the editor
+    /// under the same lock: taken later, the change held what was typed
+    /// meanwhile, and the editor showed that twice.
     fn take_sync(
         &self,
         p: &types::NotePage,
         theirs: Option<(YPage, i64)>,
         server_doc: &Node,
-    ) -> Result<(Option<Vec<u8>>, Vec<Block>), Error> {
+    ) -> Result<Option<Vec<u8>>, Error> {
         let mut g = self.lock();
         g.path = p.path.clone();
         g.can_edit = p.can_edit;
@@ -799,7 +977,12 @@ impl PageSession {
         g.doc = g.y.read();
         (g.blocks, g.tops) = blocks::flatten_nodes(&g.doc.content);
         g.synced = true;
-        Ok((init, old_blocks))
+        let splice = blocks::diff(&old_blocks, &g.blocks);
+        if !splice.is_empty() {
+            g.history.remote(&splice);
+            g.remote.push(splice);
+        }
+        Ok(init)
     }
 
     /// Sends the edits Hearth's relay does not have yet as one update.
@@ -873,19 +1056,27 @@ impl PageSession {
             (g.id.clone(), g.title.clone())
         };
         let title = if title.trim().is_empty() { first_line(&self.lock().doc) } else { title };
-        let p = api
-            .notes_page_change(
-                &id,
-                &types::NotePageChange { title: Some(title.clone()), section_id: None, after: None },
-            )
-            .await?;
-        let mut g = self.lock();
-        if g.title == title {
-            g.title_dirty = false;
+        let change = types::NotePageChange { title: Some(title.clone()), ..Default::default() };
+        let p = match api.notes_page_change(&id, &change).await {
+            Ok(p) => p,
+            Err(e) => {
+                // A title Hearth will not have is not asked for again: it
+                // would hold up the page's words, saved after it.
+                if matches!(e, ApiError::Api { status, .. } if !e.passing() && !matches!(status, 403 | 404 | 410)) {
+                    self.lock().title_dirty = false;
+                }
+                return Err(e.into());
+            }
+        };
+        {
+            let mut g = self.lock();
+            if g.title == title {
+                g.title_dirty = false;
+            }
+            g.path = p.path;
+            g.etag = p.etag;
         }
-        g.path = p.path;
-        g.etag = p.etag;
-        Ok(())
+        self.persist()
     }
 
     /// Fetches the relayed updates after the last one held.
@@ -1006,12 +1197,11 @@ fn millis_now() -> i64 {
     hearth_core_store::now_ms()
 }
 
-/// The next event of an open stream, or None when it ended (or none is
-/// open: then this waits for ever, and the other branches of the loop
-/// decide).
-async fn next_event(s: &mut Option<hearth_core_api::EventStream>) -> Option<hearth_core_api::Event> {
+/// The next thing heard on the account's connection; without one, never
+/// (the loop's other branches decide).
+async fn heard(s: &mut Option<Subscription>) -> Heard {
     match s {
-        Some(st) => st.next().await.ok(),
+        Some(sub) => sub.next().await,
         None => std::future::pending().await,
     }
 }

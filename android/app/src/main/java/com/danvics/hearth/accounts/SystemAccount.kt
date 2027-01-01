@@ -154,6 +154,15 @@ object SystemAccount {
         for (a in authorities(context)) ContentResolver.requestSync(account, a, extras)
     }
 
+    /** Asks for a sync of both stores because Hearth said they changed
+     *  (the live connection, while the app is in front): expedited, but
+     *  not manual, so a store the person turned off in Android's account
+     *  settings stays off. */
+    fun syncChanged(context: Context, account: Account) {
+        val extras = Bundle().apply { putBoolean(ContentResolver.SYNC_EXTRAS_EXPEDITED, true) }
+        for (a in authorities(context)) ContentResolver.requestSync(account, a, extras)
+    }
+
     /** Whether any store is syncing now. */
     fun syncing(context: Context, account: Account): Boolean = authorities(context).any { ContentResolver.isSyncActive(account, it) }
 

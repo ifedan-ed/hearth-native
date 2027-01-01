@@ -8,11 +8,14 @@
 
 import HearthCore
 import HearthKit
+import Intents
 import SwiftUI
 import TalkKit
 
 @main
 struct TalkApp: App {
+    /// UIKit's side: the alert token and the notifications of new messages.
+    @UIApplicationDelegateAdaptor(ChatPushes.self) private var pushes
     @State private var startup = TalkStartup.start()
     /// Hearth's handoff code, kept across a start over the server it came
     /// with, then exchanged for Talk's session.
@@ -33,6 +36,12 @@ struct TalkApp: App {
         guard let link = MeetingLink.open(url, signedIn: mine) else { return false }
         meeting = link
         return true
+    }
+
+    private func callBack(_ activity: NSUserActivity) {
+        guard case .ready(let ready) = startup, let intent = activity.interaction?.intent as? INStartCallIntent,
+              let handle = intent.contacts?.first?.personHandle?.value else { return }
+        ready.calls.callBack(handle, video: intent.callCapability == .videoCall, app: ready.app)
     }
 
     var body: some Scene {
@@ -57,7 +66,9 @@ struct TalkApp: App {
                         // again; behind, push takes over.
                         .onChange(of: phase, initial: true) {
                             switch phase {
-                            case .active: Task { await ready.app.cameToFront() }
+                            case .active:
+                                NewestChatsMenu.refresh()
+                                Task { await ready.app.cameToFront() }
                             case .background: ready.app.wentBehind()
                             default: break
                             }
@@ -70,6 +81,7 @@ struct TalkApp: App {
                     ContentUnavailableView("Hearth Talk cannot start", image: "ic_error", description: Text(message))
                 }
             }
+            .modifier(TurnsWhenOpen())
             // Hearth's app answered the handoff Talk asked for: its server is
             // kept (the app starts again over it when it is another), then
             // its code signs Talk in. Signed in, or with no request of
@@ -81,7 +93,18 @@ struct TalkApp: App {
             // from outside does (the system never hands an app its own
             // universal links).
             .environment(\.joinMeeting, { url in join(url) })
+            // The phone's Recents: Call back.
+            .onContinueUserActivity("INStartCallIntent") { callBack($0) }
+            .onContinueUserActivity("INStartAudioCallIntent") { callBack($0) }
+            .onContinueUserActivity("INStartVideoCallIntent") { callBack($0) }
             .onOpenURL { url in
+                // A chat's link: from the Hearth app (its "Call from"
+                // notification, a link in a page). A call going on there is
+                // offered at the chat's top; a link never joins by itself.
+                if url.scheme == AppHandoff.talkScheme, let room = TalkAppModel.chat(in: url) {
+                    if case .ready(let ready) = startup, ready.app.session.account != nil { ready.app.askedChat = room }
+                    return
+                }
                 if url.scheme == "https" || url.scheme == "http" {
                     _ = join(url)
                     return

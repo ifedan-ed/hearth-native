@@ -1,6 +1,8 @@
 package com.danvics.hearth
 
+import android.app.UiAutomation
 import android.content.Intent
+import android.provider.Settings
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -18,12 +20,15 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
 import androidx.test.runner.lifecycle.Stage
+import androidx.test.uiautomator.UiDevice
 import com.danvics.hearth.Flows.backIfShown
 import com.danvics.hearth.Flows.files
 import com.danvics.hearth.Flows.openRow
 import com.danvics.hearth.Flows.password
 import com.danvics.hearth.Flows.row
 import com.danvics.hearth.Flows.until
+import com.danvics.hearth.Flows.officeContent
+import com.danvics.hearth.Flows.webContent
 import com.danvics.hearth.Flows.webPage
 import com.danvics.hearth.app.MainActivity
 import java.io.File
@@ -163,16 +168,36 @@ class OfficeFlowTest {
         compose.onNodeWithTag("office-import-change", useUnmergedTree = true).assertIsDisplayed()
     }
 
+    /** Turn the device and back with a save still waiting in the page.
+     *  A reload restores the path but loses both the draft and the Promise. */
+    private fun turnWhileSaving(checkPage: () -> Unit) {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val device = UiDevice.getInstance(instrumentation)
+        val rotation = device.displayRotation
+        val auto = Settings.System.getInt(context.contentResolver, Settings.System.ACCELEROMETER_ROTATION, 0)
+        val before = context.resources.configuration.orientation
+        try {
+            check(instrumentation.uiAutomation.setRotation((rotation + 1) % 4))
+            compose.waitUntil(Flows.WAIT) { context.resources.configuration.orientation != before }
+            compose.until("office-close-cancel")
+            checkPage()
+        } finally {
+            try {
+                check(instrumentation.uiAutomation.setRotation(rotation))
+                compose.waitUntil(Flows.WAIT) { context.resources.configuration.orientation == before }
+            } finally {
+                if (auto != 0) instrumentation.uiAutomation.setRotation(UiAutomation.ROTATION_UNFREEZE)
+            }
+        }
+        compose.until("office-close-cancel")
+        checkPage()
+    }
+
     @Test
     fun newDocumentsAndOneFromAnotherAppOpenInTheirEditors() {
-        Device.launch().use { scenario ->
-            // The activity the test started, and the intent it started
-            // with: onNewIntent's setIntent replaces it, and
-            // ActivityScenario follows its activity by that intent, so
-            // it is put back before the scenario closes (below).
+        Device.withNewIntents { scenario ->
             lateinit var main: MainActivity
-            lateinit var started: Intent
-            scenario.onActivity { main = it; started = it.intent }
+            scenario.onActivity { main = it }
             // A destination deep enough to wrap at the largest text.
             for (p in listOf("/Documents/Projects", "/Documents/Projects/2026", deep)) folder(p)
             compose.password("demo", "demo")
@@ -191,9 +216,35 @@ class OfficeFlowTest {
             compose.until("office-template:Letter")
             Device.shot("office-new-document")
             compose.onNodeWithTag("office-create").performClick()
-            compose.webPage("/office/${idOf("/Documents/Plan.docx")}")
+            val plan = "/office/${idOf("/Documents/Plan.docx")}"
+            compose.officeContent(scenario, plan, "Plan.docx", "document made by the stand-in\n")
             Device.shot("office-new-opened")
+
+            // Hold the first save. Its late success cannot dismiss the second
+            // attempt, which failed. The third one, Retry, can leave.
+            Flows.inPage(scenario, plan, """
+                let release;
+                window.closeCalls = 0;
+                window.hearthOfficeClose = () => {
+                    if (++window.closeCalls === 1) return new Promise(resolve => { release = resolve })
+                    if (window.closeCalls === 2) { release(true); return Promise.resolve(false) }
+                    return Promise.resolve(true)
+                }
+                document.getElementById('doc').value = 'still here'; true
+            """.trimIndent())
             compose.backIfShown()
+            compose.until("office-close-cancel")
+            turnWhileSaving {
+                assertEquals("true", Flows.inPage(scenario, plan,
+                    "window.closeCalls === 1 && document.getElementById('doc').value === 'still here'"))
+            }
+            compose.onNodeWithTag("office-close-cancel").performClick()
+            compose.waitUntil(Flows.WAIT) { compose.onAllNodes(hasTestTag("office-close-cancel")).fetchSemanticsNodes().isEmpty() }
+            scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+            compose.until("office-close-retry")
+            assertEquals("true", Flows.inPage(scenario, plan, "window.closeCalls === 2 && document.getElementById('doc').value === 'still here'"))
+            compose.onNodeWithTag("office-close-retry").performClick()
+            compose.waitUntil(Flows.WAIT) { compose.onAllNodes(hasTestTag("web-page")).fetchSemanticsNodes().isEmpty() }
 
             // From another app: the folder to pick, then Office.
             handOver("Minutes.docx", "minutes")
@@ -214,7 +265,7 @@ class OfficeFlowTest {
             compose.onNodeWithTag("office-import-open").performClick()
             val minutes = idOf("$deep/Minutes.docx")
             imported("office-import", tapped)
-            compose.webPage("/office/$minutes")
+            compose.officeContent(scenario, "/office/$minutes", "Minutes.docx", "minutes")
             Device.shot("office-import-opened")
             // An edit in the editor saves to that file on Hearth.
             Flows.inPage(scenario, "/office/$minutes",
@@ -235,8 +286,24 @@ class OfficeFlowTest {
             compose.onNodeWithTag("office-import-open").performClick()
             val second = idOf("$deep/Minutes (2).docx")
             imported("office-import-again", again)
+            compose.officeContent(scenario, "/office/$second", "Minutes (2).docx", "again")
+
+            // A link opened over the editor closes it at once, but never
+            // past a save that failed: the editor stays, and the link
+            // goes ahead when Retry has saved.
+            Flows.inPage(scenario, "/office/$second", """
+                window.closeCalls = 0;
+                window.hearthOfficeClose = () => Promise.resolve(++window.closeCalls > 1); true
+            """.trimIndent())
+            main.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(Device.origin + "/files/all/Documents"))
+                .setClass(main, MainActivity::class.java)
+                .putExtra(com.danvics.hearth.app.LaunchOrigin.EXTRA, Device.origin))
+            compose.until("office-close-retry")
             compose.webPage("/office/$second")
-            compose.backIfShown()
+            Device.shot("office-link-waits")
+            compose.onNodeWithTag("office-close-retry").performClick()
+            compose.waitUntil(Flows.WAIT) { compose.onAllNodes(hasTestTag("web-page")).fetchSemanticsNodes().isEmpty() }
+            compose.row("Plan.docx")
 
             // New Typst document: a letter, opened in the Typst editor
             // at its own address, straight in the editor.
@@ -250,12 +317,11 @@ class OfficeFlowTest {
             compose.onNodeWithTag("typst-create").performClick()
             // Its address as the web view loaded it, ?edit=1 included: the
             // editor, not the pages.
-            compose.webPage("/typst/${idOf("/Documents/Letter.typ")}?edit=1")
+            compose.webContent(scenario, "/typst/${idOf("/Documents/Letter.typ")}?edit=1")
             Device.shot("typst-opened")
             compose.backIfShown()
             compose.row("Letter.typ")
             Device.shot("office-end")
-            scenario.onActivity { it.intent = started }
         }
     }
 }

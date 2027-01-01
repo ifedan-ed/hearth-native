@@ -33,8 +33,12 @@ interface TalkService {
     // Chats.
     /** Pinned first, then newest. */
     fun rooms(): List<Room>
+    /** Device time before requesting the last list applied to the store.
+     *  Zero when the list is cached or the service has no server. */
+    fun listRequestedMs(): Long = 0L
     fun room(id: Long): Room?
-    fun searchRooms(query: String): List<Room>
+    /** Filter a snapshot already read from the store, in its existing order. */
+    fun searchRooms(rooms: List<Room>, query: String): List<Room>
     fun unreadTotal(): Int
     suspend fun syncRooms()
     /** A chat's photo as a file on the device; null when it has none. */
@@ -134,15 +138,22 @@ interface TalkService {
     // Marks.
     /** Marks the chat read up to its newest message. */
     fun markRead(roomId: Long)
+    /** Acknowledges only through the numbered bubble on screen. */
+    suspend fun readVisible(roomId: Long, seq: Long)
     fun typing(roomId: Long)
     suspend fun setPinned(roomId: Long, on: Boolean)
     /** Mutes the chat for the person; Hearth keeps it (every device). */
     suspend fun setMuted(roomId: Long, on: Boolean)
     /** Leaves a group (a direct chat or Note to self cannot be left). */
     suspend fun leave(roomId: Long)
+    /** Deletes a chat with its history: from all the person's devices, or
+     *  (a group's owner) for everyone in it. */
+    suspend fun deleteChat(roomId: Long, forEveryone: Boolean)
 
     // People.
     suspend fun people(query: String): List<Person>
+    suspend fun savedMessages(): Long
+
     /** The direct chat with [userId], made when there is none as Standard
      *  or Encrypted ([standard]); one that exists keeps its kind. */
     suspend fun openDirect(userId: Long, standard: Boolean): Long

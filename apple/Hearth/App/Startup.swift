@@ -48,28 +48,49 @@ enum Startup {
                                store: DefaultsSettings.make())
             // The Copilot's button reads whether the account has it here.
             CopilotPresence.shared.app = app
-            // The in-app updater (ad hoc builds): its install link opens
-            // in the system, which asks the person.
-            if let updater = try settings.makeUpdater(core: core) {
-                app.updates = UpdateModel(updater: updater) { url in await SystemLinks.open(url) }
-            }
             let runner = TransferRunner(core: core, group: settings.appGroup)
             TransferRunner.shared = runner
+            app.transferStopped = { runner.withdraw() }
             // The system's search and quick actions (Spotlight's index of
             // the recent and favourite files, the App Intents' way in).
             // Nothing is indexed here: the first pass comes after the
             // first frame, once the lists have settled.
             let search = SystemSearch(app: app, core: core)
             SystemSearch.shared = search
+            #if os(iOS)
+            // The newest file in the menu of the icon held on the Home
+            // Screen; none is left there from a session that ended while
+            // the app was closed.
+            let menu = HomeMenuFollower(core: core) { HomeScreenMenu.set($0) }
+            // The newest files in the widget, likewise.
+            let glance = GlanceFollower(core: core) { WidgetFiles.set($0) }
+            if app.account == nil {
+                menu.clear()
+                glance.clear()
+            }
+            app.filesChanged = {
+                search.filesChanged()
+                menu.changed()
+                glance.changed()
+            }
+            #else
             app.filesChanged = { search.filesChanged() }
+            #endif
             app.sessionChanged = { signedIn in
                 if signedIn {
                     FilesDomain.signedIn()
                     runner.foreground()
                 } else {
                     FilesDomain.signedOut()
+                    DeviceWipe.forgetFilesRequests()
+                    DeviceWipe.forgetShown()
                     runner.stop()
+                    AppDataWipe.caches()
                     search.clear()
+                    #if os(iOS)
+                    menu.clear()
+                    glance.clear()
+                    #endif
                     // The extension heard of a wipe before the app heard
                     // of the session's end: the wipe is run here.
                     if SessionEndMark.take() == .wiped { DeviceWipe.run() }
@@ -87,6 +108,19 @@ enum Startup {
             app.bellSystem = PhoneBell()
             #if os(iOS)
             HearthPush.refreshBell = { [weak app] in await app?.bell?.refresh() ?? false }
+            HearthPush.dismissed = { [weak app] id in await app?.bell?.dismissed(id) }
+            // A tapped notification's place, as from the app's bell; what
+            // is not this app's (/meet/, /mail) is the system's to open.
+            HearthPush.taps.follow = { [weak app] link in
+                guard let app, let url = app.links.webAddress(link) else { return }
+                if !app.open(url, fromApp: true) { Task { _ = await SystemLinks.open(url) } }
+            }
+            #endif
+            #if os(iOS)
+            // An item picked in the Home Screen's menu.
+            HomeScreenMenu.picked.follow = { [weak app] item in
+                if let route = HomeMenu.route(item) { app?.follow(route) }
+            }
             #endif
             // Notes in Spotlight.
             app.notesIndexer = NoteSpotlight()

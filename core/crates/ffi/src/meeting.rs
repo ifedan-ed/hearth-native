@@ -49,6 +49,9 @@ pub struct MeetingInfo {
     pub admits: bool,
     /// Who waits.
     pub waiting: Vec<MeetingWaiter>,
+    /// The meeting is held on another service: its page on the web, which
+    /// the app opens in a browser at once. None: Talk's own.
+    pub web_page: Option<String>,
 }
 
 impl From<core_talk::MeetingView> for MeetingInfo {
@@ -68,6 +71,7 @@ impl From<core_talk::MeetingView> for MeetingInfo {
             lobby: v.lobby,
             admits: v.admits,
             waiting: v.waiting.into_iter().map(|w| MeetingWaiter { who: w.who, name: w.name }).collect(),
+            web_page: v.web_page,
         }
     }
 }
@@ -120,7 +124,11 @@ impl Hearth {
     /// A meeting on this core's Hearth by its token, signed in or not.
     /// `guest`: a guest's token kept from before (or None).
     pub fn meeting(&self, token: String, guest: Option<String>) -> Arc<TalkMeeting> {
-        Arc::new(TalkMeeting { inner: core_talk::Meeting::new(self.session.api().clone(), &token, guest) })
+        let api = self.session.api();
+        // A visitor signed in to nothing stays in the meeting when somebody
+        // signs in meanwhile.
+        let api = if api.has_token() { api } else { api.with_session(None) };
+        Arc::new(TalkMeeting { inner: core_talk::Meeting::new(api, &token, guest) })
     }
 }
 

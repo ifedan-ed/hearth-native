@@ -18,8 +18,21 @@ name: Locked form signed in its field (iPhone)
 - tapOn:
     id: signin.server
 - inputText: ${ORIGIN}
-- tapOn:
-    id: signin.server.continue
+# The URL keyboard's Continue submits Server via the same action as the
+# form row. Keep the keyboard in place while the form is settling.
+- pressKey: Enter
+# On a Mac under load the key once closed the keyboard and went no
+# further (run 51706797016): then the form's own row.
+- runFlow:
+    when:
+      visible:
+        id: signin.server.continue
+      notVisible:
+        id: signin.login
+    commands:
+      - tapOn:
+          id: signin.server.continue
+          optional: true
 - extendedWaitUntil:
     visible:
       id: signin.login
@@ -80,15 +93,18 @@ name: Locked form signed in its field (iPhone)
     id: pdf.more
 - tapOn:
     id: pdf.menu.sign
-# The pad (a drawing surface, found by the sheet's words around it).
-- extendedWaitUntil:
-    visible: "Clear"
-    timeout: 20000
+# On the iPhone 17 simulator the sheet is visible over the reader,
+# but Maestro 2.13's snapshot contains only the PDF behind it. Draw
+# on the pad and tap Use in the sheet. XCTest also checks these by ID
+# including the enabled state before and after the drawing is cleared.
+- waitForAnimationToEnd
+- takeScreenshot: signature-empty
 - swipe:
     start: "25%,72%"
     end: "75%,74%"
+- takeScreenshot: signature-drawn
 - tapOn:
-    id: pdf.sign.use
+    point: "88%,83%"
 - extendedWaitUntil:
     visible:
       id: pdf.sign.bar
@@ -121,4 +137,8 @@ name: Locked form signed in its field (iPhone)
     timeout: 60000
 - takeScreenshot: ios-4-signed
 - tapOn: OK
+- assertVisible:
+    id: pdf.page.chip
+- assertVisible:
+    id: pdf.more
 - runScript: scripts/locked-form-signed.js

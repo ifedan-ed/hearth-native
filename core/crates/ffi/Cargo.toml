@@ -41,7 +41,6 @@ hearth-core-bell.workspace = true
 hearth-core-reader.workspace = true
 hearth-core-talk.workspace = true
 hearth-core-copilot.workspace = true
-hearth-core-updates.workspace = true
 hearth-core-pdf.workspace = true
 thiserror.workspace = true
 tokio.workspace = true

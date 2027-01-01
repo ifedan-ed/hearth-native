@@ -65,7 +65,11 @@ class HearthApplication : Application() {
      *  the activity), the previous one let go. */
     @Synchronized
     fun services(origin: String): CoreServices {
-        services?.let { if (it.origin == origin) return it }
+        services?.let {
+            if (it.origin == origin) return it
+            // The core let go keeps no live connection open.
+            it.hearth.liveFront(false)
+        }
         return create(origin).also { services = it }
     }
 
@@ -93,7 +97,7 @@ class HearthApplication : Application() {
             val events = CoreEvents()
             val hearth = Cores.make(this, origin, BuildConfig.HEARTH_ORIGIN, BuildConfig.VERSION_CODE, BuildConfig.VERSION_NAME, secrets, events)
             Timings.mark("start-core")
-            val services = CoreServices(hearth, events, origin) { key -> com.danvics.hearth.core.Updater(hearth, key, packageName) }
+            val services = CoreServices(hearth, events, origin)
             events.onFolderChanged = { path -> com.danvics.hearth.provider.DocumentsNotify.folder(this, path) }
             // The shade follows the bell for the whole process, a screen
             // shown or not: after every change of Hearth's notifications
@@ -102,11 +106,25 @@ class HearthApplication : Application() {
             services.bell.work.launch {
                 services.bell.changed.collect { com.danvics.hearth.push.Notifications.follow(this@HearthApplication, hearth) }
             }
+            // Hearth ended the session, a screen shown or not (a worker heard
+            // of it): the shade and the rest of the person's go now.
+            services.bell.work.launch(kotlinx.coroutines.Dispatchers.IO) {
+                events.signedOut.collect { com.danvics.hearth.platform.SessionEnd.run(this@HearthApplication) }
+            }
             // A wiped device: the app deletes its own data (DeviceWipe).
             events.onWiped = { com.danvics.hearth.platform.DeviceWipe.run(this, secrets) }
             // Only on Wi-Fi: the core hears whether the network is metered;
             // kept files held back go once it is not.
-            com.danvics.hearth.platform.Metered.watch(this, hearth) { com.danvics.hearth.transfers.Work.transfers(this) }
+            com.danvics.hearth.platform.Metered.watch(this, hearth) { com.danvics.hearth.transfers.Work.follow(this) }
+            // Contacts and calendars: a change on Hearth heard while the app
+            // is in front has the system's adapters sync now (otherwise they
+            // sync every hour).
+            hearth.liveObserve(object : com.danvics.hearth.core.LiveObserver {
+                override fun pimChanged() {
+                    val app = this@HearthApplication
+                    com.danvics.hearth.accounts.SystemAccount.find(app)?.let { com.danvics.hearth.accounts.SystemAccount.syncChanged(app, it) }
+                }
+            })
             return services
         } finally {
             Trace.endSection()

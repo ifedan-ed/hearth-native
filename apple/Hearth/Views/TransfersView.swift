@@ -36,7 +36,7 @@ struct TransfersView: View {
                     row(t)
                         .swipeActions {
                             if TransfersModel.isOver(t) {
-                                Button("Remove", role: .destructive) { model.clear(t) }
+                                Swipe.delete("Remove") { model.clear(t) }
                                     .accessibilityIdentifier("transfer.remove")
                             }
                         }

@@ -27,6 +27,7 @@ import com.danvics.hearth.core.TalkLinkPreview
 import com.danvics.hearth.core.TalkPackState
 import com.danvics.hearth.core.TalkSticker
 import com.danvics.hearth.core.TalkStickerPack
+import com.danvics.hearth.core.talkMatchRoomNames
 import com.danvics.hearth.core.talkSearchStickers
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -41,9 +42,8 @@ import kotlinx.coroutines.launch
  * Talk object in the app's types, its observer as [events]. The core does
  * the crypto, the store and the network; this only translates. A read
  * the store cannot answer (a broken store) reads as nothing, logged: the
- * screens show what there is. The two marks the core sends to Hearth
- * (read, typing) go on this object's own scope, as the screens fire and
- * forget them.
+ * screens show what there is. Typing and the list's Mark read action
+ * use this object's scope. A chat owns its visible receipt and retries.
  */
 class CoreTalk private constructor(private val talk: TalkInterface, private val flow: MutableSharedFlow<TalkEvent>) : TalkService {
     override val events: Flow<TalkEvent> = flow.asSharedFlow()
@@ -68,6 +68,7 @@ class CoreTalk private constructor(private val talk: TalkInterface, private val 
 
     /** The core's observer as events (called from the core's threads). */
     private class Observer(private val flow: MutableSharedFlow<TalkEvent>) : TalkObserver {
+        override fun streamResumed() { flow.tryEmit(TalkEvent.StreamResumed) }
         override fun roomsChanged() { flow.tryEmit(TalkEvent.RoomsChanged) }
         override fun roomChanged(roomId: Long) { flow.tryEmit(TalkEvent.RoomChanged(roomId)) }
         override fun typing(roomId: Long, names: List<String>) { flow.tryEmit(TalkEvent.Typing(roomId, names)) }
@@ -88,8 +89,12 @@ class CoreTalk private constructor(private val talk: TalkInterface, private val 
     override fun stop() = talk.stop()
 
     override fun rooms() = read("rooms", emptyList()) { talk.rooms().map { it.app() } }
+    override fun listRequestedMs() = talk.listRequestedMs()
     override fun room(id: Long) = read("room", null) { talk.room(id)?.app() }
-    override fun searchRooms(query: String) = read("search", emptyList()) { talk.searchRooms(query).map { it.app() } }
+    override fun searchRooms(rooms: List<Room>, query: String): List<Room> {
+        val matched = talkMatchRoomNames(rooms.map { it.name }, query)
+        return rooms.filterIndexed { index, _ -> matched[index] }
+    }
     override fun unreadTotal() = read("unread", 0) { talk.unreadTotal().toInt() }
     override suspend fun syncRooms() = talk.syncRooms()
     override suspend fun picture(roomId: Long) = talk.picture(roomId)
@@ -125,6 +130,7 @@ class CoreTalk private constructor(private val talk: TalkInterface, private val 
     override fun markRead(roomId: Long) {
         scope.launch { runCatching { talk.markRead(roomId) }.onFailure { Log.w(TAG, "markRead", it) } }
     }
+    override suspend fun readVisible(roomId: Long, seq: Long) = talk.readVisible(roomId, seq)
     override fun typing(roomId: Long) {
         scope.launch { runCatching { talk.typing(roomId) } }
     }
@@ -149,8 +155,10 @@ class CoreTalk private constructor(private val talk: TalkInterface, private val 
     override suspend fun sendLaterNow(roomId: Long, id: Long) = talk.sendLaterNow(roomId, id)
     override suspend fun deleteLater(roomId: Long, id: Long) = talk.deleteLater(roomId, id)
     override suspend fun leave(roomId: Long) = talk.leave(roomId)
+    override suspend fun deleteChat(roomId: Long, forEveryone: Boolean) = talk.deleteChat(roomId, forEveryone)
 
     override suspend fun people(query: String) = talk.people(query).map { it.app() }
+    override suspend fun savedMessages() = talk.savedMessages()
     override suspend fun openDirect(userId: Long, standard: Boolean) = talk.openDirect(userId, standard)
     override suspend fun createGroup(name: String, userIds: List<Long>, standard: Boolean) =
         talk.createGroup(name, userIds, standard)
@@ -252,6 +260,7 @@ private fun TalkKind.app() = when (this) {
     TalkKind.NOTICE -> Kind.Notice
     TalkKind.POLL -> Kind.Poll
     TalkKind.DELETED -> Kind.Deleted
+    TalkKind.WAITING -> Kind.Waiting
     TalkKind.UNREADABLE -> Kind.Unreadable
 }
 
@@ -260,7 +269,7 @@ private fun TalkPreview.app() = Preview(senderName, own, kind.app(), text, durat
 private fun TalkRoom.app() = Room(
     id, when (kind) { TalkRoomKind.DIRECT -> RoomKind.Direct; TalkRoomKind.GROUP -> RoomKind.Group; TalkRoomKind.OWN -> RoomKind.Own },
     name, picture, peer?.app(), last?.app(), lastAtMs, unread.toInt(), pinned, muted, typing, online, call?.app(), members.toInt(),
-    standard, copilot, scheduled.toInt(), twin,
+    standard, copilot, scheduled.toInt(), owner, twin,
 )
 
 private fun TalkLater.app() = Later(id, atMs, stale, text, thread)
@@ -281,6 +290,7 @@ private fun TalkBody.app(): Body = when (this) {
     is TalkBody.Notice -> Body.Notice(line)
     is TalkBody.Poll -> Body.Poll(question, options.map { PollOption(it.text, it.emoji, it.votes.toInt(), it.mine) })
     TalkBody.Deleted -> Body.Deleted
+    TalkBody.Waiting -> Body.Waiting
     TalkBody.Unreadable -> Body.Unreadable
 }
 

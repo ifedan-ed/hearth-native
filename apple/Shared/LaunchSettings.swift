@@ -32,6 +32,9 @@ import AppKit
 ///   HEARTH_TEST_LINK=URL  a link handed to the app at start, as onOpenURL
 ///                        hands one (a link opened by a UI test reaches a
 ///                        second copy of the app, not the test's)
+///   HEARTH_TEST_NOTIFICATION=PATH a notification with that link, shown by
+///                        the system some seconds after the start (iPhone,
+///                        iPad): tapped and dismissed by the tests
 ///   HEARTH_TEST_OPEN=PATH open that folder at start (the budget of a
 ///                        folder's first rows, measured with no UI test
 ///                        attached: ci/apple/ui-tests.sh)
@@ -54,31 +57,12 @@ import AppKit
 ///   HEARTH_TEST_NO_OFFER=1 the offers after sign-in (Contacts and
 ///                        Calendar) count as answered, for the flows that
 ///                        are not about them
-///   HEARTH_TEST_RELEASE_KEY=KEY the updater trusts the stand-in's test
-///                        release key instead of the built-in one
 struct LaunchSettings {
     let origin: String
     let dataDir: URL
     let secrets: SecretStore
     /// The App Group (nil in the Mac's test build, which has none).
     var appGroup: String? { try? Self.value("HearthAppGroup") }
-
-    /// The in-app updater of an ad hoc build on iPhone or iPad (Info.plist's
-    /// HearthUpdater, Config/Hearth.xcconfig); nil for a store build or a Mac.
-    @MainActor
-    func makeUpdater(core: Hearth) throws -> Updater? {
-        #if os(iOS)
-        guard try Self.value("HearthUpdater") == "YES" else { return nil }
-        #if HEARTH_TEST_SEAMS
-        let key = try ProcessInfo.processInfo.environment["HEARTH_TEST_RELEASE_KEY"] ?? Self.value("HearthReleaseKey")
-        #else
-        let key = try Self.value("HearthReleaseKey")
-        #endif
-        return try Updater(core: core, releaseKey: key, packageName: Self.value("CFBundleIdentifier"))
-        #else
-        return nil
-        #endif
-    }
 
     /// The core over these settings, in the app: the device's platform
     /// and name are read here (UIKit's main actor) and kept in the App
@@ -282,6 +266,26 @@ struct LaunchSettings {
         #endif
     }
 
+    /// The link of a notification the system shows after the start
+    /// (HEARTH_TEST_NOTIFICATION), test builds only.
+    static var testNotification: String? {
+        #if HEARTH_TEST_SEAMS
+        ProcessInfo.processInfo.environment["HEARTH_TEST_NOTIFICATION"]
+        #else
+        nil
+        #endif
+    }
+
+    /// A link opened a moment after a PDF is on screen
+    /// (HEARTH_TEST_LINK_OVER_PDF), test builds only.
+    static var testLinkOverPdf: URL? {
+        #if HEARTH_TEST_SEAMS
+        ProcessInfo.processInfo.environment["HEARTH_TEST_LINK_OVER_PDF"].flatMap(URL.init(string:))
+        #else
+        nil
+        #endif
+    }
+
     /// An office document "another app" hands over once signed in
     /// (HEARTH_TEST_HANDOVER, its name), test builds only: a small file
     /// made in the app's own Inbox, as the system's "Open in" leaves one
@@ -349,6 +353,16 @@ struct LaunchSettings {
     /// The book to open from the shelf (HEARTH_TEST_LIBRARY=ID or ID:jump).
     static var testBook: Int64? {
         testLibrary.flatMap { Int64($0.split(separator: ":").first ?? "") }
+    }
+
+    /// A UI test turns the app between its narrow and its wide frame
+    /// (HEARTH_TEST_TURNS=1), test builds only.
+    static var testTurns: Bool {
+        #if HEARTH_TEST_SEAMS
+        ProcessInfo.processInfo.environment["HEARTH_TEST_TURNS"] == "1"
+        #else
+        false
+        #endif
     }
 
     /// The note to open at start (HEARTH_TEST_NOTE), test builds only.

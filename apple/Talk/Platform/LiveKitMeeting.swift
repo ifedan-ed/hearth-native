@@ -19,7 +19,11 @@ final class LiveKitMeeting: MeetingMedia, CallStage {
     private(set) var unread = 0
     private var remoteTrack: VideoTrack?
     private var localTrack: VideoTrack?
+    private(set) var effects = false
     @ObservationIgnored private var room: Room?
+    @ObservationIgnored var lost: (@MainActor () async -> Void)?
+    /// The room was joined: only then is its closing a loss.
+    @ObservationIgnored private var joined = false
     @ObservationIgnored private var open = false
     /// Who was in the call before this device came.
     @ObservationIgnored private var earlier: Set<String> = []
@@ -36,17 +40,34 @@ final class LiveKitMeeting: MeetingMedia, CallStage {
     func video(for id: String) -> AnyView? { nil }
 
     func connect(url: String, token: String, video: Bool) async throws {
+        // Not the system's call: LiveKit handles the sound's session here.
+        await CallAudio.shared.meeting(true)
         let room = Room(delegate: listener)
         self.room = room
         try await room.connect(url: url, token: token)
+        joined = true
         earlier = Set(room.remoteParticipants.values.compactMap { $0.identity?.stringValue })
         try await room.localParticipant.setMicrophone(enabled: true)
         if video { try await setCameraOn(true) }
         remoteChanged()
     }
 
+    /// The room closed. LiveKit mends a broken connection itself, so this
+    /// is the other side's doing, or the connection given up.
+    fileprivate func closed(_ which: Room) async {
+        guard joined, which === room else { return }
+        joined = false
+        room = nil
+        remoteTrack = nil
+        localTrack = nil
+        await CallAudio.shared.meeting(false)
+        await lost?()
+    }
+
     func leave() async {
+        joined = false
         await room?.disconnect()
+        await CallAudio.shared.meeting(false)
         room = nil
         remoteTrack = nil
         localTrack = nil
@@ -61,8 +82,10 @@ final class LiveKitMeeting: MeetingMedia, CallStage {
     }
 
     private func setCameraOn(_ on: Bool) async throws {
-        let publication = try await room?.localParticipant.setCamera(enabled: on)
+        let options = await (on ? CameraEffects.options() : nil)
+        let publication = try await room?.localParticipant.setCamera(enabled: on, captureOptions: options)
         localTrack = on ? publication?.track as? VideoTrack : nil
+        effects = CameraEffects.offered(on: localTrack)
     }
 
     func chatSeen(_ open: Bool) {
@@ -150,6 +173,9 @@ final class LiveKitMeeting: MeetingMedia, CallStage {
         weak var owner: LiveKitMeeting?
         init(owner: LiveKitMeeting) { self.owner = owner }
 
+        func room(_ room: Room, didDisconnectWithError error: LiveKitError?) {
+            Task { @MainActor [weak owner] in await owner?.closed(room) }
+        }
         func room(_ room: Room, participantDidConnect participant: RemoteParticipant) {
             Task { @MainActor [weak owner] in owner?.arrived(participant) }
         }

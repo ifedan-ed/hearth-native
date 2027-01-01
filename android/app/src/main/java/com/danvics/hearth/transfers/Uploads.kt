@@ -29,9 +29,21 @@ object Uploads {
 
     /** Queues what the share sheet hands over into [dir] as new files:
      *  never over one there, a taken name becoming "Name (2).ext" with no
-     *  conflict to settle (the core's upload_new). */
-    fun queueShared(context: Context, core: HearthInterface, uris: List<Uri>, dir: String, names: List<String>): List<Long> =
-        queueWith(context, core, uris, names) { staged, name -> core.uploadNew(staged.path, true, dir, name) }
+     *  conflict to settle (the core's upload_new). [wanted] turns false
+     *  when the person closes the sheet while the files are still read:
+     *  nothing is queued then. [queued] hears of each one handed over, so
+     *  a try after a failure can leave those out. */
+    fun queueShared(
+        context: Context,
+        core: HearthInterface,
+        uris: List<Uri>,
+        dir: String,
+        names: List<String>,
+        wanted: () -> Boolean,
+        queued: () -> Unit,
+    ): List<Long> = queueWith(context, core, uris, names, wanted) { staged, name ->
+        core.uploadNew(staged.path, true, dir, name).also { queued() }
+    }
 
     /** Each of [uris] copied into staging under its name (made distinct
      *  within the batch) and handed to [send]; the transfers' work
@@ -41,15 +53,65 @@ object Uploads {
         core: HearthInterface,
         uris: List<Uri>,
         names: List<String>,
+        wanted: () -> Boolean = { true },
         send: (File, String) -> Long,
     ): List<Long> {
-        val ids = uris.zip(ShareTarget.distinct(names)).map { (uri, name) ->
-            val staged = stage(core, name)
-            val input = context.contentResolver.openInputStream(uri) ?: throw java.io.IOException(name)
-            input.use { i -> staged.outputStream().use { i.copyTo(it, 1 shl 20) } }
-            send(staged, name)
+        // Those handed over go, also when a later one could not be.
+        var any = false
+        try {
+            return queueAll(uris, ShareTarget.distinct(names), { stage(core, it) }, wanted, { context.contentResolver.openInputStream(it) }) { file, name ->
+                send(file, name).also { any = true }
+            }
+        } finally {
+            if (any) Work.transfers(context)
         }
-        if (ids.isNotEmpty()) Work.transfers(context)
+    }
+
+    /**
+     * Every source read into a file of its own first ([place]), then all
+     * handed to [send]: one that cannot be read (a file another app gets
+     * from the network, its connection lost) leaves nothing queued and
+     * nothing in staging, so trying again never sends the others twice.
+     * Throws an IOException that says so. No longer [wanted]: nothing.
+     * When [send] itself fails, those before it stay queued and the rest
+     * leave staging.
+     */
+    internal fun <T> queueAll(
+        sources: List<T>,
+        names: List<String>,
+        place: (String) -> File,
+        wanted: () -> Boolean,
+        open: (T) -> java.io.InputStream?,
+        send: (File, String) -> Long,
+    ): List<Long> {
+        val staged = mutableListOf<File>()
+        for ((source, name) in sources.zip(names)) {
+            if (!wanted()) break
+            val file = place(name).also(staged::add)
+            val problem = try {
+                val input = open(source)
+                input?.use { i -> file.outputStream().use { i.copyTo(it, 1 shl 20) } }
+                if (input == null) java.io.IOException(name) else null
+            } catch (e: java.io.IOException) {
+                e
+            } catch (e: SecurityException) {
+                e
+            }
+            if (problem != null) {
+                staged.forEach(File::delete)
+                throw java.io.IOException("$name could not be read", problem)
+            }
+        }
+        if (!wanted()) {
+            staged.forEach(File::delete)
+            return emptyList()
+        }
+        val ids = mutableListOf<Long>()
+        try {
+            for ((file, name) in staged.zip(names)) ids += send(file, name)
+        } finally {
+            staged.drop(ids.size).forEach(File::delete)
+        }
         return ids
     }
 

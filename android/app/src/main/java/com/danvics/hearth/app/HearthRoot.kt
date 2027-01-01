@@ -50,6 +50,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.LifecycleStartEffect
 import com.danvics.hearth.core.TaskViewArg
 import com.danvics.hearth.tasks.TasksEntry
 import com.danvics.hearth.tasks.TasksModel
@@ -66,6 +67,7 @@ import com.danvics.hearth.files.FilesModel
 import com.danvics.hearth.files.FilesScreen
 import com.danvics.hearth.files.NameDialog
 import com.danvics.hearth.files.NewSheet
+import com.danvics.hearth.files.canCreate
 import com.danvics.hearth.files.Place
 import com.danvics.hearth.files.rememberNewActions
 import com.danvics.hearth.home.HomeScreen
@@ -78,12 +80,15 @@ import com.danvics.hearth.reader.ReaderActivity
 import com.danvics.hearth.notes.NotesPlace
 import com.danvics.hearth.links.LinkModel
 import com.danvics.hearth.links.LinkRoute
-import com.danvics.hearth.links.GetTalkSheet
+import com.danvics.hearth.links.NoTalkSheet
+import com.danvics.hearth.links.OutsideLinks
 import com.danvics.hearth.links.TalkHandoff
 import com.danvics.hearth.links.ShareScreen
 import com.danvics.hearth.links.WebScreen
 import com.danvics.hearth.links.WebViews
 import com.danvics.hearth.links.KeptOffice
+import com.danvics.hearth.links.leaveAsk
+import com.danvics.hearth.links.mayHostOffice
 import com.danvics.hearth.platform.PasskeyPrompt
 import com.danvics.hearth.provider.SystemFiles
 import com.danvics.hearth.settings.ConnectModel
@@ -103,10 +108,6 @@ import com.danvics.hearth.accounts.ContactsCalendarScreen
 import com.danvics.hearth.accounts.SystemAccount
 import com.danvics.hearth.accounts.SystemAccountModel
 import com.danvics.hearth.signin.SignInModel
-import com.danvics.hearth.updates.Distribution
-import com.danvics.hearth.updates.SystemInstaller
-import com.danvics.hearth.updates.UpdateModel
-import com.danvics.hearth.updates.UpdateRow
 import com.danvics.hearth.signin.SignInScreen
 import com.danvics.hearth.ui.Avatar
 import com.danvics.hearth.ui.HearthTheme
@@ -143,10 +144,19 @@ fun HearthRoot(services: CoreServices, passkeys: PasskeyPrompt, links: LinkModel
     val state by session.session.collectAsState()
     val link by links.route.collectAsState()
     val signedIn = state as? SessionState.SignedIn
+    // The account's one live connection to Hearth: open while the app is
+    // started (on screen), closed behind; each opening reads again what is
+    // on screen (the core's live.rs). Said signed in or not: the core
+    // opens it for the account that signs in.
+    LifecycleStartEffect(services) {
+        services.hearth.liveFront(true)
+        onStopOrDispose { services.hearth.liveFront(false) }
+    }
     HearthTheme(primary = signedIn?.account?.primary.orEmpty()) {
         // A share's page needs no account: it opens over whatever is shown.
         (link as? LinkRoute.Share)?.let { share ->
-            ShareScreen(share.url, onClose = { links.done(share) })
+            HoldDocumentLinks(links, session)
+            ShareScreen(share.url, links.leaveAsk(), onClose = { links.done(share) })
             return@HearthTheme
         }
         when (val s = state) {
@@ -167,6 +177,7 @@ fun HearthRoot(services: CoreServices, passkeys: PasskeyPrompt, links: LinkModel
                     withContext(Dispatchers.IO) {
                         com.danvics.hearth.platform.AppData.webSession()
                         com.danvics.hearth.platform.AppData.sessionEnded(app)
+                        com.danvics.hearth.platform.SessionEnd.run(app)
                         // Signed out (by the person, or by Hearth): Hearth's
                         // contacts and calendars leave the device too. Off
                         // the main thread: a removal may wait for a sync
@@ -198,6 +209,21 @@ fun HearthRoot(services: CoreServices, passkeys: PasskeyPrompt, links: LinkModel
                 LaunchedEffect(s.epoch) { withContext(Dispatchers.IO) { com.danvics.hearth.platform.AppData.sessionBegan(app) } }
                 Shell(s, services, session, links)
             }
+        }
+    }
+}
+
+/** An external intent must not tear down the page that owns an edit
+ *  or its save prompt. The page saves and closes for it (LeaveAsk); the
+ *  newest intent goes ahead once it has. */
+@Composable
+private fun HoldDocumentLinks(links: LinkModel, session: SessionModel) {
+    DisposableEffect(links, session) {
+        val epoch = (session.session.value as? SessionState.SignedIn)?.epoch
+        val owner = links.holdDocument()
+        onDispose {
+            val current = (session.session.value as? SessionState.SignedIn)?.epoch
+            links.releaseDocument(owner, epoch == current)
         }
     }
 }
@@ -264,26 +290,6 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
         viewModel(key = "report-${services.origin}-${s.epoch}") { com.danvics.hearth.settings.ProblemReporter(services.hearth) }
     val accounts: SystemAccountModel = viewModel(key = "accounts-${services.origin}-${s.epoch}") {
         SystemAccountModel(app as android.app.Application, services.hearth, s.account, services.origin)
-    }
-    // The in-app updater (none in Google Play's build: Distribution), one
-    // per start of the screen: Hearth is asked at start and whenever the
-    // app comes back (the core asks once a day after Hearth answered, and
-    // the model tries again by itself while it has not); an installation
-    // the system ended without installing is offered again.
-    val updates: UpdateModel? = if (Distribution.current.updater) {
-        viewModel(key = "updates-${s.epoch}") {
-            val dir = java.io.File(app.cacheDir, "updates").path
-            UpdateModel(services.updater(LaunchOrigin.releaseKey(app)), SystemInstaller(app), dir)
-        }
-    } else {
-        null
-    }
-    if (updates != null) {
-        LifecycleResumeEffect(updates) {
-            updates.check()
-            onPauseOrDispose {}
-        }
-        LaunchedEffect(updates) { SystemInstaller.Ended.events.collect { updates.installEnded() } }
     }
     // Hearth's notifications (the bell on Home's bar). The core keeps them
     // in step with Hearth while the app is in front: the list read at
@@ -468,7 +474,7 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
     val newActions = rememberNewActions(
         files,
         // In Files' own folder when it shows one (and may add there), else the top.
-        into = { if (place == Places.FILES && files.place == Place.MyFiles && files.query == null) files.current else FilesModel.ROOT },
+        into = { if (place == Places.FILES && files.place == Place.MyFiles && files.query == null && canCreate(files)) files.current else FilesModel.ROOT },
         onFolder = { newFolderIn = it },
         onScan = { scan, into -> scanned = scan to into },
         onScanFailed = { m -> if (m.isNotEmpty()) scope.launch { snackbar.showSnackbar(m) } },
@@ -514,6 +520,10 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
                 if (runCatching { services.hearth.fileEntry(path) }.getOrNull() == null) {
                     runCatching { withContext(Dispatchers.IO) { services.hearth.refreshFolder(path.substringBeforeLast('/').ifEmpty { "/" }) } }
                 }
+                if (runCatching { services.hearth.fileEntry(path) }.getOrNull() == null) {
+                    snackbar.showSnackbar(cannotOpenBook)
+                    return@launch
+                }
                 // To read, as the web's Library opens it.
                 pdf.open(id, path, title)
                 pdfReading = true
@@ -538,16 +548,16 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
     // Hearth. Off the main thread, and never part of the start.
     LaunchedEffect(files) {
         delay(SHORTCUTS_AFTER_MS)
-        files.recentRead.collect { withContext(Dispatchers.IO) { RecentShortcuts.publish(app, services.hearth) } }
+        files.recentRead.collect { withContext(Dispatchers.IO) { RecentShortcuts.publish(app, services.hearth, services.origin) } }
     }
     val fileNotFound = stringResource(R.string.file_not_found)
 
     // A link, opened now or before signing in, is followed here.
     val link by links.route.collectAsState()
-    var getTalk by remember { mutableStateOf(false) }
+    var noTalk: String? by remember { mutableStateOf(null) }
     LaunchedEffect(link) {
         // A link leaves an open in the kept page: it goes back to waiting.
-        if (link is LinkRoute.Files || link is LinkRoute.Web) {
+        if (link is LinkRoute.Files || link is LinkRoute.Item || link is LinkRoute.Web) {
             if (webKept) kept.close()
             webKept = false
         }
@@ -557,6 +567,13 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
                 web = null
                 place = Places.FILES
                 files.openPath(l.path)
+                links.done(l)
+            }
+            is LinkRoute.Item -> {
+                pushed = null
+                web = null
+                place = Places.FILES
+                files.openId(l.id, fileNotFound)
                 links.done(l)
             }
             is LinkRoute.NewNote -> {
@@ -640,7 +657,7 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
                 links.done(l)
             }
             is LinkRoute.Talk -> {
-                if (!TalkHandoff.open(app, services.origin, l.next)) getTalk = true
+                if (!TalkHandoff.open(app, services.origin, l.next)) noTalk = l.next
                 links.done(l)
             }
             // The other quick actions (the launcher's shortcuts: AppShortcuts).
@@ -657,6 +674,12 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
                 newActions.scan()
                 links.done(l)
             }
+            is LinkRoute.Upload -> {
+                pushed = null
+                web = null
+                if (l.photos) newActions.media() else newActions.files()
+                links.done(l)
+            }
             is LinkRoute.OpenFile -> {
                 pushed = null
                 web = null
@@ -667,7 +690,7 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
             else -> Unit
         }
     }
-    if (getTalk) GetTalkSheet(onGet = { TalkHandoff.getTheApps(app, services.origin) }, onDismiss = { getTalk = false })
+    noTalk?.let { next -> NoTalkSheet(onOpen = { OutsideLinks.open(app, services.origin.trimEnd('/') + next) }, onDismiss = { noTalk = null }) }
     // The kept page loads ahead, once the first screen is up, so the first
     // Office document or PDF shows a page, not a loading one. Office and
     // the PDF app open from Files, so it comes with Files (Hearth lists
@@ -682,8 +705,9 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
         if (entry == null) {
             pdfPath = null
         } else {
+            HoldDocumentLinks(links, session)
             CompositionLocalProvider(com.danvics.hearth.library.LocalReading provides reading) {
-            PdfScreen(pdfs.open(entry).also { it.reading = pdfReading }, services.hearth, onClose = { pdfs.closed(); pdfPath = null }, onWeb = { next ->
+            PdfScreen(pdfs.open(entry).also { it.reading = pdfReading }, services.hearth, links.leaveAsk(), onClose = { pdfs.closed(); pdfPath = null }, onWeb = { next ->
                 // A form with scripts: saved and closed here, filled on Hearth's page.
                 pdfs.closed()
                 pdfPath = null
@@ -697,14 +721,21 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
     }
 
     web?.let { next ->
-        if (webKept && views.has(KeptOffice.KEY)) {
+        val keptPage = webKept && views.has(KeptOffice.KEY)
+        val key = if (keptPage) KeptOffice.KEY else "open:$next"
+        if (mayHostOffice(next) || mayHostOffice(views.place(key).path)) {
+            HoldDocumentLinks(links, session)
+        }
+        if (keptPage) {
             val close = { kept.close(); web = null; webName = null; webKept = false }
-            WebScreen(services.hearth, views, KeptOffice.KEY, KeptOffice.IDLE, webName ?: webTitle(s.account, next), onBack = close, pageHistory = false, followsPage = true)
+            WebScreen(services.hearth, views, KeptOffice.KEY, KeptOffice.IDLE, webName ?: webTitle(s.account, next), onBack = close, ask = links.leaveAsk(), pageHistory = false, followsPage = true)
             return
         }
-        val key = "open:$next"
-        val close = { views.drop(key); web = null; webName = null }
-        WebScreen(services.hearth, views, key, next, webName ?: webTitle(s.account, next), onBack = close, followsPage = true)
+        // A second link can replace a non-editor page without Back.
+        // Reopening the link must fetch the current authorised document.
+        DisposableEffect(views, key) { onDispose { views.drop(key) } }
+        val close = { web = null; webName = null }
+        WebScreen(services.hearth, views, key, next, webName ?: webTitle(s.account, next), onBack = close, ask = links.leaveAsk(), followsPage = true)
         return
     }
 
@@ -721,15 +752,17 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
     val router = remember(services.origin) { LinkRouter(services.origin) }
     val openLink: (String) -> Unit = { link ->
         val url = if (link.startsWith("/")) services.origin + link else link
-        val route = router.route(url)
+        val route = router.route(url, fromApp = true)
         if (route != null) {
             links.offer(route)
+        } else if (link.startsWith("/")) {
+            com.danvics.hearth.links.OutsideLinks.open(context, url)
         } else {
             runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))) }
         }
     }
     if (bellShown) {
-        com.danvics.hearth.bell.BellSheet(bell, onOpen = { link -> bellShown = false; openLink(link) }, onDismiss = { bellShown = false })
+        com.danvics.hearth.bell.BellSheet(bell, onOpen = { link -> bellShown = false; if (link.isNotEmpty()) openLink(link) }, onDismiss = { bellShown = false })
     }
     // The main places' bars lead with the Copilot (plan section 0).
     val copilotButton: (@Composable () -> Unit)? = if (copilot != null) {
@@ -776,14 +809,18 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
                     ContactsCalendarCard(accounts, onDone = { contactsCard = false }, onDenied = { open(Places.CONTACTS_CALENDAR) })
                 }) else null,
             )
-            Places.FILES -> FilesScreen(files, transfers, filesLayout, snackbar, newActions, accountButton)
+            Places.FILES -> FilesScreen(files, transfers, filesLayout, snackbar, newActions, accountButton,
+                // Approval readers can have libraries with no Files mount.
+                openSpaces = if (s.account.apps.any { it.id == "spaces" }) {
+                    { links.offer(LinkRoute.Web("/spaces")) }
+                } else null,
+            )
             Places.SETTINGS -> SettingsScreen(
                 s.account, connect.takeIf { wide },
                 onSignOut = { scope.launch { accounts.leave(); session.signOut() } },
                 onFilesApp = openFilesApp, onBack = onBack,
-                update = { updates?.let { UpdateRow(it) } },
                 report = { com.danvics.hearth.settings.ReportRow(reporter, (app as HearthApplication).deviceName()) },
-                offline = { com.danvics.hearth.settings.OfflineSection(services.hearth) { com.danvics.hearth.transfers.Work.transfers(app) } },
+                offline = { com.danvics.hearth.settings.OfflineSection(services.hearth) { com.danvics.hearth.transfers.Work.follow(app) } },
                 copilot = if (copilot != null) ({ CopilotSettings(copilot) { m -> scope.launch { snackbar.showSnackbar(m) } } }) else null,
                 reader = if (library != null) ({ com.danvics.hearth.aloud.ReaderSettings(services.hearth) }) else null,
             ) { ContactsCalendarRow(accounts) { open(Places.CONTACTS_CALENDAR) } }
@@ -807,7 +844,11 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
                 LaunchedEffect(key) { place = Places.HOME; pushed = null }
             }
             Places.TASKS -> if (tasks != null) {
-                TasksPlace(tasks, panes, quickTask, onBack = onBack, onProblem = { m -> scope.launch { snackbar.showSnackbar(m) } })
+                val appPasswords = stringResource(R.string.app_passwords)
+                val access = com.danvics.hearth.tasks.TasksAccess(services.origin, s.account.username) {
+                    scope.launch { openWeb("/settings/app-passwords", appPasswords) }
+                }
+                TasksPlace(tasks, access, panes, quickTask, onBack = onBack, onProblem = { m -> scope.launch { snackbar.showSnackbar(m) } })
             } else {
                 // The account lost Tasks while it was open.
                 LaunchedEffect(key) { place = Places.HOME; pushed = null }
@@ -910,7 +951,9 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
                 // Back from another main place goes Home first, as Android's own apps do.
                 BackHandler(enabled = place != Places.HOME) { place = Places.HOME }
                 val plus: (() -> Unit)? = when (place) {
-                    Places.HOME, Places.FILES -> ({ newSheet = true })
+                    Places.HOME -> ({ newSheet = true })
+                    // Not in a folder one may only view, as on tablets.
+                    Places.FILES -> if (files.place == Place.MyFiles && files.query == null && !canCreate(files)) null else ({ newSheet = true })
                     Places.NOTES -> newNote
                     else -> null
                 }

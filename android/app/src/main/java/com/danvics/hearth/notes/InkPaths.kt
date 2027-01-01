@@ -112,4 +112,7 @@ object InkSaves {
     fun keep(src: String, d: InkDrawing) {
         latest[src] = d
     }
+
+    /** The session ended: the next person's drawings are read afresh. */
+    fun clear() = latest.clear()
 }

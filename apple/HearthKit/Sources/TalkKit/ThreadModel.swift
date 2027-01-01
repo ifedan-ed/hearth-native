@@ -15,6 +15,8 @@ public final class ThreadModel {
     public private(set) var items: [ChatItem] = []
     public var draft = ""
     public private(set) var error: String?
+    /// Its own message was deleted, and the thread with it: it closes.
+    public private(set) var gone = false
 
     @ObservationIgnored private let talk: any TalkService
     @ObservationIgnored private let time: ChatTime
@@ -35,7 +37,9 @@ public final class ThreadModel {
     public func reload() {
         do {
             let group = try talk.room(id: roomId)?.kind == .group
-            items = ChatModel.items(try talk.thread(roomId: roomId, rootKey: rootKey), time: time, now: now(), group: group)
+            let messages = try talk.thread(roomId: roomId, rootKey: rootKey)
+            items = ChatModel.items(messages, time: time, now: now(), group: group)
+            gone = messages.isEmpty
         } catch {
             self.error = CoreErrors.message(error)
         }
@@ -50,6 +54,14 @@ public final class ThreadModel {
             self.error = CoreErrors.message(error)
         }
         reload()
+    }
+
+    /// The person changed the field: the chat's others are told they are
+    /// typing, as from the chat's own field.
+    public func write(_ text: String) {
+        guard text != draft else { return }
+        draft = text
+        if !text.isEmpty { talk.typing(roomId: roomId) }
     }
 
     public func send() {

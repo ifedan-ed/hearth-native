@@ -22,6 +22,6 @@ object TestSeams {
 
     /** A photo "taken" into the file the camera would write (the camera is
      *  the system's own screen): true when one was written, as the
-     *  camera's result says. The Copilot's Take photo. */
+     *  camera's result says. The Copilot's and a note's Take photo. */
     @Volatile var takePhoto: ((java.io.File) -> Boolean)? = null
 }

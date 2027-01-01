@@ -59,7 +59,7 @@ build_apps() {
   fi
   # Each app under its release's version and build number (the one place
   # they are written: the Android build files, as fastlane reads them), so
-  # Settings and the updater see the build a person would have.
+  # Settings sees the build a person would have.
   local scheme gradle version build
   for scheme in Hearth Talk; do
     case $scheme in
@@ -113,6 +113,9 @@ walk_flow() {
   local env=() line
   while IFS= read -r line; do env+=(-e "$line"); done < "$out/walk.env"
   env+=(-e "MODE=$mode")
+  case "$name" in
+    18-pdf-contents|19-pdf-sign-locked) env+=(--config "$root/ci/apple/maestro-pdf.yaml") ;;
+  esac
   mkdir -p "$out/shots/$app-$name"
   local rc=0
   (cd "$out/shots/$app-$name" && MAESTRO_CLI_NO_ANALYTICS=1 MAESTRO_CLI_ANALYSIS_NOTIFICATION_DISABLED=true MAESTRO_DRIVER_STARTUP_TIMEOUT=240000 \

@@ -24,11 +24,19 @@ struct HearthApp: App {
                 RootView().environment(app)
                     // Another server chosen at sign-in: the app starts
                     // again over it (a new core, its own data folder).
-                    .environment(\.restart, Restart { startup = Startup.start() })
+                    .environment(\.restart, Restart {
+                        // The old core's connection closes with it.
+                        app.core.liveFront(front: false)
+                        startup = Startup.start()
+                    })
                     .onAppear(perform: LaunchSettings.applyTestAppearance)
                     // A link goes to the open window (on the Mac a window
                     // group would otherwise open a new window for each).
                     .handlesExternalEvents(preferring: ["*"], allowing: ["*"])
+                    // The account's one live connection to Hearth: open
+                    // while the app is not behind; each opening reads
+                    // again what is on screen (the core's live.rs).
+                    .onChange(of: phase, initial: true) { app.core.liveFront(front: phase != .background) }
                     // In front, the core sends the transfers; behind, the
                     // background session does.
                     .onChange(of: phase, initial: true) {
@@ -50,19 +58,12 @@ struct HearthApp: App {
                     }
                     // Test builds: a PDF opened at start (its budgets).
                     .task { await PdfBudget.openIfAsked(app) }
-                    // The updater asks at start, at a sign-in and whenever
-                    // the app comes to the front (the core asks Hearth once
-                    // a day after it answered; the model tries again by
-                    // itself while it has not); only signed in.
-                    .task(id: UpdateMoment(active: phase == .active, account: app.account?.userId)) {
-                        if phase == .active, app.account != nil { await app.updates?.check() }
-                    }
                     // Hearth's notifications. In front and signed in, the
                     // bell is kept in step with Hearth (NotificationsModel:
                     // the list read at once, then live), which sets the
                     // icon's badge and withdraws what the phone shows of
                     // notifications read or gone; behind, it rests.
-                    .task(id: UpdateMoment(active: phase == .active, account: app.account?.userId)) {
+                    .task(id: BellMoment(active: phase == .active, account: app.account?.userId)) {
                         guard phase == .active else {
                             app.bell?.pause()
                             return
@@ -144,8 +145,8 @@ private struct MacSettingsTabs: View {
 }
 #endif
 
-/// When the updater asks again: the app in front, and who is signed in.
-private struct UpdateMoment: Equatable {
+/// When the bell is looked at again: the app in front, and who is signed in.
+private struct BellMoment: Equatable {
     let active: Bool
     let account: Int64?
 }

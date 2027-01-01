@@ -73,11 +73,14 @@ struct SharedItems: Sendable {
     var files: [StagedShare] = []
     var words: [String] = []
     var links: [String] = []
+    /// What the sharing app could not hand over (a picture of a web page
+    /// or a file in a cloud whose connection was lost): said on the sheet.
+    var unread: [SharedKind] = []
 
     /// The kinds shared, for the choice the sheet starts on (a text file
     /// made of the words is not a file shared).
     var kinds: [SharedKind] {
-        files.map(\.kind).filter { $0 != .text } + links.map { _ in .link } + words.map { _ in .text }
+        files.map(\.kind).filter { $0 != .text } + unread + links.map { _ in .link } + words.map { _ in .text }
     }
 
     /// The items' providers read in order: a picture, a film or any
@@ -94,16 +97,22 @@ struct SharedItems: Sendable {
             case .link:
                 if let url = try? await p.loadItem(forTypeIdentifier: UTType.url.identifier) as? URL {
                     shared.links.append(url.absoluteString)
+                } else {
+                    shared.unread.append(kind)
                 }
             case .text:
                 if let text = try? await p.loadItem(forTypeIdentifier: UTType.plainText.identifier) as? String {
                     shared.words.append(text)
+                } else {
+                    shared.unread.append(kind)
                 }
             case .picture, .movie, .file:
-                guard let staging else { continue }
+                guard let staging else { shared.unread.append(kind); continue }
                 let extensions = [type.preferredFilenameExtension].compactMap { $0 } + (type.tags[.filenameExtension] ?? [])
                 if let staged = await stage(p, type: type, kind: kind, extensions: extensions, into: staging, at: now) {
                     shared.files.append(staged)
+                } else {
+                    shared.unread.append(kind)
                 }
             }
         }
@@ -184,9 +193,10 @@ struct SharedItems: Sendable {
         return d
     }
 
-    /// Removes every staged file the core did not take, with its folder.
-    func removeLeftovers() {
-        for f in files { try? FileManager.default.removeItem(at: f.file.deletingLastPathComponent()) }
+    /// Removes every staged file the core did not take (`queued`: those
+    /// it did, its uploads' now), with its folder.
+    func removeLeftovers(except queued: Set<URL>) {
+        for f in files where !queued.contains(f.file) { try? FileManager.default.removeItem(at: f.file.deletingLastPathComponent()) }
     }
 }
 
@@ -215,7 +225,7 @@ struct ShareSheet: View {
         Group {
             switch destination {
             case .files:
-                ShareFilesView(model: files, choice: choice, save: saveFiles, cancel: discard)
+                ShareFilesView(model: files, unread: shared.unread.count, choice: choice, save: saveFiles, cancel: discard)
                     .onAppear { files.dropMissing() }
             case .note:
                 CaptureView(shared.draft, full: false, principal: AnyView(choice), save: saveNote, cancel: discard)
@@ -283,7 +293,7 @@ struct ShareSheet: View {
         }
         Task {
             try? await core.notesSendPending()
-            shared.removeLeftovers()
+            shared.removeLeftovers(except: files.queued)
             await close("Saved")
         }
     }
@@ -297,7 +307,7 @@ struct ShareSheet: View {
 
     /// Cancel: nothing kept.
     private func discard() {
-        shared.removeLeftovers()
+        shared.removeLeftovers(except: files.queued)
         cancel()
     }
 }
@@ -343,6 +353,8 @@ struct SaveOutcome: View {
 /// Files: the folder, then the items with the names they keep; Save.
 struct ShareFilesView<Choice: View>: View {
     @Bindable var model: ShareToFiles
+    /// How many items could not be read.
+    let unread: Int
     let choice: Choice
     let save: () -> Void
     let cancel: () -> Void
@@ -369,6 +381,11 @@ struct ShareFilesView<Choice: View>: View {
                         }
                         .accessibilityElement(children: .combine)
                         .accessibilityIdentifier("share.item")
+                    }
+                    if unread > 0 {
+                        Text(unread == 1 ? "1 item could not be read" : "\(unread) items could not be read")
+                            .foregroundStyle(.red)
+                            .accessibilityIdentifier("share.unread")
                     }
                 }
             }

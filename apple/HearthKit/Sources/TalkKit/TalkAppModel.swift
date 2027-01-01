@@ -20,10 +20,20 @@ public final class TalkAppModel {
     public private(set) var keyState: KeyState = .ready
     /// The open chat, kept so the live stream reaches it.
     public private(set) var chat: ChatModel?
+    /// A chat asked to open from outside the screens (a notification's
+    /// tap): the screens open it and set this back to nil.
+    public var askedChat: Int64?
+    /// New chat asked for from outside the screens (the Home Screen's
+    /// menu), kept through a sign-in: the screens open it and set this
+    /// back to false.
+    public var asksNewChat = false
     /// A call someone started, until answered or declined.
     public private(set) var incoming: IncomingCall?
     /// The call one is in.
     public private(set) var call: CallModel?
+    /// Direct calls this person hung up here: over for both, though the
+    /// list says so a moment later. A group's goes on without them.
+    public private(set) var hungUp: Set<Int64> = []
     /// Unread messages in chats not muted: the app's badge.
     public private(set) var unread: UInt32 = 0
     public private(set) var notice: String?
@@ -42,10 +52,17 @@ public final class TalkAppModel {
     @ObservationIgnored public var onIncoming: @MainActor (IncomingCall) -> Void = { _ in }
     /// Told when the unread count changes (the app's badge).
     @ObservationIgnored public var onUnread: @MainActor (UInt32) -> Void = { _ in }
+    /// The chats with the newest messages (the Home Screen's menu).
+    @ObservationIgnored public private(set) var newestChats: [TalkHomeMenu.Entry] = []
+    /// Told when those change; none once signed out.
+    @ObservationIgnored public var onNewestChats: @MainActor ([TalkHomeMenu.Entry]) -> Void = { _ in }
     /// Told when a call stops ringing here: answered or declined
     /// elsewhere, over (the push's word or the live stream's), or rung
     /// for ``ringFor`` unanswered.
-    @ObservationIgnored public var onRingEnded: @MainActor (_ callId: Int64) -> Void = { _ in }
+    @ObservationIgnored public var onRingEnded: @MainActor (_ callId: Int64, _ why: CallEnd) -> Void = { _, _ in }
+    /// Told as a call moves on (joined, live, over), whether or not its
+    /// screen draws: it draws nothing while the phone is locked.
+    @ObservationIgnored public var onCallPhase: @MainActor (CallModel, CallModel.Phase) -> Void = { _, _ in }
     /// How long a call rings here before it stops by itself, as the web's
     /// ring: a lost "stop" never leaves a phone ringing.
     @ObservationIgnored public var ringFor: Duration = .seconds(45)
@@ -53,6 +70,8 @@ public final class TalkAppModel {
     /// The device's VoIP token and APNs environment, once the system gave
     /// them: registered with Hearth now and after every sign-in.
     @ObservationIgnored private var pushToken: (token: String, environment: String)?
+    /// The device's alert token for notifications of new messages, the same way.
+    @ObservationIgnored private var chatToken: (token: String, environment: String)?
     /// Told when the session ends (`wiped`: Hearth wiped this device): the
     /// platform deletes what it holds.
     @ObservationIgnored public var onSignedOut: @MainActor (_ wiped: Bool) -> Void = { _ in }
@@ -91,14 +110,36 @@ public final class TalkAppModel {
         talk?.stop()
     }
 
-    /// The chat the person opened; the same model while it stays open.
-    public func open(chat roomId: Int64) -> ChatModel? {
+    /// The words written in each chat and not sent, for when it is opened
+    /// again. In memory: they are to be sealed, and never lie on the
+    /// device unsealed.
+    @ObservationIgnored private var drafts: [Int64: String] = [:]
+
+    /// The chat a link of Hearth's names ("hearthtalk:///talk/r/42", or
+    /// the same path on the server): the Hearth app hands these to Talk,
+    /// as from its "Call from" notification.
+    public static func chat(in url: URL) -> Int64? {
+        let parts = url.path.split(separator: "/")
+        guard parts.count >= 3, parts[0] == "talk", parts[1] == "r", let id = Int64(parts[2]), id > 0 else { return nil }
+        return id
+    }
+
+    /// A full-screen call or viewer can hide and then reveal the same
+    /// chat. Reattach its draft and live updates only on this account.
+    public func open(chat roomId: Int64, resuming previous: ChatModel? = nil) -> ChatModel? {
         guard let talk else { return nil }
         if let chat, chat.roomId == roomId { return chat }
-        let model = ChatModel(talk: talk, roomId: roomId)
+        chat?.showing(nil)
+        let model: ChatModel
+        if let previous, previous.roomId == roomId, previous.talk === talk {
+            model = previous
+        } else {
+            model = ChatModel(talk: talk, roomId: roomId)
+        }
         model.recognizer = recognizer
         model.transcribesByItself = transcribesVoiceNotes
         model.makesPreviews = makesLinkPreviews
+        if model.draft.isEmpty, let kept = drafts[roomId] { model.draft = kept }
         chat = model
         return model
     }
@@ -151,33 +192,69 @@ public final class TalkAppModel {
     }
 
     /// The open chat was closed.
-    public func closed(chat roomId: Int64) {
-        if chat?.roomId == roomId { chat = nil }
+    public func closed(chat model: ChatModel) {
+        // Words being changed in a sent message are no draft.
+        let draft = model.editing == nil ? model.draft : ""
+        drafts[model.roomId] = draft.isEmpty ? nil : draft
+        if chat === model {
+            model.showing(nil)
+            chat = nil
+        }
     }
 
     // MARK: Calls
 
     /// Starts a call in a chat with LiveKit's `media`.
     public func startCall(roomId: Int64, title: String, video: Bool, media: any CallMedia) async {
-        guard let talk, call == nil else { return }
+        await starting(roomId: roomId, title: title, video: video, media: media)?.start()
+    }
+
+    /// The call about to be started, on the screen at once; nil while
+    /// another is on or rings.
+    public func starting(roomId: Int64, title: String, video: Bool, media: any CallMedia) -> CallModel? {
+        clearEnded()
+        guard let talk, call == nil, incoming == nil else { return nil }
         let model = CallModel(talk: talk, media: media, roomId: roomId, title: title, video: video)
         model.ringFor = ringFor
         model.endsUnanswered = (try? talk.room(id: roomId))?.kind == .direct
         model.direct = model.endsUnanswered
+        show(model)
+        return model
+    }
+
+    private func show(_ model: CallModel) {
+        model.onPhase = { [weak self, weak model] phase in
+            guard let self, let model else { return }
+            if phase == .ended, model.direct, model.endedHere, let id = model.callId { self.hungUp.insert(id) }
+            self.onCallPhase(model, phase)
+        }
         call = model
-        await model.start()
+    }
+
+    /// A call that is over keeps its screen a moment to say so. It makes
+    /// way at once for the next one.
+    private func clearEnded() {
+        if call?.phase == .ended { call = nil }
     }
 
     /// Answers the call coming in.
     public func answer(media: any CallMedia) async {
-        guard let talk, let invite = incoming else { return }
+        guard let callId = incoming?.callId else { return }
+        await answering(media: media)?.answer(callId: callId)
+    }
+
+    /// Takes the invitation: from here no word that it stopped ringing
+    /// (this answer's own comes back too) can stop the call.
+    public func answering(media: any CallMedia) -> CallModel? {
+        clearEnded()
+        guard let talk, let invite = incoming, call == nil else { return nil }
         incoming = nil
         ringTimer?.cancel()
         let title = (try? talk.room(id: invite.roomId))?.name ?? invite.callerName
         let model = CallModel(talk: talk, media: media, roomId: invite.roomId, title: title, video: invite.video)
         model.direct = (try? talk.room(id: invite.roomId))?.kind == .direct
-        call = model
-        await model.answer(callId: invite.callId)
+        show(model)
+        return model
     }
 
     public func decline() async {
@@ -187,9 +264,9 @@ public final class TalkAppModel {
         try? await talk.declineCall(roomId: invite.roomId, callId: invite.callId)
     }
 
-    /// The call screen closed after the call ended.
-    public func callClosed() {
-        call = nil
+    /// `model`'s screen closed after the call ended (not one begun since).
+    public func callClosed(_ model: CallModel) {
+        if call === model { call = nil }
     }
 
     // MARK: Push
@@ -201,46 +278,75 @@ public final class TalkAppModel {
         await registerPush()
     }
 
+    /// The system handed out an alert token (notifications of new
+    /// messages): kept, and registered with Hearth while signed in.
+    public func received(chatToken token: String, environment: String) async {
+        chatToken = (token, environment)
+        await registerChatPush()
+    }
+
     /// A call push arrived (PushKit): Ring rings (as Talk's own
     /// call_incoming does); Answered and End stop the ringing.
     public func pushed(_ call: PushedCall) {
         switch call.state {
         case .ring:
-            guard self.call == nil, incoming?.callId != call.callId else { return }
+            guard incoming?.callId != call.callId else { return }
             let invite = IncomingCall(callId: call.callId, roomId: call.roomId, callerId: 0, callerName: call.callerName,
                                       video: call.video)
             ring(invite)
         case .answered, .end:
-            ringStopped(call.callId)
+            ringStopped(call.callId, call.state == .answered ? .elsewhere : .unanswered)
         }
+    }
+
+    /// Whose call the phone shows (its call screen and the Phone app's
+    /// Recents): a group by the chat's name, else the caller; the chat's
+    /// name also where the push named nobody. Empty when neither is known.
+    func callName(roomId: Int64, caller: String) -> String {
+        let room = try? talk?.room(id: roomId)
+        if let room, room.kind != .direct || caller.isEmpty, !room.name.isEmpty { return room.name }
+        return caller
     }
 
     /// A call rings here (the live stream or a push): the system's call
     /// screen, and its own end after ``ringFor``.
     private func ring(_ invite: IncomingCall) {
+        // CallKit offers one call. A second ring must never change which
+        // person that answer button connects to or extend the first ring.
+        clearEnded()
+        guard call == nil, incoming == nil else { return }
         incoming = invite
         onIncoming(invite)
         ringTimer?.cancel()
         ringTimer = Task { [weak self, ringFor] in
             try? await Task.sleep(for: ringFor)
             guard !Task.isCancelled, let self, self.incoming?.callId == invite.callId else { return }
-            self.ringStopped(invite.callId)
+            self.ringStopped(invite.callId, .unanswered)
         }
     }
 
     /// `callId` stops ringing here (the system's call screen is told).
-    private func ringStopped(_ callId: Int64) {
+    public func ringStopped(_ callId: Int64, _ why: CallEnd = .elsewhere) {
         if incoming?.callId == callId {
             incoming = nil
             ringTimer?.cancel()
         }
-        onRingEnded(callId)
+        onRingEnded(callId, why)
     }
 
     private func registerPush() async {
         guard let talk, let pushToken else { return }
         do {
             try await talk.registerPush(token: pushToken.token, apnsEnvironment: pushToken.environment)
+        } catch {
+            notice = CoreErrors.message(error)
+        }
+    }
+
+    private func registerChatPush() async {
+        guard let talk, let chatToken else { return }
+        do {
+            try await talk.registerChatPush(token: chatToken.token, apnsEnvironment: chatToken.environment)
         } catch {
             notice = CoreErrors.message(error)
         }
@@ -293,10 +399,14 @@ public final class TalkAppModel {
             keyState = talk.keyState()
             list = ChatListModel(talk: talk)
             if inFront { talk.start() }
-            // A new sign-in: the device's VoIP token (when the system gave
-            // one already) for this session.
+            // A new sign-in: the device's VoIP and alert tokens (when the
+            // system gave them already) for this session.
             if pushToken != nil { Task { await registerPush() } }
-            updateUnread()
+            if chatToken != nil { Task { await registerChatPush() } }
+            // Said even when it is none: the icon may show an old number.
+            unread = talk.unreadTotal()
+            onUnread(unread)
+            updateNewest()
             listening?.cancel()
             listening = Task { [weak self] in
                 for await event in events.stream { self?.handle(event) }
@@ -313,41 +423,64 @@ public final class TalkAppModel {
         talk = nil
         list = nil
         chat = nil
-        incoming = nil
+        drafts = [:]
+        if let incoming { ringStopped(incoming.callId) }
+        // The microphone and the system's call go with the session.
+        if let call { Task { await call.hangUp() } }
         call = nil
         unread = 0
         onUnread(0)
+        asksNewChat = false
+        newestChats = []
+        onNewestChats([])
         onSignedOut(wiped)
     }
 
     private func handle(_ event: TalkEvent) {
         switch event {
+        case .streamResumed:
+            if let chat { Task { await chat.resumed() } }
         case .roomsChanged:
             list?.reload()
+            updateNewest()
             updateUnread()
         case .roomChanged(let id):
             if chat?.roomId == id { chat?.reload() }
             list?.reload()
+            updateNewest()
             updateUnread()
         case .typing(let id, let names):
             if chat?.roomId == id { chat?.typing(names) }
             list?.reload()
         case .callIncoming(let invite):
-            guard call == nil else { return }
             ring(invite)
-        case .callChanged(_, let callId, let active):
-            if !active, incoming?.callId == callId { ringStopped(callId) }
+        case .callChanged(let roomId, let callId, let active):
+            // The Calls tab and an open chat's Join follow.
+            list?.reload()
+            if chat?.roomId == roomId { chat?.reload() }
+            if !active, incoming?.callId == callId { ringStopped(callId, .unanswered) }
             Task { await call?.callChanged(callId: callId, active: active) }
-        case .ringStopped(_, let callId):
+        case .ringStopped(let roomId, let callId):
             // The live stream's word beside the push's: answered or
             // declined on another device, or over.
-            ringStopped(callId)
+            let live = (try? talk?.room(id: roomId))?.call?.active == true
+            ringStopped(callId, live ? .elsewhere : .unanswered)
         case .callKey(let callId, let key, let index):
             call?.keyChanged(callId: callId, key: key, index: index)
         case .keyState(let state):
             keyState = state
             list?.reload()
         }
+    }
+
+    /// The Home Screen's menu follows the list just read; not while a
+    /// search leaves only its matches there (the next change does).
+    private func updateNewest() {
+        guard let list, list.query.isEmpty else { return }
+        let newest = TalkHomeMenu.newest((list.pinned + list.rows).map(\.chat))
+        guard newest != newestChats else { return }
+        newestChats = newest
+        onNewestChats(newest)
     }
 
     private func updateUnread() {

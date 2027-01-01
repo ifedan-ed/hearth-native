@@ -158,6 +158,20 @@ public final class StepPump: Sendable {
         try? core.transferStepsLost(steps: back)
         for s in senders { await s.cancel(Set(back)) }
     }
+
+    /// Ends the tasks whose steps the core no longer has out: the person
+    /// stopped their transfer, and a task let run on would still put the
+    /// file on Hearth. The tasks are read before the core's steps, which
+    /// are recorded before their tasks are made: a step handed out
+    /// meanwhile is never taken for a stopped one.
+    public func withdraw(alongside others: [any StepSender] = []) async {
+        for s in [sender] + others {
+            let running = await s.running()
+            guard !running.isEmpty, let out = try? core.transferStepsOut() else { continue }
+            let stopped = running.subtracting(out)
+            if !stopped.isEmpty { await s.cancel(stopped) }
+        }
+    }
 }
 
 /// Whether the app is in front, read and set from any thread.

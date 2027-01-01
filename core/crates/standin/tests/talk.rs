@@ -70,11 +70,15 @@ impl CoreObserver for Quiet {
 /// What Talk told the app.
 #[derive(Default)]
 struct Told {
+    streams: Mutex<usize>,
     typing: Mutex<Vec<(i64, Vec<String>)>>,
     invites: Mutex<Vec<CallInvite>>,
     rooms: Mutex<Vec<i64>>,
 }
 impl TalkObserver for Told {
+    fn stream_resumed(&self) {
+        *self.streams.lock().unwrap() += 1;
+    }
     fn rooms_changed(&self) {}
     fn room_changed(&self, room: i64) {
         self.rooms.lock().unwrap().push(room);
@@ -154,6 +158,42 @@ fn text(m: &TalkMessage) -> String {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_resumed_stream_wakes_the_open_chat_to_fetch_missed_messages() {
+    let s = standin();
+    let dir = tempfile::tempdir().unwrap();
+    let h = hearth(&s.1, dir.path(), Arc::new(Mem::default()));
+    assert!(matches!(h.sign_in("demo".into(), "demo".into()).await.unwrap(), SignInStep::SignedIn { .. }));
+    let told = Arc::new(Told::default());
+    let talk = h.clone().talk(told.clone()).unwrap();
+    talk.open().await.unwrap();
+    let room = talk.rooms().unwrap().into_iter().find(|r| r.name == "Ben Okafor").unwrap().id;
+    talk.sync_room(room).await.unwrap();
+    talk.mark_read(room).await.unwrap();
+    talk.start();
+    until("the first stream", || *told.streams.lock().unwrap() > 0).await;
+    talk.stop();
+    let post_sticker =
+        || post(&s.1, "/standin/talk/pack-sticker", &format!("{{\"room\":{room}}}"))["seq"].as_i64().unwrap();
+    let first = post_sticker();
+    let later = post_sticker();
+    assert!(!talk.messages(room, None, 50).unwrap().iter().any(|m| m.seq >= first));
+    talk.start();
+    until("stream resumed", || *told.streams.lock().unwrap() > 1).await;
+    // The list supplied only the last line. The foreground chat fetches
+    // its page on this callback, without sending a reply or reopening.
+    let before = talk.messages(room, None, 50).unwrap();
+    assert!(before.iter().any(|m| m.seq == later));
+    assert!(!before.iter().any(|m| m.seq == first));
+    talk.sync_room(room).await.unwrap();
+    let after = talk.messages(room, None, 50).unwrap();
+    assert!(after.iter().any(|m| m.seq == first));
+    assert_eq!(talk.room(room).unwrap().unwrap().unread, 2);
+    talk.read_visible(room, first).await.unwrap();
+    assert_eq!(talk.room(room).unwrap().unwrap().unread, 1);
+    talk.stop();
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn talk_end_to_end() {
     let s = standin();
     let dir = tempfile::tempdir().unwrap();
@@ -185,13 +225,28 @@ async fn talk_end_to_end() {
     assert!(page[1].own);
     assert_eq!(page[1].status, TalkStatus::Read);
     assert_eq!(page[1].reactions, vec![TalkReaction { emoji: "👍".into(), count: 1, mine: false }]);
-    talk.mark_read(room).await.unwrap();
+    // The reaction has sequence 4. It does not get its own bubble.
+    // No outgoing message or stream event can supply the receipt here.
+    assert_eq!(page[2].seq, 3);
+    talk.read_visible(room, page[2].seq).await.unwrap();
     assert_eq!(talk.room(room).unwrap().unwrap().unread, 0);
     assert_eq!(talk.unread_total().unwrap(), 2, "the group's two");
+    let group = rooms.iter().find(|r| r.name == "Weekend trip").unwrap().id;
+    talk.sync_room(group).await.unwrap();
+    let group_page = talk.messages(group, None, 50).unwrap();
+    assert_eq!(group_page.len(), 2);
+    talk.read_visible(group, group_page[0].seq).await.unwrap();
+    assert_eq!(talk.room(group).unwrap().unwrap().unread, 1, "the next bubble is off screen");
+    talk.sync_rooms().await.unwrap();
+    assert_eq!(talk.room(room).unwrap().unwrap().unread, 0, "the server received the read");
+    assert_eq!(talk.room(group).unwrap().unwrap().unread, 1, "only the visible bubble reached the server");
+    talk.mark_read(group).await.unwrap();
+    assert_eq!(talk.unread_total().unwrap(), 0, "the explicit list action reads the whole group");
 
     // A send over the live stream: shown at once, numbered, Ben reads it
     // and answers.
     talk.start();
+    until("the stream opened", || *told.streams.lock().unwrap() > 0).await;
     let sent = talk.send_text(room, "Shall I bring lunch?".into(), Some(page[2].key.clone())).unwrap();
     assert_eq!(sent.status, TalkStatus::Sending);
     assert_eq!(sent.reply_to.as_ref().unwrap().text, "Great, I'll bring the map.");
@@ -205,6 +260,9 @@ async fn talk_end_to_end() {
     // Typing over the stream.
     post(&s.1, "/standin/talk/typing", &format!("{{\"room\":{room}}}"));
     until("Ben typing", || told.typing.lock().unwrap().iter().any(|(r, n)| *r == room && n == &["Ben Okafor"])).await;
+    let row = talk.rooms().unwrap().into_iter().find(|r| r.id == room).unwrap();
+    assert_eq!(row.typing, ["Ben Okafor"], "in the list too");
+    until("Ben stopped", || told.typing.lock().unwrap().last().is_some_and(|(r, n)| *r == room && n.is_empty())).await;
 
     // A file sealed into the chat and opened again.
     let photo = dir.path().join("photo.jpg");
@@ -291,13 +349,25 @@ async fn talk_end_to_end() {
     let pushed = call_push(payload).unwrap();
     assert_eq!((pushed.call_id, pushed.room_id, pushed.state), (invite.call_id, room, CallPushState::Ring));
     assert_eq!(pushed.caller_name, "Ben Okafor");
-    let joined = talk.join_call(room, invite.call_id).await.unwrap();
     let want = base64::engine::general_purpose::STANDARD.decode(rang["key"].as_str().unwrap()).unwrap();
+    // Calling back while Ben's call goes on joins his, with his key.
+    let back = talk.start_call(room, false).await.unwrap();
+    assert_eq!((back.call_id, &back.key), (invite.call_id, &want), "Ben's call and its key, not a new one's");
+    talk.left_call(back.call_id);
+    let joined = talk.join_call(room, invite.call_id).await.unwrap();
     assert_eq!(joined.key, want, "the key Ben sealed into the room");
     // End for everyone (either person may in a direct chat): the call is
     // over for both.
     assert!(talk.end_call(room, invite.call_id).await.unwrap(), "ended");
     until("the call over for everyone", || talk.room(room).unwrap().unwrap().call.is_none()).await;
+    // Ben calls a group: it rings by the group's name, not his.
+    let group = talk.rooms().unwrap().into_iter().find(|r| r.name == "Weekend trip").unwrap().id;
+    let rang = post(&s.1, "/standin/talk/ring", &format!("{{\"room\":{group}}}"));
+    until("the group's call", || {
+        told.invites.lock().unwrap().iter().any(|i| i.room_id == group && i.caller_name == "Weekend trip")
+    })
+    .await;
+    talk.decline_call(group, rang["call"].as_i64().unwrap()).await.unwrap();
 
     // Offline: a send waits; the app starts again; back online it goes.
     talk.stop();
@@ -579,6 +649,30 @@ async fn standard_room_end_to_end() {
     assert!(call.url.starts_with("wss://") && !call.token.is_empty());
     talk.left_call(call.call_id);
 
+    // A new Encrypted chat's first message and a call at the same moment:
+    // each would make the room's first key, and Hearth takes one. Both
+    // arrive, and Ben reads the message (his answer quotes it).
+    for (i, call_first) in [false, true, false, true].into_iter().enumerate() {
+        let new = talk.create_group(format!("New {i}"), vec![4], false).await.unwrap();
+        let words = format!("Hello {i}");
+        let write = async { talk.send_text(new, words.clone(), None).unwrap() };
+        let (sent, call) = if call_first {
+            let (call, sent) = tokio::join!(talk.start_call(new, false), write);
+            (sent, call)
+        } else {
+            tokio::join!(write, talk.start_call(new, false))
+        };
+        let call = call.expect("a call beside a new chat's first message");
+        until("Ben's answer to a new chat's first message", || {
+            let page = talk.messages(new, None, 50).unwrap();
+            assert!(!page.iter().any(|m| m.body == TalkBody::Unreadable), "{page:?}");
+            page.iter().any(|m| m.key == sent.key && m.seq > 0)
+                && page.iter().any(|m| !m.own && text(m).contains(&words))
+        })
+        .await;
+        talk.left_call(call.call_id);
+    }
+
     // A room of one (an imported chat): made, sent to and called in.
     let alone = talk.create_group("Archive notes".into(), vec![], true).await.unwrap();
     let only = talk.send_text(alone, "A note to myself".into(), None).unwrap();
@@ -620,6 +714,9 @@ async fn talk_signed_in_by_hearth() {
     assert_eq!(account.username, "demo");
     assert!(!talk_secrets.0.lock().unwrap().is_empty(), "the session is kept in Talk's own secret store");
     let talk = talk_app.clone().talk(Arc::new(Told::default())).unwrap();
+    // The unlock's passkey prompt is the core's own and names this server.
+    let asked: serde_json::Value = serde_json::from_str(&talk.passkey_request().request_json).unwrap();
+    assert_eq!(asked["rpId"], "127.0.0.1");
     assert_eq!(talk.open().await.unwrap(), TalkKeyState::Ready);
     // A code works once.
     let ended = Arc::new(Ended::default());
@@ -718,7 +815,10 @@ async fn pins_threads_and_leaving() {
     let mine = page.iter().find(|m| m.own).unwrap().clone();
     talk.set_message_pinned(room, mine.key.clone(), true).await.unwrap();
     talk.delete(room, mine.key.clone(), true).unwrap();
+    // It leaves the chat at once, before Hearth has the deletion.
+    assert!(talk.messages(room, None, 50).unwrap().iter().all(|m| m.key != mine.key));
     until("the deleted message's pin gone", || talk.pins(room).unwrap().is_empty()).await;
+    assert!(talk.messages(room, None, 50).unwrap().iter().all(|m| m.key != mine.key && m.body != TalkBody::Deleted));
 
     // A thread: the reply shows in it, not in the chat; the root counts it.
     let reply = talk.send_thread_reply(room, first.key.clone(), "About Saturday".into()).unwrap();
@@ -743,6 +843,140 @@ async fn pins_threads_and_leaving() {
     let group = talk.rooms().unwrap().into_iter().find(|r| r.name == "Weekend trip").unwrap().id;
     talk.leave(group).await.unwrap();
     assert!(talk.rooms().unwrap().iter().all(|r| r.id != group));
+}
+
+/// Deleting a chat: for oneself it goes from every device of the person's
+/// and comes back empty with the next message; a group's owner deletes it
+/// for everyone; a direct chat cannot be deleted for everyone.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_chat_is_deleted() {
+    let s = standin();
+    let (dir, dir2) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let h = hearth(&s.1, dir.path(), Arc::new(Mem::default()));
+    let h2 = hearth(&s.1, dir2.path(), Arc::new(Mem::default()));
+    for h in [&h, &h2] {
+        let SignInStep::SignedIn { .. } = h.sign_in("demo".into(), "demo".into()).await.unwrap() else { panic!() };
+    }
+    let talk = h.clone().talk(Arc::new(Told::default())).unwrap();
+    let other = h2.clone().talk(Arc::new(Told::default())).unwrap();
+    for t in [&talk, &other] {
+        assert_eq!(t.open().await.unwrap(), TalkKeyState::Ready);
+        t.start();
+    }
+    let room = talk.rooms().unwrap().into_iter().find(|r| r.name == "Ben Okafor").unwrap();
+    assert!(!room.owner, "a direct chat has no owner");
+    let room = room.id;
+    for t in [&talk, &other] {
+        t.sync_room(room).await.unwrap();
+        assert!(t.messages(room, None, 50).unwrap().len() > 1);
+    }
+    let listed = |t: &Arc<Talk>, id: i64| t.rooms().unwrap().iter().any(|r| r.id == id);
+
+    assert!(talk.delete_chat(room, true).await.is_err(), "for everyone is a group's");
+    assert!(listed(&talk, room));
+    talk.delete_chat(room, false).await.unwrap();
+    assert!(!listed(&talk, room));
+    until("the other device's list without it", || !listed(&other, room)).await;
+
+    // Ben writes: the chat is back, with nothing from before in it.
+    post(&s.1, "/standin/talk/ring", &format!("{{\"room\":{room}}}"));
+    post(&s.1, "/standin/talk/pack-sticker", &format!("{{\"room\":{room}}}"));
+    for t in [&talk, &other] {
+        until("the chat back", || listed(t, room)).await;
+        t.sync_room(room).await.unwrap();
+        let page = t.messages(room, None, 50).unwrap();
+        assert!(!page.is_empty() && page.iter().all(|m| text(m) != "Hi! Are you coming on Saturday?"));
+    }
+
+    // One's own group, deleted for everyone in it.
+    let group = talk.create_group("Book club".into(), vec![4], false).await.unwrap();
+    assert!(talk.rooms().unwrap().into_iter().find(|r| r.id == group).unwrap().owner);
+    talk.delete_chat(group, true).await.unwrap();
+    assert!(!listed(&talk, group));
+}
+
+/// Delete for me: anyone's message goes from every device of the
+/// person's, over the live stream and, for one that was closed, as it
+/// opens again; replies and pins too; and the others keep it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_message_is_deleted_for_me_everywhere() {
+    let s = standin();
+    let (dir, dir2) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let h = hearth(&s.1, dir.path(), Arc::new(Mem::default()));
+    let h2 = hearth(&s.1, dir2.path(), Arc::new(Mem::default()));
+    for h in [&h, &h2] {
+        let SignInStep::SignedIn { .. } = h.sign_in("demo".into(), "demo".into()).await.unwrap() else { panic!() };
+    }
+    let talk = h.clone().talk(Arc::new(Told::default())).unwrap();
+    let other = h2.clone().talk(Arc::new(Told::default())).unwrap();
+    for t in [&talk, &other] {
+        assert_eq!(t.open().await.unwrap(), TalkKeyState::Ready);
+        t.start();
+    }
+    let room = talk.rooms().unwrap().into_iter().find(|r| r.name == "Ben Okafor").unwrap().id;
+    for t in [&talk, &other] {
+        t.sync_room(room).await.unwrap();
+    }
+    let holds = |t: &Arc<Talk>, key: &str| t.messages(room, None, 50).unwrap().iter().any(|m| m.key == key);
+    let page = talk.messages(room, None, 50).unwrap();
+    let first = page[0].clone();
+    let last = page.last().unwrap().clone();
+
+    // Two replies on the first message, one deleted for me: the other
+    // stays, and the root counts one.
+    for words in ["One", "Two"] {
+        talk.send_thread_reply(room, first.key.clone(), words.into()).unwrap();
+    }
+    until("both replies numbered", || {
+        let t = talk.thread(room, first.key.clone()).unwrap();
+        t.len() == 3 && t.iter().all(|m| m.status != TalkStatus::Sending)
+    })
+    .await;
+    other.sync_thread(room, first.key.clone()).await.unwrap();
+    let one = talk.thread(room, first.key.clone()).unwrap()[1].key.clone();
+    talk.delete(room, one, false).unwrap();
+    assert_eq!(talk.messages(room, None, 50).unwrap()[0].replies, 1, "at once");
+    for t in [&talk, &other] {
+        until("one reply left", || {
+            t.thread(room, first.key.clone()).unwrap().len() == 2 && t.messages(room, None, 50).unwrap()[0].replies == 1
+        })
+        .await;
+        t.sync_thread(room, first.key.clone()).await.unwrap();
+        assert_eq!(t.thread(room, first.key.clone()).unwrap().len(), 2);
+        assert_eq!(t.messages(room, None, 50).unwrap()[0].replies, 1);
+    }
+
+    // The newest message, on the other device live; the list's line is the
+    // one before it.
+    talk.delete(room, last.key.clone(), false).unwrap();
+    assert!(!holds(&talk, &last.key));
+    until("gone from the other device", || !holds(&other, &last.key)).await;
+    other.sync_room(room).await.unwrap();
+    assert!(!holds(&other, &last.key));
+
+    // The first, Ben's and pinned, with the other device closed: it hears
+    // of it from the list. Its thread goes with it.
+    talk.set_message_pinned(room, first.key.clone(), true).await.unwrap();
+    until("the pin on the other device", || other.pins(room).unwrap().len() == 1).await;
+    other.stop();
+    talk.delete(room, first.key.clone(), false).unwrap();
+    assert!(!holds(&talk, &first.key) && talk.pins(room).unwrap().is_empty());
+    assert!(talk.thread(room, first.key.clone()).unwrap().is_empty());
+    let dir3 = tempfile::tempdir().unwrap();
+    let h3 = hearth(&s.1, dir3.path(), Arc::new(Mem::default()));
+    let SignInStep::SignedIn { .. } = h3.sign_in("demo".into(), "demo".into()).await.unwrap() else { panic!() };
+    let fresh = h3.clone().talk(Arc::new(Told::default())).unwrap();
+    assert_eq!(fresh.open().await.unwrap(), TalkKeyState::Ready);
+    let start = Instant::now();
+    while holds(&other, &first.key) {
+        assert!(start.elapsed() < Duration::from_secs(10), "still on the device that was closed");
+        other.sync_rooms().await.unwrap();
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert!(other.pins(room).unwrap().is_empty());
+    // A new sign-in never sees it.
+    fresh.sync_room(room).await.unwrap();
+    assert!(!holds(&fresh, &first.key) && !holds(&fresh, &last.key));
 }
 
 /// A meeting by its link: the token read from the link; demo signed in
@@ -795,6 +1029,20 @@ async fn meeting_by_its_link() {
     // Ended by the organiser: the link says so.
     mine.end().await.unwrap();
     assert!(guest.info().await.is_err());
+}
+
+/// A meeting held on another service names its page on the web; Talk's own
+/// names none.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_meeting_on_another_service_is_the_webs() {
+    let s = standin();
+    let dir = tempfile::tempdir().unwrap();
+    let guest = hearth(&s.1, dir.path(), Arc::new(Mem::default())).meeting("StandinMeetingToken_01".into(), None);
+    assert_eq!(guest.info().await.unwrap().web_page, None);
+    let to = format!("{}/standin/talk/meeting", s.1);
+    let held = serde_json::json!({"provider": "plugnmeet"});
+    reqwest::Client::new().post(to).json(&held).send().await.unwrap().error_for_status().unwrap();
+    assert_eq!(guest.info().await.unwrap().web_page, Some(format!("{}/meet/StandinMeetingToken_01", s.1)));
 }
 
 /// A chat's details as the apps' details screen uses them, and the rest of
@@ -932,4 +1180,103 @@ async fn messages_sent_later() {
     talk.send_later_now(group, later.id).await.unwrap();
     talk.sync_room(group).await.unwrap();
     assert!(talk.messages(group, None, 50).unwrap().iter().any(|m| text(m) == "Leaving at six" && m.seq > 0));
+}
+
+/// Talk opened with a passkey where Hearth keeps no sealed copy: the core's
+/// own prompt asks for the PRF secret at Talk's input, which no sign-in
+/// prompt carries (hearth-core-session strips it), and that secret opens the
+/// keys on a new device; another passkey's does not.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_passkey_opens_talk_without_the_sealed_copy() {
+    let s = standin();
+    let (one, two) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let signed_in = |dir: std::path::PathBuf| {
+        let origin = s.1.clone();
+        async move {
+            let h = hearth(&origin, &dir, Arc::new(Mem::default()));
+            let SignInStep::SignedIn { .. } = h.sign_in("demo".into(), "demo".into()).await.unwrap() else { panic!() };
+            h.clone().talk(Arc::new(Told::default())).unwrap()
+        }
+    };
+    let first = signed_in(one.path().into()).await;
+    assert_eq!(first.open().await.unwrap(), TalkKeyState::Ready);
+    // What this passkey's PRF gives, and the wrap it lets the next device use.
+    let (credential, prf) = ("Y3JlZA".to_string(), vec![7u8; 32]);
+    first.add_passkey_unlock(credential.clone(), prf.clone()).await.unwrap();
+    let set = reqwest::Client::new()
+        .post(format!("{}/standin/talk/sealed-copy", s.1))
+        .json(&serde_json::json!({"kept": false}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(set.status(), 204);
+
+    let next = signed_in(two.path().into()).await;
+    assert_eq!(next.open().await.unwrap(), TalkKeyState::NeedsPasskey);
+    let asked: serde_json::Value = serde_json::from_str(&next.passkey_request().request_json).unwrap();
+    let input = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(hearth_crypt::talk::prf_input());
+    assert_eq!(asked["extensions"]["prf"]["eval"]["first"], input);
+    assert_eq!(asked["rpId"], "127.0.0.1");
+    assert!(next.unlock_with_passkey(credential.clone(), vec![8u8; 32]).await.is_err(), "another secret");
+    assert_eq!(next.unlock_with_passkey(credential, prf).await.unwrap(), TalkKeyState::Ready);
+    assert!(!next.rooms().unwrap().is_empty(), "the chats open");
+}
+
+/// What Hearth's web sends into a Standard chat, read as the apps read it:
+/// a link's card with its JPEG or PNG picture and without one, in the
+/// chat, its picture opened; a card that cannot be read leaves the words;
+/// files shown by their type, or by their name or first bytes when the
+/// browser gave none, and a page or a drawing opened as its text alone.
+#[tokio::test(flavor = "multi_thread")]
+async fn what_the_web_sends() {
+    let s = standin();
+    let dir = tempfile::tempdir().unwrap();
+    let h = hearth(&s.1, dir.path(), Arc::new(Mem::default()));
+    let SignInStep::SignedIn { .. } = h.sign_in("demo".into(), "demo".into()).await.unwrap() else { panic!() };
+    let talk = h.clone().talk(Arc::new(Told::default())).unwrap();
+    talk.open().await.unwrap();
+    let room = post(&s.1, "/standin/talk/from-web", "{}")["room"].as_i64().unwrap();
+    talk.sync_rooms().await.unwrap();
+    let r = talk.room(room).unwrap().expect("the chat in the list");
+    assert!(r.standard && r.unread > 0);
+    talk.sync_room(room).await.unwrap();
+    let page = talk.messages(room, None, 50).unwrap();
+    let say = |words: &str| page.iter().find(|m| text(m) == words).unwrap_or_else(|| panic!("no \"{words}\"")).clone();
+
+    for (words, title, starts) in [
+        ("See https://example.org/hike", "Kinder Scout", &b"\xff\xd8\xff"[..]),
+        ("See https://example.org/map", "The map", b"\x89PNG"),
+    ] {
+        let m = say(words);
+        let card = m.preview.expect("a card");
+        assert_eq!((card.title.as_str(), card.site.as_str(), card.has_picture), (title, "Example", true));
+        let picture = talk.preview_picture(room, m.key).await.unwrap();
+        assert!(std::fs::read(&picture).unwrap().starts_with(starts), "{picture}");
+    }
+    let card = say("Trains: https://example.org/trains").preview.expect("a card");
+    assert_eq!((card.title.as_str(), card.has_picture), ("Trains to Edale", false));
+    assert!(say("Weather: https://example.org/weather").preview.is_none(), "only the card goes");
+
+    // Each file: how it is shown, and the ending its opened copy has.
+    let media = |b: &TalkBody| match b {
+        TalkBody::Photo { media, .. } => Some(("picture", media.name.clone(), media.mime.clone())),
+        TalkBody::File { media, .. } => Some(("file", media.name.clone(), media.mime.clone())),
+        _ => None,
+    };
+    for (name, shown, mime, ending) in [
+        ("drawing.svg", "file", "image/svg+xml", ".svg.txt"),
+        ("page.html", "file", "text/html", ".html.txt"),
+        ("scan", "file", "application/octet-stream", ".bmp"),
+        ("picture.bmp", "picture", "image/bmp", ".bmp"),
+        ("IMG_1.HEIC", "picture", "image/heic", ".HEIC"),
+        ("picture.avif", "picture", "image/avif", ".avif"),
+        ("broken.png", "picture", "image/png", ".png"),
+    ] {
+        let m = page.iter().find(|m| media(&m.body).is_some_and(|(_, n, _)| n == name)).expect(name);
+        assert_eq!(media(&m.body).unwrap(), (shown, name.to_string(), mime.to_string()));
+        let first = talk.attachment(room, m.key.clone()).await.unwrap();
+        assert!(first.ends_with(ending), "{name}: {first}");
+        assert_eq!(talk.attachment(room, m.key.clone()).await.unwrap(), first, "opened once, then kept");
+        assert!(std::path::Path::new(&first).is_file());
+    }
 }

@@ -23,8 +23,8 @@ import org.json.JSONObject
  * kept ready, as the web Files listing gives them).
  *
  * It is made only on an unmetered network, after the app has settled
- * (warm); it is dropped when Android asks for memory back (onTrimMemory)
- * and made again on the next warm. A Hearth without the bridge (older than
+ * (warm). When idle it can be dropped on a memory warning and made
+ * again on the next warm. A Hearth without the bridge (older than
  * the apps' build) leaves opens as they were: open answers false.
  */
 class KeptOffice(private val context: Context, private val core: HearthInterface, private val views: WebViews) {
@@ -70,13 +70,16 @@ class KeptOffice(private val context: Context, private val core: HearthInterface
         // file's name until the opened page names itself.
         p.forgetTitle()
         val js = "(function(){if(!window.hearthApp)return false;window.hearthApp.open(${JSONObject.quote(path)});return true})()"
-        return suspendCancellableCoroutine { c -> p.view.evaluateJavascript(js) { c.resume(it == "true") } }
+        return memory.open {
+            suspendCancellableCoroutine { c -> p.view.evaluateJavascript(js) { c.resume(it == "true") } }
+        }
     }
 
     /** Back from an open: the kept page returns to where it waits (the
      *  open's screen goes, and with it its editor). */
     fun close() {
         page()?.view?.evaluateJavascript("history.back()", null)
+        memory.close()
     }
 
     /** Drops the kept page (memory asked for back; signed out). */
@@ -85,18 +88,8 @@ class KeptOffice(private val context: Context, private val core: HearthInterface
         prepared = emptySet()
     }
 
-    /** Android's memory signals: the kept page goes when memory runs low
-     *  or the app is in the background with memory wanted. */
-    val memory = object : ComponentCallbacks2 {
-        override fun onTrimMemory(level: Int) {
-            if (dropsAt(level)) drop()
-        }
-
-        override fun onConfigurationChanged(newConfig: Configuration) {}
-
-        @Deprecated("Android's own; onTrimMemory has the levels")
-        override fun onLowMemory() = drop()
-    }
+    /** Sign-out clears all WebViews independently of memory warnings. */
+    internal val memory = KeptOfficeMemory(::drop)
 
     companion object {
         /** The kept page's place in [WebViews]. */
@@ -108,12 +101,42 @@ class KeptOffice(private val context: Context, private val core: HearthInterface
 
         private const val PREPARE_EVERY_MS = 60_000L
 
-        /** The trim levels at which the kept page is dropped: running low
-         *  while in use, or any trim once the app is in the background. */
+        /** The trim levels at which the idle page is dropped. */
         @Suppress("DEPRECATION")
         fun dropsAt(level: Int): Boolean =
             level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW ||
                 level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL ||
                 level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND
     }
+}
+
+/** On the main thread, from the bridge request until Back, the page is
+ *  in use even when the app is in the background or the view is detached. */
+internal class KeptOfficeMemory(private val drop: () -> Unit) : ComponentCallbacks2 {
+    private var opening = 0
+    private var shown = false
+
+    suspend fun open(attempt: suspend () -> Boolean): Boolean {
+        opening++
+        try {
+            return attempt().also { if (it) shown = true }
+        } finally {
+            opening--
+        }
+    }
+
+    fun close() { shown = false }
+
+    private fun trim() {
+        if (opening == 0 && !shown) drop()
+    }
+
+    override fun onTrimMemory(level: Int) {
+        if (KeptOffice.dropsAt(level)) trim()
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {}
+
+    @Deprecated("Android's own; onTrimMemory has the levels")
+    override fun onLowMemory() = trim()
 }

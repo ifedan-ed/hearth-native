@@ -1,4 +1,4 @@
-// The sharing screen: one item's link and people, with Hearth's roles.
+// The sharing screen: one item's links and people, with Hearth's roles.
 
 import Foundation
 import HearthCore
@@ -14,6 +14,9 @@ public final class SharingModel {
     public private(set) var found: [ShareRecipient] = []
     public private(set) var error: String?
     public private(set) var busy = false
+    /// The organisation's rules for links: whether they may be made, and
+    /// whether each needs a password. Until Hearth answers, as without.
+    public private(set) var rules = LinkRules(allowed: true, password: false)
     @ObservationIgnored private let core: any HearthProtocol
     @ObservationIgnored private var finding: Task<Void, Never>?
 
@@ -22,7 +25,7 @@ public final class SharingModel {
         self.entry = entry
     }
 
-    /// The link (public, or sent by mail), if there is one.
+    /// The links (public, or sent by mail); an item may have several.
     public var links: [ShareEntry] { shares.filter { $0.kind == "link" || $0.kind == "email" } }
     /// People, groups and teams.
     public var people: [ShareEntry] { shares.filter { $0.kind != "link" && $0.kind != "email" } }
@@ -39,13 +42,21 @@ public final class SharingModel {
     public var personRoles: [ShareRole] { entry.mayChange ? [.view, .edit] : [.view] }
 
     public func load() async {
-        await work { self.shares = try await self.core.sharesOf(path: self.entry.path) }
+        await work {
+            self.rules = try await self.core.linkRules()
+            self.shares = try await self.core.sharesOf(path: self.entry.path)
+        }
         loaded = true
     }
 
-    public func makeLink(_ role: ShareRole = .view) async {
-        await work { self.shares.append(try await self.core.shareLink(path: self.entry.path, role: role)) }
+    /// A new link; `password` where the rules ask one of every link.
+    public func makeLink(_ role: ShareRole = .view, password: String? = nil) async {
+        await work { self.shares.append(try await self.core.shareLink(path: self.entry.path, role: role, password: password)) }
     }
+
+    /// What stands over a link's rows: its label or the address it was
+    /// mailed to, else "Link".
+    public static func heading(_ link: ShareEntry) -> String { link.withName.isEmpty ? "Link" : link.withName }
 
     /// The text typed in the people field: whom it finds (after a pause).
     public func find(_ text: String) {
@@ -78,13 +89,43 @@ public final class SharingModel {
 
     /// A link's password; empty removes it.
     public func setPassword(_ share: ShareEntry, _ password: String) async {
-        await work { self.replace(try await self.core.setLinkOptions(share: share, password: password, expires: nil)) }
+        await work { self.replace(try await self.core.setLinkOptions(share: share, to: LinkChange(password: password))) }
     }
 
     /// A link's end date, or none.
     public func setExpiry(_ share: ShareEntry, _ date: Date?) async {
         let day = date.map { Self.day.string(from: $0) } ?? "none"
-        await work { self.replace(try await self.core.setLinkOptions(share: share, password: nil, expires: day)) }
+        await work { self.replace(try await self.core.setLinkOptions(share: share, to: LinkChange(expires: day))) }
+    }
+
+    /// The most downloads Hearth lets one allow a link.
+    static let mostDownloads: Int64 = 100_000
+
+    /// How many downloads a link allows, as typed; empty (or 0): any
+    /// number. What is no such number changes nothing.
+    public func setDownloadLimit(_ share: ShareEntry, _ text: String) async {
+        let typed = text.trimmingCharacters(in: .whitespaces)
+        guard let n = typed.isEmpty ? 0 : Int64(typed), n >= 0, n <= Self.mostDownloads, n != share.downloadLimit else { return }
+        await work { self.replace(try await self.core.setLinkOptions(share: share, to: LinkChange(downloadLimit: n))) }
+    }
+
+    /// Whether the link's page leaves Download out.
+    public func setHideDownload(_ share: ShareEntry, _ on: Bool) async {
+        await work { self.replace(try await self.core.setLinkOptions(share: share, to: LinkChange(hideDownload: on))) }
+    }
+
+    /// The link's label, at most 100 letters; empty: none.
+    public func setLabel(_ share: ShareEntry, _ text: String) async {
+        let label = String(text.trimmingCharacters(in: .whitespaces).prefix(100))
+        guard label != share.withName else { return }
+        await work { self.replace(try await self.core.setLinkOptions(share: share, to: LinkChange(label: label))) }
+    }
+
+    /// Hearth mails the link's address to someone (never its password);
+    /// whether it did.
+    public func mail(_ share: ShareEntry, to: String) async -> Bool {
+        await work { try await self.core.mailLink(share: share, to: to) }
+        return error == nil
     }
 
     public func stop(_ share: ShareEntry) async {
@@ -104,11 +145,17 @@ public final class SharingModel {
         }
     }
 
+    /// The zone of an end date: Hearth ends a link with the chosen day in
+    /// UTC (23:59:59), so the day is read and written there. In the
+    /// device's own zone, east of UTC, it was shown as the day after.
+    public static let endZone = TimeZone(identifier: "UTC") ?? .gmt
+
     /// `YYYY-MM-DD`, as Hearth takes an end date.
     static let day: DateFormatter = {
         let f = DateFormatter()
         f.calendar = Calendar(identifier: .gregorian)
         f.locale = Locale(identifier: "en_US_POSIX")
+        f.timeZone = endZone
         f.dateFormat = "yyyy-MM-dd"
         return f
     }()

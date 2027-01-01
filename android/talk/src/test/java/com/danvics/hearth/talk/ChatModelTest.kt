@@ -2,6 +2,7 @@ package com.danvics.hearth.talk
 
 import com.danvics.hearth.talk.chat.ChatItem
 import com.danvics.hearth.talk.chat.ChatModel
+import com.danvics.hearth.talk.chat.PickedFile
 import com.danvics.hearth.talk.chat.Presence
 import com.danvics.hearth.talk.model.Body
 import com.danvics.hearth.talk.model.Day
@@ -167,11 +168,14 @@ class ChatModelTest {
         assertEquals(listOf("👍"), bubbles(m).first().message.reactions.filter { it.mine }.map { it.emoji })
         m.react(bubbles(m).first().message, "👍")
         assertTrue(bubbles(m).first().message.reactions.none { it.mine })
-        m.delete(bubbles(m).first().message, forEveryone = true)
-        assertEquals(Body.Deleted, bubbles(m).first().message.body)
-        val count = bubbles(m).size
-        m.delete(bubbles(m).first().message, forEveryone = false)
-        assertEquals(count - 1, bubbles(m).size)
+        // Neither way of deleting leaves a line behind.
+        for (everyone in listOf(true, false)) {
+            val gone = bubbles(m).first().message
+            val count = bubbles(m).size
+            m.delete(gone, forEveryone = everyone)
+            assertEquals(count - 1, bubbles(m).size)
+            assertTrue(bubbles(m).none { it.message.key == gone.key || it.message.body == Body.Deleted })
+        }
     }
 
     /** The budgets (docs/plans/talk-core.md, 8): a chat's 50 newest folded
@@ -264,5 +268,51 @@ class ChatModelTest {
         assertEquals(root.key, m.ui.value.thread?.key)
         m.openThread(null)
         assertNull(m.ui.value.thread)
+    }
+
+    /** A file the chat does not take is said; the others go, and nothing
+     *  is thrown at the screen. The same for a message not forwarded. */
+    @Test fun what_cannot_be_sent_is_said() {
+        val talk = Samples.talk()
+        val refusing = object : com.danvics.hearth.talk.model.TalkService by talk {
+            override fun sendFile(roomId: Long, path: String, mime: String, name: String, width: Int, height: Int, caption: String, replyTo: String?): Message {
+                if (name == "film.mp4") throw com.danvics.hearth.core.CoreException.Internal("larger than a chat takes (25 MB)")
+                return talk.sendFile(roomId, path, mime, name, width, height, caption, replyTo)
+            }
+            override suspend fun forward(roomId: Long, key: String, to: List<Long>): Unit = throw com.danvics.hearth.core.CoreException.Internal("no room")
+        }
+        val m = ChatModel(refusing, Samples.times, ada, copying = main.dispatcher)
+        val before = bubbles(m).size
+        m.sendFiles { listOf(PickedFile("/none", "video/mp4", "film.mp4", 0, 0), PickedFile("/none", "text/plain", "list.txt", 0, 0)) }
+        assertEquals("larger than a chat takes (25 MB)", m.ui.value.problem)
+        assertEquals(before + 1, bubbles(m).size)
+        m.said()
+        assertEquals(null, m.ui.value.problem)
+        m.forward(bubbles(m).first().message, listOf(1))
+        assertEquals("no room", m.ui.value.problem)
+    }
+
+    /** Every change the person makes tells the others they are typing, a
+     *  correction or a shorter word swiped over a longer one too; an
+     *  emptied field and a message put there to be changed do not. The
+     *  thread's field as the chat's. */
+    @Test fun only_the_persons_own_changes_are_typing() {
+        val told = ArrayList<Long>()
+        val talk = Samples.talk()
+        val counting = object : com.danvics.hearth.talk.model.TalkService by talk {
+            override fun typing(roomId: Long) { told += roomId }
+        }
+        val m = ChatModel(counting, Samples.times, ada)
+        m.setDraft("tomorrow")
+        m.setDraft("today")
+        m.setDraft("today")
+        assertEquals(listOf(ada, ada), told)
+        m.setDraft("")
+        m.edit(bubbles(m).first { it.message.own && it.message.body is Body.Text }.message)
+        m.cancelEdit()
+        assertEquals(listOf(ada, ada), told)
+        val thread = com.danvics.hearth.talk.chat.ThreadModel(counting, Samples.times, ada, bubbles(m).first().message.key)
+        thread.setDraft("Yes")
+        assertEquals(listOf(ada, ada, ada), told)
     }
 }

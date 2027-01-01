@@ -45,10 +45,14 @@ struct NotesList: View {
             .onChange(of: query) { notes.search(query) }
             .onSubmit(of: .search) { Task { await notes.askHearth(query.trimmingCharacters(in: .whitespaces)) } }
             .toolbar { bar }
-            .overlay { if notes.count == 0 && searching == false { empty } }
-            .refreshable { await notes.refresh() }
-            .onAppear { notes.show(scope) }
-            .task(id: scope) { await notes.refreshIfStale() }
+            .overlay { if notes.count == 0 && !searching && !notes.loadingTag && notes.diary(of: scope) == nil { empty } }
+            .refreshable { await notes.listPulled(scope) }
+            .onAppear {
+                notes.show(scope)
+                notes.listShown()
+            }
+            .onDisappear { notes.listHidden() }
+            .task(id: scope) { await notes.listOpened(scope) }
             .sheet(item: movingItem) { item in
                 MoveNoteSheet(notes: notes) { section in Task { await notes.move(item.id, to: section) } }
                     .environment(\.colours, colours)
@@ -60,7 +64,9 @@ struct NotesList: View {
 
     @ViewBuilder private var list: some View {
         if let selection {
-            List(selection: selection) { content }
+            // The list clears its choice as the wide frame is taken down
+            // (the phone closed): the open note stays.
+            List(selection: Binding(get: { selection.wrappedValue }, set: { if let id = $0 { selection.wrappedValue = id } })) { content }
         } else {
             List { content }
         }
@@ -73,6 +79,8 @@ struct NotesList: View {
             } header: {
                 header("Notes")
             }
+        } else if notes.showsDiary {
+            DiaryList(notes: notes, selected: selection?.wrappedValue, open: { open($0, false) }) { row($0) }
         } else {
             ForEach(notes.groups) { group in
                 Section {
@@ -108,7 +116,7 @@ struct NotesList: View {
 
     private func row(_ row: NoteRow) -> some View {
         Button { open(row.id, false) } label: {
-            NoteRowView(row: row, format: notes.format, showsSection: notes.showsSection)
+            NoteRowView(row: row, format: notes.format, place: notes.showsSection ? notes.place(of: row) : nil)
         }
         .buttonStyle(.plain)
         .tag(row.id)
@@ -133,10 +141,8 @@ struct NotesList: View {
             // (the note goes to Hearth's trash). A question asked first
             // came up as a bubble at the top of the screen, away from the
             // row: left unanswered, nothing was deleted.
-            Button(role: .destructive) { Task { await notes.delete(row.id) } } label: {
-                Label { Text("Delete") } icon: { Image("ic_delete") }
-            }
-            .accessibilityIdentifier("notes.delete")
+            Swipe.delete { Task { await notes.delete(row.id) } }
+                .accessibilityIdentifier("notes.delete")
             Button { moving = row.id } label: {
                 Label { Text("Move") } icon: { Image("ic_note_move") }
             }
@@ -149,7 +155,7 @@ struct NotesList: View {
             Button { moving = row.id } label: {
                 Label { Text("Move to Folder") } icon: { Image("ic_note_move") }
             }
-            ShareLink(item: row.title + (row.snippet.isEmpty ? "" : "\n" + row.snippet)) {
+            ShareLink(item: notes.format.name(row) + (row.snippet.isEmpty ? "" : "\n" + row.snippet)) {
                 Label { Text("Share") } icon: { Image("ic_share") }
             }
             Divider()
@@ -205,26 +211,29 @@ struct AccountButton {
 struct NoteRowView: View {
     let row: NoteRow
     let format: NoteFormat
-    let showsSection: Bool
+    /// Its folder's name, in a list of more than one folder's pages.
+    let place: String?
     @Environment(\.colours) private var colours
 
     var body: some View {
         let detail = format.detail(row)
         VStack(alignment: .leading, spacing: 3) {
-            Text(row.title.isEmpty ? "New Note" : row.title)
+            Text(format.name(row))
                 .font(.headline)
                 .foregroundStyle(Color(colours.text))
-                .lineLimit(1)
+                // A diary's day is never cut short: its number is in the
+                // middle of the date.
+                .lineLimit(row.day == nil ? 1 : 3)
             HStack(spacing: 8) {
                 Text(detail.stamp).layoutPriority(1)
                 Text(detail.snippet).lineLimit(1)
             }
             .font(.subheadline)
             .foregroundStyle(Color(colours.muted))
-            if showsSection {
+            if let place {
                 HStack(spacing: 4) {
                     HearthIcon(name: "ic_app_files", size: 15)
-                    Text(row.section).lineLimit(1)
+                    Text(place).lineLimit(1)
                 }
                 .font(.subheadline)
                 .foregroundStyle(Color(colours.muted))
@@ -237,8 +246,8 @@ struct NoteRowView: View {
     }
 }
 
-/// The folders: All Notes, then each notebook and its sections, with
-/// how many notes each holds.
+/// The folders: All Notes and Tags, then each notebook and its sections,
+/// with how many notes each holds.
 struct NotesFolders: View {
     let notes: NotesModel
     /// The account's button (Settings) in the bar.
@@ -246,27 +255,25 @@ struct NotesFolders: View {
     /// New note: made in the default folder and opened.
     let compose: () -> Void
     let open: (NotesScope) -> Void
+    /// Shows every tag.
+    let openTags: () -> Void
     @Environment(\.colours) private var colours
 
     var body: some View {
         List {
             Section {
                 folder(.all, "All Notes", icon: "ic_app_notes")
+                NotesFolderRow(name: "Tags", icon: "ic_task_label", count: notes.tags.count, open: openTags)
             }
-            ForEach(notes.books, id: \.id) { book in
-                Section {
-                    folder(.notebook(book.id), "All in \(book.name)", icon: "ic_app_notes")
-                        .folderActions(notes, NoteFolder(kind: .notebook, id: book.id, name: book.name))
-                    ForEach(book.sections, id: \.id) { s in
-                        folder(.section(s.id), s.name, icon: "ic_app_files")
-                            .folderActions(notes, NoteFolder(kind: .section, id: s.id, name: s.name))
+            ForEach(notes.orderedBooks, id: \.id) { book in
+                if book.diary, book.sections.count == 1, let days = book.sections.first {
+                    // A diary is one row: its one section is all of it.
+                    Section {
+                        folder(.section(days.id), book.name, icon: "ic_app_calendar")
+                            .folderActions(notes, NoteFolder(kind: .notebook, id: book.id, name: book.name))
                     }
-                } header: {
-                    Text(book.name)
-                        .font(.title3.bold())
-                        .foregroundStyle(Color(colours.text))
-                        .textCase(nil)
-                        .padding(.leading, -4)
+                } else {
+                    notebook(book)
                 }
             }
         }
@@ -291,16 +298,49 @@ struct NotesFolders: View {
             #endif
         }
         .task { await notes.refreshIfStale() }
+        .onAppear { notes.listShown() }
+        .onDisappear { notes.listHidden() }
         .accessibilityIdentifier("notes.folders")
     }
 
+    /// A notebook's rows: every page of it, then its sections.
+    private func notebook(_ book: NoteBookInfo) -> some View {
+        Section {
+            folder(.notebook(book.id), "All in \(book.name)", icon: "ic_app_notes")
+                .folderActions(notes, NoteFolder(kind: .notebook, id: book.id, name: book.name))
+            ForEach(book.sections, id: \.id) { s in
+                folder(.section(s.id), s.name, icon: "ic_app_files")
+                    .folderActions(notes, NoteFolder(kind: .section, id: s.id, name: s.name))
+            }
+        } header: {
+            Text(book.name)
+                .font(.title3.bold())
+                .foregroundStyle(Color(colours.text))
+                .textCase(nil)
+                .padding(.leading, -4)
+        }
+    }
+
     private func folder(_ scope: NotesScope, _ name: String, icon: String) -> some View {
-        Button { open(scope) } label: {
+        NotesFolderRow(name: name, icon: icon, count: notes.count(of: scope)) { open(scope) }
+    }
+}
+
+/// A row of the folders or the tags: its icon, name and count.
+struct NotesFolderRow: View {
+    let name: String
+    let icon: String
+    let count: Int
+    let open: () -> Void
+    @Environment(\.colours) private var colours
+
+    var body: some View {
+        Button(action: open) {
             HStack(spacing: 12) {
                 HearthIcon(name: icon, size: 22).foregroundStyle(Color(colours.accent))
                 Text(name).foregroundStyle(Color(colours.text))
                 Spacer()
-                Text("\(notes.count(of: scope))").foregroundStyle(Color(colours.muted))
+                Text("\(count)").foregroundStyle(Color(colours.muted))
                 HearthIcon(name: "ic_chevron_right", size: 16).foregroundStyle(Color(colours.muted))
             }
             .frame(minHeight: 36)

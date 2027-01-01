@@ -7,6 +7,8 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
 import com.danvics.hearth.talk.app.TalkActivity
@@ -29,6 +31,11 @@ object Shots {
     /** Hearth Talk over the sample chats (no Hearth). */
     fun samples(breakout: Int = 0, answerAfterMs: Long = 0): ActivityScenario<TalkActivity> {
         val ctx = instrumentation.targetContext
+        // A call outlives its screen: one an earlier flow failed in is over.
+        // Nor does the last one's rest hold up this flow's first call.
+        instrumentation.runOnMainSync { com.danvics.hearth.talk.platform.Calls.hangUp(ctx) }
+        val until = android.os.SystemClock.uptimeMillis() + 10_000
+        while (!com.danvics.hearth.talk.app.OnCall.mayDial.value && android.os.SystemClock.uptimeMillis() < until) Thread.sleep(100)
         return ActivityScenario.launch(
             Intent(ctx, TalkActivity::class.java).putExtra("hearth.talk.samples", true).putExtra("hearth.talk.samples.breakout", breakout)
                 .putExtra("hearth.talk.samples.answerAfter", answerAfterMs),
@@ -74,6 +81,23 @@ object Shots {
             compose.onNode(hasTestTag("send")).performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
             compose.waitUntilDoesNotExist(hasTestTag("send"), 5_000)
         }
+    }
+
+    /** Typing can move Send by the full height of the keyboard. Wait for
+     *  the button to clear it and settle before a real tap or hold. */
+    fun awaitSendAboveKeyboard(compose: ComposeTestRule, scenario: ActivityScenario<TalkActivity>) {
+        val ime = WindowInsetsCompat.Type.ime()
+        compose.waitUntil(10_000) {
+            var top = 0
+            scenario.onActivity { activity ->
+                val root = activity.window.decorView
+                val insets = ViewCompat.getRootWindowInsets(root)
+                if (insets != null && insets.isVisible(ime)) top = root.height - insets.getInsets(ime).bottom
+            }
+            val send = compose.onAllNodes(hasTestTag("send")).fetchSemanticsNodes().singleOrNull()?.boundsInWindow
+            send != null && send.width > 0 && send.height > 0 && send.bottom <= top
+        }
+        compose.untilStill("send", quietMs = 400)
     }
 
     /** A line in files/shots/<what>-<prefix>.txt (pulled with the shots). */
@@ -153,6 +177,14 @@ object Shots {
 /** Waits for the node tagged [tag] (up to 20 s). */
 @OptIn(ExperimentalTestApi::class)
 fun ComposeTestRule.until(tag: String) = waitUntilAtLeastOneExists(hasTestTag(tag), 20_000)
+
+/** As [until], just after another app's screen was over Talk's: until Talk
+ *  is in front again there is no composition to ask, which throws. */
+fun ComposeTestRule.untilBack(tag: String) {
+    val end = android.os.SystemClock.uptimeMillis() + 10_000
+    while (runCatching { onAllNodes(hasTestTag(tag)).fetchSemanticsNodes() }.isFailure && android.os.SystemClock.uptimeMillis() < end) Thread.sleep(100)
+    until(tag)
+}
 
 /**
  * Waits (up to 5 s) until the node tagged [tag] is on screen and still:

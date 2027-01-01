@@ -49,19 +49,14 @@ impl Talk {
     pub async fn schedule(&self, room: i64, text: &str, at_ms: i64, thread: i64) -> Result<Later> {
         let payload = Payload { v: Some(1), text: Some(text.to_string()), ..Default::default() };
         let client: [u8; 16] = rand::random();
-        let mut s = self.seal_for(room, kind::MESSAGE, thread, client, &payload).await?;
-        let got = self
-            .api
-            .talk_schedule(
-                room,
-                &types::TalkScheduleInputBody {
-                    body: b64(&s.body),
-                    at: rfc3339(at_ms)?,
-                    generation: s.generation.take(),
-                },
-            )
+        let at = rfc3339(at_ms)?;
+        let at = &at;
+        let (got, _) = self
+            .post_sealed(room, kind::MESSAGE, thread, client, &payload, |body, generation| async move {
+                let input = types::TalkScheduleInputBody { body, at: at.clone(), generation };
+                Ok((self.api.talk_schedule(room, &input).await?, true))
+            })
             .await?;
-        self.after_generation(room, &s).await?;
         self.schedule_changed(room, 1);
         Ok(Later { id: got.id, at_ms: crate::ms(&got.at), stale: false, text: text.to_string(), thread })
     }
@@ -87,16 +82,11 @@ impl Talk {
             .iter()
             .map(|x| {
                 let body = unb64(&x.message.body).unwrap_or_default();
-                let (client, payload) = self.open_own(&body);
+                let thread = x.message.r#ref.unwrap_or(0);
+                let (client, payload) = self.open_own(room, thread, &body);
                 let text = payload.as_ref().and_then(|p| p.text.clone()).unwrap_or_default();
                 Held {
-                    later: Later {
-                        id: x.id,
-                        at_ms: crate::ms(&x.at),
-                        stale: x.stale,
-                        text,
-                        thread: x.message.r#ref.unwrap_or(0),
-                    },
+                    later: Later { id: x.id, at_ms: crate::ms(&x.at), stale: x.stale, text, thread },
                     client,
                     payload,
                 }
@@ -105,46 +95,55 @@ impl Talk {
     }
 
     /// Opens one of the person's own sealed (or Standard) messages: its
-    /// client id and payload (None when it does not open).
-    fn open_own(&self, body: &[u8]) -> ([u8; 16], Option<Payload>) {
+    /// client id and payload (None when it does not open, or is not the
+    /// person's own written message for this room and thread: sealing it
+    /// again would sign it anew).
+    pub(crate) fn open_own(&self, room: i64, thread: i64, body: &[u8]) -> ([u8; 16], Option<Payload>) {
+        let none = ([0; 16], None);
         if crate::plain::is_plain(body) {
             return match crate::plain::open(body) {
-                Ok(p) => (p.client, serde_json::from_slice(p.payload).ok()),
-                Err(_) => ([0; 16], None),
+                Ok(p)
+                    if self.is_standard(room)
+                        && (p.room, p.sender, p.kind, p.reference) == (room, self.me, kind::MESSAGE, thread) =>
+                {
+                    (p.client, serde_json::from_slice(p.payload).ok())
+                }
+                _ => none,
             };
         }
         match self.with_ring(|r| Ok(r.open(body)?)) {
-            Ok((head, p)) => (head.client, serde_json::from_slice(&p).ok()),
-            Err(_) => ([0; 16], None),
+            Ok((h, p))
+                if (h.room, h.sender, h.kind, h.reference)
+                    == (room as u64, self.me as u64, kind::MESSAGE, thread as u64) =>
+            {
+                (h.client, serde_json::from_slice(&p).ok())
+            }
+            _ => none,
         }
     }
 
     /// Gives one a new text (sealed again under its client id) or a new
     /// time, or both.
     pub async fn edit_later(&self, room: i64, id: i64, text: Option<String>, at_ms: Option<i64>) -> Result<()> {
-        let mut body =
-            types::TalkScheduleEditInputBody { at: at_ms.map(rfc3339).transpose()?, body: None, generation: None };
-        let mut sealed = None;
-        if let Some(text) = text {
-            let held = self
-                .held_later(room)
-                .await?
-                .into_iter()
-                .find(|h| h.later.id == id)
-                .ok_or(Error::Missing("the message"))?;
-            let mut payload = held.payload.unwrap_or_default();
-            payload.v = Some(1);
-            payload.text = Some(text);
-            let client = if held.client == [0; 16] { rand::random() } else { held.client };
-            let mut s = self.seal_for(room, kind::MESSAGE, held.later.thread, client, &payload).await?;
-            body.body = Some(b64(&s.body));
-            body.generation = s.generation.take();
-            sealed = Some(s);
-        }
-        self.api.talk_schedule_edit(room, id, &body).await?;
-        if let Some(s) = sealed {
-            self.after_generation(room, &s).await?;
-        }
+        let at = at_ms.map(rfc3339).transpose()?;
+        let Some(text) = text else {
+            self.api
+                .talk_schedule_edit(room, id, &types::TalkScheduleEditInputBody { at, body: None, generation: None })
+                .await?;
+            return Ok(());
+        };
+        let held =
+            self.held_later(room).await?.into_iter().find(|h| h.later.id == id).ok_or(Error::Missing("the message"))?;
+        let mut payload = held.payload.unwrap_or_default();
+        payload.v = Some(1);
+        payload.text = Some(text);
+        let client = if held.client == [0; 16] { rand::random() } else { held.client };
+        let at = &at;
+        self.post_sealed(room, kind::MESSAGE, held.later.thread, client, &payload, |body, generation| async move {
+            let input = types::TalkScheduleEditInputBody { at: at.clone(), body: Some(body), generation };
+            Ok((self.api.talk_schedule_edit(room, id, &input).await?, true))
+        })
+        .await?;
         Ok(())
     }
 
@@ -165,12 +164,9 @@ impl Talk {
     /// The room's count moved by `by` at once (the next list replaces the
     /// guess), so the chat's menu offers its scheduled messages.
     fn schedule_changed(&self, room: i64, by: i64) {
-        if let Ok(Some(mut r)) = self.store.talk_room(room) {
-            r.scheduled = (r.scheduled + by).max(0);
-            if self.store.put_talk_room(&r).is_ok() {
-                self.observer.room_changed(room);
-                self.observer.rooms_changed();
-            }
+        if let Ok(true) = self.store.change_talk_scheduled(room, by) {
+            self.observer.room_changed(room);
+            self.observer.rooms_changed();
         }
     }
 
@@ -183,13 +179,17 @@ impl Talk {
         for room in rooms {
             for held in self.held_later(room).await?.into_iter().filter(|h| h.later.stale) {
                 let Some(payload) = held.payload else { continue };
+                let turn = self.turn(room);
+                let _one = turn.lock().await;
                 let mut s = self.seal_for(room, kind::MESSAGE, held.later.thread, held.client, &payload).await?;
                 let body = types::TalkScheduleEditInputBody {
                     at: None,
                     body: Some(b64(&s.body)),
                     generation: s.generation.take(),
                 };
-                match self.api.talk_schedule_edit(room, held.later.id, &body).await {
+                let answer = self.api.talk_schedule_edit(room, held.later.id, &body).await;
+                self.lock_making().remove(&room);
+                match answer {
                     Ok(_) => {}
                     // The keys moved again meanwhile: the next list's
                     // stale mark brings it back here.

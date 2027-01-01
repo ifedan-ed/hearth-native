@@ -72,6 +72,28 @@ class ComposerTest {
         assertNull(SlashXkcd.query("see /xkcd 1"))
     }
 
+    /** A slash command opens directly on the comic. No tab tap or
+     *  second edit of the search field should be needed. */
+    @Test fun slash_query_loads_on_open_and_sends_the_selected_comic_once() = runBlocking {
+        val talk = Samples.talk()
+        val before = talk.messages(ada, null, 100)
+        val query = requireNotNull(SlashXkcd.query("/xkcd 2"))
+        val picker = PickerModel(talk, ada, this, PickerTab.Xkcd, query, pauseMs = 0)
+        picker.load()
+        assertEquals(PickerTab.Xkcd, picker.ui.value.tab)
+        assertEquals("2", picker.ui.value.query)
+        val comic = picker.ui.value.comics.single()
+        assertEquals(2L, comic.num)
+        assertEquals(before, talk.messages(ada, null, 100))
+        assertTrue(picker.send(comic))
+        val after = talk.messages(ada, null, 100)
+        assertEquals(before.size + 1, after.size)
+        val sent = after.last().body as Body.Xkcd
+        assertEquals(2, sent.num)
+        assertEquals(comic.title, sent.title)
+        assertEquals(comic.alt, sent.alt)
+    }
+
     @Test fun format_marks_go_into_the_draft_at_the_selection() {
         val m = ChatModel(Samples.talk(), Samples.times, ada)
         m.setDraft("see you at ten")

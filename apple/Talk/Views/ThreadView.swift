@@ -53,13 +53,14 @@ struct ThreadView: View {
                 }
             }
             .task { await model.opened() }
+            .onChange(of: model.gone, initial: true) { _, gone in if gone { dismiss() } }
         }
     }
 
     /// The reply's field and Send.
     private var field: some View {
         HStack(alignment: .bottom, spacing: 10) {
-            TextField("Reply", text: $model.draft, axis: .vertical)
+            TextField("Reply", text: Binding { model.draft } set: { model.write($0) }, axis: .vertical)
                 .lineLimit(1...5)
                 .padding(.vertical, 11)
                 .padding(.horizontal, 16)

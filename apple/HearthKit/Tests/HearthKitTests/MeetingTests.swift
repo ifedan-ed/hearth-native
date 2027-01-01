@@ -19,6 +19,8 @@ final class StandInMeeting: TalkMeetingProtocol, @unchecked Sendable {
     /// Hearth's answer to End for everyone in the call; the calls ended.
     var mayEndCall = true
     var callsEnded: [Int64] = []
+    /// What ending it fails with, when the test says so.
+    var endFails: CoreError?
 
     init(_ info: MeetingInfo, answers: [MeetingCallState]) {
         current = info
@@ -45,8 +47,12 @@ final class StandInMeeting: TalkMeetingProtocol, @unchecked Sendable {
         current.door = open
         return current
     }
-    func end() async throws { ended = true }
+    func end() async throws {
+        if let endFails { throw endFails }
+        ended = true
+    }
     func endCall(callId: Int64) async throws -> Bool {
+        if let endFails { throw endFails }
         if mayEndCall { callsEnded.append(callId) }
         return mayEndCall
     }
@@ -56,6 +62,7 @@ final class StandInMeeting: TalkMeetingProtocol, @unchecked Sendable {
 final class StandInMedia: MeetingMedia {
     var connected: String?
     var leaves = 0
+    var lost: (@MainActor () async -> Void)?
     var chat: [MeetChatLine] = []
     var unread = 0
     func connect(url: String, token: String, video: Bool) async throws { connected = token }
@@ -67,10 +74,10 @@ final class StandInMedia: MeetingMedia {
 }
 
 func meetingInfo(me: String = "", lobby: String = "ask", admits: Bool = false, waiting: [MeetingWaiter] = [],
-                 organising: Bool = false) -> MeetingInfo {
+                 organising: Bool = false, webPage: String? = nil) -> MeetingInfo {
     MeetingInfo(title: "Weekly planning", organiser: "Demo Person", startsAtMs: 0, endsAtMs: nil, ended: false,
                 organising: organising, me: me, calls: true, callId: nil, inCall: 0, door: false, lobby: lobby,
-                admits: admits, waiting: waiting)
+                admits: admits, waiting: waiting, webPage: webPage)
 }
 
 @MainActor
@@ -91,6 +98,31 @@ struct MeetingModelTests {
         #expect(meeting.knocks == 2 && media.connected == "t-1")
         await model.leave()
         #expect(meeting.left == 900 && model.stage == .left)
+    }
+
+    /// Held on another service: the browser's, with no name asked here.
+    @Test func anotherServicesMeetingIsTheBrowsers() async throws {
+        let page = "https://hearth.example/meet/x"
+        let meeting = StandInMeeting(meetingInfo(webPage: page), answers: [])
+        let model = MeetingModel(meeting: meeting, media: StandInMedia())
+        await model.load()
+        #expect(model.stage == .elsewhere(URL(string: page)!) && meeting.knocks == 0)
+    }
+
+    /// The room closed from the other side: said to be over when the
+    /// meeting ended, offered again when only its call did.
+    @Test func aCallClosedFromTheOtherSideDoesNotStayOn() async {
+        for over in [true, false] {
+            let meeting = StandInMeeting(meetingInfo(me: "Bo", lobby: ""), answers: [.joined(callId: 900, url: "wss://lk", token: "t-1")])
+            let media = StandInMedia()
+            let model = MeetingModel(meeting: meeting, media: media)
+            await model.load()
+            await model.join(video: false)
+            #expect(model.stage == .inCall(callId: 900) && !model.callOver)
+            meeting.current.ended = over
+            await media.lost?()
+            #expect(model.stage == (over ? .gone("This meeting has ended") : .ready) && model.callOver)
+        }
     }
 
     @Test func turnedAwayIsSaid() async {
@@ -136,5 +168,24 @@ struct MeetingModelTests {
         await stays.join(video: false)
         await stays.leave(endForEveryone: true)
         #expect(stays.stage == .inCall(callId: 901) && stays.endRefused)
+    }
+
+    /// End for everyone that did not reach Hearth: still in the call, and
+    /// told, for the organiser and for the event's other people.
+    @Test func anEndThatFailedIsNotShownAsEnded() async {
+        for organising in [true, false] {
+            let meeting = StandInMeeting(meetingInfo(me: "Demo Person", lobby: "", admits: true, organising: organising),
+                                         answers: [.joined(callId: 900, url: "wss://lk", token: "t-1")])
+            meeting.endFails = .Offline
+            let media = StandInMedia()
+            let m = MeetingModel(meeting: meeting, media: media)
+            await m.load()
+            await m.join(video: false)
+            await m.leave(endForEveryone: true)
+            #expect(m.stage == .inCall(callId: 900) && m.error != nil && media.leaves == 0 && !m.endRefused)
+            meeting.endFails = nil
+            await m.leave(endForEveryone: true)
+            #expect(m.stage == .left)
+        }
     }
 }

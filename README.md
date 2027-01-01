@@ -23,15 +23,27 @@ Self-hosters: full documentation at https://docs.hearthsuite.cloud
 - Hearth Talk for iPhone, iPad and Android: encrypted and standard chats
   with Markdown, threads, pins, stickers, GIFs and link previews; voice
   messages that lock while recording, play in a row and can be
-  transcribed on the device; calls shown as the phone's own calls, group
-  calls, breakout rooms and the call's whiteboard; meetings by their link.
+  transcribed on the device, each under its own message; calls shown as the phone's own calls, group
+  calls, breakout rooms and the call's whiteboard; meetings by their link;
+  a notification per chat for new messages (who wrote and where, never the
+  words), cleared once the chat is read on any device.
+- Live: while an app is in front it holds one event connection per
+  signed-in account. The folder on screen, the notes lists, the bell,
+  tasks, the Copilot and an open note read again when Hearth says they
+  changed, and on Android the contacts and calendars sync then. After a
+  dropped connection, a return to the front or the end of being
+  offline, each reads again what it shows.
+- Offline: changes made without a connection are queued and sent on
+  return. A folder made offline whose name a folder on Hearth took
+  meanwhile becomes that folder; where a file took the name, it is
+  named "Name (2)" and what was put into it follows.
 - Hearth Desktop for Linux, Windows and the Mac (in development): a
   folder kept in sync with Hearth, with a tray icon, recent activity,
   conflicts, pause and resume, chosen folders, bandwidth limits and
   start at login.
-- One Rust core under every app: each platform draws natively, and
-  sign-in, sync, the offline store and encryption behave the same
-  everywhere.
+- One Rust core under every app: each platform draws with its own
+  toolkit, and sign-in, sync, the offline store and encryption are the
+  same code on all of them.
 
 ## Building
 

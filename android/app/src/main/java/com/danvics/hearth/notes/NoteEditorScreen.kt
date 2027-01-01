@@ -14,14 +14,14 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -81,6 +81,8 @@ import com.danvics.hearth.files.rememberScanner
 import com.danvics.hearth.platform.NotesEvents
 import com.danvics.hearth.ui.hearthColours
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.filterNotNull
 import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.launch
@@ -93,6 +95,9 @@ private const val TITLE = 0L
 /** How many frames a caret's move waits for its line's field. */
 private const val FOCUS_FRAMES = 10
 
+/** Typing stopped this long: the tags in the text are read again. */
+private const val TAGS_AFTER_MS = 400L
+
 /**
  * An open note, full page (Apple Notes' editor in Material's terms): the
  * title in the title style, then the page's lines, edited in place; back,
@@ -104,10 +109,10 @@ private const val FOCUS_FRAMES = 10
  * moment it opens, started again while the page is open should it end
  * ([runWhileOpen]); leaving closes the page and the run ends after
  * sending and saving what is left. [onBack] is null beside the list on a
- * tablet.
+ * tablet; [onTag] shows a tag's pages.
  */
 @Composable
-fun NoteEditorScreen(notes: NotesModel, events: NotesEvents, id: String, fresh: Boolean, onBack: (() -> Unit)?, onProblem: (String) -> Unit) {
+fun NoteEditorScreen(notes: NotesModel, events: NotesEvents, id: String, fresh: Boolean, onBack: (() -> Unit)?, onProblem: (String) -> Unit, onTag: (String) -> Unit) {
     val core = notes.core
     val editor = remember {
         try {
@@ -136,7 +141,7 @@ fun NoteEditorScreen(notes: NotesModel, events: NotesEvents, id: String, fresh: 
         page.takeRemote()
         events.pageChanged.collect { if (it == editor.id()) page.takeRemote() }
     }
-    Editor(notes, editor, page, events, fresh, onBack, onProblem)
+    Editor(notes, editor, page, events, fresh, onBack, onProblem, onTag)
 }
 
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
@@ -149,6 +154,7 @@ private fun Editor(
     fresh: Boolean,
     onBack: (() -> Unit)?,
     onProblem: (String) -> Unit,
+    onTag: (String) -> Unit,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -158,12 +164,15 @@ private fun Editor(
     val files = remember(editor) { PageFiles(notes.core, editor) }
     val list = rememberLazyListState()
     val title = remember(editor) { TextFieldState(editor.title()) }
+    // A diary's day is headed by its written date, which nobody types.
+    val heading = remember(editor, notes.revision) { DiaryDays.label(rowOf(notes, editor).day) }
     val titleFocus = remember { FocusRequester() }
     var focused by remember { mutableStateOf<Long?>(null) }
     var formatOpen by remember { mutableStateOf(false) }
     var attach by remember { mutableStateOf(false) }
     var more by remember { mutableStateOf(false) }
     var moving by remember { mutableStateOf(false) }
+    var addingTag by remember { mutableStateOf(false) }
     var blockMenu by remember { mutableStateOf<Line?>(null) }
     var drawing by remember { mutableStateOf<String?>(null) }
     // Each numbered item's number, by key. Read through a derived state per
@@ -205,18 +214,30 @@ private fun Editor(
             page.focus = null
         }
     }
+    // The tags in the text, once typing pauses, and what the lists' reading
+    // brought (tags put on elsewhere).
+    LaunchedEffect(page, notes.revision) {
+        snapshotFlow { page.lines.toList() }.collectLatest {
+            delay(TAGS_AFTER_MS)
+            page.readTags()
+        }
+    }
     // A new note opens with the caret in its title.
     LaunchedEffect(Unit) { if (fresh) page.focus = Focus(TITLE, 0, title = true) }
 
     // Attachments: chosen, copied beside the page through the core, and
     // put in after the caret's line.
+    val waits = stringResource(R.string.note_file_waits)
     fun attachUris(uris: List<Uri>) {
         val after = target()?.key
         scope.launch {
-            for (uri in uris) {
-                val made = withContext(Dispatchers.IO) { addFile(context, notes, editor, uri) }
-                when (made) {
+            // All kept before the first is sent: what this screen does not
+            // get to is sent later by the core.
+            val kept = withContext(Dispatchers.IO) { uris.map { keepFile(context, notes, editor, it) } }
+            for (file in kept) {
+                when (val made = if (file is Added.Kept) sendFile(notes, file) else file) {
                     is Added.Line -> page.insertBlock(after, made.line.copy(key = page.newKey()))
+                    is Added.Kept, Added.Waits -> onProblem(waits)
                     is Added.Failed -> if (made.words.isNotEmpty()) onProblem(made.words)
                 }
             }
@@ -249,11 +270,12 @@ private fun Editor(
     val photos = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia()) { attachUris(it) }
     val documents = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { attachUris(it) }
     var shot by rememberCameraShot()
-    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
-        val f = shot ?: return@rememberLauncherForActivityResult
+    val taken: (Boolean) -> Unit = taken@{ ok ->
+        val f = shot ?: return@taken
         shot = null
         if (ok && f.length() > 0) attachUris(listOf(Uri.fromFile(f))) else f.delete()
     }
+    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture(), taken)
     // A scan in a note: its pages as one PDF (the core's), attached.
     val scanner = rememberScanner(
         onScanned = { scan ->
@@ -283,12 +305,15 @@ private fun Editor(
     onBack?.let { back -> BackHandler(enabled = drawing == null) { back() } }
 
     Box(Modifier.fillMaxSize().testTag("note-editor")) {
-        Column(Modifier.fillMaxSize()) {
+        // Give the list the space left above the tools. Padding the
+        // scrollable content alone still lets a focused line sit under
+        // the bar when the keyboard opens or the tools change height.
+        Column(Modifier.fillMaxSize().imePadding().navigationBarsPadding()) {
             TopBar(
                 onBack = onBack,
                 editing = editing,
                 undo = if (page.canEdit && (editing || page.canUndo || page.canRedo)) page else null,
-                onShare = { shareNote(context, notes.core, rowOf(notes, editor), plainText(title.text.toString(), page.lines)) },
+                onShare = { shareNote(context, notes.core, rowOf(notes, editor), plainText(heading ?: title.text.toString(), page.lines)) },
                 onMore = { more = true },
                 onDone = {
                     formatOpen = false
@@ -302,16 +327,17 @@ private fun Editor(
                     modifier = Modifier
                         .widthIn(max = PAGE_MAX)
                         .fillMaxSize()
-                        .imePadding()
                         .drawWithContent {
                             drawContent()
                             Timings.end(NotesModel.OPEN_SPAN)
                         }
                         .testTag("note-lines"),
-                    contentPadding = PaddingValues(bottom = 96.dp),
                 ) {
+                    // The title and the tags are one item: the lines' places
+                    // in the list count on it.
                     item(key = "title") {
-                        TitleField(title, editor, page, type, titleFocus, onTitle = { notes.titled(editor.id(), it) }, onPaste = { clip, plain -> paste(TITLE, clip, plain) }) { focused = TITLE }
+                        if (heading != null) DayHeading(heading, type) else TitleField(title, editor, page, type, titleFocus, onTitle = { notes.titled(editor.id(), it) }, onPaste = { clip, plain -> paste(TITLE, clip, plain) }) { focused = TITLE }
+                        NoteTagBar(page, onTag, onAdd = { addingTag = true }, onRemove = { notes.removeTag(page, it) })
                     }
                     items(page.lines, key = { it.key }, contentType = { if (it.hasText) 0 else it.kind.ordinal + 1 }) { line ->
                         val n by remember(line.key) { derivedStateOf { numbers.value[line.key] ?: 0 } }
@@ -322,9 +348,11 @@ private fun Editor(
                         }
                     }
                     item(key = "end") {
-                        // The rest of the page: a tap puts the caret at the end.
+                        // A tap after the last line puts the caret there.
+                        // Even at the end of a short landscape viewport,
+                        // leave space for the actual note above this target.
                         Box(
-                            Modifier.fillMaxWidth().height(240.dp).clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
+                            Modifier.fillMaxWidth().fillParentMaxHeight(0.35f).clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
                                 if (!page.canEdit) return@clickable
                                 val last = page.lines.lastOrNull()
                                 if (last != null && last.hasText) page.focus = Focus(last.key, Int.MAX_VALUE) else page.insertBlock(last?.key, Line(page.newKey(), NoteLineKind.PARAGRAPH))
@@ -333,27 +361,32 @@ private fun Editor(
                     }
                 }
             }
-        }
-        if (page.canEdit) {
-            Column(
-                Modifier.align(Alignment.BottomCenter).widthIn(max = PAGE_MAX).fillMaxWidth().imePadding().navigationBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                if (formatOpen) {
-                    val t = target()
-                    FormatPanel(page, t, t?.let { page.line(it.key) }, type)
-                }
-                FormatBar(
-                    formatOpen = formatOpen,
-                    onFormat = { formatOpen = !formatOpen },
-                    onChecklist = {
+            if (page.canEdit) {
+                Column(
+                    Modifier.align(Alignment.CenterHorizontally).widthIn(max = PAGE_MAX).fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    if (formatOpen) {
                         val t = target()
-                        if (t != null) page.toggleList(t.key, NoteLineKind.TASK) else page.insertBlock(null, Line(page.newKey(), NoteLineKind.TASK, depth = 1))
-                    },
-                    onTable = { page.insertBlock(target()?.key, page.newTable()) },
-                    onAttach = { attach = true },
-                    onDraw = ::newDrawing,
-                )
+                        // Measure the bar first. In a short landscape window
+                        // keep space for the caret and scroll just the panel.
+                        BoxWithConstraints(Modifier.weight(1f, fill = false)) {
+                            val lineSpace = minOf(64.dp, maxHeight / 2)
+                            FormatPanel(page, t, t?.let { page.line(it.key) }, type, Modifier.heightIn(max = maxHeight - lineSpace))
+                        }
+                    }
+                    FormatBar(
+                        formatOpen = formatOpen,
+                        onFormat = { formatOpen = !formatOpen },
+                        onChecklist = {
+                            val t = target()
+                            if (t != null) page.toggleList(t.key, NoteLineKind.TASK) else page.insertBlock(null, Line(page.newKey(), NoteLineKind.TASK, depth = 1))
+                        },
+                        onTable = { page.insertBlock(target()?.key, page.newTable()) },
+                        onAttach = { attach = true },
+                        onDraw = ::newDrawing,
+                    )
+                }
             }
         }
         drawing?.let { src ->
@@ -374,7 +407,8 @@ private fun Editor(
             onCamera = {
                 val dir = File(context.cacheDir, "camera").apply { mkdirs() }
                 val f = File(dir, "IMG_${System.currentTimeMillis()}.jpg").also { shot = it }
-                camera.launch(FileProvider.getUriForFile(context, context.packageName + ".camera", f))
+                val seam = com.danvics.hearth.files.TestSeams.takePhoto
+                if (seam != null) taken(seam(f)) else camera.launch(FileProvider.getUriForFile(context, context.packageName + ".camera", f))
             },
             onScan = scanner,
             onFile = { documents.launch(arrayOf("*/*")) },
@@ -388,9 +422,12 @@ private fun Editor(
             onDismiss = { more = false },
             onPin = { notes.pin(row, !row.pinned) },
             onMove = { moving = true },
-            onShare = { shareNote(context, notes.core, row, plainText(title.text.toString(), page.lines)) },
+            onShare = { shareNote(context, notes.core, row, plainText(heading ?: title.text.toString(), page.lines)) },
             onDelete = { notes.delete(row) },
         )
+    }
+    if (addingTag) {
+        AddTagDialog(page, onDone = { addingTag = false; notes.addTag(page, it) }, onDismiss = { addingTag = false })
     }
     if (moving) {
         val row = rowOf(notes, editor)
@@ -458,6 +495,12 @@ private class TitleInput(private val editor: NoteEditorInterface, private val pa
     }
 }
 
+/** The heading of a diary's day: its written date, in the title style. */
+@Composable
+private fun DayHeading(label: String, type: PageType) {
+    Text(label, style = type.title, modifier = Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 6.dp).testTag("note-day"))
+}
+
 /** The page's first line: its title, in the title style. */
 @Composable
 private fun TitleField(state: TextFieldState, editor: NoteEditorInterface, page: PageModel, type: PageType, focus: FocusRequester, onTitle: (String) -> Unit, onPaste: (Clip, Boolean) -> Unit, onFocus: () -> Unit) {
@@ -482,29 +525,46 @@ private fun TitleField(state: TextFieldState, editor: NoteEditorInterface, page:
 /** What adding a file gave: the line to put in, or why not. */
 private sealed interface Added {
     data class Line(val line: com.danvics.hearth.notes.Line) : Added
+    /** The core has it, to be sent to the page ([number]). */
+    data class Kept(val number: Long, val name: String, val image: Boolean) : Added
+    /** Hearth is out of reach: the core puts the line in itself later. */
+    data object Waits : Added
     data class Failed(val words: String) : Added
 }
 
-/** Copies [uri] to the device's cache and hands it to the core beside the
+/** Copies [uri] to the device's cache and has the core keep it for the
  *  page; a picture becomes a picture line, anything else a file line. */
-private suspend fun addFile(context: Context, notes: NotesModel, editor: NoteEditorInterface, uri: Uri): Added {
+private fun keepFile(context: Context, notes: NotesModel, editor: NoteEditorInterface, uri: Uri): Added {
     val resolver = context.contentResolver
-    val name = (if (uri.scheme == "file") uri.lastPathSegment else null) ?: resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
-        if (c.moveToFirst()) c.getString(0) else null
-    } ?: "file"
-    val mime = resolver.getType(uri) ?: android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(name.substringAfterLast('.', "").lowercase()).orEmpty()
+    val unread = Added.Failed(context.getString(R.string.copilot_attach_unreadable))
     val dir = File(context.cacheDir, "notes-add").apply { mkdirs() }
-    val local = File(dir, "${System.nanoTime()}-${name.replace('/', '_')}")
+    var local: File? = null
     return try {
-        (resolver.openInputStream(uri) ?: return Added.Failed("")).use { input -> local.outputStream().use { input.copyTo(it) } }
-        val src = notes.core.notesAddFile(editor.id(), local.path, name)
+        val name = (if (uri.scheme == "file") uri.lastPathSegment else null) ?: resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+            if (c.moveToFirst()) c.getString(0) else null
+        } ?: "file"
+        val mime = resolver.getType(uri) ?: android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(name.substringAfterLast('.', "").lowercase()).orEmpty()
+        val copy = File(dir, "${System.nanoTime()}-${name.replace('/', '_')}").also { local = it }
+        (resolver.openInputStream(uri) ?: return unread).use { input -> copy.outputStream().use { input.copyTo(it) } }
         val image = mime.startsWith("image/")
-        Added.Line(Line(0, if (image) NoteLineKind.IMAGE else NoteLineKind.ATTACHMENT, src = src, name = name))
+        Added.Kept(notes.core.notesKeepFile(editor.id(), copy.path, name, image), name, image)
     } catch (e: CoreException) {
         Added.Failed(e.words())
-    } catch (e: java.io.IOException) {
-        Added.Failed(e.message.orEmpty())
+    } catch (_: java.io.IOException) {
+        unread
+    } catch (_: SecurityException) {
+        // The app it came from took the permission to read it back.
+        unread
     } finally {
-        local.delete()
+        local?.delete()
     }
+}
+
+/** Sends a kept file to its page: the line to put in, or that it waits. */
+private suspend fun sendFile(notes: NotesModel, file: Added.Kept): Added = try {
+    val src = notes.core.notesAddFile(file.number)
+    if (src == null) Added.Waits
+    else Added.Line(Line(0, if (file.image) NoteLineKind.IMAGE else NoteLineKind.ATTACHMENT, src = src, name = file.name))
+} catch (e: CoreException) {
+    Added.Failed(e.words())
 }

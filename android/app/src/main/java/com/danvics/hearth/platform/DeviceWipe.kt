@@ -6,6 +6,8 @@ import android.util.Log
 import androidx.work.WorkManager
 import com.danvics.hearth.provider.SystemFiles
 import com.danvics.hearth.shortcuts.RecentShortcuts
+import com.danvics.hearth.transfers.TransferJobService
+import com.danvics.hearth.transfers.TransferWorker
 
 /**
  * Hearth wiped this device (O9, 401 `device_wiped`): everything the app
@@ -28,8 +30,10 @@ object DeviceWipe {
     /** Deletes the app's data for the account. Safe from any thread. */
     fun run(context: Context, secrets: SealedSecretStore) {
         step("work") { WorkManager.getInstance(context).cancelAllWork() }
+        if (TransferWorker.JOBS) step("transfers") { TransferJobService.cancel(context) }
         step("accounts") { removeOwnAccounts(context) }
-        step("shortcuts") { RecentShortcuts.clear(context) }
+        step("shortcuts") { RecentShortcuts.clear(context, wiped = true) }
+        step("the person's") { SessionEnd.run(context) }
         AppData.webSession()
         AppData.wiped(context, secrets)
         step("files app") { SystemFiles.announce(context) }

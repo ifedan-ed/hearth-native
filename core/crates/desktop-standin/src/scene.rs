@@ -134,9 +134,6 @@ impl Service {
                 set(&mut self.limits.1, download);
                 done("Limits set")
             }
-            // The stand-in's Hearth publishes no desktop build.
-            Request::ReleaseLatest { .. } => Reply::Release { latest: None },
-            Request::ReleaseFetch { .. } => Reply::Refused { text: "no such release".into() },
             Request::Stop => return (done("Stopping"), true),
         };
         (reply, false)

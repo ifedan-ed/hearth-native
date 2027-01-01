@@ -108,10 +108,15 @@ class PageModel(private val editor: NoteEditorInterface) {
     var canRedo by mutableStateOf(false)
         private set
 
+    /** The page's tags: its own list, then those only in its text. */
+    var tags by mutableStateOf<List<String>>(emptyList())
+        private set
+
     private var nextKey = 1L
 
     init {
         lines.addAll(editor.lines().map { lineOf(it, newKey()) })
+        readTags()
     }
 
     fun newKey(): Long = nextKey++
@@ -161,6 +166,43 @@ class PageModel(private val editor: NoteEditorInterface) {
         canUndo = editor.canUndo()
         canRedo = editor.canRedo()
     }
+
+    // --- Tags ---------------------------------------------------------
+
+    /** The page's tags as the core has them now (it reads the whole text:
+     *  the screen asks once typing pauses). */
+    fun readTags() {
+        tags = try {
+            editor.tags()
+        } catch (e: CoreException) {
+            return
+        }
+    }
+
+    /** The known tags to offer for what is [typed], without the page's. */
+    fun tagsOffered(typed: String): List<String> = try {
+        editor.tagsOffered(typed)
+    } catch (e: CoreException) {
+        emptyList()
+    }
+
+    /** Puts a tag, as [typed], on the page. */
+    fun addTag(typed: String) {
+        editor.addTag(typed)
+        readTags()
+    }
+
+    /** Takes [tag] off the page: from its own list, and out of its text,
+     *  where the word stays (a step for [undo]; the caret where it is). */
+    fun removeTag(tag: String) {
+        takeRemote()
+        editor.removeTag(tag)?.let(::apply)
+        steps()
+        readTags()
+    }
+
+    /** Sends the tags put on and taken off. */
+    suspend fun sendTags() = editor.sendTags()
 
     // --- Text ---------------------------------------------------------
 

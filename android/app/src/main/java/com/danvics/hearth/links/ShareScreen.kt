@@ -11,12 +11,12 @@ import com.danvics.hearth.R
  *  native view of a share comes with Files later). It needs no account;
  *  its view is its own, dropped when the page closes. */
 @Composable
-fun ShareScreen(url: String, onClose: () -> Unit) {
+fun ShareScreen(url: String, ask: LeaveAsk, onClose: () -> Unit) {
     val context = LocalContext.current
     val views = remember(url) { WebViews(context, url) }
     DisposableEffect(views) { onDispose { views.forget() } }
     val place = views.place("share")
     views.attach(place)
     place.start { it.loadUrl(url) }
-    WebPage(stringResource(R.string.shared_link), views, place, onBack = onClose, tag = "share-page")
+    WebPage(stringResource(R.string.shared_link), views, place, onBack = onClose, ask = ask, tag = "share-page")
 }

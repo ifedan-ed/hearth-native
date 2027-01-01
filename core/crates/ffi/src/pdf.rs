@@ -272,6 +272,17 @@ pub enum PdfMarkup {
     Underline,
 }
 
+/// Marks placed in a printed box by the PDF annotate bar.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum PdfFormMark {
+    /// A check mark, or toggle the checkbox under the press.
+    Tick,
+    /// Two crossing strokes.
+    Cross,
+    /// A filled circle.
+    Dot,
+}
+
 /// An 8-bit colour.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
 pub struct PdfColor {
@@ -611,6 +622,11 @@ impl PdfDocument {
         Ok(self.pdf().write_shown(Path::new(&path))?)
     }
 
+    /// Display only. Android needs a one-page copy for visible comments.
+    pub fn annotated_page(&self, page: u32) -> Result<Option<Vec<u8>>, PdfError> {
+        Ok(self.pdf().annotated_page(page)?)
+    }
+
     /// Every page's size as shown, to lay the pages out before drawing.
     pub fn page_sizes(&self) -> Vec<PdfPageSize> {
         self.pdf()
@@ -718,6 +734,16 @@ impl PdfDocument {
                 },
             })
             .collect()
+    }
+
+    /// Places a mark in a printed box or ticks a form checkbox.
+    pub fn mark_box(&self, page: u32, at: PdfPoint, mark: PdfFormMark, author: String) -> Result<(), PdfError> {
+        let mark = match mark {
+            PdfFormMark::Tick => pdf::FormMark::Tick,
+            PdfFormMark::Cross => pdf::FormMark::Cross,
+            PdfFormMark::Dot => pdf::FormMark::Dot,
+        };
+        Ok(self.pdf().mark_box(page, [at.x, at.y], mark, &author)?)
     }
 
     /// Draws a shape. Returns the comment's id.

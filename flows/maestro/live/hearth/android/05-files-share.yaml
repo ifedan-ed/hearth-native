@@ -95,6 +95,8 @@ appId: com.danvics.hearth
 - tapOn:
     id: "link-0-menu"
 - tapOn: "Delete link"
+- tapOn:
+    id: "delete-link-ok"
 - extendedWaitUntil:
     notVisible:
       id: "link-0"

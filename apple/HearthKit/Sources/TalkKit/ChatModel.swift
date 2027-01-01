@@ -109,10 +109,10 @@ public final class ChatModel {
     public private(set) var items: [ChatItem] = []
     /// Who is typing now (from the live stream).
     public private(set) var typingNames: [String] = []
-    /// The field's text. Typing tells the others (the core throttles).
+    /// The field's text, whoever put it there (a kept draft, a message
+    /// being changed); the person's own keys come by ``write(_:)``.
     public var draft = "" {
         didSet {
-            if !draft.isEmpty && draft != oldValue { talk.typing(roomId: roomId) }
             if draft != oldValue { followLink() }
         }
     }
@@ -142,10 +142,11 @@ public final class ChatModel {
     /// How many messages are read from the store; grows by a page as the
     /// person scrolls up.
     @ObservationIgnored private var limit: UInt32 = ChatModel.page
-    @ObservationIgnored private let talk: any TalkService
+    @ObservationIgnored let talk: any TalkService
     @ObservationIgnored private let time: ChatTime
     @ObservationIgnored private let now: () -> Date
     @ObservationIgnored private let read = BlockCache()
+    @ObservationIgnored let receipt: VisibleReceipt
     /// The messages shown, by their number (a reply finds what it quotes).
     @ObservationIgnored private var bySeq: [Int64: ChatMessage] = [:]
 
@@ -157,6 +158,7 @@ public final class ChatModel {
     public init(talk: any TalkService, roomId: Int64, time: ChatTime = ChatTime(), now: @escaping () -> Date = Date.init) {
         self.talk = talk
         self.roomId = roomId
+        receipt = VisibleReceipt { seq in try await talk.readVisible(roomId: roomId, seq: seq) }
         self.time = time
         self.now = now
         reload()
@@ -198,16 +200,30 @@ public final class ChatModel {
         }
     }
 
-    /// The chat was opened: read up to its newest, then fetched from Hearth.
+    /// Refresh the chat. The column reports which bubbles become visible.
     public func opened() async {
         if let name = try? await talk.timeZone(), !name.isEmpty, let z = TimeZone(identifier: name) { zone = z }
         do {
-            try await talk.markRead(roomId: roomId)
             try await talk.syncRoom(roomId: roomId)
             try await talk.syncPins(roomId: roomId)
+        } catch CoreError.Offline {
+            // What the device has is shown; nothing the person did failed.
         } catch {
             self.error = CoreErrors.message(error)
         }
+        reload()
+    }
+
+    /// The newest visible bubble, or nil while covered, scrolling or away.
+    public func showing(_ sequence: Int64?) {
+        receipt.show(sequence)
+    }
+
+    /// The chat list carries only the last bubble. Fetch the page as
+    /// well, including edits and reactions missed during the gap.
+    func resumed() async {
+        receipt.refreshed()
+        try? await talk.syncRoom(roomId: roomId)
         reload()
     }
 
@@ -226,6 +242,7 @@ public final class ChatModel {
         // The store had no more: ask Hearth.
         do {
             hasOlder = try await talk.loadOlder(roomId: roomId)
+        } catch CoreError.Offline {
         } catch {
             self.error = CoreErrors.message(error)
         }
@@ -238,6 +255,16 @@ public final class ChatModel {
     }
 
     // MARK: Writing
+
+    /// The person changed the field (keys, dictation, a paste): the others
+    /// are told they are typing (the core throttles). Words put there by
+    /// the app tell nobody: a draft kept from before, on opening its chat,
+    /// showed as typing.
+    public func write(_ text: String) {
+        guard text != draft else { return }
+        draft = text
+        if !text.isEmpty { talk.typing(roomId: roomId) }
+    }
 
     /// Sends the draft (as a reply when one is being written). The bubble
     /// shows at once (optimistic); its ticks follow.
@@ -458,7 +485,7 @@ public final class ChatModel {
     /// the draft changes, and the selection to show comes back.
     public func format(_ mark: DraftMark, selection: Range<Int>) -> Range<Int> {
         let (text, sel) = Drafts.apply(mark, to: draft, selection: selection)
-        draft = text
+        write(text)
         return sel
     }
 

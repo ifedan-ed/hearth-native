@@ -41,10 +41,10 @@ pub struct NativeInfo {
 impl Session {
     /// A ticket for a web view that opens `next` (a path of the site).
     pub async fn web_ticket(&self, next: &str) -> Result<WebTicket, Error> {
-        let r = self.api.web_ticket(&types::WebTicketInputBody { next: Some(next.into()) }).await;
+        let r = self.api().web_ticket(&types::WebTicketInputBody { next: Some(next.into()) }).await;
         let out = self.guard(r)?;
         Ok(WebTicket {
-            exchange_url: self.api.site_url("/api/v1/auth/web-ticket/exchange"),
+            exchange_url: self.api().site_url("/api/v1/auth/web-ticket/exchange"),
             ticket: out.ticket,
             next: next.into(),
             expires_in: out.expires_in.max(0) as u64,
@@ -63,7 +63,7 @@ impl Session {
             device: report.device.clone(),
             text: report.text.clone(),
         };
-        let r = self.api.apps_native_report(&body).await;
+        let r = self.api().apps_native_report(&body).await;
         Ok(self.guard(r)?.id)
     }
 
@@ -80,7 +80,7 @@ impl Session {
             platform: platform.into(),
             token: token.into(),
         };
-        let r = self.api.push_register(&body).await;
+        let r = self.api().push_register(None, &body).await;
         self.guard(r)?;
         Ok(())
     }
@@ -88,7 +88,7 @@ impl Session {
     /// What the server serves (asked at start, to show "Update Hearth"
     /// before any call fails).
     pub async fn native_info(&self) -> Result<NativeInfo, Error> {
-        let out = self.api.apps_native().await?;
+        let out = self.api().apps_native().await?;
         Ok(NativeInfo {
             api: out.api,
             min_ios: out.min_build.ios,

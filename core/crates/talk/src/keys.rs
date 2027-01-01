@@ -56,7 +56,11 @@ const LOCAL_AAD: &[u8] = b"hearth native talk device v1";
 /// The setting holding the sealed identities.
 const IDENTITIES: &str = "talk.identities";
 /// The setting holding the last key number taken (talk-rooms' keysTo).
-pub(crate) const KEYS_TO: &str = "talk.keys_to";
+/// Versions before Hearth Talk 0.2.7 counted under "talk.keys_to" and could
+/// keep a generation of their own that Hearth had refused in place of the
+/// room's. The number starts anew under this name, so an updated device
+/// takes every room's key from Hearth once more, over what it kept.
+pub(crate) const KEYS_TO: &str = "talk.keys_taken_to";
 
 /// The name of one of Talk's secrets for the person `me`.
 fn secret_name(what: &str, me: i64) -> String {
@@ -174,6 +178,13 @@ impl Talk {
         Ok(ring)
     }
 
+    /// A ring of its own with the person's identities and no room's key.
+    pub(crate) fn identity_ring(&self) -> Result<Keyring> {
+        let unlock = self.kept_unlock().ok_or(Error::Locked)?;
+        let ids = self.store.setting(IDENTITIES)?.ok_or(Error::Locked)?;
+        self.build_ring(&unlock, &serde_json::from_str::<Vec<KeptIdentity>>(&ids).map_err(|_| Error::Crypto)?)
+    }
+
     /// Makes `ring` the open one, with everyone's signing keys and every
     /// room key kept on the device.
     fn set_ring(&self, mut ring: Keyring) -> Result<()> {
@@ -239,8 +250,10 @@ impl Talk {
     /// for a person who has none; then the chat list. NeedsPasskey when
     /// Hearth keeps no sealed copy and nothing is kept here.
     pub async fn open(&self) -> Result<KeyState> {
-        let since = self.call_stamp();
-        let list = match self.api.talk_rooms(Some(self.keys_to()?)).await {
+        let since = self.list_stamp();
+        // No X-Hearth-Talk: it asks for Encrypted chats between servers,
+        // which this core does not read yet.
+        let list = match self.api.talk_rooms(None, Some(self.keys_to()?)).await {
             Ok(l) => l,
             Err(hearth_core_api::Error::Offline) => return Ok(self.key_state()),
             Err(e) => return Err(e.into()),
@@ -266,8 +279,8 @@ impl Talk {
             }
             // The list asked for before the keys were open named keys
             // after a number this device does not hold: ask from the start.
-            let since = self.call_stamp();
-            self.take_list(self.api.talk_rooms(Some(0)).await?, since).await?;
+            let since = self.list_stamp();
+            self.take_list(self.api.talk_rooms(None, Some(0)).await?, since).await?;
         } else {
             self.take_list(list, since).await?;
         }
@@ -314,8 +327,8 @@ impl Talk {
         };
         let unlock = ct::prf_unwrap(prf_output, &unb64(&w.wrap)?, self.me as u64)?;
         self.keep(&unlock, k.identities.iter().map(kept).collect(), &k.tag)?;
-        let since = self.call_stamp();
-        self.take_list(self.api.talk_rooms(Some(0)).await?, since).await?;
+        let since = self.list_stamp();
+        self.take_list(self.api.talk_rooms(None, Some(0)).await?, since).await?;
         Ok(KeyState::Ready)
     }
 
@@ -394,7 +407,7 @@ impl Talk {
         Ok(failed)
     }
 
-    /// Keeps a room key this device made (a new generation).
+    /// Keeps a room key this device made (a new generation Hearth took).
     pub(crate) fn keep_room_key(&self, room: i64, g: i64, key: &[u8; 32]) -> Result<()> {
         self.store.put_talk_room_key(room, g, &self.seal_local(key))?;
         Ok(())

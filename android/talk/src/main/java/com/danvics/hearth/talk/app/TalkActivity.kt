@@ -11,6 +11,8 @@ import com.danvics.hearth.signin.ServerScreen
 import com.danvics.hearth.talk.R
 import androidx.lifecycle.lifecycleScope
 import com.danvics.hearth.talk.platform.Calls
+import com.danvics.hearth.talk.platform.ChatNotifications
+import com.danvics.hearth.talk.platform.ChatShortcuts
 import com.danvics.hearth.talk.platform.LockedBlank
 import com.danvics.hearth.talk.platform.rememberLocked
 import kotlinx.coroutines.launch
@@ -23,8 +25,11 @@ import com.danvics.hearth.talk.ui.TalkTheme
  * open with the `hearth.talk.samples` extra (Samples).
  *
  * It is the launcher's activity, so any app can start it with any
- * extras: the only extra it acts on is the ringing call's own answer
- * token ([Calls.answer]), which nothing outside this process knows.
+ * extras: it acts on the ringing call's own answer token ([Calls.answer]),
+ * which nothing outside this process knows, on a message
+ * notification's or a launcher shortcut's chat
+ * ([ChatNotifications.EXTRA_ROOM]), which opens one of the person's own
+ * chats and nothing more, and on New chat ([ChatShortcuts.NEW_CHAT]).
  *
  * Over the lock screen it shows only while the system holds a call of
  * Talk's (ringing or live), and then only the call (LockScreen).
@@ -33,7 +38,15 @@ class TalkActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        Samples.of(this, intent)?.let { parts ->
+            // Before the intent's answer: the call needs them.
+            OnCall.signedIn(parts)
+            samples = parts
+        }
         answered(intent)
+        ChatNotifications.fromIntent(intent)
+        // Not again when the activity is only made anew (a rotation).
+        if (savedInstanceState == null) ChatShortcuts.fromIntent(intent)
         // Over the lock screen, and the screen on, for a call and no
         // longer: set as the system's call comes and goes.
         lifecycleScope.launch {
@@ -42,7 +55,7 @@ class TalkActivity : ComponentActivity() {
                 setTurnScreenOn(call != null)
             }
         }
-        Samples.of(this, intent)?.let { parts ->
+        samples?.let { parts ->
             setContent { TalkTheme("") { TalkShell(parts, SAMPLE_SERVER, rememberLocked(), onSignOut = {}) } }
             return
         }
@@ -55,19 +68,30 @@ class TalkActivity : ComponentActivity() {
         setContent { com.danvics.hearth.ui.ToolIds { TalkRoot(core, passkeys, onServerKept = ::recreate) } }
     }
 
+    /** The test builds' sample chats, when this launch asked for them. */
+    private var samples: TalkParts? = null
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
         answered(intent)
+        ChatNotifications.fromIntent(intent)
+        ChatShortcuts.fromIntent(intent)
     }
 
     /**
      * Answer on the incoming call's notification: [intent] carries the
-     * ringing call's token, and the shell opens the call the system then
-     * asks for (Calls.requests). The token is read once: the activity
-     * made again (a rotation) answers nothing a second time.
+     * ringing call's token, and the shell shows the call it answers
+     * ([OnCall]). The token is read once: the activity made again (a
+     * rotation) answers nothing a second time. A tap on the notification
+     * itself shows the ringing call, its Answer and Decline.
      */
     private fun answered(intent: Intent) {
+        val ring = intent.getLongExtra(Calls.EXTRA_RING, 0L)
+        if (ring != 0L) {
+            intent.removeExtra(Calls.EXTRA_RING)
+            Calls.ringShown.value = ring
+        }
         val token = intent.getStringExtra(Calls.EXTRA_ANSWER) ?: return
         intent.removeExtra(Calls.EXTRA_ANSWER)
         Calls.answer(this, token)

@@ -17,16 +17,20 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleStartEffect
-import com.danvics.hearth.core.CoreException
-import com.danvics.hearth.talk.call.LiveKitEngine
 import com.danvics.hearth.talk.model.CoreTalk
 import com.danvics.hearth.talk.model.KeyState
 import com.danvics.hearth.talk.model.TalkEvent
+import com.danvics.hearth.platform.PinnedShortcuts
 import com.danvics.hearth.talk.platform.CallPush
+import com.danvics.hearth.talk.platform.ChatShortcuts
 import com.danvics.hearth.talk.platform.LockedBlank
 import com.danvics.hearth.talk.platform.rememberLocked
-import com.danvics.hearth.talk.platform.Media
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import androidx.compose.foundation.layout.Box
@@ -52,6 +56,10 @@ import com.danvics.hearth.talk.BuildConfig
 import com.danvics.hearth.talk.R
 import com.danvics.hearth.talk.ui.TalkTheme
 import com.danvics.hearth.talk.ui.talkColours
+
+/** How long after the sign-in or start the launcher's shortcuts are
+ *  published: never part of the first screen. */
+private const val SHORTCUTS_AFTER_MS = 2_000L
 
 /**
  * The app over a real Hearth: Hearth's own sign-in (the shared module's,
@@ -82,7 +90,10 @@ fun TalkRoot(core: TalkCore, passkeys: PasskeyPrompt, onServerKept: () -> Unit) 
                 val context = LocalContext.current
                 // Signed out (by the person, or by Hearth): what Talk holds
                 // outside the core goes too (TalkWipe).
-                LaunchedEffect(Unit) { withContext(Dispatchers.IO) { TalkWipe.signedOut(context.applicationContext) } }
+                LaunchedEffect(Unit) {
+                    core.forgetTalk()
+                    withContext(Dispatchers.IO) { TalkWipe.signedOut(context.applicationContext) }
+                }
                 var hearthName by remember { mutableStateOf<String?>(null) }
                 LaunchedEffect(core.origin) { hearthName = withContext(Dispatchers.IO) { Handoff.signedInName(context, core.origin) } }
                 val ask = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
@@ -103,14 +114,8 @@ fun TalkRoot(core: TalkCore, passkeys: PasskeyPrompt, onServerKept: () -> Unit) 
                 val app = LocalContext.current.applicationContext
                 LaunchedEffect(s.epoch) { withContext(Dispatchers.IO) { com.danvics.hearth.platform.AppData.sessionBegan(app) } }
                 // One Talk per sign-in (the session's epoch).
-                val talk = remember(s.epoch) {
-                    try {
-                        CoreTalk.of(core.hearth)
-                    } catch (e: CoreException) {
-                        null
-                    }
-                }
-                if (talk == null) Unavailable() else SignedIn(talk, s.account.displayName, core.origin, passkeys, locked, session::signOut, s.epoch)
+                val talk = remember(s.epoch) { core.talk() }
+                if (talk == null) Unavailable() else SignedIn(talk, s.account.displayName, s.account.userId, core.origin, passkeys, locked, session::signOut, s.epoch)
             }
         }
     }
@@ -122,7 +127,7 @@ fun TalkRoot(core: TalkCore, passkeys: PasskeyPrompt, onServerKept: () -> Unit) 
  * device has no key and Hearth keeps no sealed copy, the passkey opens it.
  */
 @Composable
-private fun SignedIn(talk: CoreTalk, name: String, origin: String, passkeys: PasskeyPrompt, locked: Boolean, onSignOut: () -> Unit, session: Int) {
+private fun SignedIn(talk: CoreTalk, name: String, userId: Long, origin: String, passkeys: PasskeyPrompt, locked: Boolean, onSignOut: () -> Unit, session: Int) {
     val context = LocalContext.current
     var key by remember { mutableStateOf(talk.keyState()) }
     LaunchedEffect(talk) {
@@ -137,6 +142,15 @@ private fun SignedIn(talk: CoreTalk, name: String, origin: String, passkeys: Pas
         launch { com.danvics.hearth.platform.Push.token(context)?.let { CallPush.tokenChanged(context, it) } }
         CallPush.tokens.collect { t -> if (t != null) runCatching { talk.registerPush(t) } }
     }
+    // The launcher's shortcuts follow the newest chats: once the first
+    // screen has settled, then as the list changes (a burst of changes is
+    // one publish: the flow keeps only the newest while one runs).
+    LaunchedEffect(talk) {
+        delay(SHORTCUTS_AFTER_MS)
+        val owner = PinnedShortcuts.owner(origin, userId)
+        talk.events.filter { it is TalkEvent.RoomsChanged || it is TalkEvent.RoomChanged }.map { }.onStart { emit(Unit) }.conflate()
+            .collect { withContext(Dispatchers.IO) { ChatShortcuts.publish(context.applicationContext, talk, owner) } }
+    }
     // Calls ring through a notification: asked for once, by the system.
     com.danvics.hearth.platform.NotificationsAsk(Samples.ASKS)
     LifecycleStartEffect(talk) {
@@ -147,13 +161,7 @@ private fun SignedIn(talk: CoreTalk, name: String, origin: String, passkeys: Pas
         if (locked) LockedBlank() else Unlock(talk, passkeys) { key = it }
         return
     }
-    val parts = remember(talk) {
-        TalkParts(
-            talk, name, null,
-            newCall = { LiveKitEngine(context).let { it to it } },
-            recognizer = com.danvics.hearth.talk.platform.DeviceRecognizer(context.applicationContext),
-        )
-    }
+    val parts = remember(talk) { TalkParts.live(context.applicationContext, talk, name) }
     TalkShell(parts, origin.removePrefix("https://"), locked, onSignOut, session)
 }
 

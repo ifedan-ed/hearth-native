@@ -15,17 +15,32 @@ struct ChatListView: View {
     @Environment(\.colours) private var colours
     /// The group whose Leave waits to be confirmed.
     @State private var leaving: Chat?
+    /// The chat whose Delete waits to be confirmed.
+    @State private var deleting: Chat?
+
+    /// Deletes the chat, which closes when it is the one open.
+    private func delete(_ chat: Chat, forEveryone: Bool) {
+        Task {
+            await list.delete(chat, forEveryone: forEveryone)
+            if selection == chat.id && list.notDeleted == nil { selection = nil }
+        }
+    }
 
     var body: some View {
-        List(selection: $selection) {
+        // The list clears its choice as the wide frame is taken down (the
+        // phone closed): the open chat stays.
+        List(selection: Binding(get: { selection }, set: { if let id = $0 { selection = id } })) {
             if !list.pinned.isEmpty {
-                PinnedRow(rows: list.pinned, list: list, leaving: $leaving) { selection = $0 }
+                PinnedRow(rows: list.pinned, list: list, leaving: $leaving, deleting: $deleting) { selection = $0 }
                     .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 12, trailing: 16))
                     .listRowSeparator(.hidden)
                     .listRowBackground(Color.clear)
             }
             ForEach(list.rows) { row in
                 ChatRowView(row: row)
+                    // The split view supplies white text for a selected
+                    // row. Our own selection fill stays pale in light mode.
+                    .foregroundStyle(Color(colours.text))
                     .tag(row.id)
                     .listRowInsets(EdgeInsets(top: 0, leading: 20, bottom: 0, trailing: 20))
                     .listRowSeparator(.hidden)
@@ -50,7 +65,7 @@ struct ChatListView: View {
                     // container would name each of its parts instead).
                     .accessibilityElement(children: .combine)
                     .accessibilityIdentifier(Self.identifier(row.chat))
-                    .contextMenu { ChatMenu(chat: row.chat, list: list, leaving: $leaving) }
+                    .contextMenu { ChatMenu(chat: row.chat, list: list, leaving: $leaving, deleting: $deleting) }
             }
         }
         .confirmationDialog(leaving.map { "Leave \($0.name)?" } ?? "", isPresented: Binding(get: { leaving != nil }, set: { if !$0 { leaving = nil } }),
@@ -58,6 +73,16 @@ struct ChatListView: View {
             Button("Leave", role: .destructive) { Task { await list.leave(chat) } }
                 .accessibilityIdentifier("chat.leave.confirm")
         }
+        .confirmationDialog(deleting.map { "Delete \($0.name)?" } ?? "", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
+                            titleVisibility: .visible, presenting: deleting) { chat in
+            if chat.owner {
+                Button("Delete for everyone", role: .destructive) { delete(chat, forEveryone: true) }
+                    .accessibilityIdentifier("chat.delete.everyone")
+            }
+            Button("Delete for me", role: .destructive) { delete(chat, forEveryone: false) }
+                .accessibilityIdentifier("chat.delete.me")
+        }
+        .alert(list.notDeleted ?? "", isPresented: Binding(get: { list.notDeleted != nil }, set: { if !$0 { list.notDeleted = nil } })) {}
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
         .background(TalkTheme.page)
@@ -87,10 +112,16 @@ struct ChatListView: View {
 /// count on the photo's shoulder. The photos grow with the text size up to
 /// 1.4 times; when three no longer fit (the accessibility sizes) the row
 /// scrolls sideways.
+///
+/// Each is a menu button (tap opens the chat, touch and hold its menu), not
+/// a button with a context menu: the pins share one row of the list, and a
+/// List opens a row's first context menu wherever the row is held, so every
+/// pin showed, muted and left the first one's chat.
 struct PinnedRow: View {
     let rows: [ChatRow]
     let list: ChatListModel
     @Binding var leaving: Chat?
+    @Binding var deleting: Chat?
     let open: (Int64) -> Void
     @ScaledMetric(relativeTo: .body) private var scaled: CGFloat = 84
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -110,7 +141,9 @@ struct PinnedRow: View {
     /// The pins: spread evenly, or `width` each in the scrolling row.
     private func pins(width: CGFloat?) -> some View {
         ForEach(rows) { row in
-            Button { open(row.id) } label: {
+            Menu {
+                ChatMenu(chat: row.chat, list: list, leaving: $leaving, deleting: $deleting)
+            } label: {
                 VStack(spacing: 8) {
                     ChatAvatar(chat: row.chat, size: size)
                         .overlay(alignment: .topTrailing) {
@@ -127,10 +160,14 @@ struct PinnedRow: View {
                 .frame(width: width)
                 .frame(maxWidth: width == nil ? .infinity : nil)
                 .contentShape(Rectangle())
+            } primaryAction: {
+                open(row.id)
             }
+            .menuStyle(.button)
+            .menuIndicator(.hidden)
+            .menuOrder(.fixed)
             .buttonStyle(.plain)
             .accessibilityIdentifier("pinned.\(row.shortName)")
-            .contextMenu { ChatMenu(chat: row.chat, list: list, leaving: $leaving) }
         }
     }
 }
@@ -203,7 +240,7 @@ struct ChatRowView: View {
     private var time: some View {
         Text(row.time)
             .font(.subheadline.monospacedDigit())
-            .foregroundStyle(row.chat.unread > 0 && !row.chat.muted ? Color(colours.accent) : .secondary)
+            .foregroundStyle(row.chat.unread > 0 && !row.chat.muted ? Color(colours.accent) : Color(colours.muted))
             .lineLimit(1)
             .fixedSize()
     }
@@ -241,13 +278,15 @@ struct RowLineView: View {
         case .message(let sender, let kind, let text, let status):
             HStack(alignment: .top, spacing: 4) {
                 if let status {
-                    Ticks(status: status, colour: .secondary, read: Color(colours.accent), height: icon * 12 / 18)
+                    Ticks(status: status, colour: Color(colours.muted), read: Color(colours.accent), height: icon * 12 / 18)
                 }
                 if let icon = Self.icon(kind) {
-                    HearthIcon(name: icon, size: self.icon).foregroundStyle(.secondary)
+                    HearthIcon(name: icon, size: self.icon).foregroundStyle(Color(colours.muted))
                 }
-                (sender.map { Text("\($0): ").foregroundStyle(.primary) } ?? Text(""))
-                    + Text(text).foregroundStyle(.secondary)
+                // A hierarchical secondary style can fade the text again
+                // inside a selected row. Apply the muted colour directly.
+                (sender.map { Text("\($0): ").foregroundStyle(Color(colours.text)) } ?? Text(""))
+                    + Text(text).foregroundStyle(Color(colours.muted))
             }
             .font(.callout)
             .lineLimit(lines, reservesSpace: reserves)
@@ -277,6 +316,7 @@ struct ChatMenu: View {
     let chat: Chat
     let list: ChatListModel
     @Binding var leaving: Chat?
+    @Binding var deleting: Chat?
 
     var body: some View {
         Button { Task { await list.togglePinned(chat) } } label: {
@@ -291,5 +331,6 @@ struct ChatMenu: View {
         if chat.kind == .group {
             Button(role: .destructive) { leaving = chat } label: { Label("Leave", image: "ic_logout") }
         }
+        Button(role: .destructive) { deleting = chat } label: { Label("Delete", image: "ic_delete") }
     }
 }

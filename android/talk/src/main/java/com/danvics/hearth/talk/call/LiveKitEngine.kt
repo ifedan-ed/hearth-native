@@ -6,6 +6,9 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.viewinterop.AndroidView
 import com.danvics.hearth.talk.BuildConfig
 import com.danvics.hearth.talk.model.CallJoin
@@ -21,6 +24,7 @@ import io.livekit.android.events.RoomEvent
 import io.livekit.android.events.collect
 import io.livekit.android.renderer.TextureViewRenderer
 import io.livekit.android.room.Room
+import io.livekit.android.room.network.DefaultReconnectPolicy
 import io.livekit.android.room.track.CameraPosition
 import io.livekit.android.room.track.LocalVideoTrack
 import io.livekit.android.room.track.Track
@@ -29,6 +33,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -39,6 +45,15 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
 import livekit.org.webrtc.RTCStatsReport
 import kotlin.coroutines.resume
+import kotlin.time.Duration.Companion.seconds
+
+// Keep the quick Wi-Fi to mobile handoff. After that, a restored network
+// should not sit idle through a five-second wait. Spread the SDK's 30
+// attempts over nearly a minute, even when offline attempts fail instantly.
+internal val callReconnectPolicy = DefaultReconnectPolicy(
+    retryDelays = DefaultReconnectPolicy.DEFAULT_RETRY_DELAYS.take(7) +
+        List(15) { 2.seconds } + List(8) { 3.seconds },
+)
 
 /**
  * A call over LiveKit (Hearth's calls are LiveKit rooms; docs/plans/
@@ -76,12 +91,15 @@ class LiveKitEngine(context: Context) : CallEngine, CallVideo {
     private val room: Room = LiveKit.create(
         app,
         RoomOptions(
+            reconnectPolicy = callReconnectPolicy,
             adaptiveStream = true, dynacast = true, e2eeOptions = E2EEOptions(keyProvider = keys),
             audioTrackPublishDefaults = AudioTrackPublishDefaults(red = false),
         ),
         LiveKitOverrides(audioOptions = AudioOptions(audioHandler = NoAudioHandler())),
     )
     private val remote = MutableStateFlow<VideoTrack?>(null)
+    /** The full-screen picture is a shared screen (its description says so). */
+    private val remoteIsScreen = MutableStateFlow(false)
     private val local = MutableStateFlow<LocalVideoTrack?>(null)
     private val hasRemote = MutableStateFlow(false)
     override val remoteVideo: StateFlow<Boolean> = hasRemote.asStateFlow()
@@ -93,13 +111,14 @@ class LiveKitEngine(context: Context) : CallEngine, CallVideo {
     override val reconnecting: StateFlow<Boolean> = mending.asStateFlow()
     private val packets = MutableSharedFlow<CallPacket>(extraBufferCapacity = 64)
     override val received: SharedFlow<CallPacket> = packets
-    /** The microphone and camera as last set, for a move to another room. */
+    /** The microphone and camera as last chosen, for a move to another room. */
     private var microphoneOn = true
     private var cameraOn = false
+    // Until the room opens, controls change what will be published.
+    private var ready = false
 
-    /** Set by the screen's owner: told when the speaker should change
-     *  (the Connection's audio route). */
-    var route: (speaker: Boolean) -> Unit = {}
+    /** On hold: the microphone and the camera stay off meanwhile. */
+    private var held = false
 
     override var onLost: () -> Unit = {}
     /** [leave] was asked: the disconnect that follows is not a loss. */
@@ -108,7 +127,9 @@ class LiveKitEngine(context: Context) : CallEngine, CallVideo {
      *  are not a loss either (a breakout move would otherwise end the call). */
     private var moves = 0
 
-    override suspend fun connect(join: CallJoin, video: Boolean) {
+    override suspend fun connect(join: CallJoin, microphone: Boolean, video: Boolean) {
+        microphoneOn = microphone
+        cameraOn = video
         keys.rtcKeyProvider.setSharedKey(join.keyIndex, join.key)
         scope.launch {
             room.events.collect { e ->
@@ -140,38 +161,48 @@ class LiveKitEngine(context: Context) : CallEngine, CallVideo {
                 }
             }
         }
-        enter(join.url, join.token, microphone = true, camera = video)
+        enter(join.url, join.token)
     }
 
     /** Connects the room to one of the call's LiveKit rooms. */
-    private suspend fun enter(url: String, token: String, microphone: Boolean, camera: Boolean) {
+    private suspend fun enter(url: String, token: String) {
         room.connect(url, token)
+        currentCoroutineContext().ensureActive()
+        if (leaving) return
         e2ee = room.e2eeManager
-        microphoneOn = microphone
-        room.localParticipant.setMicrophoneEnabled(microphone)
-        if (camera) setCameraNow(true)
+        ready = true
+        // Published only once it may record: a track published without the
+        // person's permission stays silent when the permission comes.
+        if (microphoneOn && !held) microphone(true)
+        currentCoroutineContext().ensureActive()
+        if (leaving) return
+        if (cameraOn && !held && !camera(true)) onCameraFailed()
         findRemote()
     }
 
     override suspend fun move(url: String, token: String) {
-        val mic = microphoneOn
-        val cam = cameraOn
+        ready = false
         moves++
         dropCryptors()
         room.disconnect()
         local.value = null
-        enter(url, token, mic, cam)
+        enter(url, token)
     }
 
     override suspend fun send(data: ByteArray, topic: String) {
         room.localParticipant.publishData(data, topic = topic)
     }
 
-    /** Everyone else and their cameras; the first camera coming is the
-     *  one a call of two shows full screen. */
+    /** Everyone else and their pictures; the first coming is the one a
+     *  call of two shows full screen. A person sharing their screen (the
+     *  web's Share screen) shows the screen in place of their camera: the
+     *  camera alone was taken before, so a screen shared from the web
+     *  never showed on the phone. */
     private fun findRemote() {
         val camera = { p: io.livekit.android.room.participant.Participant ->
-            p.videoTrackPublications.firstOrNull { (pub, _) -> pub.source == Track.Source.CAMERA && !pub.muted }?.second as? VideoTrack
+            fun from(source: Track.Source) =
+                p.videoTrackPublications.firstOrNull { (pub, _) -> pub.source == source && !pub.muted }?.second as? VideoTrack
+            from(Track.Source.SCREEN_SHARE) ?: from(Track.Source.CAMERA)
         }
         val list = room.remoteParticipants.values.toList()
         cameras.value = list.mapNotNull { p -> camera(p)?.let { (p.identity?.value ?: "") to it } }.toMap()
@@ -181,6 +212,7 @@ class LiveKitEngine(context: Context) : CallEngine, CallVideo {
         }
         val track = list.firstNotNullOfOrNull(camera)
         remote.value = track
+        remoteIsScreen.value = track != null && list.any { p -> p.videoTrackPublications.any { (pub, t) -> t === track && pub.source == Track.Source.SCREEN_SHARE } }
         hasRemote.value = track != null
     }
 
@@ -203,16 +235,34 @@ class LiveKitEngine(context: Context) : CallEngine, CallVideo {
         fun bytes(s: livekit.org.webrtc.RTCStats) = (s.members["bytesReceived"] as? Number)?.toLong() ?: 0L
         val subscriber = report(room::getSubscriberRTCStats)
         val publisher = report(room::getPublisherRTCStats)
-        if (BuildConfig.DEBUG && samples++ % 20 == 0) {
-            // Debug builds only: the others' sound received so far and what
-            // this phone sent, every ten seconds, for the live call check
-            // (LiveTalkCall reads them from the log).
-            val heard = subscriber.filter { it.type == "inbound-rtp" && it.members["kind"] == "audio" }.sumOf(::bytes)
-            val sent = publisher.filter { it.type == "outbound-rtp" && it.members["kind"] == "audio" }
-                .sumOf { (it.members["bytesSent"] as? Number)?.toLong() ?: 0L }
-            android.util.Log.d("HearthCall", "audio in=$heard out=$sent")
-        }
+        if (BuildConfig.DEBUG && samples++ % 4 == 0) figures(subscriber, publisher)
         return (subscriber + publisher).sumOf { s -> if (s.type == "transport" || s.type == "inbound-rtp") bytes(s) else 0L }
+    }
+
+    /**
+     * Debug builds only: what the call carried so far, every two seconds
+     * (one line of the log tag HearthCall), for the live check
+     * (LiveTalkMatrix reads it): the others' sound and pictures received
+     * and this phone's sent, in bytes; the picture's size and frames a
+     * second as decoded; the remote sources subscribed; and how the media
+     * travels (the selected candidate: host, srflx or relay).
+     */
+    private fun figures(subscriber: Collection<livekit.org.webrtc.RTCStats>, publisher: Collection<livekit.org.webrtc.RTCStats>) {
+        fun num(s: livekit.org.webrtc.RTCStats, k: String) = (s.members[k] as? Number)?.toLong() ?: 0L
+        fun sum(from: Collection<livekit.org.webrtc.RTCStats>, type: String, kind: String, k: String) =
+            from.filter { it.type == type && it.members["kind"] == kind }.sumOf { num(it, k) }
+        val video = subscriber.filter { it.type == "inbound-rtp" && it.members["kind"] == "video" }.maxByOrNull { num(it, "frameWidth") }
+        val pair = subscriber.firstOrNull { it.type == "candidate-pair" && it.members["nominated"] == true && it.members["state"] == "succeeded" }
+        val local = pair?.let { p -> subscriber.firstOrNull { it.id == p.members["localCandidateId"] } }
+        val sources = room.remoteParticipants.values.flatMap { p -> p.trackPublications.values.filter { it.subscribed }.map { it.source.name.lowercase() } }
+        android.util.Log.d(
+            "HearthCall",
+            "fig ain=${sum(subscriber, "inbound-rtp", "audio", "bytesReceived")} aout=${sum(publisher, "outbound-rtp", "audio", "bytesSent")}" +
+                " vin=${sum(subscriber, "inbound-rtp", "video", "bytesReceived")} vout=${sum(publisher, "outbound-rtp", "video", "bytesSent")}" +
+                " w=${video?.let { num(it, "frameWidth") } ?: 0} h=${video?.let { num(it, "frameHeight") } ?: 0}" +
+                " fps=${(video?.members?.get("framesPerSecond") as? Number)?.toDouble() ?: 0.0}" +
+                " src=${sources.sorted().joinToString(",").ifEmpty { "-" }} path=${local?.members?.get("candidateType") ?: "-"}/${local?.members?.get("protocol") ?: "-"}",
+        )
     }
 
     /**
@@ -239,22 +289,58 @@ class LiveKitEngine(context: Context) : CallEngine, CallVideo {
         for (pub in me.trackPublications.values) pub.track?.let { t -> runCatching { e.removePublishedTrack(t, pub, me, room) } }
     }
 
-    /** The samples taken, for the debug builds' audio line. */
+    /** The samples taken, for the debug builds' figures. */
     private var samples = 0
 
-    private suspend fun setCameraNow(on: Boolean) {
-        cameraOn = on
-        room.localParticipant.setCameraEnabled(on)
+    override var onCameraFailed: () -> Unit = {}
+
+    /** The camera on or off, and whether it is on then. One that cannot
+     *  start never fails the call: before, a video call failed at once
+     *  where another app held the camera; now the call goes on with the
+     *  camera shown off. A later choice made meanwhile stands. */
+    private suspend fun camera(on: Boolean): Boolean {
+        val done = runCatching { room.localParticipant.setCameraEnabled(on) }.getOrDefault(false)
+        currentCoroutineContext().ensureActive()
+        if (!ready || cameraOn != on) return cameraOn
+        cameraOn = on && done
+        showLocal(cameraOn)
+        return cameraOn
+    }
+
+    private fun showLocal(on: Boolean) {
         local.value = if (on) room.localParticipant.getTrackPublication(Track.Source.CAMERA)?.track as? LocalVideoTrack else null
     }
 
-    override fun setMicrophone(on: Boolean) {
-        microphoneOn = on
-        scope.launch { room.localParticipant.setMicrophoneEnabled(on) }
+    private suspend fun microphone(on: Boolean): Boolean {
+        val done = runCatching { room.localParticipant.setMicrophoneEnabled(on) }.getOrDefault(false)
+        currentCoroutineContext().ensureActive()
+        return on && done
     }
 
-    override fun setCamera(on: Boolean) {
-        scope.launch { setCameraNow(on) }
+    override suspend fun setMicrophone(on: Boolean): Boolean {
+        microphoneOn = on
+        if (!ready || held) return on
+        return microphone(on).also { if (microphoneOn == on) microphoneOn = it }
+    }
+
+    override suspend fun setCamera(on: Boolean): Boolean {
+        cameraOn = on
+        if (!ready || held) return on
+        return camera(on)
+    }
+
+    override fun setHeld(held: Boolean) {
+        if (this.held == held) return
+        this.held = held
+        room.setSpeakerMute(held)
+        if (!ready) return
+        scope.launch {
+            if (microphoneOn) runCatching { room.localParticipant.setMicrophoneEnabled(!held) }
+            if (cameraOn) {
+                val done = runCatching { room.localParticipant.setCameraEnabled(!held) }.getOrDefault(false)
+                showLocal(!held && done)
+            }
+        }
     }
 
     override fun flipCamera() {
@@ -263,14 +349,13 @@ class LiveKitEngine(context: Context) : CallEngine, CallVideo {
         track.switchCamera(position = if (front) CameraPosition.BACK else CameraPosition.FRONT)
     }
 
-    override fun setSpeaker(on: Boolean) = route(on)
-
     override fun rekey(key: ByteArray, index: Int) {
         keys.rtcKeyProvider.setSharedKey(index, key)
     }
 
     override suspend fun leave() {
         leaving = true
+        ready = false
         dropCryptors()
         room.disconnect()
         // The room is let go only once LiveKit has closed it: released at
@@ -281,6 +366,12 @@ class LiveKitEngine(context: Context) : CallEngine, CallVideo {
             while (room.state != Room.State.DISCONNECTED) kotlinx.coroutines.delay(50)
         }
         kotlinx.coroutines.delay(300)
+        remote.value = null
+        local.value = null
+        cameras.value = emptyMap()
+        others.value = emptyList()
+        hasRemote.value = false
+        e2ee = null
         room.release()
         scope.cancel()
     }
@@ -288,7 +379,11 @@ class LiveKitEngine(context: Context) : CallEngine, CallVideo {
     @Composable
     override fun Remote(modifier: Modifier) {
         val track by remote.collectAsState()
-        track?.let { Renderer(it, modifier) }
+        val screen by remoteIsScreen.collectAsState()
+        val said = androidx.compose.ui.res.stringResource(if (screen) com.danvics.hearth.talk.R.string.shared_screen else com.danvics.hearth.talk.R.string.camera)
+        track?.let {
+            Renderer(it, modifier.testTag("call-remote").semantics { contentDescription = said })
+        }
     }
 
     @Composable

@@ -83,6 +83,16 @@ struct NotificationsModelTests {
         #expect(phone.withdrawn.sorted() == [1, 2] && phone.showing == [3], "the deleted and the read one are off the phone")
     }
 
+    /// Dismissed on the phone: read, not deleted, and sent before the
+    /// app rests again.
+    @Test func dismissedOnThePhoneIsRead() async {
+        core.bellItems = [note(3), note(2)]
+        let bell = NotificationsModel(core: core, system: phone)
+        await bell.dismissed(3)
+        #expect(core.calls.contains("read 3") && core.calls.last == "bell refresh", "sent before it returns")
+        #expect(bell.unread == 1 && bell.items.map(\.id) == [3, 2], "read, not deleted")
+    }
+
     /// In front, the core runs with Hearth; behind, it is stopped; in
     /// front again, it runs again (and so reads Hearth's list again).
     @Test func inFrontTheCoreRunsAndBehindItStops() async {

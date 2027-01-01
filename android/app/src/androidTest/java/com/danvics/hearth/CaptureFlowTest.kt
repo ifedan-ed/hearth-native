@@ -1,11 +1,17 @@
 package com.danvics.hearth
 
 import android.Manifest
+import android.content.ClipData
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.net.Uri
+import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
@@ -84,6 +90,22 @@ class CaptureFlowTest {
         until("new-capture")
         onNodeWithTag("new-capture").performClick()
         until("capture-sheet")
+        standsStill("capture-save")
+    }
+
+    /** Waits until [tag] has not moved for half a second: the sheet slides
+     *  up with the keyboard, and a tap in the midst of it misses. */
+    private fun ComposeTestRule.standsStill(tag: String) {
+        var at: androidx.compose.ui.geometry.Offset? = null
+        var since = 0L
+        waitUntil(WAIT) {
+            val now = onNodeWithTag(tag).fetchSemanticsNode().positionInWindow
+            if (now != at) {
+                at = now
+                since = System.currentTimeMillis()
+            }
+            System.currentTimeMillis() - since >= 500
+        }
     }
 
     /** Notes' Quick capture (in Notes' bar). */
@@ -92,6 +114,7 @@ class CaptureFlowTest {
         until("notes-capture")
         onNodeWithTag("notes-capture").performClick()
         until("capture-sheet")
+        standsStill("capture-save")
     }
 
     /** [n] photos as another app shares them: small JPEGs of their own
@@ -138,11 +161,29 @@ class CaptureFlowTest {
 
     /** The note [title] in the list shown, waited for (scrolled to). */
     private fun ComposeTestRule.note(title: String, wait: Long = WAIT) {
-        waitUntil(wait) {
-            if (onAllNodes(hasTestTag("note:$title")).fetchSemanticsNodes().isNotEmpty()) return@waitUntil true
-            runCatching { onNodeWithTag("notes-rows").performScrollToNode(hasTestTag("note:$title")) }
-            false
+        val core = Device.services().hearth
+        val tag = hasTestTag("note:$title")
+        try {
+            waitUntil(wait) {
+                if (onAllNodes(tag).fetchSemanticsNodes().isNotEmpty()) return@waitUntil true
+                // A captured link starts with its host as the title. Do not keep
+                // scrolling the list end to end while the title is still pending.
+                val rows = core.notesList(NoteScopeArg.All, 100u, 0u, System.currentTimeMillis(), 0)
+                if (rows.any { it.title == title }) runCatching { onNodeWithTag("notes-rows").performScrollToNode(tag) }
+                false
+            }
+        } catch (e: ComposeTimeoutException) {
+            val rows = core.notesList(NoteScopeArg.All, 100u, 0u, System.currentTimeMillis(), 0)
+            val link = rows.firstOrNull { it.snippet.contains("/standin/link") }
+            val listed = rows.any { it.title == title }
+            val pending = link?.id?.startsWith("local-")
+            Device.shot("failed-capture-list")
+            throw AssertionError(
+                "Capture missing in UI, rows=${rows.size}, title on device=$listed, link on device=${link != null}, link pending=$pending",
+                e,
+            )
         }
+        onNodeWithTag("note:$title").assertIsDisplayed()
     }
 
     private fun ComposeTestRule.allNotes() {
@@ -165,7 +206,7 @@ class CaptureFlowTest {
             Device.network(false)
             compose.openCapture()
             Device.shot("capture-sheet")
-            compose.onNodeWithTag("capture-text").performTextInput("Measure the hall cupboard\nWidth and depth")
+            compose.onNodeWithTag("capture-text").assertIsFocused().performTextInput("Measure the hall cupboard\nWidth and depth")
             compose.onNodeWithTag("capture-photos").performClick()
             compose.until("capture-picture")
             compose.waitForIdle()
@@ -189,13 +230,19 @@ class CaptureFlowTest {
 
             // A link, from Files' New: its page's title becomes the note's.
             compose.openCaptureFromNew()
-            compose.onNodeWithTag("capture-text").performTextInput("${Device.origin}/standin/link")
+            val link = "${Device.origin}/standin/link"
+            compose.onNodeWithTag("capture-text").performTextInput(link)
+            compose.onNodeWithTag("capture-text").assertTextEquals(link)
+            compose.onNodeWithTag("capture-save").assertIsEnabled()
+            compose.standsStill("capture-save")
             compose.onNodeWithTag("capture-save").performClick()
+            compose.waitUntil(WAIT) { compose.onAllNodes(hasTestTag("capture-sheet")).fetchSemanticsNodes().isEmpty() }
             compose.allNotes()
             compose.note("Autumn walk in the hills", wait = 30_000)
             compose.waitUntil(WAIT) {
                 val rows = Device.services().hearth.notesList(NoteScopeArg.All, 100u, 0u, System.currentTimeMillis(), 0)
-                rows.any { it.title.startsWith("Voice note ") && !it.id.startsWith("local-") }
+                rows.any { it.title.startsWith("Voice note ") && !it.id.startsWith("local-") } &&
+                    rows.any { it.title == "Autumn walk in the hills" && !it.id.startsWith("local-") }
             }
             Device.shot("capture-listed")
 
@@ -293,6 +340,33 @@ class CaptureFlowTest {
         }
     }
 
+    /** The phone turned (the activity made anew) while a shared file is
+     *  still being read: it is uploaded once, and the sheet closes. It was
+     *  dropped as if cancelled. The file is a pipe: its reading lasts until
+     *  the test writes to it. */
+    @Test
+    fun aTurnWhileASharedFileIsReadKeepsTheUpload() {
+        Device.launch().use {
+            compose.until("login")
+            compose.password("demo", "demo")
+            compose.until("home")
+        }
+        val before = listed("/")
+        val dir = File(context.cacheDir, "share-test/${System.nanoTime()}").apply { mkdirs() }
+        val pipe = File(dir, "Slow.jpg")
+        android.system.Os.mkfifo(pipe.path, android.system.OsConstants.S_IRUSR or android.system.OsConstants.S_IWUSR)
+        ActivityScenario.launch<CaptureActivity>(shareIntent(arrayListOf(Uri.fromFile(pipe)))).use { sheet ->
+            compose.until("share-save")
+            compose.onNodeWithTag("share-save").performClick()
+            compose.until("share-busy")
+            sheet.recreate()
+            compose.until("share-busy")
+            pipe.outputStream().use { it.write(ByteArray(2048)) }
+            compose.waitUntil(WAIT) { sheet.state == androidx.lifecycle.Lifecycle.State.DESTROYED }
+        }
+        compose.waitUntil(60_000) { (listed("/") - before) == setOf("Slow.jpg") }
+    }
+
     @Test
     fun twoPhotosSharedToANoteBothArrive() {
         Device.launch().use {
@@ -359,5 +433,47 @@ class CaptureFlowTest {
 
     private companion object {
         const val DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+    }
+
+    /** A picked picture the phone can no longer read (a cloud's, with no
+     *  connection) closed the app and lost the words typed. */
+    @Test
+    fun aPictureThatCannotBeReadLeavesTheCapture() {
+        TestSeams.pickPictures = { photo() + Uri.fromFile(File(context.cacheDir, "capture-test/gone.jpg")) }
+        Device.launch().use {
+            compose.until("login")
+            compose.password("demo", "demo")
+            compose.until("home")
+            compose.openCapture()
+            compose.onNodeWithTag("capture-text").performTextInput("Measure the hall cupboard")
+            compose.onNodeWithTag("capture-photos").performClick()
+            compose.until("capture-picture")
+            compose.waitForIdle()
+            Device.shot("capture-unread")
+            compose.onNodeWithTag("capture-text").assertTextEquals("Measure the hall cupboard")
+            compose.onNodeWithTag("capture-save").assertIsEnabled()
+        }
+    }
+
+    /** One office document whose app does not let Hearth read it: said,
+     *  and the sheet stays; it closed the app. */
+    @Test
+    fun aDocumentHearthMayNotReadIsSaid() {
+        Device.launch().use {
+            compose.until("login")
+            compose.password("demo", "demo")
+            compose.until("home")
+        }
+        val refused = Uri.parse("content://call_log/calls/Letter.docx")
+        // Clip data of its own: else Android asks the provider for the
+        // permission itself, and refuses the share before Hearth has it.
+        val share = shareIntent(arrayListOf(refused)).apply { clipData = ClipData.newPlainText("", "") }
+        ActivityScenario.launch<CaptureActivity>(share).use {
+            compose.until("share-save")
+            compose.onNodeWithTag("share-save").performClick()
+            Thread.sleep(2_000)
+            Device.shot("share-refused")
+            compose.onNodeWithTag("share-save").assertIsEnabled()
+        }
     }
 }

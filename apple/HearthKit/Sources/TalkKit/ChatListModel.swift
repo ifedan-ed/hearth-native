@@ -45,6 +45,9 @@ public final class ChatListModel {
     /// The last action's error, in the core's words.
     public private(set) var error: String?
 
+    /// Why a chat was not deleted, until it is read.
+    public var notDeleted: String?
+
     @ObservationIgnored private let talk: any TalkService
     @ObservationIgnored private let time: ChatTime
     @ObservationIgnored private let now: () -> Date
@@ -101,6 +104,17 @@ public final class ChatListModel {
         await run { try await self.talk.leave(roomId: chat.id) }
     }
 
+    /// Deletes a chat for the person, or for everyone in the group they
+    /// own; Hearth's refusal (a call going on in it) is shown.
+    public func delete(_ chat: Chat, forEveryone: Bool) async {
+        do {
+            try await talk.deleteChat(roomId: chat.id, forEveryone: forEveryone)
+        } catch {
+            notDeleted = CoreErrors.message(error)
+        }
+        reload()
+    }
+
     /// The list's More menu: every chat read.
     public func markAllRead() async {
         let unread = (pinned + rows).filter { $0.chat.unread > 0 }.map(\.id)
@@ -124,7 +138,7 @@ public final class ChatListModel {
         }
         guard let last = chat.last else { return .empty }
         let sender = chat.kind == .group && !last.own ? last.senderName : nil
-        return .message(sender: sender, kind: last.kind, text: last.text, ownStatus: last.own ? last.status : nil)
+        return .message(sender: sender, kind: last.kind, text: last.kind.words ?? last.text, ownStatus: last.own ? last.status : nil)
     }
 
     private func run(_ work: @escaping () async throws -> Void) async {

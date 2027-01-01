@@ -271,6 +271,10 @@ class LibraryFlowTest {
             // there by Hearth's answer (the kept copy forgot a place once
             // it was sent: a second move in every reopen).
             val before = reader()
+            // The keys are the book's again: a Back pressed while the
+            // sheet's window is still being taken away goes to that
+            // window and is lost.
+            waitFor("book-focused") { before?.hasWindowFocus() == true }
             Device.readShell("input keyevent 4")
             waitFor("closed") { reader() == null }
             compose.until("library")
@@ -309,5 +313,29 @@ class LibraryFlowTest {
     private companion object {
         /** How long the timed engine takes to "say" a piece. */
         const val PIECE_MS = 1500L
+    }
+
+    /** A PDF whose folder the phone has never read, with Hearth out of
+     *  reach: said; the tap did nothing. */
+    @Test
+    fun aLibraryPdfOutOfReachIsSaid() {
+        Device.launch().use {
+            compose.until("login")
+            compose.password("demo", "demo")
+            compose.until("home")
+            compose.goTo("nav:library")
+            compose.until("library")
+            compose.onNodeWithTag("kind:pdfs").performClick()
+            compose.until("book:Field Guide")
+            Device.network(false)
+            try {
+                compose.onNodeWithTag("book:Field Guide").performClick()
+                val said = InstrumentationRegistry.getInstrumentation().targetContext.getString(com.danvics.hearth.R.string.cannot_open_book)
+                waitFor("cannot-open") { compose.onAllNodes(androidx.compose.ui.test.hasText(said)).fetchSemanticsNodes().isNotEmpty() }
+                Device.shot("library-pdf-cannot-open")
+            } finally {
+                Device.network(true)
+            }
+        }
     }
 }

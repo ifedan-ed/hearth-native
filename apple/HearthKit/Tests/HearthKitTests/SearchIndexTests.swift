@@ -207,8 +207,8 @@ struct RecentFileTests {
         let core = FakeCore()
         core.lists[.recent] = [listed("/Docs/a.pdf"), listed("/Folder", dir: true), listed("/b.txt"), listed("/c.txt")]
         let newest = RecentFile.newest(core: core, limit: 3)
-        #expect(newest == [RecentFile(path: "/Docs/a.pdf", name: "a.pdf", folder: "Docs"),
-                           RecentFile(path: "/b.txt", name: "b.txt", folder: "My files")])
+        #expect(newest == [RecentFile(path: "/Docs/a.pdf", name: "a.pdf", folder: "Docs", mime: ""),
+                           RecentFile(path: "/b.txt", name: "b.txt", folder: "My files", mime: "")])
         #expect(RecentFile.among(core: core, paths: ["/c.txt", "/gone.txt"], limit: 10).map(\.path) == ["/c.txt"])
         core.signedOutLists = true
         #expect(RecentFile.newest(core: core, limit: 3).isEmpty)
@@ -289,6 +289,19 @@ struct SystemRouteTests {
         #expect(files.notice == nil)
     }
 
+    /// A link by number leads to the file where Hearth has it now; one
+    /// that is gone is said, and nothing opens.
+    @Test func aLinkByNumberIsFoundOrSaidToBeGone() async {
+        let core = FakeCore()
+        let app = signedIn(core)
+        core.pathsById = [45: "/Recordings/Meeting.mp4"]
+        await app.openItem(45)
+        #expect(app.route == .folder("/Recordings/Meeting.mp4") && app.notice == nil)
+        app.routeOpened()
+        await app.openItem(46)
+        #expect(app.route == nil && app.notice == "File not found")
+    }
+
     @Test func theIndexHearsOfTheStartSignInChangesAndListsReadAgain() async {
         let core = FakeCore()
         core.kept = account()
@@ -300,10 +313,12 @@ struct SystemRouteTests {
         // Making the model (before the first frame) tells nothing.
         #expect(heard.value == 0)
         let run = Task { await app.run() }
-        try? await Task.sleep(for: .milliseconds(50))
+        // Waited for, not timed: beside the other suites on the main actor
+        // a fixed 50 ms was too short (2026-12-15, 2026-12-23).
+        for _ in 0..<200 where heard.value < 1 { try? await Task.sleep(for: .milliseconds(10)) }
         #expect(heard.value == 1)
         events.folderChanged(path: "/")
-        try? await Task.sleep(for: .milliseconds(50))
+        for _ in 0..<200 where heard.value < 2 { try? await Task.sleep(for: .milliseconds(10)) }
         #expect(heard.value == 2)
         await app.files!.homePlace(.recent).refresh()
         #expect(heard.value == 3)

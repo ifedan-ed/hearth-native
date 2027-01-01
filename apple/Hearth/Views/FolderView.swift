@@ -32,6 +32,7 @@ struct FolderView: View {
     /// One for the app: its format styles are made once.
     private static let formats = Formats()
     private var formats: Formats { Self.formats }
+    @State private var position = ScrollPosition()
 
     var body: some View {
         ScrollView {
@@ -45,6 +46,11 @@ struct FolderView: View {
                         }
                 }
             }
+        }
+        .scrollPosition($position)
+        .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y + $0.contentInsets.top } action: { _, y in
+            // Not the old list's going down, nor the new one's start.
+            if !FrameTurn.shared.turning { folder.scrolledTo = y }
         }
         .background(Color(colours.page))
         .accessibilityIdentifier("files.list")
@@ -84,8 +90,12 @@ struct FolderView: View {
         }
         .onAppear {
             folder.viewAppeared()
+            if FrameTurn.shared.turning, folder.scrolledTo > 0 { position.scrollTo(y: folder.scrolledTo) }
             app.budgets.step("folder")
+            // On screen: Hearth's changes to it show by themselves.
+            files.folderShown(folder.path)
         }
+        .onDisappear { files.folderHidden(folder.path) }
         .refreshable { await folder.refresh() }
         .task { await folder.refresh() }
     }

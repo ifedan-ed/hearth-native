@@ -16,6 +16,12 @@ import java.util.Locale
 object EntryText {
     private val units = arrayOf("B", "KB", "MB", "GB", "TB")
 
+    /** Initial selection in Rename, in the UTF-16 offsets the text field uses. */
+    fun renameEnd(name: String, isDir: Boolean): Int {
+        val dot = name.lastIndexOf('.')
+        return if (!isDir && !name.startsWith('.') && dot in 1 until name.lastIndex) dot else name.length
+    }
+
     /** `48.2 KB`, `182 MB`. */
     fun size(bytes: Long, locale: Locale = Locale.getDefault()): String {
         if (bytes < 1024) return "$bytes B"

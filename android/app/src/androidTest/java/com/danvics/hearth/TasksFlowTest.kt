@@ -1,16 +1,21 @@
 package com.danvics.hearth
 
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.danvics.hearth.Flows.WAIT
 import com.danvics.hearth.Flows.goTo
@@ -74,6 +79,12 @@ class TasksFlowTest {
         compose.onNodeWithTag("quick-add").performImeAction()
     }
 
+    /** Takes the last change back from its bar. */
+    private fun undo() {
+        waitFor("undo") { compose.onAllNodes(hasText("Undo")).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNode(hasText("Undo")).performClick()
+    }
+
     @Test
     fun tasksQuickAddCompleteMoveOffline() {
         val core = Device.services().hearth
@@ -89,6 +100,27 @@ class TasksFlowTest {
             compose.until("group:Overdue")
             Device.shot("tasks-today")
             Timings.last(TasksModel.LIST_SPAN)?.let { Device.record("tasks-list-first-rows-debug", it) }
+
+            // Ticked: it leaves, the ring has moved; Undo brings it back.
+            compose.task("Call the bank")
+            compose.onNodeWithTag("check:Call the bank").performClick()
+            waitFor("ticked") { gone("task:Call the bank") }
+            Device.shot("tasks-ticked")
+            undo()
+            compose.task("Call the bank")
+            // Swiped towards the start it is put off to tomorrow, the day
+            // named under the finger.
+            compose.onNodeWithTag("task:Call the bank").performTouchInput { down(centerRight); repeat(8) { moveBy(Offset(-width * 0.06f, 0f)) } }
+            Device.shot("tasks-swipe")
+            compose.onNodeWithTag("task:Call the bank").performTouchInput { up() }
+            waitFor("put-off") { gone("task:Call the bank") }
+            undo()
+            compose.task("Call the bank")
+            // A heading folds its rows away and brings them back.
+            compose.onNodeWithTag("group:Overdue").performClick()
+            waitFor("folded") { gone("task:Pay rent") }
+            compose.onNodeWithTag("group:Overdue").performClick()
+            compose.task("Pay rent")
 
             // Several added in a row, the keyboard up and the caret kept:
             // each new row comes into sight at once (none scrolled to).
@@ -148,7 +180,7 @@ class TasksFlowTest {
             compose.onNodeWithTag("task:Buy stamps").performClick()
             compose.until("task-sheet")
             Device.shot("tasks-sheet")
-            compose.onNodeWithTag("sheet-section").performClick()
+            compose.onNodeWithTag("sheet-section").performScrollTo().performClick()
             compose.until("section-to:Phone")
             compose.onNodeWithTag("section-to:Phone").performClick()
             waitFor("section-picked") { gone("section-sheet") }
@@ -203,6 +235,26 @@ class TasksFlowTest {
             compose.task("From the web")
             Device.shot("tasks-inbox")
             Device.screencap("tasks")
+
+            // The address and steps for another tasks app.
+            compose.onNodeWithTag("tasks-more").performClick()
+            compose.until("tasks-other-app")
+            compose.onNodeWithTag("tasks-other-app").performClick()
+            compose.until("other-app-address")
+            compose.onNodeWithTag("other-app-address").assertTextEquals("${Device.origin}/remote.php/dav/")
+            Device.shot("tasks-other-app")
+            Device.readShell("input keyevent 4")
+            waitFor("other-app-closed") { gone("other-app") }
+
+            // The day's tasks all done.
+            view("view:today")
+            waitFor("day-done") {
+                val now = System.currentTimeMillis()
+                core.tasksView(TaskViewArg.Today, TaskSortArg.MANUAL, false, now, 0).groups.flatMap { g -> g.rows }
+                    .forEach { r -> core.tasksComplete(r.id, true, true, now) }
+                shown("tasks-none")
+            }
+            Device.shot("tasks-all-done")
         }
         // The launcher's New task, as a cold start: the Inbox, quick add focused.
         val ctx = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
@@ -211,7 +263,7 @@ class TasksFlowTest {
             .putExtra(com.danvics.hearth.app.LaunchOrigin.EXTRA, Device.origin)
         androidx.test.core.app.ActivityScenario.launch<com.danvics.hearth.app.MainActivity>(newTask).use {
             compose.until("quick-add")
-            compose.task("Call the bank")
+            compose.task("From the web")
             Device.shot("tasks-new-task")
         }
     }

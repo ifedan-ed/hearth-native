@@ -22,7 +22,10 @@
 //! citation, then done. `POST /standin/copilot` `{"delay_ms": N}` sets the
 //! pause between events (25 ms at first) for a test that stops an answer
 //! midway; `{"unavailable": N}` has the next N reads of a chat answer 503
-//! (Hearth restarting), for the apps' read of a chat again.
+//! (Hearth restarting), for the apps' read of a chat again;
+//! `{"long_chat": N}` adds "Long chat", N questions each answered with the
+//! long answer, newest first in the list: several windows of turns, for
+//! the apps' scrolling through a chat loaded with More again and again.
 
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashMap};
@@ -43,6 +46,8 @@ pub(crate) const PAGE: &str = include_str!("../../copilot/tests/fixtures/page.ht
 /// next source). HearthKit's tests read the same file.
 const LONG_ANSWER: &str = include_str!("../../copilot/tests/fixtures/long-answer.md");
 const PAGE_KEY: &str = "pgFixturePageKey000001";
+/// The id of the long chat `{"long_chat": N}` adds.
+const LONG_CHAT: i64 = 990;
 /// Where the SVG a confirmed create_file proposal writes goes.
 const SKETCH_PATH: &str = "/Documents/Sketch.svg";
 /// A figure in its light version (the dark one swaps the colours).
@@ -227,6 +232,23 @@ impl Copilot {
             made: HashMap::new(),
             written: Vec::new(),
         }
+    }
+
+    /// Adds "Long chat" (`LONG_CHAT`): `turns` questions, each answered
+    /// with the long answer, updated last so it leads the list.
+    pub(crate) fn add_long_chat(&mut self, turns: usize) {
+        let mut items = Vec::new();
+        let mut metas = Vec::new();
+        for i in 0..turns as i64 {
+            let run = self.id();
+            let question = self.id();
+            items.push(json!({"kind": "user", "id": question.to_string(), "text": format!("Long note {}", i + 1)}));
+            items.push(json!({"kind": "answer", "id": self.id().to_string(), "text": LONG_ANSWER, "model": "standard", "run": run}));
+            metas.push(json!({"run": run}));
+        }
+        let c = json!({"id": LONG_CHAT, "title": "Long chat", "pinned": false, "archived": false,
+            "createdAt": now(), "updatedAt": "2026-12-05T09:00:00Z", "items": items, "turns": metas, "sources": []});
+        self.chats.insert(LONG_CHAT, seed(&c));
     }
 
     fn id(&mut self) -> i64 {
@@ -915,6 +937,24 @@ mod tests {
         let s = c.script("/api/v1/copilot/send", &body).unwrap().unwrap();
         c.kept(&s, s.events.len());
         s
+    }
+
+    #[test]
+    fn the_long_chat_comes_in_windows_of_the_long_answer() {
+        let mut c = Copilot::seeded();
+        c.add_long_chat(45);
+        let chat = &c.chats[&LONG_CHAT];
+        let w = window(chat, &HashMap::from([("turns".to_string(), "10".to_string())]));
+        assert_eq!(w["turns"].as_array().unwrap().len(), 10);
+        assert_eq!(w["more"], true);
+        assert_eq!(w["items"][1]["text"], LONG_ANSWER);
+        let first = w["turns"][0]["message"].to_string();
+        let older =
+            window(chat, &HashMap::from([("turns".to_string(), "20".to_string()), ("before".to_string(), first)]));
+        assert_eq!(older["turns"].as_array().unwrap().len(), 20);
+        let all = window(chat, &HashMap::new());
+        assert_eq!(all["turns"].as_array().unwrap().len(), 45);
+        assert_eq!(all["more"], false);
     }
 
     #[test]

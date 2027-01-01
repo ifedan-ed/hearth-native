@@ -1,5 +1,4 @@
-// A link handed to the system (the in-app updater's itms-services link:
-// iOS shows its own install prompt).
+// A link handed to the system (Hearth Talk's: it says whether an app took it).
 
 import Foundation
 #if os(iOS)

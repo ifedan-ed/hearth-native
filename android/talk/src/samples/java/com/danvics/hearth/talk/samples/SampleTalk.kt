@@ -96,7 +96,7 @@ class SampleTalk(
 
     override fun rooms(): List<Room> = rooms.values.sortedWith(compareByDescending<Room> { it.pinned }.thenByDescending { it.lastAtMs })
     override fun room(id: Long): Room? = rooms[id]
-    override fun searchRooms(query: String): List<Room> = rooms().filter { it.name.contains(query.trim(), ignoreCase = true) }
+    override fun searchRooms(rooms: List<Room>, query: String): List<Room> = rooms.filter { it.name.contains(query.trim(), ignoreCase = true) }
     override fun unreadTotal(): Int = rooms.values.filter { !it.muted }.sumOf { it.unread }
     override suspend fun syncRooms() = Unit
     override suspend fun picture(roomId: Long): String? = pictures[roomId]?.let(files)
@@ -145,11 +145,8 @@ class SampleTalk(
 
     override fun delete(roomId: Long, key: String, forEveryone: Boolean) {
         val list = messages[roomId] ?: return
-        if (forEveryone) change(roomId, key) { it.copy(body = Body.Deleted, reactions = emptyList(), replyTo = null) }
-        else {
-            list.removeAll { it.key == key }
-            refreshPreview(roomId)
-        }
+        list.removeAll { it.key == key }
+        refreshPreview(roomId)
     }
 
     override fun retry(roomId: Long, key: String) = change(roomId, key) { it.copy(status = Status.Sent) }
@@ -202,6 +199,10 @@ class SampleTalk(
     }
 
     override fun markRead(roomId: Long) = update(roomId) { it.copy(unread = 0) }
+    override suspend fun readVisible(roomId: Long, seq: Long) {
+        val later = messages[roomId].orEmpty().count { !it.own && it.seq > seq }
+        if (later < (rooms[roomId]?.unread ?: 0)) update(roomId) { it.copy(unread = later) }
+    }
     override fun typing(roomId: Long) = Unit
     override suspend fun setPinned(roomId: Long, on: Boolean) = update(roomId) { it.copy(pinned = on) }
     override suspend fun setMuted(roomId: Long, on: Boolean) = update(roomId) { it.copy(muted = on) }
@@ -305,12 +306,27 @@ class SampleTalk(
         flow.tryEmit(TalkEvent.RoomsChanged)
     }
 
+    override suspend fun deleteChat(roomId: Long, forEveryone: Boolean) {
+        if (forEveryone && rooms[roomId]?.owner != true) error("Only the chat's owner can do that")
+        rooms.remove(roomId)
+        messages.remove(roomId)
+        flow.tryEmit(TalkEvent.RoomsChanged)
+    }
+
     override suspend fun people(query: String): List<Person> =
         PEOPLE.filter { it.name.contains(query.trim(), ignoreCase = true) }
 
     // The samples make no new direct chats, so the kind asked is not used.
     override suspend fun openDirect(userId: Long, standard: Boolean): Long =
         rooms.values.firstOrNull { it.peer?.userId == userId }?.id ?: error("no sample chat with $userId")
+
+    override suspend fun savedMessages(): Long {
+        rooms.values.firstOrNull { it.kind == RoomKind.Own }?.let { return it.id }
+        val id = (rooms.keys.maxOrNull() ?: 0) + 1
+        rooms[id] = room(id, RoomKind.Own, "Saved Messages", null, null, null, at(today, 9, 41), members = 1, standard = false)
+        flow.tryEmit(TalkEvent.RoomsChanged)
+        return id
+    }
 
     override suspend fun createGroup(name: String, userIds: List<Long>, standard: Boolean): Long {
         val id = (rooms.keys.maxOrNull() ?: 0) + 1
@@ -676,7 +692,7 @@ class SampleTalk(
             is Body.Notice -> b.text
             is Body.Poll -> b.question
             Body.Deleted -> "Deleted"
-            Body.Unreadable -> ""
+            Body.Waiting, Body.Unreadable -> ""
         }
 
         fun kindOf(b: Body): Kind = when (b) {
@@ -693,6 +709,7 @@ class SampleTalk(
             is Body.Notice -> Kind.Notice
             is Body.Poll -> Kind.Poll
             Body.Deleted -> Kind.Deleted
+            Body.Waiting -> Kind.Waiting
             Body.Unreadable -> Kind.Unreadable
         }
     }

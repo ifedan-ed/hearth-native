@@ -40,11 +40,10 @@ class MainActivity : ComponentActivity() {
         // No server typed yet: the Server screen; the activity is made
         // again once one is kept.
         val origin = LaunchOrigin.of(this, intent) ?: run {
-            setContent { com.danvics.hearth.ui.ToolIds { com.danvics.hearth.signin.ServerScreen(com.danvics.hearth.ui.AppIconLayers(R.drawable.ic_launcher_background, R.drawable.ic_launcher_foreground), onKept = ::recreate) } }
+            setContent { com.danvics.hearth.ui.ToolIds { com.danvics.hearth.signin.ServerScreen(com.danvics.hearth.ui.AppIconLayers(R.drawable.ic_launcher_background, R.drawable.ic_launcher_foreground), onKept = { links.beforeServer = true; recreate() }) } }
             return
         }
         LaunchOrigin.remember(this, origin)
-        LaunchOrigin.rememberKey(this, intent)
         // The core is made beside the first frame, not before it (plan
         // 5.4): making it on this thread held the first composition back
         // by 150 to 200 ms, and the first frame's own cost (the window's
@@ -60,7 +59,9 @@ class MainActivity : ComponentActivity() {
         com.danvics.hearth.transfers.Work.catchUp(this)
         router = LinkRouter(origin)
         // A recreated activity (rotation) already took its link.
-        if (savedInstanceState == null) take(intent)
+        // One opened before the server was chosen is still to be taken.
+        if (savedInstanceState == null || links.beforeServer) take(intent)
+        links.beforeServer = false
         val passkeys = CredentialManagerPasskeys(this)
         setContent {
             val services by produceState(made) { if (value == null) value = making?.await() }
@@ -71,7 +72,8 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        take(intent)
+        // No server yet: taken once there is one.
+        if (::router.isInitialized) take(intent)
     }
 
     /** A quick action's route (the launcher's shortcuts, New task among
@@ -85,7 +87,8 @@ class MainActivity : ComponentActivity() {
         // notification itself; push/Notifications when the app did).
         intent.getStringExtra(com.danvics.hearth.push.Notifications.LINK)?.takeIf { it.startsWith("/") }?.let { path ->
             intent.removeExtra(com.danvics.hearth.push.Notifications.LINK)
-            router.routeOfPath(path)?.let { links.offer(it) }
+            val route = router.routeOfPath(path)
+            if (route != null) links.offer(route) else com.danvics.hearth.links.OutsideLinks.open(this, router.address(path))
             return
         }
         com.danvics.hearth.files.OfficeDocs.handedOver(this, intent)?.let { links.offer(LinkRoute.HandedOver(it.toString())); return }
@@ -95,15 +98,7 @@ class MainActivity : ComponentActivity() {
         if (route != null) {
             links.offer(route)
         } else if (data.scheme == "https") {
-            // The selector picks a browser (an app for any https address),
-            // so the link never comes back to this app.
-            val browser = Intent(Intent.ACTION_VIEW, data).addCategory(Intent.CATEGORY_BROWSABLE)
-            browser.selector = Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://")).addCategory(Intent.CATEGORY_BROWSABLE)
-            try {
-                startActivity(browser)
-            } catch (e: android.content.ActivityNotFoundException) {
-                // No browser on the device: the link stays unopened.
-            }
+            com.danvics.hearth.links.OutsideLinks.open(this, data.toString())
         }
     }
 

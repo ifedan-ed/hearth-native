@@ -5,24 +5,9 @@
 //! their first frame), everything on the network is async, and the core
 //! tells the app what changed through its [`TalkObserver`].
 
-use super::{CoreError, Hearth, PasskeyRequest};
+use super::{CoreError, Hearth, PasskeyRequest, runtime};
 use hearth_core_talk::{self as core_talk, payload};
-use std::sync::{Arc, OnceLock, Weak};
-
-/// The runtime Talk's background work runs on (sends after the bubble
-/// shows, the live stream): two threads of the core's own, so it runs
-/// whatever thread the app called from.
-fn runtime() -> &'static tokio::runtime::Runtime {
-    static RT: OnceLock<tokio::runtime::Runtime> = OnceLock::new();
-    RT.get_or_init(|| {
-        tokio::runtime::Builder::new_multi_thread()
-            .worker_threads(2)
-            .thread_name("hearth-talk")
-            .enable_all()
-            .build()
-            .expect("Talk's runtime starts")
-    })
-}
+use std::sync::{Arc, Weak};
 
 impl From<core_talk::Error> for CoreError {
     fn from(e: core_talk::Error) -> Self {
@@ -96,6 +81,8 @@ pub enum TalkKind {
     Poll,
     /// Deleted.
     Deleted,
+    /// Its key has not come yet.
+    Waiting,
     /// Not readable here.
     Unreadable,
 }
@@ -117,6 +104,7 @@ impl From<core_talk::Kind> for TalkKind {
             K::Notice => TalkKind::Notice,
             K::Poll => TalkKind::Poll,
             K::Deleted => TalkKind::Deleted,
+            K::Waiting => TalkKind::Waiting,
             K::Unreadable => TalkKind::Unreadable,
         }
     }
@@ -236,6 +224,8 @@ pub struct TalkRoom {
     /// The person's messages to send later in the room (the send menu
     /// then offers them).
     pub scheduled: u32,
+    /// The person owns the group, and may delete it for everyone.
+    pub owner: bool,
     /// A direct chat whose person has another direct chat with one, of
     /// the other kind: the list marks the Encrypted one too (a closed
     /// lock), as the web does.
@@ -273,6 +263,7 @@ impl From<core_talk::Room> for TalkRoom {
             standard: r.standard,
             copilot: r.copilot,
             scheduled: r.scheduled,
+            owner: r.owner,
             twin: r.twin,
         }
     }
@@ -396,6 +387,8 @@ pub enum TalkBody {
     },
     /// Deleted by its sender.
     Deleted,
+    /// Its key has not come yet: it opens by itself once it has.
+    Waiting,
     /// Could not be opened here.
     Unreadable,
 }
@@ -437,6 +430,7 @@ impl From<payload::Body> for TalkBody {
                     .collect(),
             },
             B::Deleted => TalkBody::Deleted,
+            B::Waiting => TalkBody::Waiting,
             B::Unreadable => TalkBody::Unreadable,
         }
     }
@@ -889,9 +883,47 @@ pub fn call_push(payload: String) -> Option<CallPush> {
     })
 }
 
+/// A chat push from Hearth, read: a chat's new messages (the notification's
+/// title and text; never the words), or that the chat was read on some
+/// device (`read`: take its notifications away).
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct ChatPush {
+    /// The chat.
+    pub room_id: i64,
+    /// The group's name, or who wrote.
+    pub title: String,
+    /// "New message", "New message from …", "3 new messages".
+    pub body: String,
+    /// The chat was read.
+    pub read: bool,
+}
+
+/// Reads a push's payload (APNs' JSON, or FCM's data map as JSON): the
+/// chat it is about, or None for any other push. Works without a Talk
+/// object (a closed app woken by the push).
+#[uniffi::export]
+pub fn chat_push(payload: String) -> Option<ChatPush> {
+    core_talk::push::chat_push(&payload).map(|p| ChatPush {
+        room_id: p.room_id,
+        title: p.title,
+        body: p.body,
+        read: p.read,
+    })
+}
+
+/// Match a list the app holds already, in the same order. Only the names
+/// cross the bindings and the store is not read again for each keystroke.
+#[uniffi::export]
+pub fn talk_match_room_names(names: Vec<String>, query: String) -> Vec<bool> {
+    let matches = core_talk::Talk::room_name_filter(&query);
+    names.iter().map(|name| matches(name)).collect()
+}
+
 /// What Talk tells the app, from any thread.
 #[uniffi::export(with_foreign)]
 pub trait TalkObserver: Send + Sync {
+    /// A fresh stream opened. Sync the page of the chat on screen.
+    fn stream_resumed(&self);
     /// The chat list changed: read `rooms` again.
     fn rooms_changed(&self);
     /// A chat's messages changed: read its page again if shown.
@@ -916,6 +948,9 @@ pub trait TalkObserver: Send + Sync {
 struct Observer(Arc<dyn TalkObserver>, Weak<Hearth>);
 
 impl core_talk::Observer for Observer {
+    fn stream_resumed(&self) {
+        self.0.stream_resumed()
+    }
     fn rooms_changed(&self) {
         self.0.rooms_changed()
     }
@@ -985,7 +1020,7 @@ impl Hearth {
         let account = self.session.account().ok_or(CoreError::SignedOut)?;
         let store = self.account_store(account.user_id)?;
         let inner = core_talk::Talk::new(
-            self.session.api().clone(),
+            self.session.api(),
             store,
             Arc::new(super::Secrets(self.secrets.clone())),
             account.user_id,
@@ -1051,6 +1086,13 @@ impl Talk {
         self.check(self.inner.register_push(&self.platform, &token, apns_environment.as_deref()).await)
     }
 
+    /// Registers an iPhone's alert token for Talk's notifications of new
+    /// messages with its APNs environment (Android's Talk token,
+    /// register_push, carries them already).
+    pub async fn register_chat_push(&self, token: String, apns_environment: String) -> Result<(), CoreError> {
+        self.check(self.inner.register_chat_push(&token, &apns_environment).await)
+    }
+
     /// Starts the live stream (the app in the foreground).
     pub fn start(&self) {
         self.inner.start()
@@ -1059,6 +1101,12 @@ impl Talk {
     /// Stops it (the app in the background).
     pub fn stop(&self) {
         self.inner.stop()
+    }
+
+    /// Device time (Unix ms) before requesting the last successful list.
+    /// A cached list alone cannot dismiss a chat notification.
+    pub fn list_requested_ms(&self) -> i64 {
+        self.inner.list_requested_ms()
     }
 
     /// The chat list: pinned first, then the newest.
@@ -1164,7 +1212,8 @@ impl Talk {
         self.check(self.inner.react(room_id, &key, &emoji))
     }
 
-    /// Deletes for everyone (one's own) or for me.
+    /// Deletes for everyone (one's own) or for me (anyone's, on all the
+    /// person's devices).
     pub fn delete(&self, room_id: i64, key: String, for_everyone: bool) -> Result<(), CoreError> {
         self.check(self.inner.delete(room_id, &key, for_everyone))
     }
@@ -1182,6 +1231,11 @@ impl Talk {
     /// Sends a message on to other rooms.
     pub async fn forward(&self, room_id: i64, key: String, to: Vec<i64>) -> Result<(), CoreError> {
         self.check(self.inner.forward(room_id, &key, &to).await)
+    }
+
+    /// Acknowledges the newest visible bubble in an open chat.
+    pub async fn read_visible(&self, room_id: i64, seq: i64) -> Result<(), CoreError> {
+        self.check(self.inner.read_visible(room_id, seq).await)
     }
 
     /// Reads to the newest message.
@@ -1299,6 +1353,12 @@ impl Talk {
         self.check(self.inner.leave(room_id).await)
     }
 
+    /// Deletes a chat with its history, for oneself or (a group's owner)
+    /// for everyone in it.
+    pub async fn delete_chat(&self, room_id: i64, for_everyone: bool) -> Result<(), CoreError> {
+        self.check(self.inner.delete_chat(room_id, for_everyone).await)
+    }
+
     /// A chat's pinned messages from the device, the newest pin first.
     pub fn pins(&self, room_id: i64) -> Result<Vec<TalkPinned>, CoreError> {
         Ok(self.check(self.inner.pins(room_id))?.into_iter().map(Into::into).collect())
@@ -1352,6 +1412,11 @@ impl Talk {
     /// People to start a chat with.
     pub async fn people(&self, query: String) -> Result<Vec<TalkPerson>, CoreError> {
         Ok(self.check(self.inner.people(&query).await)?.into_iter().map(Into::into).collect())
+    }
+
+    /// Opens the person's encrypted Saved Messages chat.
+    pub async fn saved_messages(&self) -> Result<i64, CoreError> {
+        self.check(self.inner.saved_messages().await)
     }
 
     /// Opens (or finds) a direct chat: its room id. `standard`: made as a

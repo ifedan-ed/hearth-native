@@ -115,6 +115,7 @@ internal fun ChatList(
                 Icon(painterResource(R.drawable.ic_compose), stringResource(R.string.copilot_new_chat))
             }
         }
+        if (model.historyOffline) CopilotOffline("copilot-retry-history", model::refresh)
         OutlinedTextField(
             words, { words = it },
             placeholder = { Text(stringResource(R.string.copilot_search)) },

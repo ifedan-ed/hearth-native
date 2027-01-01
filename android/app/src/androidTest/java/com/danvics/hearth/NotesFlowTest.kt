@@ -7,6 +7,7 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onFirst
@@ -134,12 +135,23 @@ class NotesFlowTest {
 
             // A new note: its title, a heading from the format panel, a
             // checklist, a table.
+            val beside = compose.onAllNodes(hasTestTag("notes-panes")).fetchSemanticsNodes().isNotEmpty()
+            if (beside) {
+                // Start below Today even when the first note was made today.
+                compose.onNodeWithTag("notes-rows").performScrollToNode(hasTestTag("note:Recipes"))
+                compose.onNodeWithTag("note:Recipes").assertIsDisplayed()
+            }
             newNote()
-            compose.until("note-title")
+            // The previous editor can still be beside the list while New runs.
+            waitFor("blank-title") {
+                compose.onAllNodes(hasTestTag("note-title")).fetchSemanticsNodes().singleOrNull()
+                    ?.config?.getOrElseNullable(SemanticsProperties.EditableText) { null }?.text == ""
+            }
             compose.onNodeWithTag("note-title").performTextInput("Packing")
-            // Beside the list (tablets) the row takes the title as it is typed.
-            if (compose.onAllNodes(hasTestTag("notes-panes")).fetchSemanticsNodes().isNotEmpty()) {
+            // New reveals the row. Do not scroll the list to find it here.
+            if (beside) {
                 waitFor("title-in-list") { compose.onAllNodes(hasTestTag("note:Packing")).fetchSemanticsNodes().isNotEmpty() }
+                compose.onNodeWithTag("note:Packing").assertIsDisplayed()
             }
             compose.onNodeWithTag("note-title").performTextInput("\n")
             waitFor("first-line") { compose.onAllNodes(tagStarts("field:")).fetchSemanticsNodes().isNotEmpty() }
@@ -148,6 +160,8 @@ class NotesFlowTest {
             compose.until("format-panel")
             compose.onNodeWithTag("style-heading").performClick()
             compose.onNodeWithTag("style-heading").assertIsSelected()
+            // The first save gives the page a new id. Its row must stay in view.
+            if (beside) compose.onNodeWithTag("note:Packing").assertIsDisplayed()
             Device.shot("note-format")
             compose.onNodeWithTag("bar-format").performClick()
             compose.onAllNodes(tagStarts("field:")).onFirst().performTextInput("\n")

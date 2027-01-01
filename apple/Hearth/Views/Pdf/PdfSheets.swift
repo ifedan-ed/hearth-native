@@ -324,6 +324,7 @@ struct PdfSignatureSheet: View {
                                         .background(Color.white, in: RoundedRectangle(cornerRadius: 12))
                                 }
                                 .buttonStyle(.plain)
+                                .accessibilityLabel("Saved signature")
                                 .accessibilityIdentifier("pdf.signature.\(id)")
                             }
                         }
@@ -346,6 +347,8 @@ struct PdfSignatureSheet: View {
                 Spacer()
             }
             .padding()
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("pdf.sign.sheet")
             .navigationTitle("Signature")
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
@@ -355,7 +358,6 @@ struct PdfSignatureSheet: View {
             }
         }
         .presentationDetents([.medium, .large])
-        .accessibilityIdentifier("pdf.sign.sheet")
         .task { await load() }
         #if os(macOS)
         .frame(minWidth: 480, minHeight: 420)
@@ -375,9 +377,13 @@ struct PdfSignatureSheet: View {
             .gesture(DragGesture(minimumDistance: 0)
                 .onChanged { current.append($0.location) }
                 .onEnded { _ in strokes.append(current); current = [] })
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Draw signature")
+            .accessibilityHint("Choose Type to enter your name with the keyboard.")
             .accessibilityIdentifier("pdf.sign.pad")
             HStack {
                 Button("Clear") { strokes = [] }
+                    .accessibilityIdentifier("pdf.sign.clear")
                 Spacer()
                 Button("Use") { keep(drawnPng(), .drawn) }
                     .buttonStyle(.borderedProminent)

@@ -1,0 +1,94 @@
+# The apps for the iPhone Duo (agent notes: iphone-duo.md): built with
+# Xcode 27.1, whose SDK lets an app fill the phone's open screen, and
+# started on its simulator. Beside apple.yml, which stays on the released
+# apps' Xcode until these builds are the ones sent out. Runs on the
+# iphone-duo branch and by hand.
+#
+# No tool of Apple's opens or closes the simulator from a script;
+# devicehubctl does (its hinge command, read before it was taken; pinned to
+# that commit, built here). ci/apple/duo-fold.sh opens and closes the phone
+# when a UI test asks, with a picture of both screens each time.
+name: duo
+
+on:
+  push:
+    branches: [iphone-duo, duo-fold]
+  workflow_dispatch:
+
+concurrency:
+  group: duo-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  CARGO_TERM_COLOR: never
+  CARGO_INCREMENTAL: "0"
+  XCODE: /Applications/Xcode_27.1.app
+
+jobs:
+  duo:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - scheme: Hearth
+            run: ci/apple/ui-tests.sh iphone ui
+            tests: testDemo testDuoBeside testDuoUpright testTurnKeepsThePlace
+          - scheme: Talk
+            run: ci/apple/talk-tests.sh iphone
+            tests: testChat testDuoBeside testDuoUpright testTurnKeepsTheChat testTurnsKeepTheRecording
+    runs-on: xcode-27
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/pdf-engine
+      - uses: ./.github/actions/readium
+      - id: kept
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ci/apple/find-core.sh "$(ci/apple/build-core.sh --hash)" >> "$GITHUB_OUTPUT"
+      - name: Set up
+        run: |
+          sudo xcode-select -s "$XCODE"
+          xcodebuild -version
+          [ "${{ steps.kept.outputs.found }}" = true ] || ci/apple/build-core.sh
+          ci/apple/use-core.sh
+          command -v xcodegen || brew install xcodegen
+          (cd apple && xcodegen generate)
+      - name: The tool that opens and closes the phone
+        run: |
+          git clone -q https://github.com/ChrisThoma/devicehubctl.git "$RUNNER_TEMP/devicehubctl"
+          cd "$RUNNER_TEMP/devicehubctl"
+          git checkout -q 698df0560293cdb16023b2e3d8a0039d6d347e31
+          swift build -c release 2>&1 | tail -3
+      - name: Build, and the tests on the iPhone Duo
+        env:
+          HN_SIM: iPhone Duo
+          HN_IOS: "27.1"
+          HN_OUT: ${{ github.workspace }}/.work/duo
+          HN_UI_TESTS: ${{ matrix.tests }}
+          HN_UI_MODES: light:default
+          HN_UI_MODE_MINUTES: 90
+          TEST_RUNNER_HN_FOLD: ${{ github.workspace }}/.work/duo/fold
+        run: |
+          mkdir -p "$TEST_RUNNER_HN_FOLD"
+          ci/apple/duo-fold.sh "$RUNNER_TEMP/devicehubctl/.build/release/devicehubctl" "$TEST_RUNNER_HN_FOLD" > .work/duo/fold.log 2>&1 &
+          folding=$!
+          code=0; ${{ matrix.run }} || code=$?
+          kill $folding
+          exit $code
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: duo-${{ matrix.scheme }}
+          path: |
+            .work/duo/shots
+            .work/duo/fold
+            .work/duo/logs
+            .work/duo/fold.log
+          retention-days: 14

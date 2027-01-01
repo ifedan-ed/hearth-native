@@ -169,6 +169,7 @@ fn random_edits_stay_exact() {
             updated: 0,
             level: 0,
             placed: false,
+            day: String::new(),
         };
         store.put_note_page(&row).unwrap();
         let body = hearth_core_store::NoteBody {
@@ -182,6 +183,7 @@ fn random_edits_stay_exact() {
             state: state.clone(),
             acked: Vec::new(),
             dirty: false,
+            title_dirty: false,
         };
         store.put_note_body(&body).unwrap();
         let s = PageSession::open(store, Arc::new(NoSink), &row).unwrap();
@@ -322,6 +324,7 @@ fn an_open_page_undoes_and_redoes_the_persons_steps() {
         updated: 0,
         level: 0,
         placed: false,
+        day: String::new(),
     };
     store.put_note_page(&row).unwrap();
     let s = PageSession::open(store, Arc::new(NoSink), &row).unwrap();
@@ -355,4 +358,197 @@ fn an_open_page_undoes_and_redoes_the_persons_steps() {
     // Leaving the page forgets it.
     s.close().unwrap();
     assert!(!s.can_undo());
+}
+
+fn notes_in(dir: &std::path::Path) -> (crate::Notes, std::sync::Arc<hearth_core_store::Store>) {
+    let store = std::sync::Arc::new(hearth_core_store::Store::in_memory().unwrap());
+    (crate::Notes::new(store.clone(), dir.into(), std::sync::Arc::new(NoSink)), store)
+}
+
+fn api_at(origin: &str) -> hearth_core_api::Client {
+    hearth_core_api::Client::new(origin, &hearth_core_api::AppId { platform: "ios".into(), build: 1 }).unwrap()
+}
+
+/// A page Hearth has, on the device, with a captured picture waiting for
+/// it.
+fn page_with_picture(store: &hearth_core_store::Store, dir: &std::path::Path) {
+    let row = hearth_core_store::NotePageRow {
+        id: "p-1".into(),
+        section: 1,
+        title: "Walk".into(),
+        snippet: String::new(),
+        created: 1,
+        updated: 1,
+        level: 0,
+        placed: false,
+        day: String::new(),
+    };
+    store.put_note_page(&row).unwrap();
+    let kept = dir.join("notes-capture").join("one");
+    std::fs::create_dir_all(&kept).unwrap();
+    let local = kept.join("photo.jpg");
+    std::fs::write(&local, b"a photo").unwrap();
+    let arg = serde_json::json!({"local": local, "name": "photo.jpg", "picture": true}).to_string();
+    store.push_note_out("p-1", "file", &arg).unwrap();
+}
+
+/// A picture is stored beside its page and the network goes before the
+/// page is saved: the next send does not store and add it once more.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_captured_picture_is_added_once_when_the_network_goes_midway() {
+    use std::io::{Read, Write};
+    use std::sync::{Arc, Mutex};
+    // Says where the page is, has its folder and takes its file, and hangs
+    // up on every other call (the page's own save).
+    let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let origin = format!("http://{}", l.local_addr().unwrap());
+    let stored = Arc::new(Mutex::new(Vec::<String>::new()));
+    let names = stored.clone();
+    std::thread::spawn(move || {
+        let there = serde_json::json!({"status": 409, "code": "exists", "message": "There already"});
+        let folder = serde_json::json!({"id": 1, "name": "N"});
+        let page = serde_json::json!({
+            "id": "p-1", "title": "Walk", "fileId": 1, "path": "/N/S/Walk.md", "notebook": folder, "section": folder,
+            "canEdit": true, "created": "2026-12-31T00:00:00Z", "updated": "2026-12-31T00:00:00Z", "etag": "e",
+            "doc": {"type": "doc"}, "yseq": 0, "backlinks": [], "placements": [], "tags": [],
+        });
+        for c in l.incoming() {
+            let mut c = c.unwrap();
+            c.set_read_timeout(Some(std::time::Duration::from_millis(300))).unwrap();
+            let (mut got, mut buf) = (Vec::new(), [0u8; 4096]);
+            while let Ok(n @ 1..) = c.read(&mut buf) {
+                got.extend_from_slice(&buf[..n]);
+            }
+            let got = String::from_utf8_lossy(&got);
+            let call = got.lines().next().unwrap_or_default();
+            let (status, body) = if call.starts_with("GET /api/v1/notes/pages/p-1 ") {
+                ("200 OK", &page)
+            } else if call.starts_with("POST /api/v1/files/folder") {
+                ("409 Conflict", &there)
+            } else if call.starts_with("PUT /api/v1/files/content") {
+                names.lock().unwrap().push(call.to_string());
+                ("409 Conflict", &there)
+            } else {
+                continue;
+            };
+            let body = body.to_string();
+            let head = format!("HTTP/1.1 {status}\r\nContent-Type: application/json\r\nConnection: close");
+            let _ = write!(c, "{head}\r\nContent-Length: {}\r\n\r\n{body}", body.len());
+        }
+    });
+    let dir = tempfile::tempdir().unwrap();
+    let (notes, store) = notes_in(dir.path());
+    page_with_picture(&store, dir.path());
+    for _ in 0..2 {
+        let _ = notes.send_captures(&api_at(&origin)).await;
+    }
+    let mut names = stored.lock().unwrap().clone();
+    assert!(!names.is_empty(), "sent to Hearth");
+    names.dedup();
+    assert_eq!(names.len(), 1, "stored on Hearth under one name: {names:?}");
+    let pictures = notes.open("p-1").unwrap().blocks().iter().filter(|b| b.kind == crate::blocks::Kind::Image).count();
+    assert_eq!(pictures, 1, "in the page once");
+    assert_eq!(store.dirty_note_pages().unwrap(), ["p-1"], "the page is still to be saved");
+}
+
+/// Hearth cannot take a captured picture just now: it waits. It was
+/// marked refused, never sent again.
+#[tokio::test]
+async fn a_captured_picture_waits_while_hearth_cannot_take_it() {
+    use wiremock::{Mock, MockServer, ResponseTemplate, matchers::any};
+    for status in [500, 429] {
+        let s = MockServer::start().await;
+        let body = serde_json::json!({"status": status, "code": "busy", "message": "Not now"});
+        Mock::given(any()).respond_with(ResponseTemplate::new(status).set_body_json(body)).mount(&s).await;
+        let api = api_at(&s.uri());
+        let dir = tempfile::tempdir().unwrap();
+        let (notes, store) = notes_in(dir.path());
+        page_with_picture(&store, dir.path());
+        let _ = notes.send_captures(&api).await;
+        assert!(notes.refused().unwrap().is_empty(), "{status}: the picture still waits");
+        assert_eq!(store.note_outbox().unwrap().len(), 1);
+    }
+}
+
+/// Hearth cannot take a page's change just now: it waits, and what stopped
+/// it is said as it is. It was marked refused, never sent again.
+#[tokio::test]
+async fn a_page_change_waits_while_hearth_cannot_take_it() {
+    use wiremock::{Mock, MockServer, ResponseTemplate, matchers::any};
+    for status in [500, 429] {
+        let s = MockServer::start().await;
+        let body = serde_json::json!({"status": status, "code": "busy", "message": "Not now"});
+        Mock::given(any()).respond_with(ResponseTemplate::new(status).set_body_json(body)).mount(&s).await;
+        let dir = tempfile::tempdir().unwrap();
+        let (notes, store) = notes_in(dir.path());
+        store.push_note_out("p-1", "delete", "{}").unwrap();
+        let r = notes.send_outbox(&api_at(&s.uri())).await;
+        assert!(notes.refused().unwrap().is_empty(), "{status}: the change still waits");
+        assert_eq!(store.note_outbox().unwrap().len(), 1);
+        assert!(
+            matches!(r, Err(crate::Error::Api(hearth_core_api::Error::Api { status: n, .. })) if n == status),
+            "{status}: {r:?}"
+        );
+    }
+}
+
+/// A notebook made offline that Hearth refuses, on a device that knows no
+/// other: the note written in it goes to the inbox. It waited for a
+/// notebook that would never be, and Notes said "not connected" for good.
+#[tokio::test]
+async fn a_note_in_a_refused_notebook_goes_to_the_inbox() {
+    use wiremock::{Mock, MockServer, ResponseTemplate, matchers::any};
+    let s = MockServer::start().await;
+    let body = serde_json::json!({"status": 409, "code": "exists", "message": "Trips already exists"});
+    Mock::given(any()).respond_with(ResponseTemplate::new(409).set_body_json(body)).mount(&s).await;
+    let dir = tempfile::tempdir().unwrap();
+    let (notes, store) = notes_in(dir.path());
+    let book = notes.create_notebook(&api_at("http://127.0.0.1:9"), "Trips", false).await.unwrap();
+    let section = store.note_sections().unwrap().iter().find(|s| s.book == book).unwrap().id;
+    let row = notes.new_page(section).unwrap();
+    let page = notes.open(&row.id).unwrap();
+    page.set_title("Packing list");
+    page.close().unwrap();
+    drop(page);
+    let r = notes.send_pending(&api_at(&s.uri())).await;
+    assert!(
+        !matches!(r, Err(crate::Error::Api(hearth_core_api::Error::Offline))),
+        "Hearth answered: that is no lost connection"
+    );
+    assert_eq!(store.note_page(&row.id).unwrap().unwrap().page.section, crate::sync::INBOX_PENDING);
+}
+
+/// Two notebooks made at the same moment are each made once.
+#[tokio::test]
+async fn notebooks_made_together_are_made_once_each() {
+    use std::sync::{Arc, Mutex};
+    use wiremock::{Mock, MockServer, Request, ResponseTemplate, matchers::any};
+    let made = Arc::new(Mutex::new(Vec::<String>::new()));
+    let log = made.clone();
+    let s = MockServer::start().await;
+    Mock::given(any())
+        .respond_with(move |r: &Request| {
+            let name =
+                serde_json::from_slice::<serde_json::Value>(&r.body).unwrap()["name"].as_str().unwrap().to_string();
+            let mut g = log.lock().unwrap();
+            g.push(name.clone());
+            let id = g.len() as i64 * 10;
+            ResponseTemplate::new(201).set_delay(std::time::Duration::from_millis(200)).set_body_json(
+                serde_json::json!({
+                    "canEdit": true, "color": "", "id": id, "name": name, "path": format!("/Notebooks/{name}"),
+                    "permissions": 31, "shared": false, "sections": [{"color": "", "id": id + 1, "name": "General"}]
+                }),
+            )
+        })
+        .mount(&s)
+        .await;
+    let dir = tempfile::tempdir().unwrap();
+    let (notes, _) = notes_in(dir.path());
+    let api = api_at(&s.uri());
+    let (a, b) =
+        tokio::join!(notes.create_notebook(&api, "Trips", false), notes.create_notebook(&api, "Recipes", false));
+    assert!(a.unwrap() > 0 && b.unwrap() > 0, "both answer Hearth's ids");
+    let mut names = made.lock().unwrap().clone();
+    names.sort();
+    assert_eq!(names, ["Recipes", "Trips"]);
 }

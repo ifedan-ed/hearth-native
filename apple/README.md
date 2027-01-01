@@ -11,8 +11,7 @@ iOS 26 and macOS 26, Swift 6 with strict concurrency.
 
     apple/project.yml         the Xcode project, for XcodeGen
     apple/Config/             Hearth.xcconfig (Hearth's address, the app's
-                              groups, the release key, the updater's
-                              switch), CI.xcconfig (ad hoc test builds)
+                              groups), CI.xcconfig (ad hoc test builds)
     apple/Hearth/             the app: views, passkeys, the system browser
                               for connecting the device, the transfers'
                               runner, the Files app's domain
@@ -59,7 +58,9 @@ iOS 26 and macOS 26, Swift 6 with strict concurrency.
   of Home, Files, Notes and the Library; it opens over the app (iPad and
   Mac: the chats beside the chat). The answer drawn as it streams, one
   live line of dots and the running step until it is written, the
-  Summary as a sheet (a dialog on iPad and the Mac), sources as chips
+  Summary as a sheet (a dialog on iPad and the Mac), the chat following
+  the answer only while the person is at its end (within 40 points, the
+  web's rule; any move up stops it until Jump to latest or the end), sources as chips
   that open the file, result cards (pages in a web view with no network
   and nothing kept), proposals, attach from Files, Photos, the camera
   (Take photo), a scan (Scan document: its pages as pictures) or the
@@ -69,7 +70,12 @@ iOS 26 and macOS 26, Swift 6 with strict concurrency.
   Copilot as the web's. On iPhone and iPad a finished
   answer and each question are selectable in place with the system's
   handles and menu (Copy, Select All, Look Up, Translate, Share).
-- Notes (native): the list as Apple Notes shows it (the folder's name
+  An offline chat keeps its saved messages and offers Retry. The history
+  list has its own Retry. Pressing Return follows the Send button and
+  keeps the draft while a file uploads or another question is queued.
+  Tap Unsent to recover a refused question without losing newer text.
+- Notes (native): the lists follow Hearth live while on screen with the
+  app in front. The list as Apple Notes shows it (the folder's name
   as the large title with its count, notes in rounded cards by Pinned,
   Today, Previous 7 Days, Previous 30 Days, months and years, each with
   its title, time, first words and folder), search on the device as you
@@ -120,11 +126,23 @@ iOS 26 and macOS 26, Swift 6 with strict concurrency.
   Shortcuts, apple/Hearth/App/HearthShortcuts.swift; the intents in
   apple/Hearth/Intents). Notes in Spotlight: each note's title, first
   words and date from the device's store; a result opens the note;
-  removed on delete, sign-out and wipe.
+  removed on delete, sign-out and wipe. A list refresh keeps a note
+  out of Spotlight while its deletion is under way. If the delete
+  fails, Spotlight follows the copy still on the device.
 - Talk and the Library are Hearth's web pages in the app's own bar (the
   page leaves out its header), kept loaded for the session. Office
   documents and books open full screen in one Hearth page the app
   keeps ready on Wi-Fi, readied for the documents Files shows.
+  Back and Done wait for Office to confirm the last edit. If a save
+  fails, retry or cancel to keep the document open. A memory warning
+  can release the idle page on iPhone and iPad. Another link
+  opened meanwhile saves and closes the editor, a PDF or a web sheet,
+  then shows; if the save fails it waits. Pull to refresh is off in Office and on
+  shared links to avoid reloading an editor during a change.
+- Close a PDF with its Close button. The app waits for the last edit,
+  including consent to change a signed form. If a save or a write to
+  the upload queue fails, retry or cancel to keep the PDF open.
+  Discard closes it and may lose changes.
 - PDFs: the PDF screen, native over hearth-core-pdf with the pages
   drawn by PDFKit (full screen on iPhone and iPad, a sheet on the Mac):
   the pages, "3 of 12" with a tap to go to a page, the pages as small
@@ -138,7 +156,14 @@ iOS 26 and macOS 26, Swift 6 with strict concurrency.
   engine (the server's edits for the web); saved when the screen closes
   or the app leaves the front, through the upload that replaces only the
   version the edits began from. Forms that need their scripts open on
-  Hearth's PDF page.
+  Hearth's PDF page. Annotate's checkmark menu places a black tick,
+  cross or dot in a printed box. A tick on an interactive checkbox
+  toggles its value. Delete annotation stays visible as the tools
+  scroll. Sign finishes the current text field, waits for the edits
+  to upload and keeps the signed copy open at the same page. On Mac
+  the reader fits the current window, with Close, Contents, Search,
+  Annotate and More above the pages. Contents appears when the PDF
+  has an outline.
 - Scan: VisionKit's document camera, then one screen with the pages in a
   grid (drag to reorder; tap a page to rotate, crop or delete it; add
   pages) above the save form: PDF (the default, made by the core) or a
@@ -163,7 +188,10 @@ iOS 26 and macOS 26, Swift 6 with strict concurrency.
 - Files: with thumbnails, size and date, and marks for favourites,
   shared, kept offline and downloading (a ring with its progress); drawn
   from the device's cache at once (also offline), then refreshed from
-  Hearth; pull to refresh.
+  Hearth; pull to refresh. While the app is in front a folder on screen
+  follows Hearth live: a folder or file made, renamed or deleted on the
+  web or another device shows within a moment, and what changed while
+  the app was behind or offline shows at its return.
 - Sort (the toolbar's menu): name, date modified, size or kind,
   ascending or descending, folders first (on by default) or mixed; kept
   on the device, Recent with its own (newest first). Search and the
@@ -173,6 +201,9 @@ iOS 26 and macOS 26, Swift 6 with strict concurrency.
 - Places: My files, Recent, Favourites, Shared with you (Add to My
   files), Shared by you, Links, Offline and Trash: the sidebar on iPad
   and Mac, a menu in the bar of the Files tab on phones.
+- When your account has Spaces, its button in Files opens the signed-in
+  Spaces page. Readers can open approved documents in libraries that
+  have no Files folder. This requires a connection.
 - Trash: what was deleted, as Hearth lists it (newest first, with the
   folder each was in); Restore puts one back where it was, Delete forever
   and Empty Trash are asked once; from a row's menu or its swipes.
@@ -181,7 +212,9 @@ iOS 26 and macOS 26, Swift 6 with strict concurrency.
   open in Quick Look (books in Hearth's reader), share, favourite, make
   available offline, save to Files (Download on the Mac), copy, rename,
   move, delete (Copy and Move pick a folder, starting in the item's own;
-  a copy beside its original is named "<name> copy"). Favourites are
+  a copy beside its original is named "<name> copy"). Rename selects the
+  name up to the last extension. You can edit the extension too. Folders
+  and dotfiles start fully selected. Favourites are
   Hearth's own: a star made in the app shows on
   the web and the other way round.
   New: a folder, or uploads from Photos (the originals, under the
@@ -197,7 +230,9 @@ iOS 26 and macOS 26, Swift 6 with strict concurrency.
 - Transfers: progress with bytes and speed, conflicts (Keep both,
   Replace, Discard), retry and cancel; finished ones leave the list a
   minute after, Clear takes every finished and failed one off, a swipe
-  one; changes made offline that Hearth refused. A photo or video the
+  one; changes made offline that Hearth refused. A cancelled one stops at
+  once, in every process and session, and never comes back; a waiting one
+  says for what. A photo or video the
   system gives no name gets "Photo" or "Video" and its date. In front the core sends transfers itself
   (a step a background session had not started is taken back); in the background a
   background URLSession sends them (a large upload's chunks several at a
@@ -205,8 +240,12 @@ iOS 26 and macOS 26, Swift 6 with strict concurrency.
   wait), also when the app is closed, and a background refresh catches up
   kept files.
 - Changes made offline are applied at once and sent when Hearth answers.
+  A folder made offline whose name Hearth has by then is the same folder
+  when Hearth's is a folder; when a file has the name, it is made as
+  "Name (2)" (or the next number free), with what was put in it.
 - The Files app (iPhone and iPad): Hearth is a location there, read from
-  the app's store and kept current; opening, adding, editing, renaming,
+  the app's store and kept current (a folder Hearth changed while the
+  Hearth app shows it is signalled to the Files app at once); opening, adding, editing, renaming,
   moving and deleting go through the same core (an edit of a file that
   changed on Hearth meanwhile becomes a conflict in the app). Files kept
   offline in the app open there with no network. Hearth's favourite
@@ -217,6 +256,12 @@ iOS 26 and macOS 26, Swift 6 with strict concurrency.
 - Siri, Spotlight and the Shortcuts app also offer Search Hearth (a
   phrase, shown in Files' search), Open Recent File (one of the recent
   files) and, on iPhone and iPad, Scan Document (the document camera).
+- The icon held on the Home Screen (iPhone and iPad): Upload files,
+  Upload photos, Scan and the newest file; Hearth Talk's New chat and the
+  three newest chats (their names stay out while the phone never shows
+  what notifications say). The fixed items are in each app's Info.plist,
+  the rest HomeMenu's and TalkHomeMenu's, through
+  SharedUI/HomeScreenMenu.swift; signing out removes them.
 - Spotlight finds the recent and favourite files (up to 500: name, kind,
   folder, date, and the thumbnail when the device already has one); a
   result opens the file in Hearth. The index is made from what is on the
@@ -243,23 +288,17 @@ iOS 26 and macOS 26, Swift 6 with strict concurrency.
   Update, once added, downloads a profile with the new choice; installing
   it replaces the old one, whose passwords are revoked once the new
   profile is in use.
-- Updates (ad hoc iPhone and iPad builds installed from Hearth): Hearth
-  is checked for a newer signed build at start, on every return to the
-  front and once a day, and again after 15 seconds (doubling up to 15
-  minutes) while Hearth cannot answer; Settings
-  then shows Update available with Install, which opens Hearth's
-  short-lived install link and iOS asks to confirm. The updater is on
-  only in builds made with `HEARTH_UPDATER=YES` (the release lane's
-  xcodebuild, CI's test builds); `Hearth.xcconfig` has `NO`, so App Store
-  and TestFlight builds, which Apple updates, have none, and neither has
-  the Mac.
+- Updates come from the App Store only: no build has an updater or an
+  install link (docs/decisions.md, "The stores update the apps").
 - Links: Hearth's links open in the app (Associated Domains, the host from
   `Hearth.xcconfig`): `/files` and `/files/all/<path>` open that folder,
   `/s/<token>` shows the public link's page in a web view, the mailed
-  sign-in link signs in, and screens not native yet (`/mail`, `/talk`,
-  `/calendar`, `/reader`, `/files/library`, and those apps in the
-  navigation) open in a web view signed in with a one-time web ticket. The
-  app's own scheme takes the same paths (`hearth:///files/all/Documents`).
+  sign-in link signs in, and `/reader` and `/files/library` open the
+  Library or reader. Hearth Talk handles `/talk`. Calendar, `/files/spaces`
+  and `/files/id/<id>` open in a web view signed in with a one-time web
+  ticket. An in-app link to a Spaces library keeps its selected document
+  and review version. Published Spaces pages and Mail stay in the browser.
+  The app's own scheme takes the same paths (`hearth:///files/all/Documents`).
   A web view keeps pages of Hearth's own origin (scheme, host and port)
   and sends any other to the browser; a link whose path has a `.` or `..`
   name is not opened. The app's data folder is kept out of the device's
@@ -334,14 +373,21 @@ session in a file, for the Mac's ad hoc test build),
 `HEARTH_TEST_NO_OFFER=1` (the offers after sign-in count as answered),
 `HEARTH_TEST_OPEN=<path>` (open a folder at start, for its budget),
 `HEARTH_TEST_LINK=<url>` (a link handed to the app at start),
+`HEARTH_TEST_NOTIFICATION=<path>` (a notification with that link, shown
+by the system some seconds after the start),
 `HEARTH_TEST_UPLOAD=1` (New offers a test file, as a picked one),
 `HEARTH_TEST_TRANSFERS=background` (every transfer through the
 background session), `HEARTH_TEST_TRANSFER_BUDGET=1` (the transfer
-budgets at start) and `HEARTH_TEST_RELEASE_KEY=<key>` (the updater trusts
-the stand-in's test key). The app keeps the stand-in's address in the App
+budgets at start). The app keeps the stand-in's address in the App
 Group in test builds, so its extensions use it too.
 
 ## Hearth Talk (Apple)
+
+An active chat reports a read through the newest numbered bubble
+visible between its bars. The collection view checks the exposed
+height after layout and scrolling. A sheet pauses read receipts.
+Returning from a full-screen viewer or call reconnects the retained
+chat to live events, keeping its draft within the same account.
 
 Chats and calls in an app of their own (com.danvics.hearth.talk), for
 iPhone and iPad, over the same core. One sign-in for both: with Hearth on
@@ -366,11 +412,14 @@ and sign-in screens. The apps share no group: Talk's settings and data
   Leave); Find in chat in the header; Draft reply in a Standard chat the
   Copilot is in; Send later from Send's touch-and-hold menu and the
   chat's scheduled messages; Read all; search (the tab bar's
-  search); New chat with someone on the Hearth and New group, each with
+  search); Saved Messages (the encrypted Note to self on the web) under
+  New chat; New chat with someone on the Hearth and New group, each with
   the kind (Encrypted, or Standard, which Hearth can read: an open lock
   beside its name in the list and the header; with one person there may
   be one chat of each kind, and the Encrypted one then has a closed lock
-  in the list).
+  in the list). On iPad the selected chat keeps the list's text colours
+  on its shaded background. Copy, Forward and Delete keep their full
+  names for VoiceOver even when only their icons fit.
 - Standard rooms: bots' and the Copilot's messages under their names with
   a bot mark, guests' with "Guest", polls to vote on.
 - A chat: one's own bubbles at the trailing side in a tint of the
@@ -393,9 +442,10 @@ and sign-in screens. The apps share no group: Talk's settings and data
   Unpin (for everyone in the chat), Forward, Select (several to copy,
   forward or delete together) or Delete; pinned messages in a bar under
   the top; a thread over the chat, a root's replies counted under it;
-  one bar for attach, the message,
-  the camera and the microphone (held to record) or Send, riding on the
-  keyboard.
+  one bar above the keyboard for Attach, the message, Stickers, Camera
+  and the microphone (held to record) or Send. At accessibility text
+  sizes on a narrow screen, Stickers sits above Attach and Camera above
+  the microphone, leaving the full middle of the bar for the message.
 - Attach: recent photos, Camera, Photo library and Files (Hearth is in
   the system's Files picker).
 - Calls: audio and video over LiveKit (2.20.1), end-to-end encrypted with
@@ -409,6 +459,27 @@ and sign-in screens. The apps share no group: Talk's settings and data
   VoIP token goes to Hearth after each sign-in (register_push, with the
   build's APNs environment), and each VoIP push, read by the core
   (call_push), is reported to CallKit at once.
+  The first ring owns the system call screen until it is answered,
+  dismissed or ends. A second ring cannot change whom Answer connects
+  to. CallKit actions apply only to their own call. If Hang up comes
+  before the call ticket, the late ticket is returned with no media.
+  CallDesk (TalkKit) holds the one call and decides what each push,
+  button and CallKit action means; Calls.swift only hands it on. Every
+  VoIP push is reported: against the call held, which shows nothing, or
+  with none held as a call over at once. Answer and start are fulfilled
+  at once and the call joins meanwhile, because CallKit activates the
+  audio session only after that. CallSound holds LiveKit's audio engine
+  off until then (CallAudio, as LiveKit's README asks with CallKit),
+  tries a failed start once more, and activates the session itself when
+  CallKit has not after 4 s. A call never ends for want of sound, a
+  microphone or a camera: its screen says what is missing, with Try
+  again or Allow. A call that could not connect stays with Try again.
+  The microphone is asked for once signed in, before a first call.
+  A call nobody answered is a missed call in the phone's Recents and a
+  notification; Recents calls the chat back. An ordinary phone call can
+  hold this one. The screen goes dark at the ear and stays lit
+  otherwise. A chat with a call going on offers Join at its top, also
+  when opened by the Hearth app's hearthtalk:///talk/r/<id> link.
 - Meetings: a meeting's link (https://<Hearth>/meet/<token>) opens in
   Talk (a universal link: Hearth's apple-app-site-association names Talk
   for /meet/; the Talk App ID needs the Associated Domains capability for
@@ -427,6 +498,12 @@ and sign-in screens. The apps share no group: Talk's settings and data
 - `ci/apple/talk-tests.sh iphone|ipad` runs TalkUITests on a simulator
   (the apple workflow's talk job), light and dark, at the largest text
   size, and keeps every screen (artifacts apple-shots-talk-*).
+  Every selected mode must run a case. The job lists test timeouts
+  even when the runner restarts. On iPad the keyboard checks
+  look for visible software keys, excluding a remaining accessory bar.
+  The check for two direct chats with one person resets the stand-in
+  before sign-in and at teardown and scrolls the list in its own pane.
+  The live matrix has a separate job with its own temporary account.
 
 Maestro flows (`flows/maestro/*-ios.yaml`, `*-android.yaml`) drive the
 apps as a person does against the stand-in, with screenshots of each

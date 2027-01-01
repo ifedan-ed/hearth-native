@@ -13,10 +13,7 @@
 //! the status, `activity` and `transfers`, are read as empty when a
 //! service from before them answers (an app updated while its service
 //! still runs the older program), as the service's own `status` reads
-//! them; the `Option` fields read as none the same way. Two requests are the desktop's asks and not in the service
-//! yet: `release_latest` and `release_fetch` (docs/plans/desktop.md,
-//! ask 9). The service refuses them ("not a request"), and the updater
-//! shows that; the stand-in answers them.
+//! them; the `Option` fields read as none the same way.
 
 use serde::{Deserialize, Serialize};
 
@@ -56,24 +53,6 @@ pub enum Request {
         upload: LimitChange,
         /// Download rate.
         download: LimitChange,
-    },
-    /// The newest signed manifest of the desktop app for `platform`, as
-    /// Hearth's `releases/{platform}/latest` answers it with the device's
-    /// sync token (the desktop's ask 9; not in the service yet). Answered
-    /// by [`Reply::Release`].
-    ReleaseLatest {
-        /// `windows`, `macos` or `linux`.
-        platform: String,
-    },
-    /// Fetch the release file at `path` (a manifest's `file`) into
-    /// `dest`, a file in the app's updates folder (ask 9). The app checks
-    /// its size and SHA-256 against the signed manifest afterwards; the
-    /// service vouches for nothing.
-    ReleaseFetch {
-        /// The manifest's `file`.
-        path: String,
-        /// Where to write it.
-        dest: String,
     },
 }
 
@@ -143,22 +122,6 @@ pub enum Reply {
         /// Why.
         text: String,
     },
-    /// The answer to `release_latest`: Hearth's manifest and signature,
-    /// both base64 and passed on unchanged; none when Hearth has no build
-    /// for the platform.
-    Release {
-        /// The signed manifest, if Hearth has one.
-        latest: Option<SignedManifest>,
-    },
-}
-
-/// A manifest as Hearth sends it, unopened: the app checks it.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct SignedManifest {
-    /// The manifest's exact bytes, base64.
-    pub manifest: String,
-    /// Its Ed25519 signature, base64.
-    pub signature: String,
 }
 
 /// What the running service is doing.

@@ -176,12 +176,8 @@ public final class FakeTalk: TalkService, @unchecked Sendable {
     }
 
     public func delete(roomId: Int64, key: String, forEveryone: Bool) throws {
-        if forEveryone {
-            change(roomId, key) { $0.with(reactions: [], body: .deleted) }
-        } else {
-            lock.withLock { log[roomId]?.removeAll { $0.key == key } }
-            events.yield(.roomChanged(roomId))
-        }
+        lock.withLock { log[roomId]?.removeAll { $0.key == key } }
+        events.yield(.roomChanged(roomId))
     }
 
     public func retry(roomId: Int64, key: String) throws {
@@ -204,7 +200,21 @@ public final class FakeTalk: TalkService, @unchecked Sendable {
         events.yield(.roomsChanged)
     }
 
-    public func typing(roomId: Int64) {}
+    public func readVisible(roomId: Int64, seq: Int64) async throws {
+        let changed = lock.withLock {
+            guard let room = chats[roomId], let messages = log[roomId] else { return false }
+            let later = UInt32(messages.filter { !$0.own && $0.seq > seq }.count)
+            guard later < room.unread else { return false }
+            chats[roomId] = room.with(unread: later)
+            return true
+        }
+        if changed { events.yield(.roomsChanged) }
+    }
+
+    /// The chats told that the person is typing, each time.
+    public var typed: [Int64] { lock.withLock { told } }
+    private var told: [Int64] = []
+    public func typing(roomId: Int64) { lock.withLock { told.append(roomId) } }
 
     public func setPinned(roomId: Int64, on: Bool) async throws {
         lock.withLock { chats[roomId] = chats[roomId]?.with(pinned: on) }
@@ -333,6 +343,15 @@ public final class FakeTalk: TalkService, @unchecked Sendable {
         events.yield(.roomsChanged)
     }
 
+    public func deleteChat(roomId: Int64, forEveryone: Bool) async throws {
+        try lock.withLock {
+            guard !forEveryone || chats[roomId]?.owner == true else { throw FakeTalkError.unsupported }
+            chats[roomId] = nil
+            log[roomId] = nil
+        }
+        events.yield(.roomsChanged)
+    }
+
     public func pins(roomId: Int64) throws -> [PinnedMessage] {
         lock.withLock {
             (pinned[roomId] ?? []).reversed().compactMap { p in
@@ -398,6 +417,19 @@ public final class FakeTalk: TalkService, @unchecked Sendable {
         return chat.id
     }
 
+    public func savedMessages() async throws -> Int64 {
+        let id = lock.withLock {
+            if let chat = chats.values.first(where: { $0.kind == .own }) { return chat.id }
+            let id = (chats.keys.max() ?? 0) + 1
+            chats[id] = Chat(id: id, kind: .own, name: "Saved Messages", picture: 0, last: nil,
+                             lastAtMs: ChatTime.ms(Date()), members: 1)
+            log[id] = []
+            return id
+        }
+        events.yield(.roomsChanged)
+        return id
+    }
+
     /// A new group in memory, of the kind asked, empty, at the list's top.
     public func createGroup(name: String, userIds: [Int64], standard: Bool) async throws -> Int64 {
         let id = lock.withLock {
@@ -411,14 +443,22 @@ public final class FakeTalk: TalkService, @unchecked Sendable {
         return id
     }
 
+    /// Lets a model test deliver a hang-up or a remote end during setup.
+    var beforeTicket: (@MainActor @Sendable () async -> Void)?
+    /// Hearth's refusal of a join (the tests).
+    var refusal: (any Error)?
+
     public func startCall(roomId: Int64, video: Bool) async throws -> CallTicket {
-        CallTicket(callId: 900 + roomId, roomId: roomId, url: "sample://call", token: "", key: Array(repeating: 7, count: 32),
-                 keyIndex: 0, video: video)
+        await beforeTicket?()
+        return CallTicket(callId: 900 + roomId, roomId: roomId, url: "sample://call", token: "", key: Array(repeating: 7, count: 32),
+                          keyIndex: 0, video: video)
     }
 
     public func joinCall(roomId: Int64, callId: Int64) async throws -> CallTicket {
-        CallTicket(callId: callId, roomId: roomId, url: "sample://call", token: "", key: Array(repeating: 7, count: 32),
-                 keyIndex: 0, video: false)
+        await beforeTicket?()
+        if let refusal { throw refusal }
+        return CallTicket(callId: callId, roomId: roomId, url: "sample://call", token: "", key: Array(repeating: 7, count: 32),
+                          keyIndex: 0, video: false)
     }
 
     public func declineCall(roomId: Int64, callId: Int64) async throws {}
@@ -456,6 +496,11 @@ public final class FakeTalk: TalkService, @unchecked Sendable {
 
     /// The push tokens registered, in order (the tests read them).
     public private(set) var pushTokens: [String] = []
+    /// The alert tokens registered for notifications of new messages.
+    public private(set) var chatTokens: [String] = []
+    public func registerChatPush(token: String, apnsEnvironment: String) async throws {
+        lock.withLock { chatTokens.append("\(apnsEnvironment):\(token)") }
+    }
     public func registerPush(token: String, apnsEnvironment: String) async throws {
         lock.withLock { pushTokens.append("\(apnsEnvironment):\(token)") }
     }

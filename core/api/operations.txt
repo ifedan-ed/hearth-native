@@ -82,6 +82,7 @@ shares-with-me
 share-create
 share-update
 share-delete
+share-mail
 share-place
 share-recipients
 
@@ -93,12 +94,6 @@ native-dav-profile
 native-dav-profile-mailboxes
 native-dav-account
 native-dav-account-revoke
-
-# Updates of an app installed outside the stores (hearth-core-updates):
-# the newest build's signed manifest, its file, and iOS's install link
-native-release-latest
-native-release-download stream
-native-release-install-link
 
 # Notes (crates/notes): notebooks and sections, pages, a page's document
 # and its co-editing state (Yjs updates relayed by Hearth), presence (so
@@ -113,6 +108,8 @@ notes-section-create
 notes-section-update
 notes-section-delete
 notes-pages
+notes-days
+notes-day
 notes-page-create
 notes-page
 notes-page-save
@@ -125,6 +122,8 @@ notes-page-updates
 notes-page-join
 notes-page-leave
 notes-search
+notes-tags
+notes-tag-rename
 notes-paste
 # Talk (crates/talk; docs/plans/talk-core.md). The person's keys: the
 # sealed copy, the passkeys' wraps, making the first keys, others' keys
@@ -137,6 +136,7 @@ talk-people-keys
 talk-rooms
 talk-room
 talk-create-room
+talk-self
 talk-messages
 talk-send
 talk-answer-keys
@@ -156,6 +156,9 @@ talk-delete-picture
 talk-media-page
 talk-copilot-draft sse
 talk-remove-member
+talk-delete-chat
+talk-remove-messages
+talk-removed-messages
 talk-pins
 talk-pin
 talk-unpin

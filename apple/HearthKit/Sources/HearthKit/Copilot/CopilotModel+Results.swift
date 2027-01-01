@@ -106,25 +106,43 @@ extension CopilotModel {
 
     /// Attaches a file of Files (its id) to the next question.
     public func attach(_ file: Int64) async {
-        do { attached.append(try await core.attach(file: file)) } catch { say(error) }
+        await adding { try await core.attach(file: file) }
+    }
+
+    /// An attachment made for a composer that has since closed must
+    /// never go out with a question in another chat.
+    private func adding(_ request: () async throws -> CopilotAttachment) async {
+        let owner = composer
+        do {
+            let result = try await request()
+            guard owner == composer else {
+                try? await core.unattach(id: result.id)
+                return
+            }
+            attached.append(result)
+        } catch {
+            if owner == composer { say(error) }
+        }
     }
 
     /// Uploads a file of the device (a photo, a document; a copy the app
     /// made, removed once sent) to attach to the next question; Hearth
     /// keeps it in "Copilot uploads".
     public func upload(_ file: URL, name: String, mime: String) async {
+        let owner = composer
         uploading.append(name)
         defer {
-            if let i = uploading.firstIndex(of: name) { uploading.remove(at: i) }
+            if owner == composer, let i = uploading.firstIndex(of: name) { uploading.remove(at: i) }
             try? FileManager.default.removeItem(at: file)
         }
-        do { attached.append(try await core.upload(path: file.path, name: name, mime: mime)) } catch { say(error) }
+        await adding { try await core.upload(path: file.path, name: name, mime: mime) }
     }
 
     /// A photo just taken (the camera's JPEG, alone in a folder of its
     /// own), uploaded as a picked photo is; the folder goes with it.
-    public func upload(taken file: URL) async {
+    public func upload(taken file: URL, for picker: UUID? = nil) async {
         defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
+        if let picker, picker != composer { return }
         await upload(file, name: file.lastPathComponent, mime: "image/jpeg")
     }
 
@@ -134,17 +152,22 @@ extension CopilotModel {
     /// reads them at once, while a scanned PDF has no text for the
     /// Copilot until Hearth's recognition has read it. The folder goes
     /// with them.
-    public func upload(scan pages: [URL], name: String = ScanNames.defaultName()) async {
+    public func upload(scan pages: [URL], name: String = ScanNames.defaultName(), for picker: UUID? = nil) async {
         defer { if let dir = pages.first?.deletingLastPathComponent() { try? FileManager.default.removeItem(at: dir) } }
+        let owner = picker ?? composer
         for (i, page) in pages.enumerated() {
+            guard owner == composer else { return }
             await upload(page, name: ScanNames.fileName(name, pdf: false, page: pages.count > 1 ? i + 1 : nil), mime: "image/jpeg")
         }
     }
 
     /// Takes an attachment off.
     public func unattach(_ a: CopilotAttachment) async {
+        let owner = composer
         attached.removeAll { $0.id == a.id }
-        do { try await core.unattach(id: a.id) } catch { say(error) }
+        do { try await core.unattach(id: a.id) } catch {
+            if owner == composer { say(error) }
+        }
     }
 
     /// An attached picture's small preview on the device.

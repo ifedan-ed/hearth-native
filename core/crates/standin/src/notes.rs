@@ -5,7 +5,11 @@
 //! page points at, and a control that edits a page as another person on
 //! the web would (`POST /standin/notes/web-edit`), so the apps' tests see
 //! a remote change arrive; `POST /standin/notes/many` `{"count"}` adds
-//! that many pages for the list budget.
+//! that many pages for the list budget; `POST /standin/notes/diary` adds a
+//! diary (shared to read only when asked), and `POST
+//! /standin/notes/refuse-day` `{"day", "status"}` has a day refused.
+//! Tags are read, put on, taken off and renamed as Hearth does it, by the
+//! core's own rule of what a tag is.
 //!
 //! Like Hearth, the stand-in does not read the updates it relays; it only
 //! makes its own web edit with the core's Yjs mapping. The pages' times
@@ -13,7 +17,9 @@
 //! so the lists' groups are the same in every run.
 
 use super::{Answer, json_answer};
+use hearth_core_notes::diary::split_day;
 use hearth_core_notes::doc::Node;
+use hearth_core_notes::tags;
 use hearth_core_notes::ycodec::YPage;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -29,11 +35,16 @@ struct Section {
 }
 
 /// A notebook.
+#[derive(Default)]
 struct Book {
     id: i64,
     name: String,
     color: String,
     sections: Vec<Section>,
+    /// A diary, one page a day.
+    diary: bool,
+    /// Shared with the person to read only.
+    read_only: bool,
 }
 
 /// A page.
@@ -49,6 +60,26 @@ struct Page {
     yseq: i64,
     updates: Vec<(i64, Vec<u8>)>,
     last: i64,
+    /// The page's own list of tags.
+    own: Vec<String>,
+}
+
+impl Page {
+    /// Its tags: its own list, then those only in its text.
+    fn tags(&self) -> Vec<String> {
+        let mut out = self.own.clone();
+        for t in tags::in_doc(&serde_json::from_value(self.doc.clone()).unwrap_or_default()) {
+            if !out.iter().any(|o| tags::same(o, &t)) {
+                out.push(t);
+            }
+        }
+        out
+    }
+
+    /// Whether it has the tag or one under it.
+    fn is_tagged(&self, tag: &str) -> bool {
+        self.tags().iter().any(|t| tags::under(t, tag).is_some())
+    }
 }
 
 /// The stand-in's Notes.
@@ -58,11 +89,16 @@ pub(crate) struct Notes {
     pages: BTreeMap<String, Page>,
     /// Files beside the pages, by path in Files.
     files: BTreeMap<String, Vec<u8>>,
+    /// Chunked uploads to a notebook's folder: where to, and the chunks.
+    uploads: HashMap<String, (String, BTreeMap<i64, Vec<u8>>)>,
     /// Open event streams: the session's token and where its events go.
     streams: Vec<(String, Sender<String>)>,
     /// Who has a page open (sessions' tokens).
     viewers: HashMap<String, HashSet<String>>,
     next: i64,
+    /// Days Hearth refuses to make, and with what status
+    /// (`/standin/notes/refuse-day`).
+    refused_days: HashMap<String, u16>,
 }
 
 const S: i64 = 1000;
@@ -125,12 +161,14 @@ impl Notes {
                     Section { id: 4101, name: "Notes".into(), color: String::new() },
                     Section { id: 4102, name: "Travel".into(), color: "#c43e1c".into() },
                 ],
+                ..Book::default()
             },
             Book {
                 id: 4002,
                 name: "Work".into(),
                 color: "#107c41".into(),
                 sections: vec![Section { id: 4103, name: "Meetings".into(), color: String::new() }],
+                ..Book::default()
             },
         ];
         let now = now_ms();
@@ -187,9 +225,16 @@ impl Notes {
             ),
         ];
         for (id, section, title, updated, d) in pages {
+            let own: &[&str] = match id {
+                "p-weekend" => &["travel/lisbon"],
+                "p-gift" => &["home"],
+                "p-recipes" => &["food", "home"],
+                _ => &[],
+            };
             n.pages.insert(
                 id.into(),
                 Page {
+                    own: own.iter().map(|t| t.to_string()).collect(),
                     section,
                     title: title.into(),
                     doc: d,
@@ -238,7 +283,11 @@ impl Notes {
             })
             .collect();
         let mut v = json!({"id": b.id, "name": b.name, "color": b.color, "path": format!("/Notebooks/{}", b.name),
-                           "shared": false, "canEdit": true, "permissions": 31, "sections": sections});
+                           "shared": b.read_only, "canEdit": !b.read_only,
+                           "permissions": if b.read_only { 1 } else { 31 }, "sections": sections});
+        if b.diary {
+            v["kind"] = json!("diary");
+        }
         if default.is_some_and(|(nb, _)| nb == b.id) {
             v["default"] = json!(true);
         }
@@ -268,8 +317,9 @@ impl Notes {
         };
         let mut v = json!({
             "id": id, "title": p.title, "fileId": 0, "path": self.path_of(p), "notebook": book, "section": section,
-            "canEdit": true, "created": rfc3339(p.created), "updated": rfc3339(p.updated),
-            "etag": format!("\"v{}\"", p.version), "doc": p.doc, "yseq": p.yseq, "backlinks": [], "placements": []
+            "canEdit": self.section(p.section).is_none_or(|(b, _)| !b.read_only), "created": rfc3339(p.created), "updated": rfc3339(p.updated),
+            "etag": format!("\"v{}\"", p.version), "doc": p.doc, "yseq": p.yseq, "backlinks": [], "placements": [],
+            "tags": p.own
         });
         if let Some(s) = &p.ystate {
             v["ystate"] = Value::String(b64(s));
@@ -293,6 +343,52 @@ impl Notes {
             }
             tx.send(msg.clone()).is_ok()
         });
+    }
+
+    /// Files' folder and chunked upload calls for a place in the
+    /// notebooks (all others are the file tree's).
+    fn file_route(&mut self, m: &Method, path: &str, body: &Value, raw: &[u8]) -> Option<Answer> {
+        let dest = body["path"].as_str().filter(|p| p.starts_with("/Notebooks/")).map(String::from);
+        let path = path.strip_prefix("/api/v1/files/")?;
+        if (m, path) == (&Method::Post, "folder") {
+            dest?;
+            return Some(err(409, "exists", "A file or folder of that name exists"));
+        }
+        let rest = path.strip_prefix("uploads")?.trim_start_matches('/');
+        if rest.is_empty() {
+            let (dest, id) = (dest?, body["id"].as_str()?.to_string());
+            if self.uploads.contains_key(&id) {
+                return Some(err(409, "upload_exists", "An upload with this id was started already"));
+            }
+            self.uploads.insert(id.clone(), (dest.clone(), BTreeMap::new()));
+            let up = json!({"id": id, "path": dest, "size": body["size"], "chunks": [], "created": rfc3339(now_ms())});
+            return Some(json_answer(201, &up));
+        }
+        let (id, what) = rest.split_once('/').unwrap_or((rest, ""));
+        let (dest, chunks) = self.uploads.get_mut(id)?;
+        Some(match (m, what) {
+            (Method::Get, "") => {
+                let list: Vec<Value> = chunks.iter().map(|(n, b)| json!({"n": n, "size": b.len()})).collect();
+                let up = json!({"id": id, "path": dest, "size": -1, "chunks": list, "created": rfc3339(now_ms())});
+                json_answer(200, &up)
+            }
+            (Method::Post, "finish") => {
+                if self.files.contains_key(dest) {
+                    return Some(err(409, "exists", "A file of that name exists"));
+                }
+                let bytes = chunks.values().flatten().copied().collect::<Vec<u8>>();
+                let item = json!({"id": 1, "path": dest, "name": dest.rsplit('/').next(), "isDir": false,
+                    "size": bytes.len(), "mtime": rfc3339(now_ms()), "etag": file_etag(&bytes), "mime": ""});
+                self.files.insert(dest.clone(), bytes);
+                self.uploads.remove(id);
+                json_answer(200, &item)
+            }
+            (Method::Put, n) => {
+                chunks.insert(n.parse().ok()?, raw.to_vec());
+                empty()
+            }
+            _ => return None,
+        })
     }
 
     /// Notes' answers, or None for any other path.
@@ -348,11 +444,25 @@ impl Notes {
                 _ => err(405, "method", "Not allowed"),
             });
         }
+        if let Some(answer) = self.file_route(m, path, &body, raw) {
+            return Some(answer);
+        }
         if *m == Method::Post && path == "/standin/notes/web-edit" {
             return Some(self.web_edit(&body));
         }
         if *m == Method::Post && path == "/standin/notes/many" {
             return Some(self.many(body["count"].as_i64().unwrap_or(10_000)));
+        }
+        if *m == Method::Post && path == "/standin/notes/diary" {
+            return Some(self.add_diary(&body));
+        }
+        if *m == Method::Post && path == "/standin/notes/refuse-day" {
+            let day = body["day"].as_str().unwrap_or("").to_string();
+            match body["status"].as_u64().and_then(|s| u16::try_from(s).ok()) {
+                Some(status) => self.refused_days.insert(day, status),
+                None => self.refused_days.remove(&day),
+            };
+            return Some(empty());
         }
         // Hearth's paste reader, stood in (hearth-core-notes' paste::standin).
         if *m == Method::Post && path == "/api/v1/notes/paste" {
@@ -381,7 +491,7 @@ impl Notes {
                             self.next += 2;
                             let first = Section { id: self.next, name: "Notes".into(), color: String::new() };
                             let (id, name, color) = (self.next - 1, "Notes".to_string(), String::new());
-                            self.books.push(Book { id, name, color, sections: vec![first] });
+                            self.books.push(Book { id, name, color, sections: vec![first], ..Book::default() });
                         }
                     }
                 }
@@ -395,10 +505,13 @@ impl Notes {
                 if self.books.iter().any(|b| b.name == name) {
                     return Some(exists());
                 }
-                // As Hearth: a notebook starts with one section.
+                // As Hearth: a notebook starts with one section, a diary's
+                // Days.
+                let diary = body["kind"] == "diary";
                 self.next += 2;
-                let first = Section { id: self.next, name: "General".into(), color: String::new() };
-                let b = Book { id: self.next - 1, name, color: String::new(), sections: vec![first] };
+                let first = if diary { "Days" } else { "General" };
+                let first = Section { id: self.next, name: first.into(), color: String::new() };
+                let b = Book { id: self.next - 1, name, sections: vec![first], diary, ..Book::default() };
                 let v = self.book_json(&b);
                 self.books.push(b);
                 json_answer(201, &v)
@@ -446,6 +559,9 @@ impl Notes {
                 let Some(b) = self.books.iter_mut().find(|b| b.id == id) else {
                     return Some(err(404, "not_found", "No such notebook"));
                 };
+                if b.diary {
+                    return Some(err(400, "into_diary", "A diary holds only its days"));
+                }
                 if b.sections.iter().any(|s| s.name == name) {
                     return Some(exists());
                 }
@@ -498,43 +614,23 @@ impl Notes {
                 json_answer(200, &json!({"pages": pages}))
             }
             (Method::Post, ["sections", id, "pages"]) => {
-                self.next += 1;
-                let pid = format!("p-{}", self.next);
-                let now = now_ms();
-                let p = Page {
-                    section: id.parse().unwrap_or(0),
-                    title: body["title"].as_str().filter(|t| !t.is_empty()).unwrap_or("Untitled").into(),
-                    doc: if body["doc"].is_object() { body["doc"].clone() } else { doc(vec![para("")]) },
-                    created: now,
-                    updated: now,
-                    version: 1,
-                    ystate: None,
-                    yseq: 0,
-                    updates: Vec::new(),
-                    last: 0,
-                };
-                let v = self.page_json(&pid, &p);
-                self.pages.insert(pid, p);
-                json_answer(200, &v)
+                let title = body["title"].as_str().filter(|t| !t.is_empty()).unwrap_or("Untitled");
+                let content = if body["doc"].is_object() { body["doc"].clone() } else { doc(vec![para("")]) };
+                let pid = self.add_page(id.parse().unwrap_or(0), title, content);
+                json_answer(200, &self.page_json(&pid, &self.pages[&pid]))
             }
-            (Method::Get, ["search"]) => {
-                let needle = q.get("q").map(|s| s.to_lowercase()).unwrap_or_default();
-                let hits: Vec<Value> = self
-                    .pages
-                    .iter()
-                    .filter(|(_, p)| {
-                        !needle.is_empty()
-                            && (p.title.to_lowercase().contains(&needle)
-                                || plain(&p.doc).to_lowercase().contains(&needle))
-                    })
-                    .map(|(k, p)| {
-                        let (b, s) =
-                            self.section(p.section).map(|(b, s)| (b.name.clone(), s.name.clone())).unwrap_or_default();
-                        json!({"id": k, "title": p.title, "notebook": b, "section": s})
-                    })
-                    .collect();
-                json_answer(200, &json!({"pages": hits}))
+            (Method::Get, ["sections", id, "days"]) => {
+                let id: i64 = id.parse().unwrap_or(0);
+                let asked = q.get("months").cloned().unwrap_or_default();
+                self.days(id, &asked)
             }
+            (Method::Put, ["sections", id, "days", day]) => {
+                let id: i64 = id.parse().unwrap_or(0);
+                self.day(id, day)
+            }
+            (Method::Get, ["search"]) => self.search(&q),
+            (Method::Get, ["tags"]) => self.tag_list(),
+            (Method::Post, ["tags", "rename"]) => self.rename_tag(&body),
             (_, ["pages", id, more @ ..]) => self.page_route(m, id, more, &q, &body, raw, token),
             _ => err(404, "not_found", "Not here"),
         })
@@ -583,7 +679,23 @@ impl Notes {
                 json_answer(200, &json!({"etag": etag, "updated": updated, "written": written}))
             }
             (Method::Patch, []) => {
+                let read_only = self.section(self.pages[&id].section).is_some_and(|(b, _)| b.read_only);
+                if read_only {
+                    return err(403, "forbidden", "You may only read this");
+                }
+                let added = match body["addTag"].as_str().filter(|t| !t.is_empty()).map(tags::clean) {
+                    Some(Err(_)) => return bad_tag(),
+                    added => added.and_then(Result::ok),
+                };
                 let p = self.pages.get_mut(&id).expect("checked");
+                if let Some(t) = body["removeTag"].as_str() {
+                    p.own.retain(|o| !tags::same(o, t));
+                }
+                if let Some(t) = added
+                    && !p.own.iter().any(|o| tags::same(o, &t))
+                {
+                    p.own.push(t);
+                }
                 if let Some(t) = body["title"].as_str().filter(|t| !t.is_empty()) {
                     p.title = t.into();
                 }
@@ -656,6 +768,87 @@ impl Notes {
         }
     }
 
+    /// A search: `tag:name` for the pages of a tag and those under it, else
+    /// words. `limit` pages from `cursor` (here the place in the order).
+    fn search(&self, q: &HashMap<String, String>) -> Answer {
+        let asked = q.get("q").map(|s| s.to_lowercase()).unwrap_or_default();
+        let hit = |p: &Page| match asked.strip_prefix("tag:") {
+            Some(tag) => p.is_tagged(tag),
+            None => {
+                !asked.is_empty()
+                    && (p.title.to_lowercase().contains(&asked) || plain(&p.doc).to_lowercase().contains(&asked))
+            }
+        };
+        let number = |key: &str| q.get(key).and_then(|n| n.parse::<usize>().ok());
+        let (at, limit) = (number("cursor").unwrap_or(0), number("limit").unwrap_or(20));
+        let hits: Vec<Value> = self
+            .pages
+            .iter()
+            .filter(|(_, p)| hit(p))
+            .map(|(k, p)| {
+                let (b, s) = self.section(p.section).map(|(b, s)| (b.name.clone(), s.name.clone())).unwrap_or_default();
+                json!({"id": k, "title": p.title, "notebook": b, "section": s})
+            })
+            .collect();
+        let mut v = json!({"pages": hits.iter().skip(at).take(limit).collect::<Vec<_>>()});
+        if at + limit < hits.len() {
+            v["next"] = json!((at + limit).to_string());
+        }
+        json_answer(200, &v)
+    }
+
+    /// Every tag by name with its pages; one that others are under counts
+    /// theirs too.
+    fn tag_list(&self) -> Answer {
+        let mut names: BTreeMap<String, String> = BTreeMap::new();
+        for t in self.pages.values().flat_map(Page::tags) {
+            names.entry(t.to_lowercase()).or_insert(t);
+        }
+        let list: Vec<Value> = names
+            .values()
+            .map(|t| json!({"tag": t, "count": self.pages.values().filter(|p| p.is_tagged(t)).count()}))
+            .collect();
+        json_answer(200, &json!({"tags": list}))
+    }
+
+    /// `{"from", "to"}`: a tag and those under it named anew on every page
+    /// that may be changed. A page whose text changed is opened again by
+    /// its editors, as after a change of its file.
+    fn rename_tag(&mut self, body: &Value) -> Answer {
+        let from = body["from"].as_str().unwrap_or("").to_string();
+        let Ok(to) = tags::clean(body["to"].as_str().unwrap_or("")) else { return bad_tag() };
+        let tagged: Vec<String> =
+            self.pages.iter().filter(|(_, p)| p.is_tagged(&from)).map(|(k, _)| k.clone()).collect();
+        let (mut changed, mut skipped) = (0, 0);
+        for id in tagged {
+            if self.section(self.pages[&id].section).is_some_and(|(b, _)| b.read_only) {
+                skipped += 1;
+                continue;
+            }
+            let p = self.pages.get_mut(&id).expect("listed");
+            changed += 1;
+            for t in std::mem::take(&mut p.own) {
+                let t = tags::under(&t, &from).map_or_else(|| t.clone(), |rest| format!("{to}{rest}"));
+                if !p.own.iter().any(|o| tags::same(o, &t)) {
+                    p.own.push(t);
+                }
+            }
+            p.version += 1;
+            let mut text = serde_json::from_value::<Node>(p.doc.clone()).unwrap_or_default();
+            if rename_in(&mut text, &from, &to) {
+                p.doc = serde_json::to_value(&text).unwrap_or(Value::Null);
+                (p.ystate, p.yseq, p.last) = (None, 0, 0);
+                p.updates.clear();
+                self.tell(&id, "", "notes.reset", json!({"page": id}));
+            }
+        }
+        match (changed, skipped) {
+            (0, 0) => err(404, "not_found", "Not found"),
+            (0, _) => err(403, "forbidden", "You may only read this"),
+            _ => json_answer(200, &json!({"tag": to, "changed": changed, "skipped": skipped})),
+        }
+    }
+
     /// Adds an event stream of a session (main.rs writes it out): what
     /// is told to the pages it has joined goes to `tx`.
     pub(crate) fn add_stream(&mut self, token: &str, tx: Sender<String>) {
@@ -667,6 +860,105 @@ impl Notes {
         for (_, tx) in self.streams.drain(..) {
             let _ = tx.send(crate::END_STREAM.into());
         }
+    }
+
+    /// A page made now. Answers its id.
+    fn add_page(&mut self, section: i64, title: &str, content: Value) -> String {
+        self.next += 1;
+        let id = format!("p-{}", self.next);
+        let now = now_ms();
+        let page = Page {
+            section,
+            title: title.into(),
+            doc: content,
+            created: now,
+            updated: now,
+            version: 1,
+            ystate: None,
+            yseq: 0,
+            updates: Vec::new(),
+            last: 0,
+            own: Vec::new(),
+        };
+        self.pages.insert(id.clone(), page);
+        id
+    }
+
+    /// A diary's days as Hearth lists them: every month with its days, the
+    /// pages of the months `asked` for, and the pages that are no day's.
+    fn days(&self, section: i64, asked: &str) -> Answer {
+        if !self.section(section).is_some_and(|(b, _)| b.diary) {
+            return err(404, "not_found", "No such diary");
+        }
+        let mut months: BTreeMap<&str, Vec<u32>> = BTreeMap::new();
+        let (mut pages, mut others) = (Vec::new(), Vec::new());
+        for (id, p) in self.pages.iter().filter(|(_, p)| p.section == section) {
+            let mut info = Self::info_json(id, p);
+            let Some(d) = split_day(&p.title) else {
+                others.push(info);
+                continue;
+            };
+            let days = months.entry(&d.day[..7]).or_default();
+            days.push(d.day[8..].parse().unwrap_or(0));
+            if asked.split(',').any(|m| m == &d.day[..7]) {
+                info["day"] = json!(d.day);
+                pages.push(info);
+            }
+        }
+        pages.sort_by_key(|p| std::cmp::Reverse(p["day"].as_str().unwrap_or("").to_string()));
+        let months: Vec<Value> = months
+            .into_iter()
+            .rev()
+            .map(|(month, mut days)| {
+                days.sort_unstable_by(|a, b| b.cmp(a));
+                days.dedup();
+                json!({"month": month, "days": days})
+            })
+            .collect();
+        json_answer(200, &json!({"months": months, "pages": pages, "others": others}))
+    }
+
+    /// The page of a day in a diary, made when there is none.
+    fn day(&mut self, section: i64, day: &str) -> Answer {
+        let Some((book, _)) = self.section(section).filter(|(b, _)| b.diary) else {
+            return err(404, "not_found", "No such diary");
+        };
+        let read_only = book.read_only;
+        if split_day(day).is_none_or(|d| d.day != day) {
+            return err(400, "bad_day", "Not a day");
+        }
+        if let Some(status) = self.refused_days.get(day) {
+            return err(*status, "refused", "Refused");
+        }
+        let there = |p: &Page| p.section == section && split_day(&p.title).is_some_and(|d| d.day == day);
+        if let Some((id, _)) = self.pages.iter().find(|(_, p)| there(p)) {
+            return json_answer(200, &json!({"id": id, "made": false}));
+        }
+        if read_only {
+            return err(403, "forbidden", "You may only read this");
+        }
+        let id = self.add_page(section, day, doc(vec![para("")]));
+        json_answer(200, &json!({"id": id, "made": true}))
+    }
+
+    /// A diary for the tests' world: `{"name", "readOnly", "pages":
+    /// [[title, text], ...]}`, the pages in its section Days. Answers the
+    /// section.
+    fn add_diary(&mut self, body: &Value) -> Answer {
+        self.next += 2;
+        let (id, section) = (self.next - 1, self.next);
+        self.books.push(Book {
+            id,
+            name: body["name"].as_str().unwrap_or("Diary").into(),
+            sections: vec![Section { id: section, name: "Days".into(), color: String::new() }],
+            diary: true,
+            read_only: body["readOnly"] == true,
+            ..Book::default()
+        });
+        for p in body["pages"].as_array().into_iter().flatten() {
+            self.add_page(section, p[0].as_str().unwrap_or(""), doc(vec![para(p[1].as_str().unwrap_or(""))]));
+        }
+        json_answer(200, &json!({"section": section}))
     }
 
     /// The list budget's world: `count` more pages in a section of their
@@ -693,6 +985,7 @@ impl Notes {
                     yseq: 0,
                     updates: Vec::new(),
                     last: 0,
+                    own: Vec::new(),
                 },
             );
         }
@@ -744,6 +1037,25 @@ fn folder_name(body: &Value) -> Option<String> {
 /// Hearth's answer to a name already taken.
 fn exists() -> Answer {
     err(409, "exists", "Something with this name is already there")
+}
+
+/// Hearth's answer to words that can be no tag.
+fn bad_tag() -> Answer {
+    err(400, "bad_tag", "A tag has letters, digits, - _ and /, and is not a number alone")
+}
+
+/// The tag `from`, and those under it, named `to` in a document's text
+/// (the stand-in's pages have none in code). Answers whether it was there.
+fn rename_in(n: &mut Node, from: &str, to: &str) -> bool {
+    let text = n.text.clone().unwrap_or_default();
+    let mut changed = false;
+    for (at, t) in tags::in_text(&text).collect::<Vec<_>>().into_iter().rev() {
+        if let (Some(rest), Some(now)) = (tags::under(t, from), n.text.as_mut()) {
+            now.replace_range(at + 1..at + 1 + t.len(), &format!("{to}{rest}"));
+            changed = true;
+        }
+    }
+    n.content.iter_mut().fold(changed, |found, c| rename_in(c, from, to) || found)
 }
 
 /// Hearth's answer with no body.

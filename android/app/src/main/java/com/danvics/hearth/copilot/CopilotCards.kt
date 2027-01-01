@@ -156,17 +156,23 @@ private fun SaveOrShow(path: String, save: suspend () -> CopilotSaved?, onLink: 
     }
 }
 
+/** Writes to the place chosen in the save dialog; said when it could not. */
+internal suspend fun saveTo(context: android.content.Context, uri: android.net.Uri, write: (java.io.OutputStream) -> Unit) {
+    val saved = withContext(Dispatchers.IO) { runCatching { context.contentResolver.openOutputStream(uri)?.use(write) }.getOrNull() != null }
+    if (!saved) android.widget.Toast.makeText(context, R.string.not_saved, android.widget.Toast.LENGTH_LONG).show()
+}
+
 /** Download: the file fetched, then the system's save dialog, the bytes
  *  written where the person chose. */
 @Composable
 private fun Download(mime: String, fetch: suspend () -> File?) {
-    val resolver = LocalContext.current.contentResolver
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var file by remember { mutableStateOf<File?>(null) }
     val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(mime)) { uri ->
         val f = file ?: return@rememberLauncherForActivityResult
         if (uri != null) {
-            scope.launch(Dispatchers.IO) { runCatching { resolver.openOutputStream(uri)?.use { o -> f.inputStream().use { it.copyTo(o) } } } }
+            scope.launch { saveTo(context, uri) { o -> f.inputStream().use { it.copyTo(o) } } }
         }
     }
     OutlinedButton(
@@ -261,11 +267,12 @@ private fun PageBody(card: CopilotCard, model: CopilotModel, onLink: (String) ->
     Head(card.title, "")
     val html by produceState<String?>(null, card.key) { value = model.page(card.key) }
     var open by remember { mutableStateOf(false) }
-    val resolver = LocalContext.current.contentResolver
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     // Download: the system's save dialog, the page's HTML written there.
     val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/html")) { uri ->
         val page = html ?: return@rememberLauncherForActivityResult
-        if (uri != null) runCatching { resolver.openOutputStream(uri)?.use { it.write(page.toByteArray()) } }
+        if (uri != null) scope.launch { saveTo(context, uri) { it.write(page.toByteArray()) } }
     }
     html?.let { IsolatedPage(it, Modifier.fillMaxWidth().height(320.dp).clip(RoundedCornerShape(12.dp))) }
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

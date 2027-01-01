@@ -18,6 +18,11 @@ public final class NoteSession {
     public private(set) var id: String
     /// The title (the editor's first line).
     public private(set) var title: String
+    /// What heads the page in its title's place, for a page whose title
+    /// nobody types (a diary's day, by its written date).
+    public private(set) var heading: String?
+    /// The page's first line as shown.
+    public var firstLine: String { heading ?? title }
     /// The lines below the title, as the view shows them.
     @ObservationIgnored public private(set) var lines: [NoteLine]
     /// The person may edit the page.
@@ -26,6 +31,10 @@ public final class NoteSession {
     /// keeps the person's own steps only, never others' changes.
     public private(set) var canUndo = false
     public private(set) var canRedo = false
+    /// The page's tags: its own list, then those only in its text.
+    public private(set) var tags: [String] = []
+    /// Reads the tags once typing pauses.
+    @ObservationIgnored private var readingTags: Task<Void, Never>?
     /// Changes from elsewhere, for the view to apply where it is (the
     /// caret kept). Set by the view.
     @ObservationIgnored public var applyRemote: (@MainActor ([NoteSplice]) -> Void)?
@@ -44,6 +53,8 @@ public final class NoteSession {
 
     /// The page was left (``close()``): its work is not started again.
     @ObservationIgnored private var left = false
+    /// The page was left.
+    public var isLeft: Bool { left }
 
     init(editor: any NoteEditorProtocol, core: any HearthProtocol) {
         self.editor = editor
@@ -52,6 +63,7 @@ public final class NoteSession {
         title = editor.title()
         lines = editor.lines()
         canEdit = editor.canEdit()
+        readTags()
     }
 
     /// The page's work while it is shown: run it in the view's task; it
@@ -101,6 +113,7 @@ public final class NoteSession {
         lines.replaceSubrange(at..<at + remove, with: insert)
         let fix = (try? editor.edit(at: UInt32(at), remove: UInt32(remove), insert: insert)).map { apply($0) }
         steps()
+        readTagsSoon()
         return fix
     }
 
@@ -108,12 +121,12 @@ public final class NoteSession {
     /// to write as it writes others' (changes from elsewhere not yet
     /// taken are handed to the view first).
     public func undo() -> NoteSplice? {
-        step { try self.editor.undo() }
+        step { try? self.editor.undo() }
     }
 
     /// Makes the step last undone again; answers as ``undo()``.
     public func redo() -> NoteSplice? {
-        step { try self.editor.redo() }
+        step { try? self.editor.redo() }
     }
 
     /// The next change is a step of its own (a paste; the caret moved to
@@ -122,12 +135,58 @@ public final class NoteSession {
         editor.undoCut()
     }
 
-    private func step(_ take: () throws -> NoteSplice?) -> NoteSplice? {
+    /// A change the core makes to the page when asked. Answers it for the
+    /// view; changes from elsewhere not yet taken go before it.
+    private func step(_ take: () throws -> NoteSplice?) rethrows -> NoteSplice? {
         let theirs = editor.takeRemote().map { apply($0) }
         if !theirs.isEmpty { applyRemote?(theirs) }
-        let s = (try? take()).flatMap { $0 }.map { apply($0) }
+        let s = try take().map { apply($0) }
         steps()
+        readTags()
         return s
+    }
+
+    // MARK: Tags
+
+    /// The known tags to offer for what is typed, without the page's.
+    public func tagsOffered(for typed: String) -> [String] {
+        (try? editor.tagsOffered(typed: typed)) ?? []
+    }
+
+    /// Puts a tag, as typed, on the page, on the device at once.
+    func add(tag typed: String) throws {
+        try editor.addTag(typed: typed)
+        readTags()
+    }
+
+    /// Takes a tag off the page: from its own list, and out of its text,
+    /// where the word stays (a step for ``undo()``). Answers the text's
+    /// change for the view to write, as ``undo()`` does.
+    public func remove(tag: String) throws -> NoteSplice? {
+        try step { try self.editor.removeTag(tag: tag) }
+    }
+
+    /// Sends the tags put on and taken off (they wait while Hearth is out
+    /// of reach).
+    func sendTags() async throws {
+        defer { readTags() }
+        try await editor.sendTags()
+    }
+
+    /// The page's tags as the core has them now.
+    func readTags() {
+        let read = (try? editor.tags()) ?? tags
+        if read != tags { tags = read }
+    }
+
+    /// The tags read once typing pauses: finding them reads the whole
+    /// text, which a keystroke must not wait for.
+    private func readTagsSoon() {
+        readingTags?.cancel()
+        readingTags = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(400))
+            if !Task.isCancelled { self?.readTags() }
+        }
     }
 
     private func steps() {
@@ -144,7 +203,7 @@ public final class NoteSession {
 
     /// The title typed.
     public func setTitle(_ text: String) {
-        guard text != title else { return }
+        guard heading == nil, text != title else { return }
         title = text
         editor.setTitle(title: text)
     }
@@ -155,11 +214,19 @@ public final class NoteSession {
         let splices = editor.takeRemote().map { apply($0) }
         if !splices.isEmpty { applyRemote?(splices) }
         steps()
+        readTags()
         let t = editor.title()
         if t != title {
             title = t
-            titleChanged?(t)
+            if heading == nil { titleChanged?(t) }
         }
+    }
+
+    /// The page is headed by `words` from now on (nil: by its title).
+    func headed(_ words: String?) {
+        guard words != heading else { return }
+        heading = words
+        titleChanged?(firstLine)
     }
 
     /// The page got Hearth's id.
@@ -186,10 +253,17 @@ public final class NoteSession {
         editor.filePath(src: src)
     }
 
-    /// Stores a local file beside the page; answers the src a line points
-    /// at.
-    public func addFile(local: String, name: String) async throws -> String {
-        try await core.notesAddFile(page: id, local: local, name: name)
+    /// Keeps a local file for the page: from here on it reaches it, also
+    /// when the app is closed. Answers its number for `addFile`.
+    public func keepFile(local: String, name: String, picture: Bool) throws -> Int64 {
+        try core.notesKeepFile(page: id, local: local, name: name, picture: picture)
+    }
+
+    /// Sends a kept file to the page (a new note is made on Hearth first);
+    /// answers the src the line to put in points at. Nil: the core puts
+    /// the line in itself, once Hearth can be reached.
+    public func addFile(_ kept: Int64) async throws -> String? {
+        try await core.notesAddFile(kept: kept)
     }
 
     /// The clipboard as lines of a page, read by the core as the web

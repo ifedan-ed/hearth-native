@@ -23,11 +23,19 @@ with an AES-GCM key held by the Android Keystore.
 Files:
 - Places: My files, Recent, Favourites, Shared (With you, with Add to My
   files; By you; Links), Offline and Trash; chips at the top on phones.
+- When your account has Spaces, its chip or sidebar button opens the
+  signed-in Spaces page over Files. This includes libraries that show
+  readers only approved documents. Opening a library needs a connection.
 - Trash: what was deleted, as Hearth lists it (newest first, with the
   folder each was in); Restore puts one back where it was, Delete forever
   and Empty trash are asked once.
 - Folders and lists drawn from the core's offline store, then read again
-  from Hearth (a 304 when unchanged); thumbnails; marks for favourites and
+  from Hearth (a 304 when unchanged). While the app is in front the
+  folder on screen follows Hearth live (made, renamed or deleted on the
+  web or another device: within a moment), and what changed while the
+  app was behind or offline shows at its return. A folder made offline
+  whose name Hearth has by then is that folder when Hearth's is one, or
+  "Name (2)" when a file has the name; thumbnails; marks for favourites and
   for files kept offline, downloading (a ring with its progress) or on the
   device.
 - Sort: name, date modified, size or kind, ascending or descending,
@@ -47,7 +55,8 @@ Files:
   favourite, make available offline (a folder with everything in it),
   download to Downloads, copy and move (a folder picker that opens in
   the item's folder; a copy beside its original is named "<name> copy"),
-  rename, delete.
+  rename, delete. Rename selects the name up to the final extension.
+  You can edit the extension too. Folders and dotfiles start fully selected.
 - Home: the recent files and the favourites.
 - Notifications (the bell on Home's bar, the web's bell): Hearth's list,
   kept by the core as Hearth has it. A row swiped towards the start is
@@ -82,7 +91,15 @@ Files:
   folder scans last went to. The PDF is made by the core, the same file
   on every platform; queued like any upload, so it works offline.
 - Office documents and books open in one Hearth page the app keeps
-  ready on Wi-Fi, readied for the documents Files shows. Typst documents
+  ready on Wi-Fi, readied for the documents Files shows. Both Back
+  controls ask Office to finish saving before leaving. If the editor
+  cannot confirm, retry or cancel to keep editing. Low memory can
+  release the idle page without discarding the open document.
+  Turning the phone keeps the editor open. Another link saves and
+  closes the document (a PDF too), then opens; if the save fails, it
+  waits until you leave. Pull to refresh is off in Office and on
+  shared links, where a pull could reload a document you are editing.
+  Typst documents
   open in Hearth's Typst editor (preview, editing with others, export to
   PDF).
 - PDFs: the PDF screen (below).
@@ -96,26 +113,37 @@ Files:
   taken, and opens in Office; edits save to that file. No other kind of
   file is taken.
 - Transfers: progress with bytes and speed, conflicts (Keep both,
-  Replace, Discard), retry and cancel; changes made offline that Hearth
-  refused, to drop.
-- In the background (WorkManager): uploads and downloads go on with the
-  app left or closed (a data-sync foreground service with the transfers'
-  notification, asked for while the app is still in front), and a
-  catch-up with Hearth (changes made offline, kept folders) whenever a
-  network is there and every few hours.
+  Replace, Discard), retry and cancel (at once, and for good); a waiting
+  one says for what; changes made offline that Hearth refused, to drop.
+- In the background: uploads and downloads the person starts go on with
+  the app left or closed, with the transfers' notification. On Android 14
+  and later they are a user-initiated data transfer job
+  (transfers/TransferJobService.kt), which Android takes only while the
+  app is on screen; before it, WorkManager's foreground service, asked for
+  while the app is still in front. What Android refuses as such a job, a
+  try again after Hearth could not take it, and kept folders' files go as
+  WorkManager's ordinary work, without a notification on Android 14 and
+  later. The app holds no permission for a data-sync service
+  (`android.sh release` and `play` check it). WorkManager also catches up
+  with Hearth (changes made offline, kept folders) whenever a network is
+  there and every few hours.
 - Report a problem (Settings): what the app's background work, its
   place in the Files app and a crash met (when, where, the error's kind
   and code; never a file's name or content), sent with one tap to the
   Hearth one is signed in to; with no network, the share sheet.
 - The launcher's shortcuts (a long press on Hearth's icon, and the
-  launcher's search): Scan and Search beside New note and Quick note, and
-  the four most recent files, each opening in the app. Signing out
-  removes the files' shortcuts.
+  launcher's search): Upload files, Upload photos, Scan and the newest
+  file, which is what a long press shows; New note, Quick note, Search
+  and New task are found by the launcher's search. Hearth Talk's: New
+  chat and the three newest chats. Signing out removes the file's and the
+  chats' shortcuts, and takes the names off those a person dragged onto
+  the home screen (shared: platform/PinnedShortcuts.kt).
 - Hearth in Android's file picker and Files app (a DocumentsProvider):
   browse, search, thumbnails, open (files kept offline also with no
   network), write (saved over Hearth's file only if it is still the
   version it started from, a conflict otherwise), create, rename, move,
-  delete.
+  delete. The folders a picker opened last are told of Hearth's changes
+  (notifyChange) while the Hearth app is in front.
 
 PDF screen (native, over hearth-core-pdf; pages drawn by PdfRenderer):
 - Reading: the pages in a column (pinch to zoom), "3 of 12" with a tap
@@ -123,8 +151,16 @@ PDF screen (native, over hearth-core-pdf; pages drawn by PdfRenderer):
   outline, from a button: a tree that folds and filters), search with the
   hits listed as they are found; a link inside the PDF followed, with Back
   to where it was.
-- Annotate: pen, highlighter (over the text), text box, rectangle, oval,
-  line, arrow and eraser, in five colours; undo and redo until saved.
+- Annotate offers the pen, highlighter, text box and shapes in five
+  colours. The checkmark menu adds a black tick, cross or dot to a
+  printed box. A tick on an interactive checkbox toggles its value.
+  Delete annotation stays visible as the tools scroll. Undo and redo
+  work until the PDF is saved. The page and its thumbnail show the
+  marks, text and strokes, including when the file is opened again.
+  Closing waits for the last field change. If a signed form asks for
+  permission to edit, answer before closing. If Hearth cannot save or
+  queue the new copy, retry or cancel to keep the PDF open. Discard
+  closes the PDF and may lose changes.
 - Fill in: the form a field at a time (text, tick boxes, radio buttons,
   lists), previous and next, a tap on a field goes to it. Forms that need
   their scripts open on Hearth's PDF page.
@@ -133,7 +169,9 @@ PDF screen (native, over hearth-core-pdf; pages drawn by PdfRenderer):
   Hearth's, or the picture alone, with its record kept as on the web. It
   starts in the form's first signature field; a press on or near a
   signature field puts it there, and the picture alone goes into the
-  field itself (filling it, as the web's Fill & Sign does).
+  field itself (filling it, as the web's Fill & Sign does). Choosing
+  Sign finishes the current text field. Signing waits for the edits
+  to upload and keeps the signed copy open at the same page.
 - A PDF's own security settings are kept to per kind of change: a form
   locked against changes that allows filling and signing is filled, and
   signed in its signature fields with the picture alone; what it refuses
@@ -146,6 +184,10 @@ PDF screen (native, over hearth-core-pdf; pages drawn by PdfRenderer):
   Transfers).
 
 Copilot (native, over hearth-core-copilot; when the account has it):
+- An offline chat keeps its saved messages and offers Retry. The history
+  list has its own Retry. Enter follows the Send button and keeps the
+  draft while a file uploads or another question is queued.
+  Tap Unsent to recover a refused question without losing newer text.
 - Its button leads the bars of Home, Files, Notes and the Library (the
   account stays at the end); on tablets the same button in the detail's
   bar. Phones open the chat, with Chats in its bar; tablets show the chats
@@ -250,8 +292,9 @@ Notes (native, over hearth-core-notes; the same notes as Hearth's web):
   pause. Only your own steps: a change made by someone else (or merged
   from Hearth) is never undone, and a step of yours it touches is
   dropped. Each note's history lasts while it is open.
-  The format bar floats over the keyboard: Aa (the format panel),
-  checklist, table, attach, draw.
+  The bar above the keyboard holds Aa, checklist, table, attach and
+  draw. Aa opens a format panel above the bar. The note scrolls to keep
+  the active line visible when the panel opens or the keyboard moves.
 - Drawings: full screen, the stroke under the pen drawn in the display's
   front buffer (graphics-core's GLFrontBufferedRenderer, drawn by the app)
   with motion prediction; saved strokes drawn
@@ -304,7 +347,9 @@ Contacts and Calendar, with no other app needed:
   stores, so Google Contacts, the Samsung or Google calendar and any
   contacts or calendar app show them and edit them. Changes go both ways:
   an edit on the phone is sent at once (Android starts the upload sync),
-  Hearth's changes arrive at the next sync (every hour, and on Sync now);
+  Hearth's changes arrive at once while the app is in front (a change
+  heard on its live connection starts a sync), otherwise at the next
+  sync (every hour, and on Sync now);
   only what changed is fetched (sync tokens, a ctag check when nothing
   did). An edit that meets a change made on Hearth meanwhile is merged
   field by field; what Android has no field for (groups, custom kinds,
@@ -330,13 +375,15 @@ with cargo-ndk and writes the Kotlin bindings from it, so neither is
 committed:
 
     cd android
-    gradle -Phearth.abis=x86_64 -Phearth.distribution=direct -Phearth.speedLane=off -Phearth.push=off assembleDebug testDebugUnitTest
+    gradle -Phearth.abis=x86_64 -Phearth.speedLane=off -Phearth.push=off assembleDebug testDebugUnitTest
+
+The GitHub Android workflow uses Google's Maven Central mirror before
+the Gradle Plugin Portal in the pinned Readium Kotlin toolkit's root
+build and its separate `buildSrc`. The portal remains available for
+plugins. Both apps still take Readium only from local Maven.
 
 `hearth.abis` names the device ABIs to build the core for (`arm64-v8a`,
-`x86_64`, or both, comma-separated). `hearth.distribution` names where
-the build is installed from: `direct` (the APK on Get the apps, adb, and
-every debug and test build) has the in-app updater and
-REQUEST_INSTALL_PACKAGES; `play` (Google Play's AAB) has neither.
+`x86_64`, or both, comma-separated).
 `hearth.push` is `off` or the path of Firebase's `google-services.json`
 for the two apps (never committed): with it, Hearth's notifications reach
 the phone with the app closed and Hearth Talk's calls ring it, through
@@ -359,7 +406,11 @@ build fails. All three are required, with no default. The lane:
                                    same run) and the transfer budgets
                                    (64 MiB down at 40 MB/s, up at 25 MB/s, or
                                    the step fails); needs /dev/kvm
-                                   (HN_ONLY=notes: Notes' flow alone, both devices,
+                                   (HN_ONLY=transfers: the transfers going on with
+                                   the app left, stopped, cancelled and gone on
+                                   with; GitHub's android workflow runs it on
+                                   another Android with its api input, 33 say;
+                                   HN_ONLY=notes: Notes and folders, both devices,
                                    all three modes; HN_ONLY=capture: Quick
                                    capture's and Scan's flows alone, all three;
                                    HN_ONLY=pdf: the PDF screen's flow and
@@ -390,32 +441,26 @@ build fails. All three are required, with no default. The lane:
 Hearth's links open in the app (Android App Links, verified against
 Hearth's `/.well-known/assetlinks.json`): `/files/all/<path>` opens that
 folder, or the file in its folder; `/s/<token>` shows the share's page;
-`/files/library`, `/reader`, `/talk`, `/mail` and `/calendar` links go to
-those areas; `/app/signin/...` is the emailed sign-in link. Sign-in,
-connect and API pages stay in the browser.
+`/files/library` and `/reader` open the Library or reader. Hearth Talk
+handles `/talk`. Calendar, `/files/spaces` and `/files/id/<id>` use
+signed-in web screens. A library link in the app keeps its selected
+document and review version. Published Spaces pages and Mail stay in
+the browser. The emailed sign-in link uses `/app/signin/...`.
 
-Updates: an APK installed from Hearth checks Hearth for a newer signed
-build at start, on every return to the front and once a day; when Hearth
-cannot answer (offline, restarting) it asks again after 15 seconds,
-doubling up to 15 minutes, and at the next return. Settings then shows Update available with
-Update: the core downloads the build and checks its size and SHA-256
-against the signed manifest, and Android's own installer asks to confirm
-(it installs only over an app signed with the same key). Google Play's
-build has no updater and no permission to install apps: Gradle's
-`hearth.distribution` (`direct` or `play`, required) decides it when the
-app is built. The trusted public key is
-`hearthReleaseKey` in `android/app/build.gradle.kts`. Updates come from
-the Hearth the app is signed in to; one with no releases offers none.
+Updates come from the app stores only: no build has an updater or the
+permission to install apps (docs/decisions.md, "The stores update the apps").
 
 The server is typed in the Server field (empty at first, checked to be a
 Hearth, then kept and offered again), each with its own data folder; the
 address in `android/app/build.gradle.kts` is the host the App Links and
 passkeys name. Debug and benchmark builds also take a Hearth from
-the launch intent's `hearth.origin` extra (the stand-in, for tests),
-and the updater a release key from `hearth.releaseKey`; a release build
-trusts only the key in `android/app/build.gradle.kts`.
+the launch intent's `hearth.origin` extra (the stand-in, for tests).
 
 ## Hearth Talk for Android
+
+The chat reports a read when a numbered bubble is visible between
+the header and composer in the foreground. A pending send can sit
+below it. After reconnecting the open chat fetches its latest page.
 
 Chats and calls in an app of their own (android/talk, package
 com.danvics.hearth.talk), Jetpack Compose and Material 3, Android 10 and
@@ -431,10 +476,14 @@ docs/design.md (Hearth Talk) has the look.
   sender, a voice note's length, ticks for one's own), time, unread count
   in a pill or muted mark; swipe towards the end for Read, towards the start for Pin
   and Mute; touch and hold a chat for Pin, Mute, Read and, for a group,
-  Leave. Mute is Hearth's (the person's, on every device). The chat's
+  Leave. Search filters the current list without reloading the previews.
+  A new alert stays visible if it arrived after the last refresh began,
+  even when an older copy of the list says the chat is read.
+  Mute is Hearth's (the person's, on every device). The chat's
   photo and name open its details: Mute, a group's name and picture, the
   members (Add people, Remove for the owner, Leave), and its photos and
-  videos, files and voice messages. New chat searches Hearth's people, with the kind (Encrypted,
+  videos, files and voice messages. New chat opens Saved Messages (the
+  encrypted Note to self on the web) and searches Hearth's people, with the kind (Encrypted,
   or Standard, which Hearth can read) and New group (Standard unless
   Encrypted is picked); a Standard room has an open lock beside its name.
   With one person there may be one chat of each kind: the Encrypted one
@@ -474,6 +523,11 @@ docs/design.md (Hearth Talk) has the look.
 - Attach: Camera, Photo library (the system's photo picker, so the app
   holds no permission to the phone's photos) and Files (the system's
   picker, where Hearth is one of the places).
+- Call recovery keeps LiveKit's quick handoff retries, then waits two
+  seconds between attempts and three towards the end of the minute.
+- While a call connects, mute and camera controls decide which devices
+  are published. Hanging up before the call id arrives tells Hearth as
+  soon as it does. Late replies cannot start media or restart the clock.
 - Calls: LiveKit, end-to-end encrypted with the call's key from the core,
   in the system's own call handling (a self-managed ConnectionService:
   the full-screen incoming call, headsets, the audio route); the other
@@ -490,6 +544,31 @@ docs/design.md (Hearth Talk) has the look.
   Calls ring a closed app from Hearth's call push (the FCM token given to
   Hearth at sign-in; the push read by the core); the app's Firebase set-up
   is still to come.
+- A call belongs to the app's process, not to a screen (app/OnCall.kt):
+  closing or turning the screen changes nothing about it, and answering
+  on a headset, declining, hanging up and hold work with Talk not open.
+  Only the call buttons place calls, through one function, and they rest
+  (dimmed) until left alone for 2.5 s after a call's screen has gone, so a second press of End or a
+  cheek on the glass calls nobody back. Talk swiped away hangs up.
+- Permissions: the microphone is asked for as a call starts or is
+  answered, the camera in a video call or at its button (over the lock
+  screen, after unlocking). The call goes on meanwhile, muted and with
+  the camera off; each comes on once allowed. Refused for good, the button
+  says so with the way to the app's settings.
+- The call's service is a phone call that uses the microphone and, while
+  it is on, the camera (Android's foreground service types), from dialing
+  or answering to the end, so both go on behind other apps.
+- A ring is the phone's own ringtone and vibration until it is taken
+  (channel `calls-ring`; silent mode and do not disturb treat it as any
+  call). It shows also where notifications are refused (Android 13 and
+  later); where it cannot, the open app shows the ringing call. Settings
+  says Off beside Notifications, and shows Calls on the lock screen where
+  Android 14 took the full screen away. A call nobody took, or that came
+  during another, leaves a missed call, whose tap opens the chat.
+- The sound stays where the phone has it (a headset, the car); a video
+  call starts on the speaker otherwise. With Bluetooth there, the speaker
+  button opens the choice. An ordinary phone call puts Talk's on hold,
+  with Resume. At the ear the screen goes off; with a picture it stays on.
 - Meetings: a meeting's link (https://<Hearth>/meet/<token>) opens in
   Talk (App Links; Hearth's assetlinks.json names Talk for /meet/) and is
   joined there: as oneself when it is the server Talk is signed in to,
@@ -507,3 +586,10 @@ data, design/talk-samples) when launched with the `hearth.talk.samples`
 extra; the UI tests and their screenshots use them until the stand-in
 serves Talk. `ci/lanes/android.sh` builds and tests both apps
 (`HN_ONLY=talk` runs Talk's flows alone).
+`HN_TALK_CLASS=permissions` runs the calls on a phone that allowed Talk
+nothing beforehand (CallPermissionsTest: each question as it comes, then
+refused for good); every other flow has them granted.
+To repeat the call model's JVM tests alone, use the `test` step with
+`HN_UNIT_TESTS=com.danvics.hearth.talk.CallModelTest` and
+`HN_UNIT_REPEAT` set to the number of runs. A fully qualified Talk
+filter selects the Talk module. Each run must execute at least one case.

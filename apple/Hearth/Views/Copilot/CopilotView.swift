@@ -67,7 +67,20 @@ struct CopilotPresentation: ViewModifier {
             #if os(iOS)
             .fullScreenCover(isPresented: $presence.shown) { screen }
             #else
-            .sheet(isPresented: $presence.shown) { screen.frame(minWidth: 860, minHeight: 600) }
+            // The sheet starts below this window's toolbar. Leave room
+            // for the chat search field and the edges of the sheet.
+            .background {
+                GeometryReader { window in
+                    let insets = window.safeAreaInsets
+                    let width = window.size.width - insets.leading - insets.trailing
+                    let height = window.size.height - insets.top - insets.bottom
+                    Color.clear.sheet(isPresented: $presence.shown) {
+                        screen
+                            .frame(width: min(860, max(0, width - 32)), height: min(600, max(0, height - 32)))
+                            .presentationSizing(.fitted)
+                    }
+                }
+            }
             #endif
     }
 
@@ -78,7 +91,7 @@ struct CopilotPresentation: ViewModifier {
                 // place, the Copilot closed over it; else the browser.
                 let url = URL(string: link, relativeTo: app.links.origin)?.absoluteURL
                 guard let url else { return }
-                if app.open(url) {
+                if app.open(url, fromApp: true) {
                     CopilotPresence.shared.shown = false
                 } else {
                     #if os(iOS)
@@ -98,6 +111,7 @@ struct CopilotScreen: View {
     let link: (String) -> Void
     @Environment(\.horizontalSizeClass) private var size
     @State private var listing = false
+    @State private var draft = ""
     /// Read aloud, for the screen's life (made with it: an empty view has
     /// nothing a task could start from).
     @State private var aloud: CopilotAloud
@@ -115,7 +129,7 @@ struct CopilotScreen: View {
         Group {
             if size == .compact {
                 NavigationStack {
-                    ChatView(model: model, aloud: aloud, core: core, wide: false, list: { listing = true }, link: link)
+                    ChatView(model: model, aloud: aloud, core: core, wide: false, list: { listing = true }, draft: $draft, link: link)
                         .navigationDestination(isPresented: $listing) {
                             ChatList(model: model, core: core) { id in
                                 listing = false
@@ -126,10 +140,12 @@ struct CopilotScreen: View {
             } else {
                 NavigationSplitView {
                     ChatList(model: model, core: core) { id in if id != 0 { Task { await model.open(id) } } }
+                        #if os(iOS)
                         .toolbar { closeItem }
+                        #endif
                 } detail: {
                     NavigationStack {
-                        ChatView(model: model, aloud: aloud, core: core, wide: true, list: nil, link: link)
+                        ChatView(model: model, aloud: aloud, core: core, wide: true, list: nil, draft: $draft, link: link)
                     }
                 }
             }
@@ -141,9 +157,26 @@ struct CopilotScreen: View {
         .onDisappear { aloud.stop() }
     }
 
+    #if os(iOS)
     private var closeItem: some ToolbarContent {
         ToolbarItem(placement: .cancellationAction) {
             Button("Close") { CopilotPresence.shared.shown = false }.accessibilityIdentifier("copilot.close")
+        }
+    }
+    #endif
+}
+
+/// The retry stays with the list or chat it reads. Cached data stays usable.
+struct CopilotOffline: View {
+    let identifier: String
+    let retry: () -> Void
+
+    var body: some View {
+        HStack {
+            Label("Offline", systemImage: "wifi.slash").foregroundStyle(.secondary)
+            Spacer()
+            Button("Retry", action: retry)
+                .accessibilityIdentifier(identifier)
         }
     }
 }
@@ -155,21 +188,35 @@ private struct ChatView: View {
     let core: any HearthProtocol
     let wide: Bool
     let list: (() -> Void)?
+    /// What is typed (the screen's, so that it stays when the width
+    /// changes).
+    @Binding var draft: String
     let link: (String) -> Void
 
-    /// Where the chat is scrolled: at its end from the first draw.
+    /// Where the chat is scrolled: at its end from the first draw, then by
+    /// the person or the following (scrolled to an offset, never to a
+    /// turn, so the stack is not made the scroll's targets).
     @State private var position = ScrollPosition(edge: .bottom)
-    /// Whether the chat follows its end as it grows: only while the person
-    /// is at the end (within about a line). Scrolling up stops it until
-    /// they come back down or tap Jump to latest (Maintainer, 2026-12-07: the
-    /// answer kept pulling him down while he read above).
+    /// Whether the chat follows its end as it grows, the web's rule
+    /// (Thread.tsx): only while the person is at the end (within
+    /// `ChatFollow.near`). Any move up by their hand stops it until they
+    /// come back to the end or tap Jump to latest (Maintainer, 2026-12-07 and
+    /// 2026-12-13: the answer kept pulling him down while he read above).
     @State private var follows = true
-    /// Whether the end is in view (within about a line), as last scrolled.
-    @State private var atEnd = true
-    /// The person is moving the chat now.
-    @State private var moving = false
-    /// Words came below while the chat did not follow: Jump to latest shows.
-    @State private var newBelow = false
+    /// The chat is being scrolled: the person's finger, its fling, or a
+    /// scroll the system animates (VoiceOver's, the status bar's). Only
+    /// such a move up stops the following (ChatFollow.Mark), and nothing
+    /// is scrolled to the end meanwhile (a word's scroll to the end fought
+    /// the finger and stopped the fling).
+    @State private var scrolled = false
+    /// What the following reads and writes at each change of the scroll's
+    /// geometry (a box: it changes every frame of a scroll, and a state
+    /// changed every frame drew the chat again every frame).
+    @State private var notes = FollowNotes()
+    /// Each change of the following with the geometry that made it, kept
+    /// only when a UI test asks (HEARTH_TEST_FOLLOW): its failures say why.
+    @State private var trace: [String] = []
+    private static let tracing = ProcessInfo.processInfo.environment["HEARTH_TEST_FOLLOW"] == "1"
     /// The keyboard shortcuts' list is shown.
     @State private var shortcuts = false
     /// The field has the focus (Shift+Esc gives it).
@@ -177,9 +224,20 @@ private struct ChatView: View {
 
     var body: some View {
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: 20) {
+            // A plain stack, not a lazy one: a chat holds its newest ten
+            // turns and twenty more for each More, so every turn is laid
+            // out and the scroll's geometry is exact. In a lazy stack,
+            // turns above the screen had guessed heights, corrected as they
+            // came near; with a flick up while an answer was written (the
+            // iPhone, default text size) the stack's placing and its turns'
+            // appear phases fed each other for good, and the main thread
+            // never left SwiftUI's update (sampled: GraphHost.flushTransactions
+            // running LazyLayoutViewCache's AllItemsPhaseMutation again and
+            // again). Exact geometry is also what the following reads.
+            VStack(alignment: .leading, spacing: 20) {
                 if model.more {
                     Button("More") { Task { await model.older() } }.frame(maxWidth: .infinity)
+                        .accessibilityIdentifier("copilot.older")
                 }
                 ForEach(model.turns, id: \.key) { t in
                     TurnView(model: model, aloud: aloud, turn: t, isLast: t.key == model.turns.last?.key, link: link)
@@ -189,70 +247,85 @@ private struct ChatView: View {
             .padding(.horizontal, 16)
             .padding(.vertical, 8)
             .frame(maxWidth: .infinity)
-            // The end is kept in view from here, after each layout, not
-            // when the turn changes: a scroll asked for at the change ran
-            // before the new layout, so what the change added was left out
-            // of view. When a turn finished, its actions row (Copy, Answer
-            // again, Summary), about 100 pt tall at the largest text
-            // sizes, lay under the field, where no tap could reach it.
-            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { _ in
-                if follows { position.scrollTo(edge: .bottom) } else if model.writing { newBelow = true }
-            }
         }
         .accessibilityIdentifier("copilot.turns")
+        .background {
+            if Self.tracing {
+                Text(" ").accessibilityLabel(trace.joined(separator: "; ")).accessibilityIdentifier("copilot.followTrace")
+            }
+        }
         .scrollPosition($position)
-        // Whether the end is in view, within about a line (40 pt).
-        .onScrollGeometryChange(for: Bool.self) { g in
-            g.contentOffset.y + g.containerSize.height - g.contentInsets.bottom >= g.contentSize.height - 40
-        } action: { _, end in
-            atEnd = end
-            // Only the person's own scrolling decides the following.
-            if moving { follows = end }
-            if end { newBelow = false }
+        // Every change of the scroll's geometry, after its layout, as the
+        // web's scroll and resize handlers: a move up stops the following,
+        // coming near the end starts it again; while it follows, anything
+        // that grew (words, a table or picture drawn, a step opened, the
+        // keyboard, a finished turn's actions row) is scrolled to. From
+        // here and not when the turn changes: a scroll asked for at the
+        // change ran before the new layout and left what it added out of
+        // view (a finished turn's actions row lay under the field).
+        //
+        // While it follows, the offset is held at the end from this
+        // layout's numbers, both ways: not by the bottom edge (asked while
+        // the keyboard came up, the edge's scroll overshot by about the
+        // keyboard's height and left the chat blank above the field), and
+        // also back from past the end (the keyboard put away leaves the
+        // offset where it was, blank below the end).
+        .onScrollGeometryChange(for: ChatGeometry.self) { ChatGeometry($0) } action: { was, now in
+            notes.endY = now.endY
+            let next = notes.mark.follows(follows, was: was.place, now: now.place, scrolled: scrolled)
+            if Self.tracing, next != follows {
+                trace = Array((trace + ["\(next ? "on" : "off") top \(Int(now.place.top)) below \(Int(now.place.below)) scrolled \(scrolled)"]).suffix(12))
+            }
+            follows = next
+            // Only when the end itself moved since it was last scrolled to:
+            // the scroll's own changes of the geometry ask for nothing (asked
+            // again at every change, the chat scrolled on without end while
+            // words came with the keyboard up, and the app never went idle).
+            if follows, !scrolled, abs(now.endY - notes.asked) > 1 { scrollToEnd() }
         }
         .onScrollPhaseChange { _, phase in
-            moving = phase != .idle && phase != .animating
-            if moving { follows = atEnd }
+            scrolled = phase != .idle
+            // Let go (or a system scroll over) while following: whatever
+            // came meanwhile, to its end.
+            if follows, phase == .idle { scrollToEnd() }
         }
-        // Words came below while the chat does not follow: Jump to latest.
-        // The layout above says so only while the end is laid out; at the
-        // largest text sizes, scrolled up, it is not (the lazy list leaves
-        // it out), and Jump never showed.
-        .onChange(of: model.updates) {
-            if !follows && model.writing { newBelow = true }
-        }
-        // A new question (a new turn), once: to its end, following again.
-        // A new word moves nothing here; the layout above follows it only
-        // while the person is at the end.
-        .onChange(of: model.turns.last?.key) {
-            follows = true
-            newBelow = false
-            position.scrollTo(edge: .bottom)
-        }
+        // A new answer (a question sent, Answer again, Continue, a proposal
+        // decided) and another chat opened: to the end once, following.
+        .onChange(of: model.writing) { _, now in if now { toEnd() } }
+        .onChange(of: model.chat) { toEnd() }
         .safeAreaInset(edge: .bottom) {
             VStack(spacing: 8) {
-                // While words come below a chat scrolled up: back to them,
-                // following again.
-                if !follows && newBelow {
-                    Button {
-                        follows = true
-                        newBelow = false
-                        position.scrollTo(edge: .bottom)
-                    } label: {
+                // While an answer is written and the chat does not follow:
+                // back to its end, following again (the web's: shown while
+                // away from the end and live).
+                if !follows && model.writing {
+                    Button(action: toEnd) {
                         Label("Jump to latest", systemImage: "arrow.down")
                     }
                     .buttonStyle(.glass)
                     .accessibilityIdentifier("copilot.jump")
                 }
+                if model.threadOffline, let id = model.chat, !model.writing {
+                    CopilotOffline(identifier: "copilot.retry.chat") {
+                        Task { await model.retryThread(id) }
+                    }
+                    .padding(.horizontal, 16)
+                } else if !wide, model.historyOffline, model.chat == 0, !model.writing {
+                    CopilotOffline(identifier: "copilot.retry.history") {
+                        Task { await model.refresh() }
+                    }
+                    .padding(.horizontal, 16)
+                }
                 if let b = model.banner { Banner(banner: b, model: model, link: link) }
-                Composer(model: model, core: core, typing: $typing)
+                Composer(model: model, core: core, typing: $typing, text: $draft)
             }
         }
         .background { ShortcutKeys(model: model, typing: $typing, shortcuts: $shortcuts) }
+        #if os(macOS)
+        .safeAreaInset(edge: .top, spacing: 0) { chatBar }
+        #else
         .navigationTitle(model.title.isEmpty ? "Copilot" : model.title)
-        #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
-        #endif
         .toolbar {
             if !wide {
                 ToolbarItem(placement: .cancellationAction) {
@@ -276,6 +349,7 @@ private struct ChatView: View {
                     .accessibilityIdentifier("copilot.newChat")
             }
         }
+        #endif
         .sheet(isPresented: Binding(get: { model.summary != nil }, set: { if !$0 { model.summary = nil } })) {
             SummaryView(rows: model.turns.first { $0.key == model.summary }?.summary ?? [])
                 #if os(iOS)
@@ -288,6 +362,74 @@ private struct ChatView: View {
         .alert(model.notice ?? "", isPresented: Binding(get: { model.notice != nil }, set: { if !$0 { model.noticeSeen() } })) {
             Button("OK") { model.noticeSeen() }
         }
+    }
+
+    #if os(macOS)
+    /// A Mac sheet moves toolbar actions into its bottom row, dropping
+    /// some of them. Keep them together above the conversation.
+    private var chatBar: some View {
+        HStack(spacing: 12) {
+            Button("Close") { CopilotPresence.shared.shown = false }
+                .keyboardShortcut(.cancelAction)
+                .accessibilityIdentifier("copilot.close")
+            Text(model.title.isEmpty ? "Copilot" : model.title).font(.headline).lineLimit(1)
+            Spacer(minLength: 0)
+            if let list {
+                Button("Chats", action: list).accessibilityIdentifier("copilot.list")
+            }
+            if wide {
+                Button { shortcuts = true } label: { Image("ic_keyboard") }
+                    .accessibilityLabel("Keyboard shortcuts").help("Keyboard shortcuts")
+                    .accessibilityIdentifier("copilot.shortcuts")
+            }
+            Button { model.newChat() } label: { Image("ic_compose") }
+                .accessibilityLabel("New chat").help("New chat")
+                .accessibilityIdentifier("copilot.newChat")
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background(.bar)
+    }
+    #endif
+
+    /// To the chat's end, following it again; a move up is measured
+    /// afresh from there (another chat's end can lie above this one's).
+    private func toEnd() {
+        follows = true
+        notes.mark = ChatFollow.Mark()
+        if Self.tracing { trace = Array((trace + ["to end"]).suffix(12)) }
+        scrollToEnd()
+    }
+
+    /// To the end as last laid out, noted as asked for.
+    private func scrollToEnd() {
+        notes.asked = notes.endY
+        position.scrollTo(y: notes.endY)
+    }
+}
+
+/// What the chat's following keeps between changes of its scroll's
+/// geometry. A class, so writing it draws nothing.
+private final class FollowNotes {
+    /// Where the chat's end lies, in its scroll's offset, as last laid out.
+    var endY: CGFloat = 0
+    /// The end last scrolled to (none yet: never equal to an end).
+    var asked: CGFloat = .infinity
+    /// What a move up is measured from (`ChatFollow.Mark`).
+    var mark = ChatFollow.Mark()
+}
+
+/// What the chat reads of its scroll's geometry: the rule's place, and
+/// the offset of its end (its top while it is shorter than the view).
+private struct ChatGeometry: Equatable {
+    var place: ChatFollow.Place
+    var endY: CGFloat
+
+    init(_ g: ScrollGeometry) {
+        place = ChatFollow.Place(
+            top: g.contentOffset.y,
+            below: g.contentSize.height - (g.contentOffset.y + g.containerSize.height - g.contentInsets.bottom))
+        endY = max(-g.contentInsets.top, g.contentSize.height - g.containerSize.height + g.contentInsets.bottom)
     }
 }
 
@@ -321,6 +463,16 @@ private struct Banner: View {
     }
 }
 
+/// The composer a picker was opened for: what is picked goes to that chat
+/// or to none. An object, not a plain value in the view's state: the body
+/// never reads it, so SwiftUI hands a full-screen cover or a sheet the
+/// value from before the picker was opened, no composer matches that, and
+/// every photo taken and page scanned was dropped without a word.
+@MainActor
+private final class PickerOwner {
+    var composer = UUID()
+}
+
 /// The field: what the next question carries (files, a branch, a queued
 /// question), Attach (Files, photos, the camera, a scan, the device's
 /// files), the model, Make pictures, Send (Stop while it writes).
@@ -328,7 +480,8 @@ private struct Composer: View {
     let model: CopilotModel
     let core: any HearthProtocol
     @FocusState.Binding var typing: Bool
-    @State private var text = ""
+    @Binding var text: String
+    @State private var pickerOwner = PickerOwner()
     @State private var picking = false
     @State private var importing = false
     @State private var photos: [PhotosPickerItem] = []
@@ -339,6 +492,21 @@ private struct Composer: View {
     @Environment(\.colours) private var colours
 
     var body: some View {
+        #if os(iOS)
+        // Keep this view and its unsent draft alive. While a question is
+        // being edited the only input above the keyboard is that editor.
+        // Leave Stop available if an answer starts in the meantime.
+        if let key = model.editing, !model.writing, model.turns.contains(where: { $0.key == key }) {
+            EmptyView()
+        } else {
+            controls
+        }
+        #else
+        controls
+        #endif
+    }
+
+    private var controls: some View {
         VStack(alignment: .leading, spacing: 6) {
             chips
             if model.blind {
@@ -381,6 +549,7 @@ private struct Composer: View {
                     if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, model.queued == nil {
                         Button(action: send) { Label { Text("Send") } icon: { Image("ic_send") } }
                             .labelStyle(.iconOnly)
+                            .disabled(!model.canSend(text))
                             .accessibilityIdentifier("copilot.queue")
                     }
                     Button { Task { await model.stop() } } label: { Label { Text("Stop") } icon: { Image("ic_stop_filled") } }
@@ -393,8 +562,7 @@ private struct Composer: View {
                         .labelStyle(.iconOnly)
                         .buttonStyle(.borderedProminent)
                         .buttonBorderShape(.circle)
-                        .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || model.blind
-                            || !model.uploading.isEmpty)
+                        .disabled(!model.canSend(text))
                         .accessibilityIdentifier("copilot.send")
                 }
             }
@@ -407,45 +575,52 @@ private struct Composer: View {
         .padding(.bottom, 8)
         .frame(maxWidth: .infinity)
         .background(Color(colours.page))
-        // Words Hearth refused (or a question taken out of the queue) come
-        // back to the field.
-        .onChange(of: model.returned) {
-            if let r = model.returned {
-                if text.isEmpty { text = r }
-                model.returned = nil
-            }
+        // Restore into an empty field. If the person has already typed
+        // something else, leave the unsent question on its own chip.
+        .onChange(of: model.returned, initial: true) {
+            if text.isEmpty { text = model.recover(text) }
         }
         .sheet(isPresented: $picking) {
             FilesPicker(core: core) { f in
                 picking = false
-                Task { await model.attach(f.id) }
+                Task { [owner = pickerOwner.composer] in
+                    if owner == model.composer { await model.attach(f.id) }
+                }
             }
         }
         .fileImporter(isPresented: $importing, allowedContentTypes: [.item], allowsMultipleSelection: true) { r in
             guard case .success(let urls) = r else { return }
-            for u in urls { Task { await upload(u) } }
+            for u in urls {
+                Task { [owner = pickerOwner.composer] in
+                    if owner == model.composer { await upload(u) }
+                }
+            }
         }
         .photosPicker(isPresented: $choosingPhotos, selection: $photos, maxSelectionCount: 10, matching: .images)
         .onChange(of: photos) {
             let items = photos
             photos = []
-            for (i, item) in items.enumerated() { Task { await upload(item, i) } }
+            for (i, item) in items.enumerated() {
+                Task { [owner = pickerOwner.composer] in await upload(item, i, owner: owner) }
+            }
         }
         #if os(iOS)
         // The photo or the scan's pages go up as a picked photo does.
         .fullScreenCover(isPresented: $shooting) {
-            CameraPicker(photosOnly: true) { file in Task { await model.upload(taken: file) } }.ignoresSafeArea()
+            CameraPicker(photosOnly: true) { [owner = pickerOwner.composer] file in
+                Task { await model.upload(taken: file, for: owner) }
+            }.ignoresSafeArea()
         }
         .fullScreenCover(isPresented: $scanning) {
-            DocumentCamera { pages in Task { await model.upload(scan: pages) } }.ignoresSafeArea()
+            DocumentCamera { [owner = pickerOwner.composer] pages in
+                Task { await model.upload(scan: pages, for: owner) }
+            }.ignoresSafeArea()
         }
         #endif
     }
 
     private func send() {
-        let t = text
-        guard !t.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
-        model.send(t)
+        guard model.send(text) else { return }
         text = ""
         typing = false
     }
@@ -454,6 +629,13 @@ private struct Composer: View {
     @ViewBuilder private var chips: some View {
         if model.branching != nil {
             chip("Branch from here", icon: "ic_branch", id: "copilot.branching") { model.branch(from: nil) }
+        }
+        if let q = model.returned {
+            Button { text = model.recover(text) } label: {
+                Label { Text("Unsent: \(q)").lineLimit(1) } icon: { Image("ic_edit") }.font(.footnote)
+            }
+            .buttonStyle(.bordered)
+            .accessibilityIdentifier("copilot.unsent")
         }
         if let q = model.queued {
             chip(q, icon: "ic_clock", id: "copilot.queued") { model.unqueue() }
@@ -494,23 +676,28 @@ private struct Composer: View {
         .accessibilityIdentifier(id)
     }
 
+    private func pick(_ presented: Binding<Bool>) {
+        pickerOwner.composer = model.composer
+        presented.wrappedValue = true
+    }
+
     private var attach: some View {
         Menu {
-            Button { picking = true } label: { Label { Text("Files") } icon: { Image("ic_app_files") } }
+            Button { pick($picking) } label: { Label { Text("Files") } icon: { Image("ic_app_files") } }
                 .accessibilityIdentifier("copilot.attach.files")
-            Button { choosingPhotos = true } label: { Label { Text("Photos") } icon: { Image("ic_image") } }
+            Button { pick($choosingPhotos) } label: { Label { Text("Photos") } icon: { Image("ic_image") } }
                 .accessibilityIdentifier("copilot.attach.photos")
             #if os(iOS)
             if CameraPicker.supported {
-                Button { shooting = true } label: { Label { Text("Take photo") } icon: { Image("ic_camera") } }
+                Button { pick($shooting) } label: { Label { Text("Take photo") } icon: { Image("ic_camera") } }
                     .accessibilityIdentifier("copilot.attach.camera")
             }
             if DocumentCamera.supported {
-                Button { scanning = true } label: { Label { Text("Scan document") } icon: { Image("ic_scan") } }
+                Button { pick($scanning) } label: { Label { Text("Scan document") } icon: { Image("ic_scan") } }
                     .accessibilityIdentifier("copilot.attach.scan")
             }
             #endif
-            Button { importing = true } label: { Label { Text("Device") } icon: { Image("ic_upload") } }
+            Button { pick($importing) } label: { Label { Text("Device") } icon: { Image("ic_upload") } }
                 .accessibilityIdentifier("copilot.attach.device")
         } label: {
             Label { Text("Attach") } icon: { Image("ic_attach") }
@@ -545,8 +732,10 @@ private struct Composer: View {
     }
 
     /// A photo, written to a file as the library gives it, and uploaded.
-    private func upload(_ item: PhotosPickerItem, _ n: Int) async {
-        guard let data = try? await item.loadTransferable(type: Data.self) else { return }
+    private func upload(_ item: PhotosPickerItem, _ n: Int, owner: UUID) async {
+        guard owner == model.composer,
+              let data = try? await item.loadTransferable(type: Data.self),
+              owner == model.composer else { return }
         let type = item.supportedContentTypes.first ?? .jpeg
         let ext = type.preferredFilenameExtension ?? "jpg"
         let copy = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)

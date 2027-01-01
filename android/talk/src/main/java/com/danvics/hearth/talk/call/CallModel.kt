@@ -1,7 +1,5 @@
 package com.danvics.hearth.talk.call
 
-import androidx.lifecycle.ViewModel
-import androidx.lifecycle.viewModelScope
 import com.danvics.hearth.core.BoardScene
 import com.danvics.hearth.core.CallBoard
 import com.danvics.hearth.core.boardAsk
@@ -9,7 +7,13 @@ import com.danvics.hearth.core.breakoutSaid
 import com.danvics.hearth.talk.model.CallJoin
 import com.danvics.hearth.talk.model.TalkEvent
 import com.danvics.hearth.talk.model.TalkService
+import com.danvics.hearth.talk.model.said
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -17,21 +21,29 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.plus
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * The media side of a call, behind the screen's model: LiveKit in the app
  * (LiveKitEngine), stills in the test builds (the sample calls). The
  * engine connects with what Hearth gave ([CallJoin]: the address, the
- * token, the call's key) and switches the person's microphone, camera and
- * speaker.
+ * token, the call's key) and switches the person's microphone and camera.
+ * Where the sound goes is the phone's ([CallAudioSwitch]).
  */
 interface CallEngine {
-    /** Connects and publishes the microphone (and the camera when [video]). */
-    suspend fun connect(join: CallJoin, video: Boolean)
-    fun setMicrophone(on: Boolean)
-    fun setCamera(on: Boolean)
+    /** Publishes only the devices still chosen when the ticket arrives. */
+    suspend fun connect(join: CallJoin, microphone: Boolean, video: Boolean)
+    /** The microphone on or off; whether it is on then (it may not start). */
+    suspend fun setMicrophone(on: Boolean): Boolean
+    /** The camera on or off; whether it is on then: another app may hold
+     *  it, or the person not allow it. */
+    suspend fun setCamera(on: Boolean): Boolean
     fun flipCamera()
-    fun setSpeaker(on: Boolean)
+    /** On hold: nothing is heard or sent, whatever the switches say; off
+     *  hold, as they say. */
+    fun setHeld(held: Boolean)
     /** The call's key changed (someone joined or left): the frames' new key. */
     fun rekey(key: ByteArray, index: Int)
     /** Whether the other side's video is coming. */
@@ -47,6 +59,9 @@ interface CallEngine {
      *  LiveKit gave up mending it, the room closed, or the person joined
      *  from another device. Set by the call's model. */
     var onLost: () -> Unit
+    /** Called when the camera could not start (another app holds it, or it
+     *  is not allowed): the call goes on without it. Set by the call's model. */
+    var onCameraFailed: () -> Unit
     suspend fun leave()
     /** Moves to another of the call's LiveKit rooms (a breakout room, or
      *  back to the main room): a new connection with the same key, the
@@ -56,6 +71,22 @@ interface CallEngine {
     suspend fun send(data: ByteArray, topic: String)
     /** The room's data packets, as they come. */
     val received: Flow<CallPacket>
+}
+
+/** Where a call's sound can go. */
+enum class CallRoute { Earpiece, Speaker, Bluetooth, Headset }
+
+/** Where it goes now, where it could, and the Bluetooth device's name when
+ *  the phone gives it. */
+data class CallAudio(val route: CallRoute, val available: List<CallRoute>, val bluetooth: String? = null)
+
+/** The phone's own switching of a call's sound (the system's call service). */
+interface CallAudioSwitch {
+    /** Null until the system has said. */
+    val now: StateFlow<CallAudio?>
+    fun select(route: CallRoute)
+    /** The speaker, unless a headset or the car has the sound. */
+    fun preferSpeaker()
 }
 
 /** A data packet from the room: [fromSomeone] is false for Hearth's own
@@ -91,6 +122,10 @@ data class CallUi(
     val microphone: Boolean = true,
     val camera: Boolean = video,
     val speaker: Boolean = video,
+    /** The phone's routes, once the system has said. */
+    val audio: CallAudio? = null,
+    /** On hold for an ordinary phone call. */
+    val held: Boolean = false,
     val frontCamera: Boolean = true,
     val elapsedS: Long = 0,
     /** Said in place of the time: LiveKit mending the connection, or
@@ -119,7 +154,9 @@ data class CallUi(
 /**
  * One call, started here or answered ([callId] given). The system knows of
  * it through the platform's call service (ConnectionService), which the
- * screen tells; this model talks to Hearth and the engine only.
+ * owner ([com.danvics.hearth.talk.app.OnCall]) tells; this model talks to
+ * Hearth and the engine only. It belongs to the process, not to a screen: a
+ * call answered on a headset has none, and one swiped away has none left.
  */
 class CallModel(
     private val talk: TalkService,
@@ -137,13 +174,24 @@ class CallModel(
     /** A direct chat's call: hanging up ends it for both already, so End
      *  for everyone is never offered. */
     private val direct: Boolean = false,
-) : ViewModel() {
-    private val state = MutableStateFlow(CallUi(roomId, name, video))
+    private val audio: CallAudioSwitch,
+    /** What the call starts with: neither without the person's permission. */
+    microphone: Boolean = true,
+    camera: Boolean = video,
+    /** The call is over, told at once: [atOnce] when its screen has nothing
+     *  to say about it (the person's own press). */
+    private val onOver: (atOnce: Boolean) -> Unit = {},
+    /** Hearth has heard of it, or need not: the process may go. */
+    private val onTold: () -> Unit = {},
+) {
+    private val state = MutableStateFlow(CallUi(roomId, name, video, microphone = microphone, camera = camera, audio = audio.now.value))
     val ui: StateFlow<CallUi> = state.asStateFlow()
     /** Whether the other side's video is coming (else their photo shows). */
     val remoteVideo: StateFlow<Boolean> get() = engine.remoteVideo
-    private var ticking: Job? = null
-    private var watching: Job? = null
+    // The subscriptions, clocks and moves end with the call. Only the
+    // ticket request must survive a hang-up so we can return it.
+    private val whole = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val active = whole + SupervisorJob(whole.coroutineContext[Job])
     private var join: CallJoin? = null
     private val stall = StallWatch()
     private var stalled = false
@@ -151,16 +199,23 @@ class CallModel(
     private var boardModel = CallBoard()
     private var following: Job? = null
     private var timer: Job? = null
+    /** Asking Hearth for the call. */
+    private var ticket: Job? = null
     /** Hearth refused End for everyone (403): not offered again. */
     private var endRefused = false
 
     init {
+        active.launch {
+            audio.now.collect { a -> if (a != null) state.update { it.copy(audio = a, speaker = a.route == CallRoute.Speaker) } }
+        }
+        if (video) audio.preferSpeaker()
         // A call LiveKit lost is over on this screen too; it once stayed
         // "live", its clock counting, with no sound. Not a hang-up: the
         // call may go on for the others, or on the person's other device.
-        engine.onLost = { viewModelScope.launch { end(null) } }
-        viewModelScope.launch { connect() }
-        viewModelScope.launch {
+        engine.onLost = { active.launch { end(null) } }
+        // A camera that cannot start is shown off; the call goes on.
+        engine.onCameraFailed = { state.update { it.copy(camera = false) } }
+        active.launch {
             engine.people.collect { people ->
                 state.update { it.copy(people = CallGrid.arrange(it.people.map(CallPerson::id), people)) }
                 // Someone else came in: the call is live from now, and its
@@ -168,17 +223,18 @@ class CallModel(
                 if (people.isNotEmpty() && state.value.phase is CallPhase.Calling) goLive()
             }
         }
-        viewModelScope.launch { engine.reconnecting.collect { say() } }
-        viewModelScope.launch {
+        active.launch { engine.reconnecting.collect { say() } }
+        active.launch {
             talk.events.collect { e ->
                 when (e) {
                     is TalkEvent.CallKey -> if (e.callId == join?.callId) engine.rekey(e.key, e.keyIndex)
-                    is TalkEvent.CallChanged -> if (e.callId == join?.callId && !e.active) end(null)
+                    is TalkEvent.CallChanged -> if (e.callId == (join?.callId ?: callId) && !e.active) end(null)
                     else -> Unit
                 }
             }
         }
-        viewModelScope.launch { engine.received.collect { received(it) } }
+        active.launch { engine.received.collect { received(it) } }
+        ticket = whole.launch { requestTicket() }
     }
 
     /** A packet from the room's data channel. */
@@ -194,7 +250,7 @@ class CallModel(
     /** Follows the plan again after any reading under way: two moves never overlap. */
     private fun refollow(): Job {
         val before = following
-        return viewModelScope.launch {
+        return active.launch {
             before?.join()
             followBreakouts()
         }.also { following = it }
@@ -210,11 +266,12 @@ class CallModel(
         val j = join ?: return
         if (state.value.phase is CallPhase.Ended) return
         val plan = runCatching { talk.breakouts(j.roomId, j.callId) }.getOrNull() ?: return
+        if (state.value.phase is CallPhase.Ended) return
         val ends = if (plan.open) plan.endsAtMs else null
         state.update { it.copy(breakoutEndsMs = ends, mayEndForEveryone = plan.host && !direct && !endRefused) }
         timer?.cancel()
         if (ends != null) {
-            timer = viewModelScope.launch {
+            timer = active.launch {
                 delay((ends - clock()).coerceAtLeast(0) + 500)
                 refollow()
             }
@@ -222,7 +279,9 @@ class CallModel(
         val target = if (plan.open) plan.room else 0
         if (target == state.value.breakoutRoom) return
         val (url, token) = runCatching { talk.breakoutJoin(j.roomId, j.callId, target) }.getOrNull() ?: return
+        if (state.value.phase is CallPhase.Ended) return
         if (runCatching { engine.move(url, token) }.isFailure) return
+        if (state.value.phase is CallPhase.Ended) return
         boardModel = CallBoard()
         state.update { it.copy(breakoutRoom = target, board = null) }
         engine.send(boardAsk(), CallTopic.BOARD)
@@ -231,13 +290,31 @@ class CallModel(
     /** Takes the broadcast off the screen. */
     fun dismissSaid() = state.update { it.copy(said = null) }
 
-    private suspend fun connect() {
+    /** Hang up can be pressed before Hearth gives us the call id. In that
+     *  case, tell Hearth as soon as it does, without opening the devices. */
+    private suspend fun requestTicket() {
         val s = state.value
+        if (s.phase is CallPhase.Ended) return
+        val j = try {
+            if (callId != null) talk.joinCall(s.roomId, callId) else talk.startCall(s.roomId, s.video)
+        } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
+            end(e.said())
+            return
+        }
+        if (state.value.phase is CallPhase.Ended) {
+            if (state.value.endedHere) talk.hangUpCall(j.callId) else talk.leftCall(j.callId)
+            return
+        }
+        join = j
+        active.launch { connect(j) }
+    }
+
+    private suspend fun connect(j: CallJoin) {
         try {
-            val j = if (callId != null) talk.joinCall(s.roomId, callId) else talk.startCall(s.roomId, s.video)
-            join = j
-            engine.connect(j, s.video)
-            engine.setSpeaker(s.speaker)
+            val choice = state.value
+            engine.connect(j, microphone = choice.microphone, video = choice.camera)
+            if (state.value.phase is CallPhase.Ended) return
             if (engine.people.value.isNotEmpty()) {
                 goLive()
             } else {
@@ -246,8 +323,9 @@ class CallModel(
                 if (outgoing) ringOut()
             }
             engine.send(boardAsk(), CallTopic.BOARD)
+            if (state.value.phase is CallPhase.Ended) return
             refollow()
-            watching = viewModelScope.launch {
+            active.launch {
                 while (state.value.phase !is CallPhase.Ended) {
                     checkMedia()
                     delay(StallWatch.POLL_MS)
@@ -255,7 +333,7 @@ class CallModel(
             }
         } catch (e: Exception) {
             if (e is kotlinx.coroutines.CancellationException) throw e
-            end(e.message ?: "")
+            end(e.said())
         }
     }
 
@@ -263,8 +341,7 @@ class CallModel(
     private fun goLive() {
         ringTimer?.cancel()
         state.update { it.copy(phase = CallPhase.Live(clock()), ringing = false) }
-        ticking?.cancel()
-        ticking = viewModelScope.launch {
+        active.launch {
             while (true) {
                 val live = state.value.phase as? CallPhase.Live ?: break
                 state.update { it.copy(elapsedS = (clock() - live.sinceMs) / 1000) }
@@ -278,7 +355,7 @@ class CallModel(
     /** The ring's own end: after [ringForMs] with nobody in, the tone
      *  stops, and a direct chat's call ends ("No answer"). */
     private fun ringOut() {
-        ringTimer = viewModelScope.launch {
+        ringTimer = active.launch {
             delay(ringForMs)
             if (state.value.phase !is CallPhase.Calling) return@launch
             state.update { it.copy(ringing = false) }
@@ -293,29 +370,52 @@ class CallModel(
     }
 
     private fun say() {
+        if (state.value.phase is CallPhase.Ended) return
         val now = engine.reconnecting.value || stalled
         if (state.value.reconnecting != now) state.update { it.copy(reconnecting = now) }
     }
 
-    fun toggleMicrophone() {
-        val on = !state.value.microphone
-        engine.setMicrophone(on)
-        state.update { it.copy(microphone = on) }
+    fun toggleMicrophone() = setMicrophone(!state.value.microphone)
+
+    /** Before the call is joined this chooses what it starts with; after,
+     *  the screen shows what the microphone then is. */
+    fun setMicrophone(on: Boolean) {
+        if (state.value.phase is CallPhase.Ended) return
+        if (join == null) state.update { it.copy(microphone = on) }
+        else active.launch { engine.setMicrophone(on).let { now -> state.update { it.copy(microphone = now) } } }
     }
 
-    fun toggleCamera() {
-        val on = !state.value.camera
-        engine.setCamera(on)
-        state.update { it.copy(camera = on) }
+    fun toggleCamera() = setCamera(!state.value.camera)
+
+    /** As the microphone: shown on once it is, not when it was asked for. */
+    fun setCamera(on: Boolean) {
+        if (state.value.phase is CallPhase.Ended) return
+        if (join == null) state.update { it.copy(camera = on) }
+        else active.launch { engine.setCamera(on).let { now -> state.update { it.copy(camera = now) } } }
     }
 
+    /** The speaker, or back to the headset or the earpiece. */
     fun toggleSpeaker() {
-        val on = !state.value.speaker
-        engine.setSpeaker(on)
-        state.update { it.copy(speaker = on) }
+        val s = state.value
+        val rest = if (s.audio?.available?.contains(CallRoute.Headset) == true) CallRoute.Headset else CallRoute.Earpiece
+        route(if (s.speaker) rest else CallRoute.Speaker)
+    }
+
+    /** The sound goes to [route]; the screen follows the system's word. */
+    fun route(route: CallRoute) {
+        if (state.value.phase is CallPhase.Ended) return
+        audio.select(route)
+    }
+
+    /** On hold while an ordinary phone call is on, and off it again. */
+    fun hold(on: Boolean) {
+        if (state.value.phase is CallPhase.Ended || state.value.held == on) return
+        engine.setHeld(on)
+        state.update { it.copy(held = on) }
     }
 
     fun flipCamera() {
+        if (state.value.phase is CallPhase.Ended || join == null) return
         engine.flipCamera()
         state.update { it.copy(frontCamera = !it.frontCamera) }
     }
@@ -323,7 +423,7 @@ class CallModel(
     /** The person hangs up: Hearth is told, so the call is over for the
      *  other side of a direct chat at once. */
     fun hangUp() {
-        viewModelScope.launch { end(null, hungUp = true) }
+        active.launch { end(null, hungUp = true) }
     }
 
     /** A host's End for everyone (Hearth's talk-call-end): the call is over
@@ -331,7 +431,7 @@ class CallModel(
      *  refusal (403) takes the button away; a failure leaves the call on. */
     fun endForEveryone() {
         val j = join ?: return
-        viewModelScope.launch {
+        active.launch {
             val ended = runCatching { talk.endCall(j.roomId, j.callId) }.getOrNull() ?: return@launch
             if (ended) {
                 end(null, endedHere = true)
@@ -348,30 +448,45 @@ class CallModel(
      *  it for everyone (Hearth knows already). */
     private suspend fun end(problem: String?, hungUp: Boolean = false, endedHere: Boolean = false) {
         if (state.value.phase is CallPhase.Ended) return
-        ticking?.cancel()
-        watching?.cancel()
-        timer?.cancel()
-        ringTimer?.cancel()
         state.update {
             it.copy(phase = CallPhase.Ended(problem), reconnecting = false, ringing = false, endedHere = hungUp || endedHere)
         }
+        onOver(state.value.endedHere && problem.isNullOrEmpty())
+        active.cancel()
+        engine.onLost = {}
+        engine.onCameraFailed = {}
+        val joined = join
+        join = null
         // Hearth hears a hang-up before LiveKit hears this phone go (its
         // answer waited for, up to two seconds): in a direct chat the other
         // side then gets the call over, not LiveKit's word that this side
         // went (which had it wait for this one).
-        join?.let { if (hungUp) talk.hangUpCall(it.callId) }
-        runCatching { engine.leave() }
-        join?.let { if (!hungUp) talk.leftCall(it.callId) }
+        // The timer can be the job ending the call. Cancelling it must
+        // never interrupt the bounded leave or the engine's release.
+        withContext(NonCancellable) {
+            try {
+                if (hungUp) joined?.let { talk.hangUpCall(it.callId) }
+            } finally {
+                told()
+                runCatching { engine.leave() }
+                if (!hungUp) joined?.let { talk.leftCall(it.callId) }
+            }
+        }
     }
 
-    override fun onCleared() {
-        // The screen went without hanging up (the activity finished): the
-        // engine must not keep the microphone.
-        // viewModelScope is already cancelled here: a scope of its own.
-        if (state.value.phase !is CallPhase.Ended) kotlinx.coroutines.MainScope().launch { runCatching { engine.leave() } }
+    /** Says that Hearth knows ([onTold]): with the ticket still coming, once
+     *  it came and went back, or did not come for a while. */
+    private fun told() {
+        val coming = ticket?.takeIf { it.isActive } ?: return onTold()
+        whole.launch {
+            withTimeoutOrNull(TICKET_WAIT_MS) { coming.join() }
+            onTold()
+        }
     }
 
     companion object {
+        private const val TICKET_WAIT_MS = 5_000L
+
         /** How long a call started here rings before it is unanswered. */
         const val RING_FOR_MS = 45_000L
         /** Why a direct call nobody answered ended. */

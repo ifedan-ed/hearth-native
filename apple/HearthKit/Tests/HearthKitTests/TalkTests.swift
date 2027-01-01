@@ -110,7 +110,7 @@ struct ChatModelTests {
         #expect(chat.replyingTo == nil)
     }
 
-    @Test func reactingTogglesAndDeletingForEveryoneLeavesAMark() {
+    @Test func reactingTogglesAndDeletingLeavesNoMark() {
         let chat = ChatModel(talk: samples(), roomId: 5, time: talkTime, now: { talkNow })
         let message = { (key: String) -> ChatMessage in
             chat.items.compactMap { if case .message(let m) = $0, m.message.key == key { m.message } else { nil } }[0]
@@ -120,9 +120,30 @@ struct ChatModelTests {
         chat.react(message("a4"), "❤️")
         #expect(message("a4").reactions == [Reaction(emoji: "❤️", count: 1, mine: false)])
         chat.delete(message("a8"), forEveryone: true)
-        #expect(message("a8").body == .deleted)
+        #expect(!chat.items.contains { $0.id == "a8" })
         chat.delete(message("a7"), forEveryone: false)
         #expect(!chat.items.contains { $0.id == "a7" })
+    }
+
+    @Test func aDeletedChatLeavesTheListAndADirectOneIsNotDeletedForEveryone() async throws {
+        let list = ChatListModel(talk: samples(), time: talkTime, now: { talkNow })
+        let chat = try #require((list.pinned + list.rows).first { $0.chat.kind == .direct }?.chat)
+        await list.delete(chat, forEveryone: true)
+        #expect(list.notDeleted != nil && (list.pinned + list.rows).contains { $0.id == chat.id })
+        list.notDeleted = nil
+        await list.delete(chat, forEveryone: false)
+        #expect(list.notDeleted == nil && !(list.pinned + list.rows).contains { $0.id == chat.id })
+    }
+
+    @Test func aThreadEndsWithItsMessage() throws {
+        let talk = samples()
+        let chat = ChatModel(talk: talk, roomId: 5, time: talkTime, now: { talkNow })
+        guard case .message(let root) = chat.items.last else { Issue.record("no message"); return }
+        let thread = ThreadModel(talk: talk, roomId: 5, rootKey: root.message.key, time: talkTime, now: { talkNow })
+        #expect(!thread.gone)
+        try talk.delete(roomId: 5, key: root.message.key, forEveryone: true)
+        thread.reload()
+        #expect(thread.gone)
     }
 
     /// Touch and hold's actions beyond the old menu (Maintainer, 2026-12-08):
@@ -338,6 +359,27 @@ struct ChatModelTests {
         #expect(MessageText.members(2) == "2 members")
     }
 
+    /// The person's own changes to the field tell the others, a correction
+    /// too; an emptied field, a kept draft and a message put there to be
+    /// changed do not. A thread's field as the chat's.
+    @Test func onlyThePersonsOwnKeysAreTyping() throws {
+        let talk = samples()
+        let chat = ChatModel(talk: talk, roomId: 17, time: talkTime, now: { talkNow })
+        chat.draft = "Kept from before"
+        #expect(talk.typed.isEmpty)
+        chat.write("Kept from before!")
+        chat.write("Kept from before")
+        chat.write("Kept from before")
+        #expect(talk.typed == [17, 17])
+        chat.write("")
+        chat.cancelEdit()
+        #expect(talk.typed == [17, 17])
+        let thread = ThreadModel(talk: talk, roomId: 17, rootKey: "none", time: talkTime, now: { talkNow })
+        thread.write("Yes")
+        #expect(talk.typed == [17, 17, 17])
+        #expect(thread.draft == "Yes")
+    }
+
     @Test func aGroupsStatusIsItsSizeAndTyping() {
         let chat = ChatModel(talk: samples(), roomId: 17, time: talkTime, now: { talkNow })
         #expect(chat.status == "10 members")
@@ -350,18 +392,32 @@ struct ChatModelTests {
 final class FakeMedia: CallMedia {
     var changed: (@MainActor (CallMediaChange) -> Void)?
     var log: [String] = []
+    /// What happens while LiveKit is still opening the room.
+    var connecting: (@MainActor () async throws -> Void)?
     func connect(_ join: CallTicket, microphone: Bool, camera: Bool) async throws {
         log.append("connect \(join.callId) mic=\(microphone) cam=\(camera) key=\(join.key.count)")
+        try await connecting?()
     }
     /// LiveKit's own report as the room is left (its delegate hears the
     /// disconnect): on for the tests of the order of a hang-up.
     var reportsLeaving = false
+    private(set) var stopping = false
+    func stopConnecting() { stopping = true }
     func leave() async {
         log.append("leave")
         if reportsLeaving { changed?(.disconnected) }
     }
-    func setMicrophone(_ on: Bool) async { log.append("mic \(on)") }
-    func setCamera(_ on: Bool) async { log.append("cam \(on)") }
+    func setMicrophone(_ on: Bool) async {
+        log.append("mic \(on)")
+        if on && microphone != .allowed { changed?(.notAllowed(.microphone)) }
+    }
+    func setCamera(_ on: Bool) async {
+        log.append("cam \(on)")
+        if on && cameraAccess != .allowed { changed?(.notAllowed(.camera)) }
+    }
+    var microphone = CallAccess.allowed
+    var cameraAccess = CallAccess.allowed
+    func access(_ device: CallDevice) -> CallAccess { device == .microphone ? microphone : cameraAccess }
     func setSpeaker(_ on: Bool) { log.append("speaker \(on)") }
     func switchCamera() async { log.append("switch") }
     func setKey(_ key: [UInt8], index: UInt32) { log.append("key \(index)") }
@@ -375,6 +431,90 @@ final class FakeMedia: CallMedia {
 
 @MainActor
 struct CallModelTests {
+    /// The call ticket can arrive after Hang up, for the caller or for
+    /// the person answering. No microphone, camera, clock or second leave.
+    @Test func aLateTicketCannotReopenAnEndedCall() async {
+        for outgoing in [true, false] {
+            let media = FakeMedia()
+            let talk = samples()
+            let call = CallModel(talk: talk, media: media, roomId: 5, title: "Ada", video: true)
+            talk.beforeTicket = { [weak call] in await call?.hangUp() }
+            if outgoing { await call.start() } else { await call.answer(callId: 77) }
+            await call.hangUp()
+            await call.start()
+            #expect(call.phase == .ended && call.endedHere)
+            #expect(talk.hungUp == [outgoing ? 905 : 77] && talk.left.isEmpty)
+            #expect(media.log == ["leave"])
+        }
+    }
+
+    @Test func aRemoteEndWhileAnsweringOnlyForgetsTheLateTicket() async {
+        let media = FakeMedia()
+        let talk = samples()
+        let call = CallModel(talk: talk, media: media, roomId: 5, title: "Ada", video: false)
+        talk.beforeTicket = { [weak call] in
+            await call?.callChanged(callId: 78, active: false)
+            #expect(call?.phase == .connecting)
+            await call?.callChanged(callId: 77, active: false)
+        }
+        await call.answer(callId: 77)
+        #expect(call.phase == .ended && !call.endedHere)
+        #expect(talk.hungUp.isEmpty && talk.left == [77])
+        #expect(media.log == ["leave"])
+    }
+
+    @Test func controlsUsedBeforeTheTicketChooseWhatToPublish() async {
+        let media = FakeMedia()
+        let talk = samples()
+        let call = CallModel(talk: talk, media: media, roomId: 5, title: "Ada", video: true)
+        talk.beforeTicket = { [weak call] in
+            await call?.toggleMuted()
+            await call?.toggleCamera()
+            call?.toggleSpeaker()
+        }
+        await call.start()
+        #expect(media.log.prefix(2) == ["connect 905 mic=false cam=false key=32", "speaker false"])
+        await call.hangUp()
+    }
+
+    /// Neither a late successful connect nor a late error replaces the
+    /// end or restarts the ring. Even a queued callback is harmless.
+    @Test func aLateMediaConnectionCannotRestartAnEndedCall() async {
+        for fails in [false, true] {
+            let media = FakeMedia()
+            let talk = samples()
+            let call = CallModel(talk: talk, media: media, roomId: 5, title: "Ada", video: false)
+            let queued = media.changed
+            media.connecting = { [weak call] in
+                await call?.hangUp()
+                if fails { throw URLError(.notConnectedToInternet) }
+            }
+            await call.start()
+            queued?(.remote(present: true, video: true))
+            queued?(.reconnecting(true))
+            await call.toggleMuted()
+            await call.toggleCamera()
+            #expect(call.phase == .ended && call.error == nil && !call.ringing)
+            #expect(media.stopping)
+            #expect(!call.reconnecting && !call.remoteVideo)
+            #expect(talk.hungUp == [905] && talk.left.isEmpty)
+            #expect(media.log == ["connect 905 mic=true cam=false key=32", "leave"])
+        }
+    }
+
+    @Test func aFailedMediaConnectionReleasesTheRoomAndForgetsTheTicket() async {
+        let media = FakeMedia()
+        let talk = samples()
+        let call = CallModel(talk: talk, media: media, roomId: 5, title: "Ada", video: false)
+        media.connecting = { throw URLError(.cannotConnectToHost) }
+        await call.answer(callId: 77)
+        #expect(call.phase == .ended && call.failed && !call.endedHere)
+        // Plain words, never the error's own ("Error Domain=...").
+        #expect(call.error == "The call could not connect")
+        #expect(talk.left == [77] && talk.hungUp.isEmpty)
+        #expect(media.log == ["connect 77 mic=true cam=false key=32", "leave"])
+    }
+
     /// Breakout rooms: Hearth's word moves the call into the room the plan
     /// gives, a new board asked of it; the room's board packets draw; a
     /// broadcast counts only from a hidden relay; the plan closed brings
@@ -534,6 +674,78 @@ struct CallModelTests {
         #expect(own.endedHere)
     }
 
+    /// The other side gone from a live call for a while (a network drop)
+    /// leaves it live with its clock: never "Calling" again, never 0:00.
+    @Test func theOtherSideGoneForAWhileKeepsTheCallLive() async {
+        let media = FakeMedia()
+        let call = CallModel(talk: samples(), media: media, roomId: 5, title: "Ada", video: false)
+        await call.answer(callId: 77)
+        media.changed?(.remote(present: true, video: false))
+        guard case .active(let since) = call.phase else { Issue.record("not live: \(call.phase)"); return }
+        media.changed?(.remote(present: false, video: false))
+        #expect(call.phase == .active(since: since))
+        media.changed?(.remote(present: true, video: false))
+        #expect(call.phase == .active(since: since))
+    }
+
+    /// A camera that cannot start leaves the call going with the camera
+    /// shown off (the video button), never ends it.
+    @Test func aCameraThatFailsIsShownOff() async {
+        let media = FakeMedia()
+        let call = CallModel(talk: samples(), media: media, roomId: 5, title: "Ada", video: true)
+        await call.answer(callId: 77)
+        #expect(call.camera)
+        media.changed?(.cameraFailed)
+        #expect(!call.camera && call.phase != .ended)
+    }
+
+    /// Hearth's own words stand when it refused, and trying again is not
+    /// offered: the call is over.
+    @Test func aRefusedAnswerSaysHearthsWords() async {
+        let talk = samples()
+        talk.refusal = CoreError.Refused(status: 404, code: "talk_no_call", message: "That call has ended")
+        let call = CallModel(talk: talk, media: FakeMedia(), roomId: 5, title: "Ada", video: false)
+        await call.answer(callId: 77)
+        #expect(call.phase == .ended && call.error == "That call has ended" && !call.failed)
+    }
+
+    /// A microphone or camera that is not allowed leaves the call on, its
+    /// buttons telling the truth. It is turned on once allowed, and only
+    /// Settings help after a refusal.
+    @Test func devicesNotAllowedLeaveTheCallOnAndAreAskedForAgain() async {
+        let media = FakeMedia()
+        media.microphone = .unasked
+        media.cameraAccess = .refused
+        media.connecting = { [weak media] in media?.changed?(.notAllowed(.microphone)) }
+        let call = CallModel(talk: samples(), media: media, roomId: 5, title: "Ada", video: false)
+        await call.answer(callId: 77)
+        #expect(call.phase == .calling && call.muted && call.trouble == .microphoneNotAllowed)
+        media.microphone = .allowed
+        #expect(await call.askAgain())
+        #expect(!call.muted && call.trouble == nil && media.log.last == "mic true")
+        await call.toggleCamera()
+        #expect(!call.camera && call.trouble == .cameraNotAllowed)
+        #expect(await !call.askAgain())
+        #expect(call.phase == .calling)
+        await call.hangUp()
+    }
+
+    @Test func aMicrophoneThatFailsIsTriedAgainWithTheSound() async {
+        let media = FakeMedia()
+        let call = CallModel(talk: samples(), media: media, roomId: 5, title: "Ada", video: false)
+        await call.answer(callId: 77)
+        media.changed?(.microphoneFailed)
+        #expect(call.muted && call.trouble == .noSound && call.phase != .ended)
+        await call.resumeMicrophone()
+        #expect(!call.muted && call.trouble == nil && media.log.last == "mic true")
+        // Muted by the person: a retry of the sound alone leaves it so.
+        await call.toggleMuted()
+        call.sound(missing: true)
+        await call.resumeMicrophone()
+        #expect(call.muted && call.trouble == nil)
+        await call.hangUp()
+    }
+
     /// Hanging up reaches Hearth though leaving LiveKit reports the room
     /// gone: Maintainer's call of 2026-12-13 never told Hearth (the report,
     /// taken for a lost connection, forgot the call first), and the other
@@ -578,6 +790,25 @@ struct TalkAppModelTests {
         #expect(model.session.account != nil && model.list?.pinned.count == 3 && model.unread == 4)
     }
 
+    @Test func aReappearingChatReceivesUpdatesOnlyForItsOwnSession() throws {
+        let core = FakeCore()
+        core.kept = account()
+        let model = app(core, samples())
+        let hidden = try #require(model.open(chat: 3))
+        hidden.draft = "Half written"
+        model.closed(chat: hidden)
+        #expect(model.chat == nil)
+        let back = try #require(model.open(chat: 3, resuming: hidden))
+        #expect(model.chat === hidden && back.draft == "Half written")
+        model.closed(chat: back)
+        let next = try #require(model.open(chat: 3))
+        model.closed(chat: hidden) // A late disappearance of the older view.
+        #expect(model.chat === next && next !== hidden)
+        let other = app(core, samples())
+        let separate = try #require(other.open(chat: 3, resuming: hidden))
+        #expect(separate !== hidden && separate.draft.isEmpty)
+    }
+
     @Test(.timeLimit(.minutes(1))) func hearthsSignOutEndsTalksSession() async throws {
         let core = FakeCore()
         core.kept = account()
@@ -607,11 +838,22 @@ struct TalkAppModelTests {
         var rang: [IncomingCall] = []
         var ended: [Int64] = []
         model.onIncoming = { rang.append($0) }
-        model.onRingEnded = { ended.append($0) }
+        model.onRingEnded = { id, _ in ended.append(id) }
         model.pushed(PushedCall(roomId: 5, callId: 40, callerName: "Ada Okafor", video: true, state: .ring))
         #expect(model.incoming?.callId == 40 && rang.count == 1)
         model.pushed(PushedCall(roomId: 5, callId: 40, callerName: "Ada Okafor", video: true, state: .answered))
         #expect(model.incoming == nil && ended == [40])
+    }
+
+    /// The alert token for notifications of new messages is registered as
+    /// it comes, beside the VoIP token.
+    @Test func theChatTokenIsRegistered() async throws {
+        let core = FakeCore()
+        core.kept = account()
+        let talk = samples()
+        let model = app(core, talk)
+        await model.received(chatToken: "cd34", environment: "production")
+        #expect(talk.chatTokens == ["production:cd34"] && talk.pushTokens.isEmpty)
     }
 
     @Test func aRingStopsOnTheLiveStreamsWordAndByItself() async throws {
@@ -620,7 +862,7 @@ struct TalkAppModelTests {
         let talk = samples()
         let model = app(core, talk)
         var ended: [Int64] = []
-        model.onRingEnded = { ended.append($0) }
+        model.onRingEnded = { id, _ in ended.append(id) }
         // Answered on another device: the live stream says so (a lost
         // push then changes nothing).
         talk.events.yield(.callIncoming(IncomingCall(callId: 51, roomId: 5, callerId: 11, callerName: "Ada Okafor", video: false)))
@@ -656,6 +898,97 @@ struct TalkAppModelTests {
         let media = FakeMedia()
         await model.answer(media: media)
         #expect(model.incoming == nil && model.call?.title == "Ada Okafor" && media.log.first == "connect 31 mic=true cam=true key=32")
+    }
+
+    @Test func aSecondRingCannotChangeWhomThePersonAnswers() async {
+        let core = FakeCore()
+        core.kept = account()
+        let model = app(core, samples())
+        var rang: [Int64] = []
+        model.onIncoming = { rang.append($0.callId) }
+        let first = PushedCall(roomId: 5, callId: 31, callerName: "Ada", video: false, state: .ring)
+        let other = PushedCall(roomId: 1, callId: 32, callerName: "Mum", video: true, state: .ring)
+        model.pushed(first)
+        model.pushed(first)
+        model.pushed(other)
+        await model.startCall(roomId: 1, title: "Family", video: true, media: FakeMedia())
+        #expect(rang == [31] && model.incoming?.callId == 31 && model.call == nil)
+        await model.answer(media: FakeMedia())
+        #expect(model.call?.callId == 31 && model.incoming == nil)
+        await model.call?.hangUp()
+    }
+
+    /// Back, then the chat again: the words are there. Another chat has
+    /// its own, and signing out forgets them.
+    @Test func wordsNotSentWaitInTheirChat() throws {
+        let core = FakeCore()
+        core.kept = account()
+        let model = app(core, samples())
+        let first = try #require(model.open(chat: 3))
+        first.draft = "Half written"
+        model.closed(chat: first)
+        #expect(try #require(model.open(chat: 5)).draft.isEmpty)
+        let again = try #require(model.open(chat: 3))
+        #expect(again !== first && again.draft == "Half written")
+        again.draft = ""
+        model.closed(chat: again)
+        #expect(try #require(model.open(chat: 3)).draft.isEmpty)
+    }
+
+    /// Hung up here, a direct call is over: the chat does not offer to join
+    /// it while Hearth's word of that is on its way. A group's goes on.
+    @Test func aDirectCallHungUpHereIsNotOfferedAgain() async throws {
+        for (room, over) in [(Int64(5), true), (Int64(1), false)] {
+            let core = FakeCore()
+            core.kept = account()
+            let model = app(core, samples())
+            await model.startCall(roomId: room, title: "Ada", video: false, media: FakeMedia())
+            let call = try #require(model.call)
+            await call.hangUp()
+            #expect(model.hungUp.contains(try #require(call.callId)) == over)
+        }
+    }
+
+    /// A message told before its key says that it is on its way, in the chat
+    /// and in the list, and not that it cannot be read.
+    @Test func aMessageBeforeItsKeyIsWaitedFor() throws {
+        #expect(CoreTalk.body(.waiting) == .waiting && CoreTalk.kind(.waiting) == .waiting)
+        let chat = Chat(id: 1, kind: .direct, name: "Ada", picture: 0,
+                        last: Preview(kind: .waiting, text: ""), lastAtMs: 1, unread: 0)
+        guard case .message(_, _, let text, _) = ChatListModel.line(chat) else { Issue.record("no line"); return }
+        #expect(text == "Waiting for this message")
+    }
+
+    @Test func hearthsLinksNameTheirChat() {
+        #expect(TalkAppModel.chat(in: URL(string: "hearthtalk:///talk/r/42")!) == 42)
+        #expect(TalkAppModel.chat(in: URL(string: "https://hearth.example/talk/r/7?x=1")!) == 7)
+        for other in ["hearthtalk://handoff", "hearthtalk:///talk", "hearthtalk:///talk/r/x", "https://hearth.example/meet/abc"] {
+            #expect(TalkAppModel.chat(in: URL(string: other)!) == nil)
+        }
+    }
+
+    /// The icon is told the count at sign-in though it is none: an old
+    /// number stood there otherwise.
+    @Test func theIconIsToldEvenWhenNothingIsUnread() {
+        let core = FakeCore()
+        let talk = FakeTalk(generated: 1)
+        let model = app(core, talk)
+        var told: [UInt32] = []
+        model.onUnread = { told.append($0) }
+        core.kept = account()
+        model.session.onSignedIn(account(), true)
+        #expect(told == [0])
+    }
+
+    @Test func aRefusedRingLetsTheNextCallThrough() {
+        let core = FakeCore()
+        core.kept = account()
+        let model = app(core, samples())
+        model.pushed(PushedCall(roomId: 5, callId: 31, callerName: "Ada", video: false, state: .ring))
+        model.ringStopped(31)
+        model.pushed(PushedCall(roomId: 1, callId: 32, callerName: "Mum", video: true, state: .ring))
+        model.ringStopped(31)
+        #expect(model.incoming?.callId == 32)
     }
 }
 

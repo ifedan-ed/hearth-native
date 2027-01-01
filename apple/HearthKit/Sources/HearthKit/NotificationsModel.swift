@@ -147,6 +147,14 @@ public final class NotificationsModel {
         change { try core.bellMarkRead(id: id) }
     }
 
+    /// One the person dismissed on the phone: read here, and on Hearth
+    /// before this returns, as the system lets the app run only so long
+    /// (offline, it waits in the core).
+    public func dismissed(_ id: Int64) async {
+        markRead(id)
+        await refresh()
+    }
+
     /// Marks every one read.
     public func markAllRead() {
         change { try core.bellMarkRead(id: nil) }

@@ -15,9 +15,17 @@ struct NoteScreen: View {
     let notes: NotesModel
     /// A new note: the keyboard comes up in it at once.
     var fresh = false
+    /// Shows a tag's pages.
+    let openTag: (String) -> Void
     /// Leaves the note (after Delete).
     let close: () -> Void
     @State private var controller: NoteEditorController?
+    /// The note was opened before: come back to (from a tag's pages opened
+    /// in it), a new one does not take the keyboard again.
+    @State private var opened = false
+    /// This screen, among those that show the note as the app's frame
+    /// changes (FrameTurn).
+    @State private var screen = UUID()
     @State private var failed: String?
     @State private var moveShown = false
     @State private var attach: NoteAttachKind?
@@ -47,6 +55,10 @@ struct NoteScreen: View {
                             .frame(minWidth: 720, minHeight: 520)
                     }
                     #endif
+                    .sheet(isPresented: addingTag(controller)) {
+                        AddTagSheet(notes: notes, note: controller.session)
+                            .environment(\.colours, colours)
+                    }
                     .toolbar { bar(controller) }
                     #if os(iOS)
                     .safeAreaInset(edge: .bottom) { FormatBar(controller: controller, attach: $attach) }
@@ -78,17 +90,33 @@ struct NoteScreen: View {
         // a picker or a sheet over it also makes it disappear for a while.
         .onDisappear {
             guard let controller, !presenting(controller) else { return }
-            if controller.close() { notes.reload() }
+            // The other frame goes on with it.
+            if FrameTurn.shared.leaves(id, screen: screen), controller.close() { notes.reload() }
+            // Another screen lies over it (a tag's pages): coming back
+            // opens the note anew.
+            self.controller = nil
         }
     }
 
     private func open() {
         guard controller == nil else { return }
+        if let (held, typing) = FrameTurn.shared.take(id, screen: screen) {
+            held.show(tagBar: NoteTagBar(controller: held, notes: notes, open: openTag))
+            controller = held
+            opened = true
+            // Once its text view is in the new window.
+            if typing { DispatchQueue.main.async { held.focusAgain() } }
+            return
+        }
         do {
             let session = try notes.open(id)
             let c = NoteEditorController(session: session, colours: colours)
+            c.show(tagBar: NoteTagBar(controller: c, notes: notes, open: openTag))
+            c.onProblem = { [notes] in notes.failed($0) }
             controller = c
-            if fresh {
+            FrameTurn.shared.shows(c, id: id, screen: screen) { [notes] in notes.reload() }
+            defer { opened = true }
+            if fresh && !opened {
                 DispatchQueue.main.async { c.focusTitle() }
             }
             if id == LaunchSettings.testOpenNote, LaunchSettings.testTypes > 0 { typeForBudget(c, LaunchSettings.testTypes) }
@@ -127,6 +155,7 @@ struct NoteScreen: View {
     /// (no question: see NotesList's swipe).
     private func delete() {
         let page = controller?.session.id ?? id
+        _ = FrameTurn.shared.leaves(id, screen: screen)
         _ = controller?.close()
         controller = nil
         Task { await notes.delete(page) }
@@ -135,7 +164,12 @@ struct NoteScreen: View {
 
     /// Something is shown over the note (it comes back after).
     private func presenting(_ c: NoteEditorController) -> Bool {
-        c.drawing != nil || attach != nil || moveShown
+        c.drawing != nil || c.addingTag || attach != nil || moveShown
+    }
+
+    /// Add tag's sheet is asked for (by the bar under the title).
+    private func addingTag(_ c: NoteEditorController) -> Binding<Bool> {
+        Binding(get: { c.addingTag }, set: { c.addingTag = $0 })
     }
 
     /// The drawing open in the drawing editor.
@@ -231,8 +265,48 @@ struct DrawingItem: Identifiable {
 struct NoteTextHost: UIViewRepresentable {
     let controller: NoteEditorController
 
-    func makeUIView(context: Context) -> NoteTextView { controller.textView }
-    func updateUIView(_ view: NoteTextView, context: Context) {}
+    func makeUIView(context: Context) -> NoteTextFrame { NoteTextFrame(controller.textView) }
+    func updateUIView(_ view: NoteTextFrame, context: Context) {}
+}
+
+/// The note's text view in a frame of the screen's own. As the app's frame
+/// changes, several screens may be made for the one note, some never shown:
+/// the text is with the one that came into the window last, and goes back
+/// to one still there as that leaves (else the note stayed blank).
+final class NoteTextFrame: UIView {
+    private let text: NoteTextView
+
+    init(_ text: NoteTextView) {
+        self.text = text
+        super.init(frame: .zero)
+        text.frames.add(self)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("not from a storyboard") }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if window != nil {
+            takeText()
+        } else if text.superview === self {
+            text.frames.allObjects.first { $0.window != nil }?.takeText()
+        }
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        if text.superview === self { text.frame = bounds }
+    }
+
+    private func takeText() {
+        guard text.superview !== self else { return }
+        let typing = text.isFirstResponder
+        addSubview(text)
+        text.frame = bounds
+        setNeedsLayout()
+        if typing { text.becomeFirstResponder() }
+    }
 }
 #else
 struct NoteTextHost: NSViewRepresentable {
@@ -258,17 +332,14 @@ struct MoveNoteSheet: View {
     var body: some View {
         NavigationStack {
             List {
-                ForEach(notes.books, id: \.id) { book in
-                    Section(book.name) {
-                        ForEach(book.sections, id: \.id) { s in
-                            Button {
-                                chosen(s.id)
-                                dismiss()
-                            } label: {
-                                Label { Text(s.name) } icon: { Image("ic_app_files") }
+                ForEach(notes.orderedBooks, id: \.id) { book in
+                    if book.diary, book.sections.count == 1, let days = book.sections.first {
+                        Section { place(days.id, book.name, icon: "ic_app_calendar", enabled: book.canEdit) }
+                    } else {
+                        Section(book.name) {
+                            ForEach(book.sections, id: \.id) { s in
+                                place(s.id, s.name, icon: "ic_app_files", enabled: book.canEdit)
                             }
-                            .disabled(!book.canEdit)
-                            .accessibilityIdentifier("move.\(s.name)")
                         }
                     }
                 }
@@ -283,5 +354,17 @@ struct MoveNoteSheet: View {
                 }
             }
         }
+    }
+
+    /// A section a note can go to.
+    private func place(_ section: Int64, _ name: String, icon: String, enabled: Bool) -> some View {
+        Button {
+            chosen(section)
+            dismiss()
+        } label: {
+            Label { Text(name) } icon: { Image(icon) }
+        }
+        .disabled(!enabled)
+        .accessibilityIdentifier("move.\(name)")
     }
 }

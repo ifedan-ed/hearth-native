@@ -17,7 +17,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/pdf-engine
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@v4
         with:
           path: |
             ~/.cargo/registry
@@ -47,6 +47,16 @@ jobs:
           name: core-out
           path: .work/out
           retention-days: 14
+      # Written by main alone: a branch's own is 2 GB nobody else can read,
+      # and a few of them put main's out of GitHub's 10 GB.
+      - if: github.ref == 'refs/heads/main'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/bin/cargo-ndk
+            core/target
+          key: core-linux-${{ hashFiles('core/Cargo.lock', 'core/rust-toolchain.toml') }}
 
   licences:
     # D10: nothing of the GPL family from others may ship in the apps.
@@ -66,7 +76,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/pdf-engine
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@v4
         with:
           path: |
             ~/.cargo/registry
@@ -88,3 +98,13 @@ jobs:
           rm proj/Class1.cs && cp *.cs proj/
           sed -i 's|</PropertyGroup>|<AllowUnsafeBlocks>true</AllowUnsafeBlocks></PropertyGroup>|' proj/HearthCoreCs.csproj
           dotnet build proj --nologo -v q
+      # Written by main alone: a branch's own is 2 GB nobody else can read,
+      # and a few of them put main's out of GitHub's 10 GB.
+      - if: github.ref == 'refs/heads/main'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/bin/uniffi-bindgen-cs
+            core/target
+          key: core-cs-${{ hashFiles('core/Cargo.lock', 'core/rust-toolchain.toml') }}

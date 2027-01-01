@@ -11,6 +11,7 @@ import os
 #if os(iOS)
 import BackgroundTasks
 import UIKit
+import UserNotifications
 #endif
 
 @MainActor
@@ -62,6 +63,7 @@ final class TransferRunner {
         pump.setInFront(!backgroundOnly)
         sharePump.setInFront(!backgroundOnly)
         loop = Task { [core, pump, shareSession, backgroundOnly, log] in
+            await pump.withdraw(alongside: [shareSession])
             await pump.reconcile(alongside: [shareSession])
             // A catch-up (changes made offline sent, kept folders checked)
             // at the start, after Hearth was out of reach, and every few
@@ -116,6 +118,12 @@ final class TransferRunner {
         #endif
     }
 
+    /// The person stopped a transfer: the sessions' tasks still sending
+    /// it end now.
+    func withdraw() {
+        Task { [pump, shareSession] in await pump.withdraw(alongside: [shareSession]) }
+    }
+
     /// Signed out: nothing more is sent.
     func stop() {
         loop?.cancel()
@@ -167,13 +175,41 @@ final class TransferRunner {
 #if os(iOS)
 /// UIKit's calls that SwiftUI has no form of: the background session's
 /// wake-up, the background refresh's registration at launch, the
-/// device's push token and Hearth's silent push.
+/// device's push token, Hearth's silent push, a notification of Hearth's
+/// dismissed or tapped, and the window's scene (HomeScreenMenu).
 @MainActor
-final class AppDelegate: NSObject, UIApplicationDelegate {
+final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
     func application(_ application: UIApplication,
                      didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         TransferRunner.registerRefresh()
+        UNUserNotificationCenter.current().delegate = self
+        HearthPush.registerCategory()
+        #if HEARTH_TEST_SEAMS
+        if let link = LaunchSettings.testNotification { Task { await HearthPush.showTestNotification(link: link) } }
+        #endif
         return true
+    }
+
+    /// The window's scene hears of a pick in the Home Screen's menu.
+    func application(_ application: UIApplication, configurationForConnecting connectingSceneSession: UISceneSession,
+                     options: UIScene.ConnectionOptions) -> UISceneConfiguration {
+        HomeScreenMenu.scene(for: connectingSceneSession, options: options)
+    }
+
+    /// One of Hearth's was dismissed (read on Hearth) or tapped (its place
+    /// opens).
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
+        let info = response.notification.request.content.userInfo
+        switch response.actionIdentifier {
+        case UNNotificationDismissActionIdentifier:
+            guard let id = (info["id"] as? NSNumber)?.int64Value else { return }
+            await HearthPush.dismissed?(id)
+        case UNNotificationDefaultActionIdentifier:
+            guard let link = info["link"] as? String else { return }
+            await HearthPush.taps.tapped(link)
+        default:
+            break
+        }
     }
 
     func application(_ application: UIApplication, handleEventsForBackgroundURLSession identifier: String,

@@ -136,6 +136,9 @@ public final class ShareToFiles {
     public static let storePrefix = "share."
 
     public private(set) var items: [StagedShare]
+    /// The staged files the core took: its uploads' now, never removed
+    /// with the sheet's leftovers.
+    public private(set) var queued: Set<URL> = []
     /// The folder the files go into.
     public var folder: String
     @ObservationIgnored private let core: any HearthProtocol
@@ -167,15 +170,27 @@ public final class ShareToFiles {
     /// already has there becomes "Name (2).ext": a share never replaces a
     /// file and never leaves a conflict to settle) and remembers the
     /// folder. Answers the transfers' ids; throws the first refusal, with
-    /// the items before it queued. The core's work (each file taken into
+    /// the items before it queued and off the list, so a second Save sends
+    /// only the rest. The core's work (each file taken into
     /// its store, a film of tens of megabytes) is done off the main
     /// thread, so the sheet keeps drawing its spinner meanwhile.
     @discardableResult
     public func queue() async throws -> [Int64] {
         let (core, folder, items) = (self.core, self.folder, self.items)
-        let ids = try await Task.detached {
-            try items.map { try core.uploadNew(local: $0.file.path, owned: true, dir: folder, name: $0.name) }
+        let (ids, refusal) = await Task.detached { () -> ([Int64], (any Error)?) in
+            var ids: [Int64] = []
+            do {
+                for i in items { ids.append(try core.uploadNew(local: i.file.path, owned: true, dir: folder, name: i.name)) }
+            } catch {
+                return (ids, error)
+            }
+            return (ids, nil)
         }.value
+        queued.formUnion(items.prefix(ids.count).map(\.file))
+        if let refusal {
+            self.items.removeFirst(ids.count)
+            throw refusal
+        }
         store.set(folder, lastFolderKey)
         return ids
     }

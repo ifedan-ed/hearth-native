@@ -20,6 +20,14 @@ public enum Opening: Equatable, Sendable {
 }
 
 extension FileEntry {
+    /// What typing immediately in Rename replaces. Only the final
+    /// extension of an ordinary file stays outside the selection.
+    public var renameSelection: Range<String.Index> {
+        guard !isDir, !name.hasPrefix("."), let dot = name.lastIndex(of: "."),
+              name.index(after: dot) != name.endIndex else { return name.startIndex..<name.endIndex }
+        return name.startIndex..<dot
+    }
+
     /// A book: EPUB, read in the app's own reader.
     public var isBook: Bool { mime == "application/epub+zip" || name.lowercased().hasSuffix(".epub") }
 

@@ -91,6 +91,11 @@ Icons on Android nor SF Symbols for Hearth's own things on Apple: one set
 in both apps, so a place looks the same on both. The system's own
 controls (the keyboard, share sheets, pickers) keep theirs.
 
+Calls and meetings in Talk draw Hearth's own line icons (Maintainer,
+2026-12-23: finer, the whiteboard's above all): the web's drawings, in
+design/call-icons, 24 px with lines 1.5 wide, never filled. A control's
+state is its fill and the slash, not a heavier icon.
+
 The web uses Material Design Icons; the apps use Fluent's because they
 stand beside Microsoft's and Google's apps on the same phone, and
 Fluent's outline set is drawn for 24 px on a touch screen. The places'
@@ -106,8 +111,7 @@ Library a main place; 2026-12-03: Talk out, Hearth Talk is an app of its
 own): Home, Files, Notes and the reader's Library, each when the account
 has the app. A Talk link opens Hearth Talk at that chat (its
 "hearthtalk:" scheme on Apple, its package on Android); when it is not
-installed, a small sheet, "Get Hearth Talk", whose Get the apps opens
-Hearth's Get the apps page. Office
+installed, a small sheet offers the same place in the browser. Office
 documents (to edit), PDFs and books open from Files and Home full screen.
 Contacts and calendars sync into the phone's own apps (Settings turns it
 on). Tasks is native on Android (2026-12-03) without a place in the
@@ -160,30 +164,63 @@ inside the app would.
   New Note and Quick Note. Spotlight also finds the recent and favourite
   files themselves (up to 500), with the file's kind, folder, date and
   thumbnail; a tap opens the file, or the folder in Files.
-- Android: a long press on Hearth's icon, and the launcher's search,
-  offer New note, Quick note, Scan and Search (and New task, with
-  Tasks), then the four most recent files. Their icons are Hearth's own (Fluent) on a white tile.
+- The icon held on the Home Screen, on both: Upload files, Upload photos,
+  Scan and the newest file, four being what an iPhone and Android's
+  launchers show. On Android the launcher's search also finds New note,
+  Quick note, Search and New task; their icons are Hearth's own (Fluent)
+  on a white tile. Hearth Talk's: New chat and the three chats with the
+  newest messages, by name and never with a word of them, as its
+  notifications. A file or chat dragged from there onto an Android home
+  screen cannot be taken off it by the app: at a sign-out or a wipe it
+  becomes a greyed "File" or "Chat" that opens nothing, and gets its name
+  back when its own account signs in again. An iPhone set never to show what notifications say
+  shows no chats there.
 - The labels are the action's name only ("Search", "Scan").
 - Only what is already on the device is shown to the system, and nothing
   of it stays after sign-out or a wipe.
 
 ## Tasks (Android)
 
-Todoist and Hearth's web are the model. Phones: the view shown (Today
-at first) with its title, the lists button and More (order, completed,
-add section) in the bar; the views and lists over it from the lists
-button. Tablets: the views and lists in a 280 dp pane beside. Headings
-are Overdue (red), the days, or a list's sections (each with its menu:
-rename, remove). A row: the check circle in its priority's colour
-(high red, medium orange, low blue), the title, then one small line
-(due, red when late; repeat; subtasks done; labels; the list outside a
-list's own view). Quick add sits at the foot above the keyboard, a
-rounded field on the fill colour: what Hearth read is highlighted in the
-accent as one types, and set above the field. The caret stays after
-Enter for the next task, and the new row is brought into sight at the
-foot of the list. A task opens in a bottom sheet: the check and title,
-notes, then due, repeat, priority (four flags), list, section, Delete in
-the danger colour.
+One family with Hearth's web and Todoist, in Material's manner. The view
+shown heads its own list: its name large (a list's colour beside it),
+under it the day (Today) and how many are left; Today has a ring that
+closes as its tasks are done. All of it scrolls away and the bar takes
+the name. On a phone the views and lists are chips in one line under the
+name, each with its open count, and the bar's Lists opens them all in a
+sheet; on a tablet they are a 280 dp pane beside.
+
+Headings are Overdue (red, with Move to today), the days, or a list's
+sections (each with its menu: rename, remove), with their open count; a
+tap folds one. The rows of a heading are one card on the fill colour: 20
+dp corners at its ends, 4 dp and a 2 dp gap between rows, as Android
+groups its own lists. A row: the tick, a ring in its priority's colour
+(high red, medium orange, low blue) with a breath of it inside; the
+title; then a line at 14 sp that wraps: the list with its dot (outside a
+list's own view), the due (red when late; only the time under its own
+day's heading), repeat, subtasks done, notes, labels.
+
+A tick springs in green with a tap under the finger, the row stays half
+a second so it is seen, then leaves; Undo is offered at the list's foot.
+Swiped towards the end a row is ticked (green), towards the start it is
+put off by a day (the accent, the day named), also with Undo; both are
+the row's actions for a screen reader. The day finished says All done
+with how many.
+
+Quick add sits at the foot above the keyboard, a rounded field on the
+fill colour that names the list it adds to: what Hearth read is
+highlighted in the accent as one types, and set above the field. The
+caret stays after Enter for the next task, and the new row is brought
+into sight at the foot of the list.
+
+A task opens in a bottom sheet, or, on a tablet with 960 dp for Tasks, in
+a 360 dp pane at the end beside its list: the tick and title, the notes,
+then chips behind an icon each: the day (Today, Tomorrow, Weekend, Pick
+date), its time, repeat and No date once it has one, the priority, the
+list and section; the labels; Delete in the danger colour.
+
+More ends with Use another tasks app: a sheet with the address and the
+username to copy, Create app password (the web's page), and the steps for
+Tasks.org and DAVx5 as numbered rows in those apps' own words.
 
 ## Home
 
@@ -245,9 +282,12 @@ nothing is on the device).
 - Places in Files: Android phones, soft pill chips under the bar (My
   files, Recent, Favourites, Shared, Offline), the open one in the
   accent's soft fill, Shared's three lists as tabs under them; iPhone, a
-  menu at the bar's start (the open place's icon; the seven places, the
+  menu at the bar's start (the open place's icon, the available places, the
   open one checked) with the place's name as the bar's title; a column
   or the sidebar on tablets.
+- For accounts that have Spaces, its button in Files opens the signed-in
+  page over the current place. Closing the page returns to that place.
+  Spaces needs a connection, including when a draft is stored locally.
 - Marks before the second line: kept offline (Fluent's filled check
   circle in the accent; Apple: the filled arrow-down circle), a small
   ring filling with the download while a kept file is on its way (empty
@@ -517,6 +557,10 @@ photo, name and status, video, call). One bottom bar floating over the
 column, which scrolls beneath it: attach (+) at the leading end, the
 rounded field with the camera inside its end, and the microphone, which
 becomes Send while there is text. The field rides on the keyboard.
+At accessibility sizes in a compact Apple window, Stickers and Camera
+sit above Attach and the microphone in their own 44 pt circles.
+The field fills the gap between the pairs. The hint stays inside the
+field even in a narrow window. The draft keeps the chosen text size.
 
 Standard rooms (Hearth can read them; docs/plans/talk-core.md, section
 10): a small open lock (Fluent lock_open, muted, 14 to 16) after the name

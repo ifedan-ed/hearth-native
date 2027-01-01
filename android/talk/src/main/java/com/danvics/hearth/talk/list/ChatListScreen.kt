@@ -61,6 +61,7 @@ import com.danvics.hearth.talk.model.Kind
 import com.danvics.hearth.talk.model.Room
 import com.danvics.hearth.talk.model.RoomKind
 import com.danvics.hearth.talk.model.Status
+import com.danvics.hearth.talk.chat.DeleteDialog
 import com.danvics.hearth.talk.chat.SheetRow
 import com.danvics.hearth.talk.ui.Avatar
 import com.danvics.hearth.talk.ui.Badge
@@ -92,6 +93,9 @@ fun ChatListScreen(
     val ui by model.ui.collectAsState()
     var holding by remember { mutableStateOf<Room?>(null) }
     var leaving by remember { mutableStateOf<Room?>(null) }
+    var deleting by remember { mutableStateOf<Room?>(null) }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val notDone = { why: String -> com.danvics.hearth.talk.model.sayNotDone(context, why) }
     // The screen itself takes the focus the window hands out when the app
     // starts. Without it the first thing that can be focused got it: the
     // search field, so Talk opened with the keyboard up over its list, the
@@ -126,7 +130,7 @@ fun ChatListScreen(
                 }
             }
             items(ui.rows, key = { it.room.id }) { row ->
-                SwipeRow(row.room, model) {
+                SwipeRow(row.room, model, notDone) {
                     RoomRowView(row, pictures, selected == row.room.id, onHold = { holding = row.room }) { onOpen(row.room) }
                 }
             }
@@ -136,18 +140,27 @@ fun ChatListScreen(
         RoomSheet(
             room,
             onDismiss = { holding = null },
-            onPin = { model.togglePin(room); holding = null },
-            onMute = { model.toggleMute(room); holding = null },
+            onPin = { model.togglePin(room, notDone); holding = null },
+            onMute = { model.toggleMute(room, notDone); holding = null },
             onRead = { model.markRead(room); holding = null },
             onLeave = { leaving = room; holding = null },
+            onDelete = { deleting = room; holding = null },
         )
+    }
+    deleting?.let { room ->
+        DeleteDialog(
+            stringResource(R.string.delete_chat, room.name), everyone = room.owner, onDismiss = { deleting = null },
+        ) { all ->
+            deleting = null
+            model.deleteChat(room, all, notDone)
+        }
     }
     leaving?.let { room ->
         androidx.compose.material3.AlertDialog(
             onDismissRequest = { leaving = null },
             title = { Text(stringResource(R.string.leave_group, room.name)) },
             confirmButton = {
-                androidx.compose.material3.TextButton(onClick = { model.leave(room); leaving = null }, modifier = Modifier.testTag("leave-confirm")) {
+                androidx.compose.material3.TextButton(onClick = { model.leave(room, notDone); leaving = null }, modifier = Modifier.testTag("leave-confirm")) {
                     Text(stringResource(R.string.leave), color = MaterialTheme.colorScheme.error)
                 }
             },
@@ -159,10 +172,10 @@ fun ChatListScreen(
 }
 
 /** A held chat's sheet: Pin or Unpin, Mute or Unmute, Read (when unread),
- *  and Leave for a group. */
+ *  Leave for a group, and Delete chat. */
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
-private fun RoomSheet(room: Room, onDismiss: () -> Unit, onPin: () -> Unit, onMute: () -> Unit, onRead: () -> Unit, onLeave: () -> Unit) {
+private fun RoomSheet(room: Room, onDismiss: () -> Unit, onPin: () -> Unit, onMute: () -> Unit, onRead: () -> Unit, onLeave: () -> Unit, onDelete: () -> Unit) {
     val c = talkColours
     androidx.compose.material3.ModalBottomSheet(onDismissRequest = onDismiss, containerColor = c.low) {
         Column(Modifier.fillMaxWidth().padding(bottom = 16.dp).testTag("room-actions")) {
@@ -176,6 +189,7 @@ private fun RoomSheet(room: Room, onDismiss: () -> Unit, onPin: () -> Unit, onMu
             if (room.kind == com.danvics.hearth.talk.model.RoomKind.Group) {
                 SheetRow(R.drawable.ic_logout, R.string.leave, "room-leave", danger = true, onClick = onLeave)
             }
+            SheetRow(R.drawable.ic_delete, R.string.delete, "room-delete", danger = true, onClick = onDelete)
         }
     }
 }
@@ -373,6 +387,7 @@ private fun PreviewLine(r: Room, modifier: Modifier) {
 private fun previewText(p: com.danvics.hearth.talk.model.Preview): String = when (p.kind) {
     Kind.Voice -> com.danvics.hearth.talk.call.CallModel.duration(p.durationMs / 1000)
     Kind.Deleted -> stringResource(R.string.deleted)
+    Kind.Waiting -> stringResource(R.string.waiting_message)
     Kind.Unreadable -> stringResource(R.string.unreadable)
     Kind.Photo -> p.text.ifEmpty { stringResource(R.string.photo) }
     Kind.Sticker -> stringResource(R.string.sticker)
@@ -388,7 +403,7 @@ private enum class Swipe { Closed, Read, Actions }
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun SwipeRow(room: Room, model: ChatListModel, content: @Composable () -> Unit) {
+private fun SwipeRow(room: Room, model: ChatListModel, notDone: (String) -> Unit, content: @Composable () -> Unit) {
     val c = talkColours
     val density = LocalDensity.current
     val action = with(density) { 80.dp.toPx() }
@@ -414,11 +429,11 @@ private fun SwipeRow(room: Room, model: ChatListModel, content: @Composable () -
             SwipeAction(
                 if (room.muted) R.drawable.ic_unmute else R.drawable.ic_mute, if (room.muted) R.string.unmute else R.string.mute,
                 c.outline, androidx.compose.ui.graphics.Color.White, "swipe-mute:${room.name}",
-            ) { run { model.toggleMute(room) } }
+            ) { run { model.toggleMute(room, notDone) } }
             SwipeAction(
                 if (room.pinned) R.drawable.ic_pin_off else R.drawable.ic_pin, if (room.pinned) R.string.unpin else R.string.pin,
                 c.soft, c.onSoft, "swipe-pin:${room.name}",
-            ) { run { model.togglePin(room) } }
+            ) { run { model.togglePin(room, notDone) } }
         }
         Box(
             Modifier.offset { IntOffset(state.requireOffset().roundToInt(), 0) }

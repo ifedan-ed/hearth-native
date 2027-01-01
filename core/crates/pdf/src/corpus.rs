@@ -71,6 +71,12 @@ pub fn sample() -> Vec<u8> {
     with_form(outlined())
 }
 
+/// A text draft on this form needs consent before it can be written.
+/// The signature is a placeholder dictionary, as in [`signed`].
+pub fn signed_form() -> Vec<u8> {
+    with_form(signed())
+}
+
 /// `base` with [`form`]'s four fields added to its first page.
 fn with_form(base: Vec<u8>) -> Vec<u8> {
     use pdfcraft_forms::{NewField, add_field};

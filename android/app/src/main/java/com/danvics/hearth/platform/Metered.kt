@@ -14,7 +14,8 @@ import com.danvics.hearth.core.HearthInterface
  * lacks too, so a hotspot counts as metered as the person would expect.
  *
  * Watches for the process's life from the core's creation; [onUnmetered]
- * runs each time the network becomes unmetered, so what waited goes.
+ * runs each time the network becomes unmetered, so what waited goes, and
+ * a network coming back has the core's live connection try at once.
  */
 object Metered {
     fun watch(context: Context, core: HearthInterface, onUnmetered: () -> Unit) {
@@ -24,6 +25,9 @@ object Metered {
         core.setMetered(cm.activeNetwork?.let(cm::getNetworkCapabilities)?.let(::metered) ?: false)
         cm.registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
             @Volatile private var last: Boolean? = null
+
+            // A network again: the live connection tries at once.
+            override fun onAvailable(network: Network) = core.liveNetworkBack()
 
             override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
                 val now = metered(caps)

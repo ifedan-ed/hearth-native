@@ -11,6 +11,18 @@ import Testing
 
 @MainActor
 struct FilesModelTests {
+    @Test func renameSelectsOnlyThePartBeforeAFileExtension() {
+        func selected(_ name: String, dir: Bool = false) -> String {
+            let file = entry("/" + name, dir: dir)
+            return String(file.name[file.renameSelection])
+        }
+        #expect(selected("Contract.pdf") == "Contract")
+        #expect(selected("one.two.txt") == "one.two")
+        #expect(selected("Résumé 📄.pdf") == "Résumé 📄")
+        #expect(selected("Plans.v2", dir: true) == "Plans.v2")
+        for name in [".env", ".env.local", "README", "end.", ""] { #expect(selected(name) == name) }
+    }
+
     @Test func sharedWithYouRowsSayWhoAndTheRole() {
         let core = FakeCore()
         core.lists[.sharedWithMe] = [
@@ -98,6 +110,45 @@ struct FilesModelTests {
         #expect(t.items.count == 2, "one under way is not cleared")
     }
 
+    /// Stopping a transfer tells the platform, whose task may still be
+    /// sending it; a finished one taken off the list has none.
+    @Test func stoppingATransferTellsThePlatform() {
+        let core = FakeCore()
+        core.transferList = [TransferState.queued, .failed, .conflict, .done].enumerated().map { n, state in
+            TransferInfo(id: Int64(n), kind: .upload, remote: "/\(n)", name: "\(n)", size: 1, done: 0, state: state, error: "", purpose: "")
+        }
+        let t = FilesModel(core: core, budgets: budgets()).transfers
+        var told = 0
+        t.stopped = { told += 1 }
+        let rows = t.items
+        t.cancel(rows[0])
+        t.clear(rows[1])
+        t.resolve(rows[2], .discard)
+        #expect(told == 3)
+        t.clear(rows[3])
+        #expect(told == 3)
+        #expect(core.calls.filter { $0.hasPrefix("cancel") } == ["cancel 0", "cancel 1"])
+    }
+
+    /// A waiting upload says what it waits for, with no speed; once its
+    /// bytes move again the row is read anew.
+    @Test func aWaitingTransferSaysForWhat() {
+        func row(_ error: String) -> TransferInfo {
+            TransferInfo(id: 1, kind: .upload, remote: "/a", name: "a", size: 100, done: 0, state: .queued, error: error, purpose: "")
+        }
+        let core = FakeCore()
+        core.transferList = [row("")]
+        let t = FilesModel(core: core, budgets: budgets()).transfers
+        t.progress(id: 1, done: 10, size: 100, perSecond: 5000)
+        core.transferList = [row("Waiting for a connection")]
+        t.reload()
+        #expect(TransfersModel.words(t.items[0]) == "Waiting for a connection")
+        #expect(t.speed(t.items[0]) == nil)
+        core.transferList = [row("")]
+        t.progress(id: 1, done: 20, size: 100, perSecond: 5000)
+        #expect(TransfersModel.words(t.items[0]) == "Uploading")
+    }
+
     @Test func transfersSayWhatHappened() {
         let core = FakeCore()
         core.transferList = [
@@ -137,8 +188,39 @@ struct FilesModelTests {
         #expect(m.people[0].role == .edit)
         await m.setExpiry(m.links[0], Date(timeIntervalSince1970: 1_795_861_805))
         #expect(core.calls.last == "link - 2026-11-28")
+        // The day's last second, as Hearth keeps an end: the same day,
+        // whatever the device's zone.
+        await m.setExpiry(m.links[0], Date(timeIntervalSince1970: 1_795_910_399))
+        #expect(core.calls.last == "link - 2026-11-28")
         await m.stop(m.links[0])
         #expect(m.links.isEmpty)
+    }
+
+    /// Several links to one item: all listed, a new one added beside them,
+    /// and only the one deleted goes.
+    @Test func anItemMayHaveSeveralLinks() async {
+        let core = FakeCore()
+        core.shares = [share(21, "link", .view), share(22, "link", .edit, "For Ada"), share(23, "user", .view, "Ben")]
+        let m = FilesModel(core: core, budgets: budgets()).sharing(entry("/a.txt"))
+        await m.load()
+        #expect(m.links.map(\.id) == [21, 22])
+        #expect(SharingModel.heading(m.links[1]) == "For Ada")
+        await m.makeLink()
+        #expect(m.links.map(\.id) == [21, 22, 9])
+        await m.stop(m.links[0])
+        #expect(m.links.map(\.id) == [22, 9] && m.people.map(\.withName) == ["Ben"])
+    }
+
+    /// Where the organisation asks a password of every link, the screen
+    /// knows it once loaded and the link is made with the one typed.
+    @Test func aLinkIsMadeWithItsPassword() async {
+        let core = FakeCore()
+        core.linkRulesAnswer = LinkRules(allowed: true, password: true)
+        let m = FilesModel(core: core, budgets: budgets()).sharing(entry("/a.txt"))
+        await m.load()
+        #expect(m.rules.password && m.rules.allowed)
+        await m.makeLink(password: "harbour")
+        #expect(core.calls.last == "link harbour")
     }
 }
 
@@ -223,6 +305,19 @@ struct StepPumpTests {
         #expect(core.stepsDone.first?.1 == 200)
     }
 
+    /// Tasks still sending what the person stopped end, in the app's
+    /// session and the share sheet's; those of steps still out go on.
+    @Test func aStoppedTransfersTasksEnd() async {
+        let core = FakeCore()
+        core.stepsOut = ["wanted", "sharedWanted"]
+        let app = RecordingSender(), share = RecordingSender()
+        app.live = ["wanted", "stopped"]
+        share.live = ["sharedWanted", "sharedStopped"]
+        await StepPump(core: core, sender: app).withdraw(alongside: [share])
+        #expect(app.cancelled == ["stopped"] && share.cancelled == ["sharedStopped"])
+        #expect(core.lost.isEmpty)
+    }
+
     @Test func stepsTheSenderLostGoBack() async {
         let core = FakeCore()
         core.stepsOut = ["gone", "live"]
@@ -286,5 +381,28 @@ struct StepPumpTests {
         #expect(core.wifiOnly && offline.wifiOnly)
         offline.removeAll()
         #expect(core.calls.contains("remove downloads") && offline.used == 0)
+    }
+
+    /// A link's other options: each changes alone, what is no number or no
+    /// change is not sent, and its address is mailed.
+    @Test func aLinksOptionsChangeOneByOne() async {
+        let core = FakeCore()
+        core.shares = [share(21, "link", .view)]
+        let m = FilesModel(core: core, budgets: budgets()).sharing(entry("/a.txt"))
+        await m.load()
+        await m.setDownloadLimit(m.links[0], "5")
+        await m.setHideDownload(m.links[0], true)
+        await m.setLabel(m.links[0], " Printer ")
+        #expect(m.links[0].downloadLimit == 5 && m.links[0].hideDownload && SharingModel.heading(m.links[0]) == "Printer")
+        let sent = core.calls.count
+        await m.setDownloadLimit(m.links[0], "many")
+        await m.setDownloadLimit(m.links[0], "100001")
+        await m.setDownloadLimit(m.links[0], "5")
+        await m.setLabel(m.links[0], "Printer")
+        #expect(core.calls.count == sent)
+        await m.setDownloadLimit(m.links[0], "")
+        #expect(m.links[0].downloadLimit == 0)
+        #expect(await m.mail(m.links[0], to: "ada@example.org"))
+        #expect(core.calls.last == "mail 21 ada@example.org")
     }
 }

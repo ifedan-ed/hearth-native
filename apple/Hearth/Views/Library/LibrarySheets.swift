@@ -75,9 +75,7 @@ struct ShelvesSheet: View {
                 ForEach(library.shelves) { s in
                     ShelfNameField(shelf: s) { new in Task { await library.renameShelf(s, to: new) } }
                         .swipeActions {
-                            Button(role: .destructive) { removing = s } label: {
-                                Label { Text("Remove") } icon: { Image("ic_delete") }
-                            }
+                            Swipe.delete("Remove") { removing = s }
                         }
                         .contextMenu {
                             Button(role: .destructive) { removing = s } label: {

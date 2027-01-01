@@ -60,8 +60,9 @@ const MEDIA_PAGE: i64 = 60;
 impl Talk {
     /// The chat's members from Hearth (and their names kept for the chat).
     pub async fn members(&self, room: i64) -> Result<Vec<Member>> {
+        let request = self.begin_members(room);
         let d = self.api.talk_room(room).await?;
-        self.sync_members(room).await?;
+        self.take_members(room, request, &d.members)?;
         Ok(d.members
             .into_iter()
             .map(|m| Member {

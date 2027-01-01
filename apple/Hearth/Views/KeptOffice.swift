@@ -9,7 +9,7 @@
 //
 // It is made only on a network that is neither expensive nor constrained
 // (Wi-Fi, not a hotspot or Low Data Mode), once the app has settled; it is
-// dropped at a memory warning and made again on the next warm. A Hearth
+// dropped when idle at a memory warning and made again on the next warm. A Hearth
 // without the bridge leaves opens as they were: open answers false.
 
 import HearthCore
@@ -39,6 +39,8 @@ final class KeptOffice {
     @ObservationIgnored private var waiting: Set<String> = []
     @ObservationIgnored private var askedAt = Date.distantPast
     @ObservationIgnored private var memoryWatch: NSObjectProtocol?
+    @ObservationIgnored private var opening = 0
+    @ObservationIgnored private var stopped = false
 
     /// The kept page's place among the web places.
     static let key = "office.kept"
@@ -71,7 +73,7 @@ final class KeptOffice {
 
     /// Loads the kept page on a cheap network, if it is not there.
     func warm() async {
-        guard cheap, !places.has(Self.key) else { return }
+        guard !stopped, cheap, !places.has(Self.key) else { return }
         try? await places.open(Self.key, path: Self.idle, core: core)
     }
 
@@ -98,12 +100,16 @@ final class KeptOffice {
     /// Opens `path` in the kept page and shows it: true when it did,
     /// false when there is no kept page or no bridge.
     func open(_ path: String, title: String) async -> Bool {
-        guard let page, let json = try? JSONEncoder().encode([path]), let arg = String(data: json, encoding: .utf8) else { return false }
+        guard !stopped, let page, let json = try? JSONEncoder().encode([path]), let arg = String(data: json, encoding: .utf8) else { return false }
         let js = "(function(p){if(!window.hearthApp)return false;window.hearthApp.open(p[0]);return true})(\(arg))"
         // The waiting page's title is not this file's: the bar shows
         // `title` until the opened page names itself.
         page.forgetTitle()
-        guard (try? await page.view.evaluateJavaScript(js)) as? Bool == true else { return false }
+        // A memory warning can arrive before WebKit replies. Sign-out
+        // still drops the page and invalidates a late reply.
+        opening += 1
+        defer { opening -= 1 }
+        guard (try? await page.view.evaluateJavaScript(js)) as? Bool == true, !stopped else { return false }
         showing = KeptOpen(title: title)
         return true
     }
@@ -117,7 +123,7 @@ final class KeptOffice {
 
     /// Drops the kept page (a memory warning; signed out).
     func drop() {
-        guard showing == nil else { return }
+        guard stopped || (showing == nil && opening == 0) else { return }
         places.drop(Self.key)
         asked = []
     }
@@ -127,6 +133,7 @@ final class KeptOffice {
 
     /// Signed out: the watches stop and the page goes.
     func stop() {
+        stopped = true
         monitor.cancel()
         if let memoryWatch { NotificationCenter.default.removeObserver(memoryWatch) }
         memoryWatch = nil
@@ -148,13 +155,7 @@ struct KeptSheet: View {
 
     var body: some View {
         NavigationStack {
-            WebScreenView(place: kept.place, title: open.title, followsPage: true)
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) {
-                        Button("Done") { kept.close() }
-                            .accessibilityIdentifier("web.done")
-                    }
-                }
+            WebScreenView(place: kept.place, title: open.title, followsPage: true, done: kept.close)
         }
         #if os(macOS)
         .frame(minWidth: 640, minHeight: 480)

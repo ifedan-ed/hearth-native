@@ -87,18 +87,11 @@ private fun label(f: PdfFormField) = f.tooltip?.takeIf { it.isNotBlank() } ?: f.
 private fun FieldControl(model: PdfModel, field: PdfFormField, next: () -> Unit) {
     when (field.kind) {
         PdfFieldKind.TEXT -> {
-            val start = field.value.firstOrNull().orEmpty()
-            var text by remember(field.name, start) { mutableStateOf(start) }
             val focus = remember { FocusRequester() }
             LaunchedEffect(field.name) { focus.requestFocus() }
-            val commit = { if (text != start) model.fill(field.name, PdfFieldInput.Text(text)) }
-            // The value goes in when the bar leaves this field too (with the
-            // value it then holds, not the one it had when the field came).
-            val latest by androidx.compose.runtime.rememberUpdatedState(commit)
-            androidx.compose.runtime.DisposableEffect(field.name) { onDispose { latest() } }
             OutlinedTextField(
-                value = text,
-                onValueChange = { v -> text = field.maxLen?.let { v.take(it.toInt()) } ?: v },
+                value = model.fieldText,
+                onValueChange = model::editFieldText,
                 singleLine = !field.multiline,
                 keyboardOptions = KeyboardOptions(imeAction = if (field.multiline) ImeAction.Default else ImeAction.Next),
                 keyboardActions = KeyboardActions(onNext = { next() }),

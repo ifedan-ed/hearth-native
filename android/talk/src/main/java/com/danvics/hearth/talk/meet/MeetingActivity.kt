@@ -7,8 +7,12 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.lifecycleScope
 import com.danvics.hearth.core.CoreConfig
 import com.danvics.hearth.core.CoreObserver
 import com.danvics.hearth.core.Hearth
@@ -19,6 +23,8 @@ import com.danvics.hearth.signin.ServerChoice
 import com.danvics.hearth.talk.app.TalkApplication
 import com.danvics.hearth.talk.ui.TalkTheme
 import java.io.File
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 
 /**
  * A Talk meeting's link opened in Hearth Talk (App Links: Hearth's
@@ -39,16 +45,33 @@ class MeetingActivity : ComponentActivity() {
             finish()
             return
         }
-        // The microphone and the camera are asked for before joining.
-        registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {}
-            .launch(arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.CAMERA))
+        // The microphone and the camera are asked for before joining, once
+        // the meeting is known to be Talk's own.
+        val devices = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {}
         val hearth = coreFor(origin)
-        val media = LiveKitMeeting(this)
         val model = ViewModelProvider(this, object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
-            override fun <T : ViewModel> create(modelClass: Class<T>): T = MeetingModel(hearth.meeting(token, null), media) as T
+            override fun <T : ViewModel> create(modelClass: Class<T>): T {
+                val hold = MeetingService.Hold(applicationContext, intent.data!!)
+                val made = MeetingModel(hearth.meeting(token, null), LiveKitMeeting(applicationContext), hold = hold)
+                hold.leaves { made.leave() }
+                return made as T
+            }
         })[MeetingModel::class.java]
-        setContent { TalkTheme("") { MeetingScreen(model, media, onClose = ::finish) } }
+        // Hung up from the notification: this screen is not drawn then, so
+        // it could not close itself.
+        lifecycleScope.launch {
+            model.ui.first { it.stage == MeetingStage.Left }
+            finish()
+        }
+        setContent {
+            val ui by model.ui.collectAsState()
+            val ours = ui.info?.let { it.webPage == null } == true
+            LaunchedEffect(ours) {
+                if (ours) devices.launch(arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.CAMERA))
+            }
+            TalkTheme("") { MeetingScreen(model, model.media, onClose = ::finish) }
+        }
     }
 
     override fun onNewIntent(intent: Intent) {

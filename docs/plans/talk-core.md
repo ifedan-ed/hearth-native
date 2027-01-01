@@ -120,6 +120,11 @@ list of reactions is computed per page.
   message's ticks are Sent (numbered) and Read (a direct chat's peerRead,
   a group's members' read points from talk-room and "read" events).
   Hearth has no "delivered" state, so there are two ticks, not three.
+- The list's `msgs` total counts top-level written messages. A live
+  message can carry the total `n` through that sequence, so a later
+  arrival can include messages still on their way. A read event's
+  `n` gives the number covered. Older servers leave `n` off messages,
+  so count each newer top-level message once until the list refreshes.
 - Typing: talk-typing at most every 3 s; others' typing kept for 6 s.
 - Muted: kept on the device only (Hearth has no mute yet; open question).
 
@@ -270,7 +275,9 @@ Talk's methods:
 - edit(room_id, key, text); react(room_id, key, emoji) (toggles);
   delete(room_id, key, for_everyone); retry(room_id, key);
   discard(room_id, key); forward(room_id, key, to: Vec<i64>) async.
-- mark_read(room_id); typing(room_id); set_pinned(room_id, on) async;
+- read_visible(room_id, seq) acknowledges through a foreground bubble.
+  mark_read(room_id) is the explicit whole-chat action.
+- typing(room_id); set_pinned(room_id, on) async;
   set_muted(room_id, on); set_away(away) async.
 - attachment(room_id, key) async -> String (a plain file's path);
   picture(room_id) async -> Option<String> (the room's picture, cached
@@ -280,7 +287,8 @@ Talk's methods:
 - start_call(room_id, video) async -> CallJoin; join_call(room_id,
   call_id) async -> CallJoin; decline_call(room_id, call_id) async.
 
-TalkObserver (the app's): rooms_changed(); room_changed(room_id);
+TalkObserver tells the app to fetch the open page with stream_resumed().
+Its other callbacks include rooms_changed(), room_changed(room_id),
 typing(room_id, names); call_incoming(CallInvite); call_changed(room_id,
 call_id, active); call_key(call_id, key, key_index); key_state(state).
 

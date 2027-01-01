@@ -24,16 +24,16 @@ struct ChatList: View {
     @State private var expanded: Set<Int64> = []
 
     /// What a name is being asked for.
-    private enum Naming: Identifiable {
+    private enum Naming {
         case chat(CopilotChat)
         case newFolder
         case folder(CopilotFolder)
 
-        var id: String {
+        var initialName: String {
             switch self {
-            case .chat(let c): "chat\(c.id)"
-            case .newFolder: "new"
-            case .folder(let f): "folder\(f.id)"
+            case .chat(let c): c.title
+            case .newFolder: ""
+            case .folder(let f): f.name
             }
         }
     }
@@ -55,6 +55,11 @@ struct ChatList: View {
 
     var body: some View {
         List {
+            if model.historyOffline {
+                CopilotOffline(identifier: "copilot.retry.history") {
+                    Task { await model.refresh() }
+                }
+            }
             if let found {
                 Section(archive ? "Archive" : "Found") {
                     if found.isEmpty { Text(archive ? "Nothing archived" : "No chats match").foregroundStyle(.secondary) }
@@ -72,7 +77,7 @@ struct ChatList: View {
                     HStack {
                         Text("Folders")
                         Spacer()
-                        Button { naming = .newFolder } label: {
+                        Button { askForName(.newFolder) } label: {
                             Label { Text("New folder") } icon: { Image("ic_folder_plus") }
                         }
                         .labelStyle(.iconOnly)
@@ -108,6 +113,18 @@ struct ChatList: View {
             if !Task.isCancelled { found = r }
         }
         .navigationTitle(archive ? "Archive" : "Chats")
+        #if os(macOS)
+        // Keep the way back in the sidebar. New chat stays in the chat bar.
+        .safeAreaInset(edge: .top, spacing: 0) {
+            if archive {
+                Button("Chats") { archive = false }
+                    .accessibilityIdentifier("copilot.archive.back")
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(8)
+                    .background(.bar)
+            }
+        }
+        #else
         .toolbar {
             if archive {
                 ToolbarItem(placement: .cancellationAction) {
@@ -119,29 +136,35 @@ struct ChatList: View {
                     .accessibilityIdentifier("copilot.new")
             }
         }
+        #endif
         .accessibilityIdentifier("copilot.chats")
-        .alert(title, isPresented: Binding(get: { naming != nil }, set: { if !$0 { naming = nil } })) {
+        .alert(title, isPresented: Binding(get: { naming != nil }, set: { if !$0 { naming = nil } }),
+               presenting: naming) { target in
             TextField("Name", text: $name).accessibilityIdentifier("copilot.name")
-            Button("Save") { saveName() }.accessibilityIdentifier("copilot.name.save")
+            Button("Save") { saveName(target) }.accessibilityIdentifier("copilot.name.save")
             Button("Cancel", role: .cancel) {}
         }
-        .onChange(of: naming?.id) { name = initialName }
         .sheet(item: $project) { f in
             ProjectEditor(model: model, core: core, folder: f)
         }
         .onAppear { model.reload() }
     }
 
-    /// Saves the name typed for what asked for it.
-    private func saveName() {
-        let (n, typed) = (naming, name)
+    private func askForName(_ target: Naming) {
+        name = target.initialName
+        naming = target
+    }
+
+    /// The alert can reset its presentation binding before Save runs.
+    /// Use the target it was shown for and the text the person entered.
+    private func saveName(_ n: Naming) {
+        let typed = name
         naming = nil
         Task {
             switch n {
             case .chat(let c): await model.rename(c.id, to: typed)
             case .newFolder: await model.addFolder(typed)
             case .folder(let f): await model.renameFolder(f.id, to: typed)
-            case nil: break
             }
         }
     }
@@ -152,14 +175,6 @@ struct ChatList: View {
         case .newFolder: "New folder"
         case .folder: "Rename folder"
         case nil: ""
-        }
-    }
-
-    private var initialName: String {
-        switch naming {
-        case .chat(let c): c.title
-        case .folder(let f): f.name
-        default: ""
         }
     }
 
@@ -184,7 +199,7 @@ struct ChatList: View {
         Button { model.newChat(in: f.id); open(0) } label: { Label { Text("New chat") } icon: { Image("ic_compose") } }
         Button { project = f } label: { Label { Text("Project") } icon: { Image("ic_settings") } }
             .accessibilityIdentifier("copilot.folder.project")
-        Button { naming = .folder(f) } label: { Label { Text("Rename") } icon: { Image("ic_edit") } }
+        Button { askForName(.folder(f)) } label: { Label { Text("Rename") } icon: { Image("ic_edit") } }
         Button(role: .destructive) { Task { await model.removeFolder(f.id) } } label: {
             Label { Text("Delete folder") } icon: { Image("ic_delete") }
         }
@@ -203,7 +218,7 @@ struct ChatList: View {
         }
         .buttonStyle(.plain)
         .swipeActions {
-            Button(role: .destructive) { delete(c) } label: { Label { Text("Delete") } icon: { Image("ic_delete") } }
+            Swipe.delete { delete(c) }
             Button { Task { await setArchived(c) } } label: {
                 Label { Text(archive ? "Unarchive" : "Archive") } icon: { Image(archive ? "ic_unarchive" : "ic_archive") }
             }
@@ -213,7 +228,7 @@ struct ChatList: View {
     }
 
     @ViewBuilder private func chatMenu(_ c: CopilotChat) -> some View {
-        Button { naming = .chat(c) } label: { Label { Text("Rename") } icon: { Image("ic_edit") } }
+        Button { askForName(.chat(c)) } label: { Label { Text("Rename") } icon: { Image("ic_edit") } }
             .accessibilityIdentifier("copilot.chat.rename")
         if !archive {
             Button { Task { await model.pin(c.id, !c.pinned) } } label: {
@@ -301,9 +316,7 @@ private struct ProjectEditor: View {
                     ForEach(files, id: \.id) { f in
                         Label { Text(f.name).lineLimit(1) } icon: { Image("ic_file") }
                             .swipeActions {
-                                Button(role: .destructive) { files.removeAll { $0.id == f.id } } label: {
-                                    Label { Text("Remove") } icon: { Image("ic_delete") }
-                                }
+                                Swipe.delete("Remove") { files.removeAll { $0.id == f.id } }
                             }
                     }
                     Button { picking = true } label: { Label { Text("Add files") } icon: { Image("ic_add") } }

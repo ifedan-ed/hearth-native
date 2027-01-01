@@ -79,7 +79,9 @@ final class FakeCore: HearthProtocol, @unchecked Sendable {
     func signOut() async { calls.append("sign out") }
     func syncDevice() -> String? { device }
     @Locked var linkAnswer: SignInLink = .otherDevice(address: "ada@example.test", code: "111222")
-    @Locked var ticket = WebTicket(exchangeUrl: "https://hearth.test/api/v1/auth/web-ticket/exchange", ticket: "wt+1",
+    @Locked private(set) var requestedWebPath: String?
+    @Locked var ticketHeld: (@Sendable () async -> Void)?
+    @Locked var ticket: WebTicket? = WebTicket(exchangeUrl: "https://hearth.test/api/v1/auth/web-ticket/exchange", ticket: "wt+1",
                            next: "/mail?open=1:a b", expiresIn: 60)
     func emailCodeStart(address: String) async throws { calls.append("mail \(address)") }
     func emailCodeVerify(address: String, code: String) async throws -> SignInStep {
@@ -91,7 +93,12 @@ final class FakeCore: HearthProtocol, @unchecked Sendable {
         calls.append("here \(address) \(code)")
         return try codeAnswer.get()
     }
-    func webTicket(next: String) async throws -> WebTicket { ticket }
+    func webTicket(next: String) async throws -> WebTicket {
+        requestedWebPath = next
+        await ticketHeld?()
+        guard let ticket else { throw CoreError.Offline }
+        return ticket
+    }
     // Talk and the app handoff are the Talk app's (its own fakes); the
     // Hearth app's models never call them here.
     func talk(observer: TalkObserver) throws -> Talk { throw CoreError.SignedOut }
@@ -198,6 +205,17 @@ final class FakeCore: HearthProtocol, @unchecked Sendable {
     func offlineWifiOnly() throws -> Bool { wifiOnly }
     func setOfflineWifiOnly(on: Bool) throws { wifiOnly = on }
     func setMetered(metered: Bool) { calls.append("metered \(metered)") }
+    /// The live connection: what the app said, and the folders each part
+    /// shows (the core's own following is tested in the core).
+    @Locked private(set) var watched: [String: [String]] = [:]
+    @Locked private(set) var notesWatched = false
+    func liveFront(front: Bool) { calls.append("live front \(front)") }
+    func liveNetworkBack() { calls.append("live network back") }
+    func liveObserve(observer: any LiveObserver) {}
+    func liveOpen() -> Bool { false }
+    func liveOpened() -> UInt64 { 0 }
+    func filesWatch(owner: String, paths: [String]) { watched[owner] = paths.isEmpty ? nil : paths }
+    func notesWatch(shown: Bool) { notesWatched = shown }
     func removeAllDownloads() throws { calls.append("remove downloads"); copies = [0, 0] }
     func delete(path: String) async throws { calls.append("delete \(path)"); try changeAnswer.get() }
     func downloadTo(path: String, dest: String) throws -> Int64 { 1 }
@@ -205,6 +223,9 @@ final class FakeCore: HearthProtocol, @unchecked Sendable {
     func fileEntry(path: String) throws -> FileEntry? { rows.values.flatMap { $0 }.first { $0.path == path } }
     func fileEntryById(id: Int64) throws -> FileEntry? { rows.values.flatMap { $0 }.first { $0.id == id } }
     func folderId(path: String) throws -> Int64? { try fileEntry(path: path)?.id }
+    /// Where Hearth has a file the device never listed, by its number.
+    var pathsById: [Int64: String] = [:]
+    func filePathById(id: Int64) async throws -> String? { pathsById[id] }
     func folderPath(id: Int64) throws -> String? { try fileEntryById(id: id)?.path }
     func keepOffline(path: String, on: Bool) throws { calls.append("keep \(path) \(on)") }
     func keptBy(path: String) throws -> String? { nil }
@@ -267,7 +288,9 @@ final class FakeCore: HearthProtocol, @unchecked Sendable {
     func resolveConflict(id: Int64, how: Resolution) throws { calls.append("resolve \(id) \(how)") }
     func retryTransfer(id: Int64) throws { calls.append("retry \(id)") }
     func runTransfers(budgetMs: UInt64, only: [Int64]?) async throws -> TransfersRun { TransfersRun(finished: 0, offline: false, more: false, waiting: false) }
+    @Locked var refuseEdit = false
     func saveEdit(path: String, local: String) throws -> Int64 {
+        if refuseEdit { throw CoreError.Offline }
         calls.append("save edit \(path) \((try? String(contentsOfFile: local, encoding: .utf8)) ?? "-")")
         return 1
     }
@@ -275,17 +298,27 @@ final class FakeCore: HearthProtocol, @unchecked Sendable {
     func searchHearth(q: String) async throws -> Bool { calls.append("search \(q)"); return true }
     func searchHere(q: String, sort: FileSort, limit: UInt64) throws -> [FileEntry] { found }
     func setFavourite(path: String, on: Bool) async throws { calls.append("favourite \(path) \(on)") }
-    func setLinkOptions(share: ShareEntry, password: String?, expires: String?) async throws -> ShareEntry {
-        calls.append("link \(password ?? "-") \(expires ?? "-")")
-        return share
+    func setLinkOptions(share: ShareEntry, to: LinkChange) async throws -> ShareEntry {
+        calls.append("link \(to.password ?? "-") \(to.expires ?? "-")")
+        var s = share
+        if let n = to.downloadLimit { s.downloadLimit = n }
+        if let on = to.hideDownload { s.hideDownload = on }
+        if let l = to.label { s.withName = l }
+        return s
     }
+    func mailLink(share: ShareEntry, to: String) async throws { calls.append("mail \(share.id) \(to)") }
     func setShareReshare(share: ShareEntry, on: Bool) async throws -> ShareEntry { share }
     func setShareRole(path: String, share: ShareEntry, role: ShareRole) async throws -> ShareEntry {
         var s = share
         s.role = role
         return s
     }
-    func shareLink(path: String, role: ShareRole) async throws -> ShareEntry { share(9, "link", role) }
+    @Locked var linkRulesAnswer = LinkRules(allowed: true, password: false)
+    func linkRules() async throws -> LinkRules { linkRulesAnswer }
+    func shareLink(path: String, role: ShareRole, password: String?) async throws -> ShareEntry {
+        calls.append("link \(password ?? "-")")
+        return share(9, "link", role)
+    }
     func shareRecipients(q: String) async throws -> [ShareRecipient] { recipients }
     func shareWith(path: String, to: ShareRecipient, role: ShareRole) async throws -> ShareEntry { share(10, "user", role, to.name) }
     func sharesOf(path: String) async throws -> [ShareEntry] { shares }
@@ -304,7 +337,10 @@ final class FakeCore: HearthProtocol, @unchecked Sendable {
     func transferStepsOut() throws -> [String] { stepsOut }
     func transfers() throws -> [TransferInfo] { transferList }
     func unshare(share: ShareEntry) async throws { calls.append("unshare \(share.id)") }
+    /// The name of the one shared file that cannot be queued.
+    @Locked var refuseUploadOf: String? = nil
     func uploadNew(local: String, owned: Bool, dir: String, name: String) throws -> Int64 {
+        if name == refuseUploadOf { throw CoreError.Internal(message: "full") }
         calls.append("upload new \(name) \(dir) \(owned)")
         return 1
     }
@@ -423,7 +459,14 @@ final class FakeCore: HearthProtocol, @unchecked Sendable {
         guard let e = noteEditors[id] else { throw CoreError.Offline }
         return e
     }
-    func notesDelete(id: String) async throws { calls.append("notes delete \(id)") }
+    /// Lets a test deliver an earlier list event before the local delete.
+    @Locked var beforeNoteDeletion: (@Sendable () async throws -> Void)?
+    func notesDelete(id: String) async throws {
+        calls.append("notes delete \(id)")
+        try await beforeNoteDeletion?()
+        for scope in noteRows.keys { noteRows[scope]?.removeAll { $0.id == id } }
+        notesObserver?.notesChanged()
+    }
     func notesMove(id: String, section: Int64) async throws { calls.append("notes move \(id) \(section)") }
     /// The captures asked for, and the inbox's section.
     var captures: [NoteCaptureInput] = []
@@ -432,17 +475,52 @@ final class FakeCore: HearthProtocol, @unchecked Sendable {
         captures.append(capture)
         return newNoteId
     }
+    /// The tags, what loading one answers, and the rename's answer.
+    @Locked var noteTags: [NoteTagInfo] = []
+    @Locked var tagAnswer: Result<Void, CoreError> = .success(())
+    @Locked var tagRenamed: Result<NoteTagRenamed, CoreError> = .failure(.Offline)
+    func notesTags() throws -> [NoteTagInfo] { noteTags }
+    func notesLoadTag(tag: String) async throws {
+        calls.append("tag load \(tag)")
+        try tagAnswer.get()
+    }
+    func notesTagJoined(from: String, to: String) throws -> NoteTagInfo? {
+        noteTags.first { $0.tag == to && to != from }
+    }
+    func notesRenameTag(from: String, to: String) async throws -> NoteTagRenamed {
+        calls.append("tag rename \(from) \(to)")
+        return try tagRenamed.get()
+    }
     func notesInbox() throws -> Int64 { inboxSection }
     func notesSendPending() async throws { calls.append("notes send") }
     func notesPin(id: String, on: Bool) throws { calls.append("notes pin \(id) \(on)") }
     /// The folder changes' answer (a refusal for a test of one).
     var folderAnswer: Result<Void, CoreError> = .success(())
     var newFolderId: Int64 = 50
-    func notesCreateNotebook(name: String) async throws -> Int64 {
+    func notesCreateNotebook(name: String, diary: Bool) async throws -> Int64 {
         try folderAnswer.get()
-        calls.append("notebook new \(name)")
+        calls.append("\(diary ? "diary" : "notebook") new \(name)")
         return newFolderId
     }
+    /// The account's time zone, a diary's pages by month and its others.
+    var noteZone = ""
+    var diaryPages: [String: [NoteRow]] = [:]
+    var diaryOthers: [NoteRow] = []
+    func notesTimeZone() throws -> String { noteZone }
+    func notesOpenDay(section: Int64, day: String) async throws -> String {
+        try folderAnswer.get()
+        calls.append("notes day \(section) \(day)")
+        return "day-\(day)"
+    }
+    func notesMonths(section: Int64) throws -> [NoteMonth] {
+        diaryPages.keys.sorted(by: >).map { month in
+            NoteMonth(month: month, days: (diaryPages[month] ?? []).compactMap { $0.day.flatMap { UInt32($0.date.suffix(2)) } })
+        }
+    }
+    func notesMonthPages(section: Int64, month: String, nowMs: Int64, utcOffsetMin: Int32) throws -> [NoteRow] {
+        diaryPages[month] ?? []
+    }
+    func notesOtherPages(section: Int64, nowMs: Int64, utcOffsetMin: Int32) throws -> [NoteRow] { diaryOthers }
     func notesCreateSection(notebook: Int64, name: String) async throws -> Int64 {
         try folderAnswer.get()
         calls.append("section new \(notebook) \(name)")
@@ -464,7 +542,8 @@ final class FakeCore: HearthProtocol, @unchecked Sendable {
         calls.append("notes paste \(plain)")
         return text.split(separator: "\n", omittingEmptySubsequences: false).map { .make(.paragraph, runs: [.plain(String($0))]) }
     }
-    func notesAddFile(page: String, local: String, name: String) async throws -> String { "../_resources/\(name)" }
+    func notesKeepFile(page: String, local: String, name: String, picture: Bool) throws -> Int64 { 1 }
+    func notesAddFile(kept: Int64) async throws -> String? { "../_resources/\(kept)" }
     func notesFile(path: String) async throws -> String { "/tmp\(path)" }
     func notesNewInk(page: String, column: Double) async throws -> String { "../_resources/ink.ink.svg" }
     func notesReadInk(path: String) async throws -> InkDrawing { InkDrawing(width: 400, height: 280, strokes: []) }
@@ -485,7 +564,7 @@ final class FakeCore: HearthProtocol, @unchecked Sendable {
         let open = UInt32(taskRows.filter { !$0.done }.count)
         let inbox = TaskListInfo(id: 1, name: "Inbox", color: "", owner: "", writable: true, hidden: false,
                                  sections: taskSections, openCount: open)
-        return TasksNav(inbox: inbox, lists: [], today: 0, upcoming: 0, important: 0, all: open, defaultList: 1)
+        return TasksNav(inbox: inbox, lists: [], today: 0, upcoming: 0, important: 0, all: open, doneToday: 0, defaultList: 1)
     }
     func tasksView(view: TaskViewArg, sort: TaskSortArg, showDone: Bool, nowMs: Int64, utcOffsetMin: Int32) throws -> TaskViewData {
         let rows = taskRows.filter { showDone || !$0.done }
@@ -614,6 +693,7 @@ extension NotesScope {
         case .all: self = .all
         case .notebook(let id): self = .notebook(id)
         case .section(let id): self = .section(id)
+        case .tag(let tag): self = .tag(tag)
         }
     }
 }
@@ -665,6 +745,18 @@ final class FakeNoteEditor: NoteEditor, @unchecked Sendable {
     override func undo() throws -> NoteSplice? { nil }
     override func redo() throws -> NoteSplice? { nil }
     override func undoCut() {}
+    var pageTags: [String] = []
+    /// The text's change when a tag is taken off, and what sending answers.
+    var tagTaken: NoteSplice?
+    var tagsSent: Result<Void, CoreError> = .success(())
+    override func tags() throws -> [String] { pageTags }
+    override func tagsOffered(typed: String) throws -> [String] { [] }
+    override func addTag(typed: String) throws { pageTags.append(typed) }
+    override func removeTag(tag: String) throws -> NoteSplice? {
+        pageTags.removeAll { $0 == tag }
+        return tagTaken
+    }
+    override func sendTags() async throws { try tagsSent.get() }
     override func takeRemote() -> [NoteSplice] {
         defer { remote = [] }
         return remote
@@ -705,7 +797,7 @@ final class MemoryStore: SettingsStore {
 
 func share(_ id: Int64, _ kind: String, _ role: ShareRole, _ with: String = "") -> ShareEntry {
     ShareEntry(id: id, kind: kind, withName: with, role: role, perms: 1, reshare: false,
-               url: kind == "link" ? "https://hearth.test/s/t\(id)" : "", hasPassword: false, expiresMs: 0, downloads: 0, mine: true)
+               url: kind == "link" ? "https://hearth.test/s/t\(id)" : "", hasPassword: false, expiresMs: 0, downloads: 0, downloadLimit: 0, hideDownload: false, mine: true)
 }
 
 extension Optional {

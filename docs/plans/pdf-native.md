@@ -21,6 +21,7 @@ web's text editor. Moving one moves the other (section 9).
 | pdfcraft-model | the page tree |
 | pdfcraft-annot | comments: reading them, `add_annotation` |
 | pdfcraft-forms | fields: reading them, `set_value`, appearances |
+| pdfcraft-organize | extract the requested page for that display copy |
 | pdfcraft-render | the text layer (`filtered_text`: what the web's find and the server's `comment_add` read), the page geometry (`inspect`) and the save check (`check_pages`) |
 
 Not linked: `pdfcraft-engine` (its session, undo history, JavaScript,
@@ -28,9 +29,9 @@ XFA, OCR, signing, export, compare), `pdfcraft-automation` (the server's
 tool table), `ui-egui` and every UI crate. The engine crate alone, with
 everything it pulls in, is 26.3 MB as a release library (x86-64, `opt-level
 "s"`, LTO, stripped): over the core's 25 MB budget by itself, and it needs
-aws-lc's C build for the phones. The five crates above are 7.8 MB in the
-same build (measured with probes on 2026-12-02; section 7 has the core's
-own figure).
+aws-lc's C build for the phones. The original five crates, before the
+display copy, measured 7.8 MB in the same build on 2026-12-02. Section 7
+has the core's own figure.
 
 The engine's crates are path dependencies on `.engine/pdfcraft` (not
 committed). `ci/pdf-engine.sh unpack` writes it from the engine's git
@@ -47,7 +48,7 @@ core.
 The engine's workspace replaces some crates.io packages (`[patch.crates-io]`:
 hayro from craft-libs, its vendored lopdf and vello); a patch does not
 reach a workspace that depends on it, so `core/Cargo.toml` repeats the
-ones the five crates use. `ci/pdf-engine.sh check` (the core lane, where
+ones these crates use. `ci/pdf-engine.sh check` (the core lane, where
 the engine's lock file is) holds those lines equal to the engine's, and
 every package of crates/pdf's graph at the engine's locked version,
 except those the rest of the core pinned first at newer patch releases
@@ -72,6 +73,16 @@ zoom, tiling and accessibility. The core gives each page's size as shown
 (`page_sizes`, points after `/Rotate`), so both agree on geometry; the
 screens' builders add the test that the platform's page sizes and text
 positions agree with the core's on the corpus, page by page.
+
+Android 15's default renderer skips stamps, ink and text boxes. Its
+public text and highlight flags still skip stamps and ink. The opening
+inspection already lists the pages with comments. When Android needs
+a bitmap of one of those pages, the engine copies that page alone and
+draws the visible comments into the copy. The app unlinks its temporary
+file before writing any bytes and gives the open descriptor to
+`PdfRenderer`. Thumbnails and full pages use the same bitmap cache.
+Form widgets stay interactive in the real document. Saving and signing
+use that document and never the temporary copy.
 
 The engine does everything that reads or changes the file: text with
 glyph boxes, selection (glyph under a point, word, copy text), search,

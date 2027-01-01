@@ -271,7 +271,7 @@ impl Pdf {
     /// Adds one comment as the engine's `AddAnnotation` edit: refused
     /// unless the document takes comments, made on a copy so a refusal
     /// leaves the document as it was.
-    fn add_comment(
+    pub(crate) fn add_comment(
         &mut self,
         page: u32,
         shape: Shape,
@@ -294,6 +294,7 @@ impl Pdf {
             pdfcraft_annot::add_annotation(next, &new, &meta)?;
             Ok(())
         })?;
+        self.marked_pages.insert(page as usize);
         Ok(meta.id)
     }
 }

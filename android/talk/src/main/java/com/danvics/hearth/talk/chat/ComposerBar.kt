@@ -6,8 +6,6 @@ import android.view.ActionMode
 import android.view.Menu
 import android.view.MenuItem
 import android.view.View
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
@@ -318,7 +316,8 @@ private fun Mic(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
-    val askMic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
+    // Allowed: the next hold records (this one's finger went to the question).
+    val ask by androidx.compose.runtime.rememberUpdatedState(com.danvics.hearth.talk.ui.rememberAsk(Manifest.permission.RECORD_AUDIO) {})
     val label = stringResource(R.string.record)
     Box(contentAlignment = Alignment.Center) {
         if (recording) {
@@ -343,7 +342,7 @@ private fun Mic(
                         val down = awaitFirstDown()
                         val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
                         if (!granted) {
-                            askMic.launch(Manifest.permission.RECORD_AUDIO)
+                            ask()
                             return@awaitEachGesture
                         }
                         val started = runCatching { recorder.start(scope) }.isSuccess

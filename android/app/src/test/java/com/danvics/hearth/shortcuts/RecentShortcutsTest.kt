@@ -8,6 +8,7 @@ import com.danvics.hearth.core.OnDevice
 import com.danvics.hearth.files.FilesModel
 import com.danvics.hearth.files.Opening
 import com.danvics.hearth.platform.CoreEvents
+import com.danvics.hearth.platform.PinnedShortcuts
 import com.danvics.hearth.testCore
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CoroutineStart
@@ -25,7 +26,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
-/** The recent files' shortcuts: which files have one, what a publish
+/** The newest file's shortcut: which file has one, what a publish
  *  changes, and a shortcut's file opened by its path. */
 class RecentShortcutsTest {
     @get:Rule val main = MainRule()
@@ -36,23 +37,45 @@ class RecentShortcutsTest {
         mtimeMs = 0, etag = "e", mime = "", favourite = false, shared = "", hasPreview = false, perms = 31, onDevice = OnDevice.NO,
     )
 
+    private val ada = PinnedShortcuts.owner("https://hearth.test", 1)
+    private val ben = PinnedShortcuts.owner("https://hearth.test", 2)
+
     @Test
-    fun theFourNewestFilesHaveShortcuts() {
-        val recent = listOf(entry("/a.txt"), entry("/Folder", dir = true), entry(""), entry("/Docs/b.pdf"), entry("/c.txt"), entry("/d.txt"), entry("/e.txt"))
-        val items = RecentShortcuts.items(recent)
-        assertEquals(listOf("/a.txt", "/Docs/b.pdf", "/c.txt", "/d.txt"), items.map { it.path })
-        assertEquals(listOf("a.txt", "b.pdf", "c.txt", "d.txt"), items.map { it.label })
-        assertEquals(listOf(0, 1, 2, 3), items.map { it.rank })
-        assertEquals("file:/Docs/b.pdf", items[1].id)
-        assertEquals(4, RecentShortcuts.MAX)
+    fun anIdSaysNothingAndIsOneAccountsOwn() {
+        val id = RecentShortcuts.idOf(ada, "/Docs/b.pdf")
+        assertEquals(id, RecentShortcuts.idOf(ada, "/Docs/b.pdf"))
+        assertTrue(id, Regex("file:[0-9a-f]{32}").matches(id))
+        assertTrue(id != RecentShortcuts.idOf(ben, "/Docs/b.pdf"))
+        assertTrue(id != RecentShortcuts.idOf(PinnedShortcuts.owner("https://other.test", 1), "/Docs/b.pdf"))
+    }
+
+    @Test
+    fun onlyTheAccountsOwnComeBackOnTheHomeScreen() {
+        val kept = RecentShortcuts.idOf(ada, "/kept.txt")
+        val wiped = RecentShortcuts.idOf(ada, "/wiped.txt")
+        val gone = RecentShortcuts.idOf(ada, "/gone.txt")
+        // An earlier version's id is the path itself: whose is not known.
+        val pinned = mapOf(kept to "/kept.txt", wiped to null, gone to null, "file:/old.txt" to "/old.txt")
+        val recent = listOf(entry("/wiped.txt"), entry("/kept.txt"), entry("/old.txt"))
+        assertEquals(mapOf(kept to "/kept.txt", wiped to "/wiped.txt"), RecentShortcuts.own(pinned, recent, ada))
+        assertTrue(RecentShortcuts.own(pinned, recent, ben).isEmpty())
+    }
+
+    @Test
+    fun theNewestFileHasTheShortcut() {
+        // Folders, and what is shared but not in one's files, are passed over.
+        val recent = listOf(entry("/Folder", dir = true), entry(""), entry("/Docs/b.pdf"), entry("/c.txt"))
+        assertEquals(listOf(RecentShortcuts.Item(RecentShortcuts.idOf(ada, "/Docs/b.pdf"), "/Docs/b.pdf", "b.pdf", 0)), RecentShortcuts.items(recent, ada))
+        assertTrue(RecentShortcuts.items(emptyList(), ada).isEmpty())
     }
 
     @Test
     fun aPublishPushesTheNewestAndRemovesTheRest() {
-        val items = RecentShortcuts.items(listOf(entry("/new.txt"), entry("/a.txt")))
-        val plan = RecentShortcuts.plan(published = listOf("file:/a.txt", "file:/old.txt", "file:/gone.txt"), items = items)
-        assertEquals(items, plan.push)
-        assertEquals(listOf("file:/old.txt", "file:/gone.txt"), plan.remove)
+        val items = RecentShortcuts.items(listOf(entry("/new.txt"), entry("/a.txt")), ada)
+        val plan = RecentShortcuts.plan(published = listOf("file:/a.txt", "file:/old.txt"), items = items)
+        assertEquals(listOf("/new.txt"), plan.push.map { it.path })
+        // An earlier version published four: the others go.
+        assertEquals(listOf("file:/a.txt", "file:/old.txt"), plan.remove)
         // Nothing recent (a new account): every shortcut goes.
         assertEquals(listOf("file:/a.txt"), RecentShortcuts.plan(listOf("file:/a.txt"), emptyList()).remove)
     }
@@ -74,6 +97,16 @@ class RecentShortcutsTest {
             val told = async(start = CoroutineStart.UNDISPATCHED) { withTimeout(10_000) { m.messages.first() } }
             withContext(Dispatchers.Main) { m.openFileAt("/Documents/Gone.pdf", "File not found") }
             assertEquals("File not found", told.await())
+
+            // A notification's link by number: the same file, over its folder.
+            val id = core.fileEntry("/Documents/Contract.pdf")!!.id
+            val byId = async(start = CoroutineStart.UNDISPATCHED) { withTimeout(10_000) { m.openings.first() } }
+            withContext(Dispatchers.Main) { m.openId(id, "File not found") }
+            assertEquals("/Documents/Contract.pdf", (byId.await() as Opening.Pdf).entry.path)
+            assertEquals("/Documents", m.current)
+            val gone = async(start = CoroutineStart.UNDISPATCHED) { withTimeout(10_000) { m.messages.first() } }
+            withContext(Dispatchers.Main) { m.openId(987_654, "File not found") }
+            assertEquals("File not found", gone.await())
         }
     }
 

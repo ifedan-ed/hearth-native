@@ -326,14 +326,22 @@ pub struct Counts {
     pub important: u32,
     /// All tasks.
     pub all: u32,
+    /// Finished today, of the lists not hidden: with `today`, how far the
+    /// day has come.
+    pub done_today: u32,
     /// Each list's, by id.
     pub lists: HashMap<i64, u32>,
 }
 
-/// The counts of open tasks.
+/// The counts of open tasks, and of those finished today.
 pub fn counts(tasks: &[TaskRecord], lists: &[TaskListRow], clock: &Clock) -> Counts {
     let visible = visible(lists);
     let mut c = Counts::default();
+    let finished_today =
+        |t: &TaskRecord| dates::due_of(&t.completed, clock.offset_min).is_some_and(|d| d.day == clock.today());
+    c.done_today =
+        tasks.iter().filter(|t| t.status == "COMPLETED" && visible.contains(&t.list) && finished_today(t)).count()
+            as u32;
     for t in tasks.iter().filter(|t| !is_done(t)) {
         *c.lists.entry(t.list).or_default() += 1;
         let n = |v: View| u32::from(in_view(t, v, &visible, clock));
@@ -447,8 +455,15 @@ mod tests {
         // Nothing overdue: Today is one plain group.
         let g = groups(View::Today, tree(&[&now], Sort::Due, true, &c), &[], &c);
         assert_eq!(g[0].kind, GroupKind::Plain);
-        let counts = counts(&[late, now, later, none], &lists, &c);
-        assert_eq!((counts.today, counts.upcoming, counts.all), (2, 3, 4));
+        // Finished today, and the day before: only the first is the day's.
+        let done = |uid: &str, at: &str| TaskRecord {
+            status: "COMPLETED".into(),
+            completed: at.into(),
+            ..task(uid, "Finished")
+        };
+        let all = [late, now, later, none, done("d", "2026-12-03T08:00:00Z"), done("e", "2026-12-02T23:59:00Z")];
+        let counts = counts(&all, &lists, &c);
+        assert_eq!((counts.today, counts.upcoming, counts.all, counts.done_today), (2, 3, 4, 1));
     }
 
     #[test]

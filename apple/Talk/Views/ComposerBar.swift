@@ -1,5 +1,5 @@
 // The chat's one bottom bar: attach (+) in a glass circle, the field in a
-// glass capsule with the sticker button and the camera at its end, and
+// glass capsule, the sticker button and camera beside the text, and
 // the microphone (held to record a voice note) that becomes Send while
 // there is text. A reply or edit being written shows its quote above, and
 // the preview of the draft's link the same way. Selected words offer
@@ -15,21 +15,25 @@ import TalkKit
 
 struct ComposerBar: View {
     @Bindable var chat: ChatModel
+    /// Holds the voice note and the keyboard.
+    let place: ChatPlace
     let attach: () -> Void
     let camera: () -> Void
     /// Opens the picker at a tab, with words to look for.
     let pick: (PickerTab, String) -> Void
     @Environment(\.colours) private var colours
-    @State private var recorder = VoiceRecorder()
-    /// Where the held microphone's finger went.
-    @State private var slide: VoiceSlide = .holding
-    /// The microphone is held (the recording may still be starting).
-    @State private var pressing = false
-    /// Slid up: the recording goes on without the finger.
-    @State private var locked = false
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.horizontalSizeClass) private var width
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    private var recorder: VoiceRecorder { place.recorder }
     @ScaledMetric(relativeTo: .body) private var scaled: CGFloat = 44
-    /// The bar's round buttons grow with the text up to 1.5 times.
+    /// At accessibility sizes on a phone, put the two shortcuts above
+    /// Attach and Record so the whole middle is available for typing.
+    /// The buttons stay in place as the camera gives way to a draft.
+    private var paired: Bool { width == .compact && typeSize.isAccessibilitySize }
     private var side: CGFloat { min(scaled, 44 * 1.5) }
+    private var buttonSide: CGFloat { paired ? 44 : side }
+    private let pairSpacing: CGFloat = 4
     private var accent: Color { Color(colours.accent) }
     private var danger: Color { Color(colours.danger) }
 
@@ -38,29 +42,75 @@ struct ComposerBar: View {
             if let editing = chat.editing { editBar(editing) }
             if let reply = chat.replyingTo { replyBar(reply) }
             if let card = chat.linkPreview { previewBar(card) }
-            if locked && recorder.recording {
+            if place.locked && recorder.recording {
                 lockedBar
             } else {
                 HStack(alignment: .bottom, spacing: 10) {
-                    Button(action: attach) {
-                        // The whole circle takes the tap: without a content
-                        // shape, a tap on the icon's own centre did nothing
-                        // on iPad (Expo a30d38b0), so the bar's icon buttons
-                        // all name their shape.
-                        HearthIcon(name: "ic_add", size: 22).frame(width: side, height: side).contentShape(Circle())
+                    VStack(spacing: pairSpacing) {
+                        if paired && !recorder.recording { stickersButton.glass(Circle()) }
+                        attachButton
                     }
-                    .buttonStyle(.plain)
-                    .glass(Circle())
-                    .accessibilityLabel("Attach")
-                    .accessibilityIdentifier("composer.attach")
                     field
-                    action
+                    VStack(spacing: pairSpacing) {
+                        if paired && !recorder.recording && chat.draft.isEmpty { cameraButton.glass(Circle()) }
+                        action
+                    }
                 }
             }
         }
         .padding(.horizontal, 16)
-        .padding(.top, 6)
         .padding(.bottom, 8)
+        // The column leaves six points above the bar. Fade across that gap
+        // and the top padding so only the ground shows through the glass.
+        .background {
+            TalkTheme.ground
+                .ignoresSafeArea(edges: .bottom)
+                .overlay(alignment: .top) {
+                    if !reduceTransparency {
+                        LinearGradient(colors: [TalkTheme.ground.opacity(0), TalkTheme.ground], startPoint: .top, endPoint: .bottom)
+                            .frame(height: 12)
+                            .offset(y: -12)
+                    }
+                }
+                .allowsHitTesting(false)
+        }
+        .padding(.top, 6)
+    }
+
+    // MARK: Attach and shortcuts
+
+    private var attachButton: some View {
+        Button(action: attach) {
+            // The whole circle takes the tap. On iPad a tap on the icon's
+            // own centre missed without an explicit content shape.
+            HearthIcon(name: "ic_add", size: 22).frame(width: buttonSide, height: buttonSide).contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .glass(Circle())
+        .accessibilityLabel("Attach")
+        .accessibilityIdentifier("composer.attach")
+    }
+
+    private var stickersButton: some View {
+        Button { pick(.stickers, "") } label: { shortcut("ic_sticker") }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Stickers and GIFs")
+            .accessibilityIdentifier("composer.stickers")
+    }
+
+    private var cameraButton: some View {
+        Button(action: camera) { shortcut("ic_camera") }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Camera")
+            .accessibilityIdentifier("composer.camera")
+    }
+
+    /// The shortcut has its own circle when it sits outside the field.
+    private func shortcut(_ icon: String) -> some View {
+        HearthIcon(name: icon, size: 23)
+            .foregroundStyle(Color(colours.muted))
+            .frame(width: paired ? buttonSide : 23, height: buttonSide)
+            .contentShape(Rectangle())
     }
 
     // MARK: The field
@@ -79,33 +129,23 @@ struct ComposerBar: View {
                         HearthIcon(name: "ic_lock_open", size: 18).foregroundStyle(.secondary)
                             .accessibilityIdentifier("composer.lockHint")
                         HearthIcon(name: "ic_delete", size: 20)
-                            .foregroundStyle(slide == .discarding ? danger : .secondary)
+                            .foregroundStyle(place.slide == .discarding ? danger : .secondary)
                     }
                 }
                 .frame(minHeight: side)
                 .accessibilityIdentifier("composer.recording")
             } else {
-                ComposerField(text: $chat.draft, format: { mark, sel in chat.format(mark, selection: sel) })
+                ComposerField(text: Binding { chat.draft } set: { chat.write($0) }, format: { mark, sel in chat.format(mark, selection: sel) }, keyboard: place.keyboard)
                     .frame(minHeight: side - 2)
-                Button { pick(.stickers, "") } label: {
-                    HearthIcon(name: "ic_sticker", size: 23).foregroundStyle(.secondary).frame(height: side).contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Stickers and GIFs")
-                .accessibilityIdentifier("composer.stickers")
-                if chat.draft.isEmpty {
-                    Button(action: camera) {
-                        HearthIcon(name: "ic_camera", size: 23).foregroundStyle(.secondary).frame(height: side).contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Camera")
-                    .accessibilityIdentifier("composer.camera")
+                if !paired {
+                    stickersButton
+                    if chat.draft.isEmpty { cameraButton }
                 }
             }
         }
         .padding(.leading, 16)
         .padding(.trailing, 12)
-        .frame(minHeight: side)
+        .frame(minHeight: paired && !recorder.recording ? 2 * buttonSide + pairSpacing : side)
         // Plain glass: the interactive kind takes the touch the field needs.
         .glassEffect(.regular, in: RoundedRectangle(cornerRadius: side / 2, style: .continuous))
     }
@@ -154,9 +194,9 @@ struct ComposerBar: View {
     /// The locked bar is done: the microphone's next press starts afresh
     /// (the press that locked ended with its view, never told).
     private func unlock() {
-        locked = false
-        pressing = false
-        slide = .holding
+        place.locked = false
+        place.pressing = false
+        place.slide = .holding
     }
 
     private func sendRecording() {
@@ -201,7 +241,7 @@ struct ComposerBar: View {
             Button { send() } label: {
                 HearthIcon(name: "ic_send", size: 20)
                     .foregroundStyle(.white)
-                    .frame(width: side, height: side)
+                    .frame(width: buttonSide, height: buttonSide)
                     .background(accent, in: Circle())
             }
             .buttonStyle(.plain)
@@ -212,7 +252,7 @@ struct ComposerBar: View {
         } else {
             HearthIcon(name: recorder.recording ? "ic_mic_on" : "ic_mic", size: 22)
                 .foregroundStyle(recorder.recording ? Color.white : Color.primary)
-                .frame(width: side, height: side)
+                .frame(width: buttonSide, height: buttonSide)
                 .background(recorder.recording ? AnyShapeStyle(accent) : AnyShapeStyle(Color.clear), in: Circle())
                 .contentShape(Circle())
                 .glass(Circle())
@@ -239,22 +279,22 @@ struct ComposerBar: View {
     private var hold: some Gesture {
         DragGesture(minimumDistance: 0)
             .onChanged { value in
-                guard !locked else { return }
-                slide = VoiceSlide.of(dx: value.translation.width, dy: value.translation.height)
-                if slide == .locked, recorder.recording { locked = true }
-                guard !pressing else { return }
-                pressing = true
+                guard !place.locked else { return }
+                place.slide = VoiceSlide.of(dx: value.translation.width, dy: value.translation.height)
+                if place.slide == .locked, recorder.recording { place.locked = true }
+                guard !place.pressing else { return }
+                place.pressing = true
                 Task {
                     _ = await recorder.start()
                     // Let go before the microphone was ready: nothing to send.
-                    if !pressing && !locked { _ = recorder.stop(discard: true) }
+                    if !place.pressing && !place.locked { _ = recorder.stop(discard: true) }
                 }
             }
             .onEnded { _ in
-                pressing = false
-                defer { slide = .holding }
-                guard !locked else { return }
-                if let note = recorder.stop(discard: slide == .discarding) {
+                place.pressing = false
+                defer { place.slide = .holding }
+                guard !place.locked else { return }
+                if let note = recorder.stop(discard: place.slide == .discarding) {
                     chat.sendVoice(path: note.url.path, durationMs: note.durationMs, waveform: note.waveform)
                 }
             }
@@ -270,7 +310,7 @@ struct ComposerBar: View {
             mark()
             VStack(alignment: .leading, spacing: 1) {
                 Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(accent).lineLimit(1)
-                Text(line).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                Text(line).font(.subheadline).foregroundStyle(Color(colours.muted)).lineLimit(1)
             }
             Spacer()
             Button(action: dismiss) { HearthIcon(name: "ic_close", size: 18).frame(width: 32, height: 32).contentShape(Rectangle()) }

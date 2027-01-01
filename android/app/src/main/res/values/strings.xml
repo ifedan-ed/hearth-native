@@ -28,6 +28,7 @@
     <string name="favourites">Favourites</string>
     <string name="shared_with_you">With you</string>
     <string name="shared_by_you">By you</string>
+    <string name="spaces">Spaces</string>
     <string name="links">Links</string>
     <string name="offline_files">Offline</string>
     <string name="search">Search</string>
@@ -66,6 +67,7 @@
     <string name="new_">New</string>
     <string name="new_folder">New folder</string>
     <string name="name">Name</string>
+    <string name="note_file_waits">Added when connected</string>
     <string name="take_photo">Take photo</string>
     <string name="photos_videos">Photos and videos</string>
     <string name="upload_files">Upload files</string>
@@ -104,24 +106,46 @@
     <string name="remove_password">Remove password</string>
     <string name="stop_sharing">Stop sharing</string>
     <string name="delete_link">Delete link</string>
+    <string name="delete_link_confirm">Delete this link? It stops working at once.</string>
     <string name="kind_group">Group</string>
     <string name="kind_team">Team</string>
     <string name="kind_guest">Guest</string>
     <string name="kind_remote">Other server</string>
     <string name="downloads_n">%1$,d downloads</string>
+    <string name="downloads_of">%1$,d of %2$,d downloads</string>
+    <string name="link_options">Link options</string>
+    <string name="link_label">Label</string>
+    <string name="download_limit">Download limit</string>
+    <string name="hide_download">Hide download</string>
+    <string name="mail_link">Send link by mail</string>
+    <string name="mail_address">Mail address</string>
+    <string name="send">Send</string>
+    <string name="mail_sent">Mail sent</string>
     <!-- Transfers -->
     <string name="transfers">Transfers</string>
     <string name="uploading">Uploading</string>
     <string name="downloading">Downloading</string>
+    <!-- The transfers' notification: "Uploading · 42%". -->
+    <string name="transfer_percent">%1$s · %2$d%%</string>
+    <plurals name="files_n">
+        <item quantity="one">%1$d file</item>
+        <item quantity="other">%1$d files</item>
+    </plurals>
     <string name="waiting">Waiting</string>
     <string name="done">Done</string>
     <string name="failed">Failed</string>
+    <string name="not_saved">Not saved</string>
+    <string name="pictures_not_read">Some pictures could not be read</string>
     <string name="conflict_changed">Changed on Hearth</string>
     <string name="conflict_exists">Name taken</string>
     <string name="keep_both">Keep both</string>
     <string name="replace">Replace</string>
     <string name="discard">Discard</string>
     <string name="retry">Retry</string>
+    <string name="office_close_saving">Saving changes…</string>
+    <string name="office_close_failed">Could not confirm the save. Your document is still open. Check your connection and try again.</string>
+    <string name="office_close_older">This version of Hearth cannot confirm the save. Save in Office before leaving.</string>
+    <string name="office_close_leave">Leave</string>
     <string name="not_sent">Not sent</string>
     <string name="drop">Drop</string>
     <string name="change_mkdir">New folder %1$s</string>
@@ -161,10 +185,6 @@
     <string name="report_sent">Sent</string>
     <string name="report_what">What went wrong?</string>
     <string name="report_send">Send</string>
-    <!-- The in-app updater's row in Settings (updates/UpdateRow.kt). -->
-    <string name="update_available">Update available</string>
-    <string name="update_install">Update</string>
-    <string name="update_failed">Update failed</string>
     <string name="storage_used">Storage used</string>
     <string name="remove_all_downloads">Remove all downloads</string>
     <string name="remove_all_downloads_confirm">Remove all downloads?</string>
@@ -180,10 +200,13 @@
     <string name="notes">Notes</string>
     <string name="new_note">New note</string>
     <string name="file_not_found">File not found</string>
-    <string name="get_hearth_talk">Get Hearth Talk</string>
-    <string name="get_the_apps">Get the apps</string>
+    <string name="hearth_talk">Hearth Talk</string>
+    <string name="open_in_browser">Open in browser</string>
     <string name="mail">Mail</string>
     <string name="upload_photos">Upload photos</string>
+    <!-- A file's shortcut on the home screen while its account is signed out. -->
+    <string name="shortcut_file_hidden">File</string>
+    <string name="shortcut_signed_out">Sign in to its account to open this</string>
     <string name="see_all">See all</string>
     <string name="in_files_app">Hearth in the Files app</string>
     <string name="dismiss">Dismiss</string>
@@ -256,6 +279,37 @@
     <string name="move_to_folder">Move to folder</string>
     <string name="new_notebook">New notebook</string>
     <string name="new_section">New section</string>
+    <string name="tags">Tags</string>
+    <string name="tag">Tag</string>
+    <string name="add_tag">Add tag</string>
+    <string name="no_tags">No tags yet</string>
+    <string name="remove_named">Remove %1$s</string>
+    <string name="rename_named">Rename %1$s</string>
+    <plurals name="on_pages">
+        <item quantity="one">On %1$d page</item>
+        <item quantity="other">On %1$d pages</item>
+    </plurals>
+    <plurals name="tag_joined">
+        <item quantity="one">#%1$s is already on %2$d page: they become one tag</item>
+        <item quantity="other">#%1$s is already on %2$d pages: they become one tag</item>
+    </plurals>
+    <plurals name="pages_changed">
+        <item quantity="one">%1$d page changed</item>
+        <item quantity="other">%1$d pages changed</item>
+    </plurals>
+    <plurals name="pages_kept">
+        <item quantity="one">%1$d page kept #%2$s</item>
+        <item quantity="other">%1$d pages kept #%2$s</item>
+    </plurals>
+    <!-- A diary: a notebook with one page a day. -->
+    <string name="notebook">Notebook</string>
+    <string name="diary">Diary</string>
+    <string name="other_pages">Other pages</string>
+    <string name="previous_month">Previous month</string>
+    <string name="next_month">Next month</string>
+    <string name="has_page">Has a page</string>
+    <string name="folded">Collapsed</string>
+    <string name="unfolded">Expanded</string>
     <string name="rename_notebook">Rename notebook</string>
     <string name="rename_section">Rename section</string>
     <string name="move_named">Move %1$s</string>
@@ -327,7 +381,11 @@
     <string name="pdf_oval">Oval</string>
     <string name="pdf_line">Line</string>
     <string name="pdf_arrow">Arrow</string>
-    <string name="pdf_eraser">Eraser</string>
+    <string name="pdf_eraser">Delete annotation</string>
+    <string name="pdf_marks">Tick, cross or dot</string>
+    <string name="pdf_add_tick">Add a tick</string>
+    <string name="pdf_add_cross">Add a cross</string>
+    <string name="pdf_add_dot">Add a dot</string>
     <string name="pdf_previous">Previous</string>
     <string name="pdf_next">Next</string>
     <string name="pdf_go_to_page">Go to page</string>
@@ -338,6 +396,8 @@
     <string name="pdf_go">Go</string>
     <string name="pdf_open">Open</string>
     <string name="pdf_password_wrong">Wrong password</string>
+    <string name="pdf_save_failed">Could not save this PDF</string>
+    <string name="pdf_discard_warning">%1$s\n\nDiscard closes the PDF. You may lose changes that have not reached Hearth.</string>
     <string name="pdf_signed_title">This PDF is signed</string>
     <string name="pdf_signed_change">Change anyway</string>
     <string name="pdf_signature">Signature</string>
@@ -381,7 +441,6 @@
     <string name="every_year">Every year</string>
     <string name="repeat_custom">Custom</string>
     <string name="priority">Priority</string>
-    <string name="priority_n">Priority %1$d</string>
     <string name="list">List</string>
     <string name="section">Section</string>
     <string name="no_section">No section</string>
@@ -392,6 +451,31 @@
     <string name="sort_title">Title</string>
     <string name="show_completed">Show completed</string>
     <string name="hide_completed">Hide completed</string>
+    <string name="other_tasks_app">Use another tasks app</string>
+    <string name="create_app_password">Create app password</string>
+    <string name="app_passwords">App passwords</string>
+    <string name="tasksorg_1">Add account, CalDAV</string>
+    <string name="tasksorg_2">URL, User and Password: the address, username and app password</string>
+    <string name="tasksorg_3">Sign in</string>
+    <string name="davx5_1">Install Tasks.org or jtx Board, then DAVx⁵</string>
+    <string name="davx5_2">Add account, Login with URL and user name</string>
+    <string name="davx5_3">Base URL, User name and Password: the address, username and app password</string>
+    <string name="davx5_4">CalDAV: switch the lists on, then Synchronize now</string>
+    <string name="tasks_left">%1$d left</string>
+    <string name="tasks_done_of">%1$d of %2$d done</string>
+    <string name="tasks_done_today">%1$d done today</string>
+    <string name="all_done">All done</string>
+    <string name="add_to_list">Add to %1$s</string>
+    <string name="move_to_today">Move to today</string>
+    <string name="task_completed">Completed</string>
+    <string name="task_moved_to">Moved to %1$s</string>
+    <string name="weekend">Weekend</string>
+    <string name="next_week">Next week</string>
+    <string name="pick_date">Pick date</string>
+    <string name="priority_high">High</string>
+    <string name="priority_medium">Medium</string>
+    <string name="priority_low">Low</string>
+    <string name="priority_none">None</string>
     <!-- The Library and the reader (library/, reader/, aloud/). -->
     <string name="nothing_read_yet">Nothing read yet</string>
     <string name="continue_reading">Continue reading</string>

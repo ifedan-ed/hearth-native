@@ -10,6 +10,8 @@
 //   HN_THEME           light or dark
 //   HN_TEXT            default or xxxl (the largest accessibility size)
 
+import UIKit
+import notify
 import XCTest
 
 @MainActor
@@ -72,6 +74,7 @@ final class TalkUITests: XCTestCase {
     func testChat() throws {
         openAda()
         shot("chat", "01-chat")
+        checkEmptyComposer()
         compose("On my way")
         shot("chat", "02-typing")
         press("composer.send")
@@ -79,7 +82,8 @@ final class TalkUITests: XCTestCase {
         shot("chat", "03-sent")
         // The keyboard down, so the long press's menu has room (a swipe
         // that came too soon after sending left it up at the largest text).
-        for _ in 0..<3 where app.keyboards.firstMatch.exists {
+        for _ in 0..<3 {
+            guard keyboardShown() else { break }
             app.swipeDown()
             Thread.sleep(forTimeInterval: 0.6)
         }
@@ -101,7 +105,9 @@ final class TalkUITests: XCTestCase {
         // 749373f5, bd753325, 22242b4a).
         lowerKeyboard()
         let sticker = element("sticker.a6")
-        reveal(sticker, down: true)
+        // The sticker follows the message just replied to. At the
+        // largest text size it is a few screens towards newer messages.
+        reveal(sticker, down: false)
         XCTAssertTrue(sticker.waitForExistence(timeout: 10), "sticker.a6 did not appear")
         inView(sticker).tap()
         wait("media.viewer")
@@ -112,8 +118,16 @@ final class TalkUITests: XCTestCase {
         press("composer.attach")
         wait("attach.camera")
         tap("attach.recent.food")
+        wait("attach.send")
         Thread.sleep(forTimeInterval: 0.8)
         shot("attach", "01-attach")
+        // Send whole, on the screen and clear of the choices: it was laid
+        // over the sheet's top edge and half of it cut away.
+        let send = element("attach.send"), window = app.windows.firstMatch.frame
+        XCTAssertTrue(send.isHittable, "Send can be tapped")
+        XCTAssertGreaterThanOrEqual(send.frame.height, 44)
+        XCTAssertLessThanOrEqual(send.frame.maxY, window.maxY)
+        XCTAssertGreaterThanOrEqual(send.frame.minY, element("attach.recent.food").frame.maxY)
     }
 
     /// The chat's column as docs/design.md draws it (Hearth Talk,
@@ -325,9 +339,9 @@ final class TalkUITests: XCTestCase {
     /// `message` lies whole above the chat's composer.
     private func aboveComposer(_ message: XCUIElement, _ when: String, file: StaticString = #filePath, line: UInt = #line) {
         let frame = settledFrame(message)
-        let composer = element("composer.attach").frame
-        if frame.maxY > composer.minY + 1 { shot("failed", "under-composer") }
-        XCTAssertLessThanOrEqual(frame.maxY, composer.minY + 1, "the newest message is above the composer \(when)", file: file, line: line)
+        let top = composerTop()
+        if frame.maxY > top + 1 { shot("failed", "under-composer") }
+        XCTAssertLessThanOrEqual(frame.maxY, top + 1, "the newest message is above the composer \(when)", file: file, line: line)
     }
 
     /// Touch and hold and swipe, as Maintainer asked for them (2026-12-08:
@@ -385,6 +399,11 @@ final class TalkUITests: XCTestCase {
         menuButton("Select").tap()
         wait("selection.count")
         shot("hold", "06-selecting")
+        for action in ["Copy", "Forward", "Delete"] {
+            let button = try element("selection." + action.lowercased()).snapshot()
+            XCTAssertEqual(button.label, action)
+            XCTAssertGreaterThanOrEqual(min(button.frame.width, button.frame.height), 44, "\(action) has a full touch target")
+        }
         press("selection.cancel")
         XCTAssertTrue(element("selection.count").waitForNonExistence(timeout: 5), "Cancel ends selecting")
 
@@ -394,6 +413,19 @@ final class TalkUITests: XCTestCase {
         wait("composer.edit.cancel")
         shot("hold", "07-editing")
         press("composer.edit.cancel")
+
+        // Delete asks once; deleted for everyone, the message is gone and
+        // leaves no line.
+        lowerKeyboard()
+        inView(element("message.a8")).press(forDuration: 1.2)
+        menuButton("Delete").tap()
+        let everyone = app.buttons["Delete for everyone"].firstMatch
+        XCTAssertTrue(everyone.waitForExistence(timeout: 5), "Delete did not ask")
+        XCTAssertTrue(app.buttons["Delete for me"].firstMatch.exists, "Delete for me is not offered")
+        shot("hold", "09-delete-asks")
+        everyone.tap()
+        XCTAssertTrue(element("message.a8").waitForNonExistence(timeout: 5), "the deleted message is still there")
+        shot("hold", "10-deleted")
 
         // A chat held in the list.
         lowerKeyboard()
@@ -406,25 +438,79 @@ final class TalkUITests: XCTestCase {
         shot("hold", "08-chat-menu")
         app.buttons["Pin"].firstMatch.tap()
         wait("pinned.Grace")
+
+        // Deleted from the list, once confirmed.
+        element("pinned.Grace").press(forDuration: 1.2)
+        XCTAssertTrue(app.buttons["Delete"].firstMatch.waitForExistence(timeout: 5), "Delete is not in the chat's menu")
+        app.buttons["Delete"].firstMatch.tap()
+        let forMe = app.buttons["Delete for me"].firstMatch
+        XCTAssertTrue(forMe.waitForExistence(timeout: 5), "deleting a chat did not ask")
+        shot("hold", "11-chat-delete-asks")
+        XCTAssertTrue(labelled("Delete Grace Bello?").exists, "the chat asked about is not the one held")
+        XCTAssertFalse(app.buttons["Delete for everyone"].firstMatch.exists, "a direct chat is offered for everyone")
+        forMe.tap()
+        XCTAssertTrue(element("pinned.Grace").waitForNonExistence(timeout: 5), "the deleted chat is still listed")
     }
 
     /// A chat's details (Mute, the members, the media) and Find in chat.
     func testDetailsAndFind() throws {
         openAda()
         lowerKeyboard()
-        press("chat.find")
+        // Use the toolbar button's own hit point once it is ready.
+        // One tap should both open Find and give its field the keyboard.
+        let find = app.buttons["chat.find"].firstMatch
+        XCTAssertTrue(eventually(timeout: 10) { find.exists && find.isHittable }, "Find is tappable")
+        find.tap()
         wait("find.field")
-        element("find.field").typeText("cool box")
+        let field = element("find.field")
+        XCTAssertTrue(eventually(timeout: 5) { hasKeyboardFocus(field) }, "Find has keyboard focus")
+        field.typeText("cool box")
         wait("find.found.a7")
         shot("details", "01-find")
+        checkEmptyComposer()
+        XCTAssertLessThanOrEqual(element("find.found.a7").frame.maxY, composerTop() + 1, "The match is above the composer")
         press("find.done")
         XCTAssertTrue(element("find.field").waitForNonExistence(timeout: 5), "Done closes Find")
         press("chat.title")
-        wait("details.mute")
+        let mute = wait("details.mute")
+        XCTAssertEqual(mute.value as? String, "0", "Ada starts unmuted")
         shot("details", "02-details")
-        element("details.mute").tap()
-        wait("details.mediaKind")
+        // SwiftUI can expose the whole row as the switch. Touch its
+        // trailing control once and check that the setting survives Done.
+        mute.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 0.5))
+            .withOffset(CGVector(dx: -24, dy: 0)).tap()
+        XCTAssertTrue(eventually(timeout: 5) { mute.value as? String == "1" }, "Mute switched on")
+        shot("details", "02-muted")
+        press("details.done")
+        XCTAssertTrue(mute.waitForNonExistence(timeout: 5), "Done closes details")
+        press("chat.title")
+        wait("details.mute")
+        XCTAssertEqual(mute.value as? String, "1", "Ada is still muted after reopening details")
+
+        // At the largest text size the picker can exist below the sheet.
+        // Bring the photo into view, then switch to the voice recording.
+        let picker = wait("details.mediaKind")
+        let photo = element("details.media.a3")
+        // A row just below the sheet can report a hittable point
+        // because XCTest could scroll it into view on the next tap.
+        // Show the actual result even when the picker is on the last line.
+        func reveal(_ row: XCUIElement) -> Bool {
+            let frame = app.frame.insetBy(dx: 0, dy: 8)
+            for attempt in 0...4 {
+                if row.exists, row.isHittable, frame.contains(row.frame) { return true }
+                if attempt < 4 { app.swipeUp() }
+            }
+            return false
+        }
+        XCTAssertTrue(reveal(photo), "Ada's sunset photo is visible and reachable")
         shot("details", "03-media")
+        let voice = picker.buttons.matching(NSPredicate(format: "label == %@", "Voice messages")).firstMatch
+        XCTAssertTrue(voice.exists && voice.isHittable, "Voice messages is reachable")
+        voice.tap()
+        let recording = wait("details.media.a5")
+        XCTAssertTrue(voice.isSelected && reveal(recording), "Ada's voice note is visible and reachable")
+        XCTAssertFalse(photo.exists, "Voice messages replaces Photos and videos")
+        shot("details", "04-voice")
         press("details.done")
     }
 
@@ -466,17 +552,17 @@ final class TalkUITests: XCTestCase {
     /// the screen (the largest text sizes).
     private func menuButton(_ name: String) -> XCUIElement {
         let b = app.buttons[name].firstMatch
+        if b.exists && b.isHittable { return b }
         // The menu's own list: the one holding its first actions (the
         // chat's column and the chats' list are collection views too).
         let firsts = NSPredicate(format: "label IN %@", ["Open link", "Copy link", "Share link", "Reply", "Reply in thread", "Copy"])
         let menu = app.collectionViews.matching(NSPredicate(format: "identifier != 'chat.column'")).containing(firsts).firstMatch
         let list = menu.exists ? menu : app.scrollViews.containing(firsts).firstMatch
-        var swipes = 0
-        while swipes < 8, !(b.exists && b.isHittable) {
+        for _ in 0..<8 {
+            if b.exists && b.isHittable { return b }
             list.swipeUp(velocity: .slow)
-            swipes += 1
         }
-        XCTAssertTrue(b.waitForExistence(timeout: 5), "\(name) is not in the menu")
+        XCTAssertTrue(b.waitForExistence(timeout: 5) && b.isHittable, "\(name) is not reachable in the menu")
         return b
     }
 
@@ -486,21 +572,26 @@ final class TalkUITests: XCTestCase {
     /// the largest text size the chat froze here, its main thread busy for
     /// good placing the messages again and again (Expo d15e1d79, 8e6fc7d3;
     /// testChat in e65cd1fc and 99f0ae8e).
-    // Known problem (iPad, Talk 13's run 49051639321, light default, light
-    // and dark xxxl): "the keyboard is lowered" fails while the failure's
-    // screenshot shows no keyboard; keyboardShown() seems to count the
-    // iPad's keyboard bar left by the composer's text view. docs/todo.md.
     func testReplyAndCancel() throws {
         openAda()
         for round in 1...3 {
-            reveal(element("message.a4"), down: true)
-            inView(element("message.a4")).press(forDuration: 1.2)
+            let message = element("message.a4")
+            // Once the row exists, inView already scrolls it clear of
+            // the keyboard and composer before the press. Avoid another
+            // search through the history on each return to this message.
+            if !message.exists { reveal(message, down: true) }
+            inView(message).press(forDuration: 1.2)
             menuButton("Reply").tap()
             wait("composer.reply.cancel")
-            if !keyboardShown() { press("composer.field") }
+            // A second tap in a focused text view opens Paste over the
+            // quote. The keyboard can still be moving when focus arrives.
+            let field = element("composer.field")
+            if !hasKeyboardFocus(field) && !keyboardShown() { finger(field) }
+            XCTAssertTrue(eventually(timeout: 5) { hasKeyboardFocus(field) || keyboardShown() }, "the reply can be typed")
             shot("reply", "0\(round)-quote")
-            press("composer.reply.cancel")
-            XCTAssertTrue(element("composer.reply.cancel").waitForNonExistence(timeout: 10), "the quote goes (round \(round))")
+            let cancel = element("composer.reply.cancel")
+            finger(cancel)
+            XCTAssertTrue(cancel.waitForNonExistence(timeout: 10), "the quote goes (round \(round))")
             lowerKeyboard()
         }
     }
@@ -511,6 +602,7 @@ final class TalkUITests: XCTestCase {
         openAda()
         tap("chat.video")
         wait("call.end")
+        wait("call.effects")
         tap("call.mute")
         Thread.sleep(forTimeInterval: 1.2)
         shot("call", "01-video")
@@ -556,9 +648,6 @@ final class TalkUITests: XCTestCase {
 
     /// Format in the edit menu over selected words puts Markdown round
     /// them; a link typed gets its preview over the field, sent as a card.
-    // Known problem (iPad, run 49091420835, light default and xxxl): its last
-    // step, lowerKeyboard, fails "the keyboard is lowered" as in
-    // testReplyAndCancel; Format, Bold and the card passed. docs/todo.md.
     func testFormatAndPreview() throws {
         openAda()
         compose("hello")
@@ -568,7 +657,8 @@ final class TalkUITests: XCTestCase {
         field.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5)).withOffset(CGVector(dx: 24, dy: 0)).doubleTap()
         let format = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Format'")).firstMatch
         // The menu's later pages: Format comes after the system's items.
-        for _ in 0..<4 where !format.waitForExistence(timeout: 2) {
+        for _ in 0..<4 {
+            if format.waitForExistence(timeout: 2) { break }
             let more = app.descendants(matching: .any).matching(NSPredicate(format: "label IN {'Forward', 'Show more items', 'More'}")).firstMatch
             guard more.exists else { break }
             more.tap()
@@ -616,6 +706,177 @@ final class TalkUITests: XCTestCase {
         let words = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'transcript.'")).firstMatch
         XCTAssertTrue(words.waitForExistence(timeout: 10), "the words under the bubble")
         shot("voice", "02-transcript")
+    }
+
+    /// The iPhone Duo's simulator really opened or closed (HN_FOLD: the
+    /// folder ci/apple/duo-fold.sh watches); elsewhere the app told to take
+    /// its other width (TestTurn).
+    private func turn() {
+        if let dir = env["HN_FOLD"] {
+            let ask = URL(fileURLWithPath: dir).appendingPathComponent("fold")
+            XCTAssertNoThrow(try Data().write(to: ask))
+            for _ in 0..<480 where FileManager.default.fileExists(atPath: ask.path) { Thread.sleep(forTimeInterval: 0.25) }
+            XCTAssertFalse(FileManager.default.fileExists(atPath: ask.path), "the phone was not opened or closed")
+        } else {
+            notify_post("com.danvics.hearth.test.turn")
+        }
+        Thread.sleep(forTimeInterval: 2.5)
+    }
+
+    /// A picture of both of the iPhone Duo's screens (duo-fold.sh's look).
+    private func look(_ name: String) {
+        guard let dir = env["HN_FOLD"] else { return }
+        Thread.sleep(forTimeInterval: 1.5)
+        let ask = URL(fileURLWithPath: dir).appendingPathComponent("look")
+        XCTAssertNoThrow(try Data(name.utf8).write(to: ask, options: .atomic))
+        for _ in 0..<240 where FileManager.default.fileExists(atPath: ask.path) { Thread.sleep(forTimeInterval: 0.25) }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: ask.path), "no picture was taken")
+    }
+
+    /// Something only Device Hub's own buttons do to the open iPhone Duo
+    /// (duo-fold.sh's do): turned a quarter, or an app beside Settings.
+    private func hub(_ what: String) {
+        guard let dir = env["HN_FOLD"] else { return }
+        let ask = URL(fileURLWithPath: dir).appendingPathComponent("do")
+        // Left by a test before this one.
+        try? FileManager.default.removeItem(atPath: ask.path + "-failed")
+        XCTAssertNoThrow(try Data((what + "\n").utf8).write(to: ask, options: .atomic))
+        for _ in 0..<2400 where FileManager.default.fileExists(atPath: ask.path) { Thread.sleep(forTimeInterval: 0.25) }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: ask.path), "not done in time: \(what)")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: ask.path + "-failed"), "Device Hub refused: \(what)")
+        Thread.sleep(forTimeInterval: 2)
+    }
+
+    /// Talk beside another app on the open iPhone Duo: the chat with its
+    /// half-written message, typed on (pictured). Before testDuoUpright, on
+    /// a phone not turned yet: after a turn Device Hub's touches miss the
+    /// Home Screen's icons.
+    func testDuoBeside() throws {
+        try XCTSkipUnless(env["HN_FOLD"] != nil)
+        hub("closed")
+        executionTimeAllowance = 1200
+        openAda(turns: true)
+        turn()
+        compose("Half a message")
+        // By Device Hub, as Hearth's: the test is told the closed screen's
+        // size here, and its own touches miss the icon and the page's dots
+        // (runs 52745789092, 52884643671).
+        hub("split Hearth Talk")
+        look("split-1-chat")
+        XCTAssertTrue(element("composer.field").waitForExistence(timeout: 10), "the chat went")
+        XCTAssertEqual(element("composer.field").value as? String, "Half a message")
+        element("composer.field").tap()
+        look("split-2-typing")
+    }
+
+    /// The App Store's pictures on the iPhone Duo, its closed screen, then
+    /// its open one (HN_STORE=1, .github/workflows/store-shots.yml): the
+    /// chats, a chat, and the chat's details.
+    func testStoreShots() throws {
+        try XCTSkipUnless(env["HN_STORE"] == "1" && env["HN_FOLD"] != nil)
+        executionTimeAllowance = 1200
+        hub("closed")
+        for open in [false, true] {
+            if open { turn() }
+            let screen = open ? "store-open-" : "store-"
+            launch(reset: true, turns: true)
+            wait("signin.login")
+            type("signin.login", "demo")
+            type("signin.password", "demo")
+            tap("signin.submit")
+            wait("pinned.Ada")
+            Thread.sleep(forTimeInterval: 2)
+            look(screen + "01-chats")
+            tap("pinned.Ada")
+            wait("composer.field")
+            Thread.sleep(forTimeInterval: 2)
+            look(screen + "02-chat")
+            tap("chat.title")
+            wait("details.mute")
+            look(screen + "03-details")
+        }
+    }
+
+    /// The open iPhone Duo held upright: a chat with its field in reach
+    /// (and pictured).
+    func testDuoUpright() throws {
+        try XCTSkipUnless(env["HN_FOLD"] != nil)
+        // Device Hub takes its time over each turn.
+        executionTimeAllowance = 1200
+        // The test before this one may leave it open.
+        hub("closed")
+        openAda(turns: true)
+        turn()
+        // Wider than high as an upright phone is held, the inner screen is
+        // upright with the phone on its side.
+        hub("right")
+        look("upright-1-chat")
+        XCTAssertGreaterThan(app.frame.height, app.frame.width, "Talk did not turn with the phone")
+        XCTAssertTrue(element("composer.field").isHittable)
+        compose("Half a message")
+        look("upright-2-typing")
+        hub("left")
+        look("sideways-chat")
+        XCTAssertEqual(element("composer.field").value as? String, "Half a message")
+    }
+
+    /// Opened and closed (TestTurn), a chat goes on: the message half
+    /// written with its keyboard, a voice note being recorded, a sheet over
+    /// it, and how far it is scrolled. On iPad: an iPhone's simulator has
+    /// no room for the wide frame, the iPhone Duo's has.
+    func testTurnKeepsTheChat() throws {
+        try XCTSkipUnless(device == "ipad" || env["HN_FOLD"] != nil)
+        hub("closed")
+        executionTimeAllowance = 1200
+        openAda(turns: true)
+        // How far apart the newest two messages stand: the same in both.
+        func apart() -> CGFloat {
+            let lines = chatLines().suffix(2).map(\.frame.maxY)
+            return lines.count == 2 ? lines[1] - lines[0] : .nan
+        }
+        let before = apart()
+        compose("Half a ")
+        turn()
+        // At the largest text a message has two lines in the one frame and
+        // one in the other (the iPad's narrow frame is the wider one).
+        if env["HN_TEXT"] != "xxxl" { XCTAssertEqual(apart(), before, accuracy: 4, "the messages' heights changed") }
+        shot("turn", "01-narrow")
+        XCTAssertTrue(eventually(timeout: 5) { hasKeyboardFocus(element("composer.field")) }, "the keyboard went")
+        app.typeText("message")
+        turn()
+        XCTAssertEqual(element("composer.field").value as? String, "Half a message")
+        XCTAssertTrue(eventually(timeout: 5) { hasKeyboardFocus(element("composer.field")) }, "the keyboard went on the way back")
+        element("composer.field").typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 14))
+        lowerKeyboard()
+
+        finger(element("chat.title"))
+        wait("details.mute")
+        shot("turn", "03-details")
+        turn()
+        XCTAssertTrue(element("details.mute").exists, "the sheet went")
+        shot("turn", "04-details-narrow")
+    }
+
+    /// A voice note being recorded goes on, its chat open, however often the
+    /// phone is opened and closed (once in a few times it fell back to the
+    /// list, the recording gone).
+    func testTurnsKeepTheRecording() throws {
+        try XCTSkipUnless(device == "ipad" || env["HN_FOLD"] != nil)
+        hub("closed")
+        executionTimeAllowance = 1200
+        openAda(turns: true)
+        let mic = element("composer.mic")
+        XCTAssertTrue(mic.waitForExistence(timeout: 10))
+        let start = mic.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        start.press(forDuration: 0.8, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -160)), withVelocity: .slow, thenHoldForDuration: 0.6)
+        wait("composer.locked")
+        for n in 1...4 {
+            turn()
+            wait("composer.locked")
+            if n == 1 { shot("turn", "02-voice") }
+        }
+        tap("composer.discard")
+        XCTAssertTrue(element("composer.locked").waitForNonExistence(timeout: 5))
     }
 
     /// Voice notes back to back play one after another (Grace's two): the
@@ -694,7 +955,7 @@ final class TalkUITests: XCTestCase {
         let foot = settledFrame(newest)
         assertLinesApart()
         shot("lines", "03-foot")
-        XCTAssertLessThanOrEqual(foot.maxY, element("composer.attach").frame.minY, "the newest line stands above the composer")
+        XCTAssertLessThanOrEqual(foot.maxY, composerTop(), "the newest line stands above the composer")
     }
 
     /// The chat's lines on the screen (its messages and days' pills) stand
@@ -748,7 +1009,7 @@ final class TalkUITests: XCTestCase {
     /// A call started here rings until the other side answers: Calling,
     /// the ringback playing; once answered, the clock and no tone.
     func testRingback() throws {
-        launch(reset: true, answerAfter: 5)
+        launch(reset: true, manualAnswer: true)
         wait("signin.login")
         type("signin.login", "demo")
         type("signin.password", "demo")
@@ -761,7 +1022,12 @@ final class TalkUITests: XCTestCase {
         XCTAssertTrue(ring.waitForExistence(timeout: 10))
         XCTAssertTrue(eventually(timeout: 4) { ring.label == "playing" }, "the ringback while it rings: \(ring.label)")
         shot("call", "05-calling")
-        XCTAssertTrue(eventually(timeout: 15) { ring.label == "stopped" }, "answered: the ringback stops")
+        // The peer used to answer after five seconds, sometimes before
+        // the simulator had queried the caller's first frame.
+        ring.tap()
+        XCTAssertTrue(eventually(timeout: 15) {
+            ring.label == "stopped" && (ring.value as? String) == "answered"
+        }, "the peer has joined, the clock is running and the ringback has stopped")
         tap("call.end")
         XCTAssertTrue(element("call.end").waitForNonExistence(timeout: 5), "the call screen closes")
     }
@@ -822,13 +1088,17 @@ final class TalkUITests: XCTestCase {
     /// A call started here never rings here: Hearth tells the call's start
     /// to every member's live stream, the caller's own included (the
     /// stand-in does the same), and CallKit is told of no incoming call.
+    // Known problem (run 49483656818, iPhone and iPad once each, then
+    // passed on retry; run 49151083141 twice): launch() could not end the
+    // previous app ("Failed to terminate com.danvics.hearth.talk"), as in
+    // testLinks. XCTest and the simulator, not the app. docs/todo.md.
     func testOwnCallNeverRings() throws {
         launch(reset: true, samples: false)
         wait("signin.login")
         type("signin.login", "demo")
         type("signin.password", "demo")
         tap("signin.submit")
-        wait("chat.Ben Okafor", timeout: 30)
+        showChat("chat.Ben Okafor")
         tap("chat.Ben Okafor")
         wait("composer.field")
         tap("chat.video")
@@ -839,6 +1109,56 @@ final class TalkUITests: XCTestCase {
         XCTAssertFalse(XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Accept"].exists, "an incoming call screen")
         shot("call", "02-own-call")
         if element("call.end").exists { tap("call.end") }
+    }
+
+    /// What a call goes on without, said on its screen with the button that
+    /// mends it, and a call that could not connect, which stays with Try
+    /// again. Plain words: an error's own text never shows.
+    func testCallNotices() throws {
+        let words = ["microphone": "Your microphone is not allowed", "camera": "Your camera is not allowed", "sound": "This call has no sound"]
+        for (trouble, say) in words.sorted(by: { $0.key < $1.key }) {
+            openAda(trouble: trouble)
+            tap("chat.call")
+            wait("call.trouble")
+            XCTAssertEqual(element("call.trouble").label, say)
+            XCTAssertTrue(element(trouble == "sound" ? "call.soundRetry" : "call.allow").isHittable, "its button")
+            XCTAssertTrue(element("call.end").isHittable, "the call goes on")
+            Thread.sleep(forTimeInterval: 0.8)
+            shot("call", "06-without-\(trouble)")
+        }
+        openAda(trouble: "failed")
+        tap("chat.call")
+        wait("call.retry")
+        XCTAssertEqual(element("call.time").label, "The call could not connect")
+        XCTAssertTrue(element("call.retry").isHittable)
+        shot("call", "07-could-not-connect")
+        tap("call.end")
+        XCTAssertTrue(element("call.end").waitForNonExistence(timeout: 5), "End closes it")
+    }
+
+    /// The microphone is asked for once signed in, before anyone can call,
+    /// and a no does not stop a call. The simulator's CallKit ends a call
+    /// at once, so its screen is testCallNotices' to look at. Last in the
+    /// alphabet: the refusal lasts until the next mode grants it again
+    /// (ci/apple/talk-tests.sh).
+    func testZMicrophoneIsAskedForAtSignIn() throws {
+        XCUIApplication().resetAuthorizationStatus(for: .microphone)
+        launch(reset: true, samples: false)
+        wait("signin.login")
+        type("signin.login", "demo")
+        type("signin.password", "demo")
+        tap("signin.submit")
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let question = springboard.alerts.containing(NSPredicate(format: "label CONTAINS[c] 'microphone'")).firstMatch
+        XCTAssertTrue(question.waitForExistence(timeout: 30), "the microphone is asked for before a first call")
+        question.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Don'")).firstMatch.tap()
+        wait("chat.Ben Okafor", timeout: 30)
+        tap("chat.Ben Okafor")
+        wait("composer.field")
+        tap("chat.call")
+        // The call's line in the chat: Hearth took the call.
+        XCTAssertTrue(labelled("Call").waitForExistence(timeout: 20))
+        XCTAssertFalse(labelled("Error Domain").exists)
     }
 
     /// The core's Talk against the stand-in: the list from Hearth, a chat
@@ -858,6 +1178,102 @@ final class TalkUITests: XCTestCase {
         let answer = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Got it: Hello Ben")).firstMatch
         XCTAssertTrue(answer.waitForExistence(timeout: 30), "Ben answers")
         shot("standin", "02-answered")
+    }
+
+    /// "typing…" both ways through the core: keys in the composer tell
+    /// Hearth, the next message's at once after the last is sent; Ben
+    /// writing shows under his name and, back in the list, in his row.
+    func testTyping() async throws {
+        launch(reset: true, samples: false)
+        wait("signin.login")
+        type("signin.login", "demo")
+        type("signin.password", "demo")
+        tap("signin.submit")
+        wait("chat.Ben Okafor", timeout: 30)
+        tap("chat.Ben Okafor")
+        wait("composer.field")
+        func typed() async throws -> Int { (try await standin("/standin/talk/typed")["typed"] as? [Any] ?? []).count }
+        let before = try await typed()
+        // Hearth is told beside the typing: looked for until it is there.
+        // No key is pressed meanwhile, so nothing later counts for it.
+        func told(over count: Int) async throws -> Int {
+            for _ in 0..<40 {
+                let now = try await typed()
+                if now > count { return now }
+                try await Task.sleep(for: .milliseconds(250))
+            }
+            return try await typed()
+        }
+        compose("Hello")
+        let first = try await told(over: before)
+        XCTAssertGreaterThan(first, before, "keys in the field are typing")
+        press("composer.send")
+        element("composer.field").typeText("And")
+        let second = try await told(over: first)
+        XCTAssertGreaterThan(second, first, "the next message, begun at once")
+
+        let title = element("chat.title")
+        let writing = NSPredicate(format: "label CONTAINS %@", "typing…")
+        // Ben answers "Hello" too, which takes his typing away: until then
+        // he is asked to write again.
+        var shown = false
+        for _ in 0..<5 where !shown {
+            _ = try await standin("/standin/talk/typing", body: ["room": 1])
+            shown = await XCTWaiter().fulfillment(of: [expectation(for: writing, evaluatedWith: title)], timeout: 3) == .completed
+        }
+        XCTAssertTrue(shown, "under the name")
+        shot("typing", "01-header")
+        let gone = expectation(for: NSCompoundPredicate(notPredicateWithSubpredicate: writing), evaluatedWith: title)
+        // Five seconds in the app; the wait looks only every seven or so on
+        // a slow simulator (run 51127720084: gone, and not looked at again).
+        let ended = await XCTWaiter().fulfillment(of: [gone], timeout: 20)
+        XCTAssertEqual(ended, .completed, "it goes by itself")
+        if device != "ipad" { app.navigationBars.buttons.firstMatch.tap() }
+        wait("chat.Ben Okafor")
+        _ = try await standin("/standin/talk/typing", body: ["room": 1])
+        let row = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", "Ben Okafor", "typing…")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 4), "in the list")
+        shot("typing", "02-list")
+    }
+
+    /// What Hearth's web sends into a Standard chat, from the stand-in:
+    /// links with their cards, one card that cannot be read (its words
+    /// stay), BMP, HEIC and AVIF drawn as pictures, and an SVG drawing, a
+    /// page and a picture that is none as files by their names. A tap on
+    /// the drawing opens it as text.
+    func testFromTheWeb() async throws {
+        _ = try await standin("/standin/talk/from-web")
+        launch(reset: true, samples: false)
+        wait("signin.login")
+        type("signin.login", "demo")
+        type("signin.password", "demo")
+        tap("signin.submit")
+        // The newest chat, so the first: at the largest text the others
+        // stand below the screen's edge.
+        wait("chat.From the web", timeout: 30)
+        element("chat.From the web").tap()
+        wait("composer.field", timeout: 20)
+        XCTAssertTrue(labelled("broken.png").waitForExistence(timeout: 30), "a picture that is none is a file")
+        try await Task.sleep(for: .seconds(1))
+        shot("web", "01-newest")
+        let gap = element("composer.field").frame.minY - labelled("broken.png").frame.maxY
+        XCTAssertLessThan(gap, 80, "the row is as high as the name it shows, not as the picture it was")
+        reveal(labelled("page.html"), down: true)
+        shot("web", "02-files")
+        reveal(labelled("Trains to Edale"), down: true)
+        shot("web", "03-card-without-picture")
+        reveal(labelled("Kinder Scout"), down: true)
+        try await Task.sleep(for: .seconds(1))
+        shot("web", "04-cards")
+        let drawing = labelled("drawing.svg")
+        reveal(drawing, down: false)
+        drawing.tap()
+        // The system's viewer is slow to draw on a simulator.
+        try await Task.sleep(for: .seconds(3))
+        shot("web", "05-drawing-opened")
+        try await Task.sleep(for: .seconds(15))
+        shot("web", "06-drawing-opened-later")
+        XCTAssertFalse(element("media.viewer").exists, "not shown as a picture")
     }
 
     /// A Standard group made from New chat (the kind picked for a group
@@ -958,17 +1374,21 @@ final class TalkUITests: XCTestCase {
     /// chat. Through the core, on the stand-in; reset after (the other
     /// tests start from one chat with Ben).
     func testTwoDirectChatsWithOnePerson() async throws {
-        // (The stand-in reset with the address alone: the block may not
-        // hold the test case.)
+        // A previous test interrupted while creating a group can leave
+        // an extra row. Start and finish with the same two seeded chats.
+        // Capture just the address, keeping the test out of its teardown.
         let reset = URL(string: env["HN_STANDIN_ORIGIN"]! + "/standin/reset")!
-        addTeardownBlock {
+        let resetChats: @Sendable () async throws -> Void = {
             var r = URLRequest(url: reset)
             r.httpMethod = "POST"
             r.httpBody = Data("{}".utf8)
             r.setValue("application/json", forHTTPHeaderField: "Content-Type")
-            _ = try? await URLSession.shared.data(for: r)
+            let (_, response) = try await URLSession.shared.data(for: r)
+            XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 204, "the stand-in reset its chats")
         }
         launch(reset: true, samples: false)
+        try await resetChats()
+        addTeardownBlock(resetChats)
         wait("signin.login")
         type("signin.login", "demo")
         type("signin.password", "demo")
@@ -994,19 +1414,29 @@ final class TalkUITests: XCTestCase {
         shot("twins", "01-standard-chat")
 
         let encrypted = element("chat.Ben Okafor.encrypted")
-        if !(encrypted.exists && encrypted.isHittable) { app.navigationBars.buttons.firstMatch.tap() }
+        let chats = element("chats")
+        if device == "iphone" || !chats.exists { app.navigationBars.buttons.firstMatch.tap() }
         XCTAssertTrue(encrypted.waitForExistence(timeout: 20), "the Encrypted chat is told apart")
         XCTAssertTrue(encrypted.label.contains("Encrypted"), "its mark: \(encrypted.label)")
         shot("twins", "02-list")
-        // At the largest text the other row is further down.
+        // At the largest text the other row is further down. On iPad
+        // a swipe at the app's centre moves the conversation beside it.
+        func show(_ row: XCUIElement, below: Bool) {
+            for _ in 0..<4 {
+                if row.exists && row.isHittable { return }
+                if below { chats.swipeUp() } else { chats.swipeDown() }
+            }
+            XCTAssertTrue(row.exists && row.isHittable, "the chat is reachable in the list")
+        }
         let standardRow = element("chat.Ben Okafor")
-        for _ in 0..<4 where !standardRow.exists { app.swipeUp() }
+        show(standardRow, below: true)
         XCTAssertTrue(standardRow.label.contains("Standard"), "the Standard one's mark")
-        for _ in 0..<4 where !(encrypted.exists && encrypted.isHittable) { app.swipeDown() }
+        show(encrypted, below: false)
 
         encrypted.tap()
         wait("composer.field", timeout: 20)
         XCTAssertTrue(title.waitForExistence(timeout: 10))
+        XCTAssertTrue(title.label.contains("Ben Okafor"), "the header shows the selected person")
         XCTAssertFalse(title.label.contains("Standard"), "the Encrypted row opens the Encrypted chat: \(title.label)")
         shot("twins", "03-encrypted-chat")
     }
@@ -1040,7 +1470,7 @@ final class TalkUITests: XCTestCase {
         shot("handoff", "02-allow")
         allow.tap()
         XCTAssertTrue(app.wait(for: .runningForeground, timeout: 20), "back in Talk")
-        wait("chat.Ben Okafor", timeout: 30)
+        showChat("chat.Ben Okafor")
         shot("handoff", "03-signed-in")
 
         // Hearth signs out: Talk's session ends with it.
@@ -1148,8 +1578,8 @@ final class TalkUITests: XCTestCase {
     // MARK: Helpers
 
     /// Signed in (the stand-in's demo) on the sample chats, Ada's chat open.
-    private func openAda() {
-        launch(reset: true)
+    private func openAda(trouble: String? = nil, turns: Bool = false) {
+        launch(reset: true, trouble: trouble, turns: turns)
         wait("signin.login")
         type("signin.login", "demo")
         type("signin.password", "demo")
@@ -1161,12 +1591,15 @@ final class TalkUITests: XCTestCase {
 
     /// Starts the app on the stand-in; `samples`: the mockups' chats
     /// instead of the core's Talk.
-    private func launch(reset: Bool, samples: Bool = true, breakout: Int = 0, answerAfter: Int = 0) {
+    private func launch(reset: Bool, samples: Bool = true, breakout: Int = 0, manualAnswer: Bool = false, trouble: String? = nil,
+                        turns: Bool = false) {
         app = XCUIApplication()
         app.launchEnvironment["HEARTH_TEST_ORIGIN"] = env["HN_STANDIN_ORIGIN"]
         if samples { app.launchEnvironment["HEARTH_TEST_TALK"] = "samples" }
         if breakout > 0 { app.launchEnvironment["HEARTH_TEST_BREAKOUT"] = String(breakout) }
-        if answerAfter > 0 { app.launchEnvironment["HEARTH_TEST_ANSWER_AFTER"] = String(answerAfter) }
+        if manualAnswer { app.launchEnvironment["HEARTH_TEST_MANUAL_ANSWER"] = "1" }
+        if let trouble { app.launchEnvironment["HEARTH_TEST_TROUBLE"] = trouble }
+        if turns { app.launchEnvironment["HEARTH_TEST_TURNS"] = "1" }
         if reset { app.launchEnvironment["HEARTH_TEST_RESET"] = "1" }
         if env["HN_TEXT"] == "xxxl" {
             app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
@@ -1186,72 +1619,110 @@ final class TalkUITests: XCTestCase {
     /// Scrolls the chat's column towards its older messages (`down`: the
     /// finger moves down) until `e` is on screen, clear of the bars.
     private func reveal(_ e: XCUIElement, down: Bool, file: StaticString = #filePath, line: UInt = #line) {
-        let column = app.collectionViews["chat.column"]
         let screen = app.windows.firstMatch.frame
-        func shown() -> Bool {
-            guard e.exists else { return false }
-            return e.frame.minY > screen.height * 0.18 && e.frame.minY < screen.height * 0.8
+        let top = screen.minY + screen.height * 0.18
+        let bottom = screen.minY + screen.height * 0.8
+        func locate() -> (shown: Bool, older: Bool?) {
+            guard e.exists else { return (false, nil) }
+            let y = e.frame.minY
+            return (y > top && y < bottom, y <= top)
         }
-        // (A while, not a for-where: the condition is a query of the
-        // screen, asked again only after each drag.)
-        var step = 0
-        while step < 40, !shown() {
-            defer { step += 1 }
-            // Towards `e` when it is made but off its place (above the
-            // bars or below the fold), else the way asked, and the other
-            // way after twenty drags (the column was already at that end:
-            // a swipe that lowered the keyboard can carry it to its top).
-            let older = e.exists ? e.frame.minY <= screen.height * 0.18 : (step < 20) == down
-            // A short, slow drag: the rows come by one screen's third.
-            let from = column.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: older ? 0.4 : 0.6))
-            let to = column.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: older ? 0.6 : 0.4))
-            from.press(forDuration: 0.05, thenDragTo: to, withVelocity: .slow, thenHoldForDuration: 0.1)
-            Thread.sleep(forTimeInterval: 0.3)
+        var target = locate()
+        if !target.shown {
+            // The column stays put as its rows scroll. Reuse the two
+            // points in the app. A drag on the collection itself looks
+            // it up six times on the simulator.
+            let column = app.collectionViews["chat.column"].frame
+            let origin = app.frame.origin
+            let x = column.midX - origin.x
+            let y = column.midY - origin.y
+            let upper = point(x, y - column.height * 0.1)
+            let lower = point(x, y + column.height * 0.1)
+            for step in 0..<40 {
+                // Follow the row when it exists. Otherwise start in
+                // the requested direction and turn back after 20 drags.
+                let older = target.older ?? ((step < 20) == down)
+                let from = older ? upper : lower
+                let to = older ? lower : upper
+                from.press(forDuration: 0.05, thenDragTo: to, withVelocity: .slow, thenHoldForDuration: 0.1)
+                Thread.sleep(forTimeInterval: 0.3)
+                target = locate()
+                if target.shown { break }
+            }
         }
-        if !shown() { shot("failed", "reveal") }
-        XCTAssertTrue(shown(), "\(e) is on screen", file: file, line: line)
+        if !target.shown { shot("failed", "reveal") }
+        XCTAssertTrue(target.shown, "\(e) is on screen", file: file, line: line)
     }
 
     /// Scrolls `app`'s list up until `e` exists and can be tapped (a row
     /// below the fold at the largest text sizes, made only once shown).
     private func reveal(_ e: XCUIElement, in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
-        _ = e.waitForExistence(timeout: 5)
-        let list = app.collectionViews.firstMatch.exists ? app.collectionViews.firstMatch : app.scrollViews.firstMatch
-        for _ in 0..<15 where !(e.exists && e.isHittable) {
-            list.swipeUp()
+        var reachable = e.waitForExistence(timeout: 5) && e.isHittable
+        if !reachable {
+            let list = app.collectionViews.firstMatch.exists ? app.collectionViews.firstMatch : app.scrollViews.firstMatch
+            for _ in 0..<15 {
+                list.swipeUp()
+                reachable = e.exists && e.isHittable
+                if reachable { break }
+            }
         }
-        if !(e.exists && e.isHittable) { shot("failed", "reveal") }
-        XCTAssertTrue(e.exists && e.isHittable, "\(e) is reachable", file: file, line: line)
+        if !reachable { shot("failed", "reveal") }
+        XCTAssertTrue(reachable, "\(e) is reachable", file: file, line: line)
     }
 
-    private func wait(_ id: String, timeout: TimeInterval = 15, file: StaticString = #filePath, line: UInt = #line) {
-        if !element(id).waitForExistence(timeout: timeout) {
+    /// Waits for the signed-in list, then scrolls to the chat `id`: the
+    /// stand-in keeps the chats earlier tests made, and at the largest text
+    /// sizes two of them fill the screen.
+    private func showChat(_ id: String, file: StaticString = #filePath, line: UInt = #line) {
+        let rows = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'chat.' AND NOT identifier IN {'chat.newGroup', 'chat.kind'}"))
+        XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 30), "no chats are listed", file: file, line: line)
+        reveal(element(id), in: app, file: file, line: line)
+    }
+
+    /// XCTest's wait polls after a second, even for a visible control.
+    /// Query once now and wait only for a control still on its way.
+    @discardableResult
+    private func wait(_ id: String, timeout: TimeInterval = 15, file: StaticString = #filePath, line: UInt = #line) -> XCUIElement {
+        let e = element(id)
+        if !e.exists && !e.waitForExistence(timeout: timeout) {
             shot("failed", id)
             XCTFail("\(id) did not appear", file: file, line: line)
         }
+        return e
     }
 
-    private func tap(_ id: String) {
-        let e = element(id)
-        if !e.waitForExistence(timeout: 10) { shot("failed", id) }
-        XCTAssertTrue(e.exists, "\(id) did not appear")
-        e.tap()
+    private func tap(_ id: String, file: StaticString = #filePath, line: UInt = #line) {
+        wait(id, timeout: 10, file: file, line: line).tap()
     }
 
-    private func type(_ id: String, _ text: String) {
-        let e = element(id)
-        if !e.waitForExistence(timeout: 10) { shot("failed", id) }
-        e.tap()
-        e.typeText(text)
+    /// A keyboard can still belong to the previous field or screen.
+    private func hasKeyboardFocus(_ field: XCUIElement) -> Bool {
+        (field.value(forKey: "hasKeyboardFocus") as? Bool) == true
+    }
+
+    /// During the transition from Server the first touch can miss. Allow
+    /// one more touch, then require focus before typing exactly once.
+    private func type(_ id: String, _ text: String, file: StaticString = #filePath, line: UInt = #line) {
+        let field = wait(id, timeout: 10, file: file, line: line)
+        func focus() -> Bool {
+            if hasKeyboardFocus(field) { return true }
+            field.tap()
+            if eventually(timeout: 2, { hasKeyboardFocus(field) }) { return true }
+            field.tap()
+            return eventually(timeout: 5) { hasKeyboardFocus(field) }
+        }
+        guard focus() else {
+            shot("failed", id + "-focus")
+            XCTFail("\(id) did not get keyboard focus", file: file, line: line)
+            return
+        }
+        field.typeText(text)
     }
 
     /// The chat's composer bar, `id` one of its controls: waited for, then
     /// tapped where a finger lands (finger).
-    private func press(_ id: String) {
-        let e = element(id)
-        if !e.waitForExistence(timeout: 10) { shot("failed", id) }
-        XCTAssertTrue(e.exists, "\(id) did not appear")
-        finger(e)
+    private func press(_ id: String, file: StaticString = #filePath, line: UInt = #line) {
+        finger(wait(id, timeout: 10, file: file, line: line))
     }
 
     /// Types `text` into the composer's field, tapped as a finger does.
@@ -1277,7 +1748,7 @@ final class TalkUITests: XCTestCase {
     /// dismisses it interactively). Then waits until it is off the screen.
     /// An iPad keyboard can stay in the tree below the screen's edge with
     /// nothing shown, and tapping its key there fails (Expo e65cd1fc), so
-    /// "shown" is its frame on the screen, not its existence.
+    /// on iPad the visible part must also contain a software key.
     private func lowerKeyboard() {
         guard keyboardShown() else { return }
         let hide = app.keyboards.buttons["Hide keyboard"]
@@ -1290,14 +1761,63 @@ final class TalkUITests: XCTestCase {
             from.press(forDuration: 0.05, thenDragTo: point(x, app.frame.maxY - 4), withVelocity: .slow, thenHoldForDuration: 0.3)
         }
         let lowered = eventually(timeout: 5) { !keyboardShown() }
-        if !lowered { shot("failed", "keyboard") }
+        if !lowered {
+            print("Keyboard still showing", String(describing: keyboardFrame()), "in", app.frame)
+            shot("failed", "keyboard")
+        }
         XCTAssertTrue(lowered, "the keyboard is lowered")
     }
 
-    /// The software keyboard covers part of the screen.
-    private func keyboardShown() -> Bool {
-        let keyboard = app.keyboards.firstMatch
-        return keyboard.exists && keyboard.frame.intersects(app.frame)
+    private func keyboardShown() -> Bool { keyboardFrame() != nil }
+
+    /// The iPad's accessory bar and an off-screen keyboard can share a
+    /// frame that touches the app even with all the keys below it. Read
+    /// the frame and keys together so a slide cannot split the two reads.
+    private func keyboardFrame() -> CGRect? {
+        let candidate = app.keyboards.firstMatch
+        // A snapshot of a missing keyboard retries for several seconds.
+        // The visibility decision still reads the frame and keys together.
+        guard candidate.exists else { return nil }
+        guard let keyboard = try? candidate.snapshot() else {
+            if candidate.exists { XCTFail("Could not read the keyboard frame") }
+            return nil
+        }
+        let visible = keyboard.frame.intersection(app.frame)
+        guard !visible.isEmpty else { return nil }
+        if UIDevice.current.userInterfaceIdiom == .pad {
+            func hasKey(_ node: any XCUIElementSnapshot) -> Bool {
+                if node.elementType == .key, !node.frame.intersection(visible).isEmpty { return true }
+                return node.children.contains(where: hasKey)
+            }
+            guard hasKey(keyboard) else { return nil }
+        }
+        return visible
+    }
+
+    /// The shortcuts can stand above Attach, and the text grows upwards.
+    private func composerTop() -> CGFloat {
+        min(element("composer.attach").frame.minY, element("composer.stickers").frame.minY,
+            element("composer.field").frame.minY)
+    }
+
+    /// Check the room for the visible hint with the keyboard down and
+    /// again with Find open. The hint is part of the text view's label.
+    private func checkEmptyComposer(file: StaticString = #filePath, line: UInt = #line) {
+        let field = element("composer.field")
+        let stickers = element("composer.stickers").frame
+        let camera = element("composer.camera").frame
+        XCTAssertEqual(field.label, "Message", file: file, line: line)
+        let box = field.frame
+        XCTAssertFalse(box.intersects(stickers), "Stickers covers the field", file: file, line: line)
+        XCTAssertFalse(box.intersects(camera), "Camera covers the field", file: file, line: line)
+        guard device == "iphone", env["HN_TEXT"] == "xxxl" else { return }
+        let traits = UITraitCollection(preferredContentSizeCategory: .accessibilityExtraExtraExtraLarge)
+        let font = UIFont.preferredFont(forTextStyle: .body, compatibleWith: traits)
+        let width = ("Message" as NSString).size(withAttributes: [.font: font]).width
+        XCTAssertGreaterThanOrEqual(box.width, ceil(width), "Message fits at the chosen text size", file: file, line: line)
+        for button in [stickers, camera] {
+            XCTAssertGreaterThanOrEqual(min(button.width, button.height), 44, file: file, line: line)
+        }
     }
 
     /// The chat's clear band: below the floating top (the bar, the photo
@@ -1305,12 +1825,53 @@ final class TalkUITests: XCTestCase {
     /// Messages pass under both, where a tap reaches the bar or the
     /// composer, not the message.
     private func clearBand() -> CGRect {
+        // On iPad every frame query walks both columns, including the
+        // whole loaded chat. Read the six controls in a single frame.
+        // Fall back to the direct queries during a hierarchy transition.
+        if let root = try? app.snapshot(), let band = chatBand(in: root) { return band }
+        // (An iPhone Duo has no bar at the top: the buttons stand at the side.)
         let bar = app.navigationBars.containing(.any, identifier: "chat.video").firstMatch
-        let top = [bar.frame.maxY, element("chat.title").frame.maxY, element("chat.video").frame.maxY].max()!
-        var bottom = element("composer.attach").frame.minY
-        if keyboardShown() { bottom = min(bottom, app.keyboards.firstMatch.frame.minY) }
+        var top = element("chat.title").frame.maxY
+        if bar.exists { top = max(top, bar.frame.maxY, element("chat.video").frame.maxY) }
+        var bottom = composerTop()
+        if let frame = keyboardFrame() { bottom = min(bottom, frame.minY) }
         let margin: CGFloat = 8
         return CGRect(x: app.frame.minX, y: top + margin, width: app.frame.width, height: max(0, bottom - top - 2 * margin))
+    }
+
+    private func chatBand(in root: any XCUIElementSnapshot) -> CGRect? {
+        var top: CGFloat?
+        var title: CGRect?
+        var video: CGRect?
+        var attach: CGRect?
+        var stickers: CGRect?
+        var field: CGRect?
+        func visit(_ node: any XCUIElementSnapshot, bar: CGFloat?) {
+            let y = node.elementType == .navigationBar ? node.frame.maxY : bar
+            switch node.identifier {
+            case "chat.video": top = y; video = node.frame
+            case "chat.title": title = node.frame
+            case "composer.attach": attach = node.frame
+            case "composer.stickers": stickers = node.frame
+            case "composer.field": field = node.frame
+            default: break
+            }
+            for child in node.children { visit(child, bar: y) }
+        }
+        visit(root, bar: nil)
+        guard let title, let attach, let stickers, let field,
+              ![title, attach, stickers, field].contains(where: { $0.isEmpty }) else { return nil }
+        var first = title.maxY + 8
+        // With no bar at the top (an iPhone Duo) the title alone is over
+        // the chat; a bar still coming is read by the direct queries.
+        if let top, let video, !video.isEmpty {
+            first = max(top, title.maxY, video.maxY) + 8
+        } else if env["HN_FOLD"] == nil {
+            return nil
+        }
+        var last = min(attach.minY, stickers.minY, field.minY)
+        if let keyboard = keyboardFrame() { last = min(last, keyboard.minY) }
+        return CGRect(x: root.frame.minX, y: first, width: root.frame.width, height: max(0, last - 8 - first))
     }
 
     /// Scrolls the chat with slow drags held at their end (no fling), as a

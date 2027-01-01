@@ -23,6 +23,7 @@ struct PdfScreen: View {
     let model: PdfModel
     @Environment(AppModel.self) private var app
     @Environment(\.scenePhase) private var phase
+    @State private var screenID = UUID()
     @State private var reader = PdfReader()
     @State private var foot = PdfFoot.none
     @State private var sheet: PdfSheet?
@@ -33,16 +34,10 @@ struct PdfScreen: View {
     @State private var password = ""
     @State private var sign = PdfSignState()
 
-    var body: some View {
-        NavigationStack {
-            content
-                .navigationTitle(model.entry.name)
-                #if os(iOS)
-                .navigationBarTitleDisplayMode(.inline)
-                #endif
-                .toolbar { bar }
-                .safeAreaInset(edge: .bottom) { footer }
-        }
+    private var editorPrompts: some View {
+        readerScreen
+        .disabled(model.closing || sign.busy)
+        .interactiveDismissDisabled()
         .accessibilityIdentifier("pdf.screen")
         .sheet(item: $sheet) { s in sheetView(s) }
         .alert("Go to page", isPresented: $jumpAsked) {
@@ -58,17 +53,21 @@ struct PdfScreen: View {
             .accessibilityIdentifier("pdf.jump.go")
             Button("Cancel", role: .cancel) { jumpText = "" }
         }
-        .alert("Text", isPresented: textAsked) {
+        .alert("Text", isPresented: textAsked, presenting: textAt) { place in
             TextField("", text: $textBoxText).accessibilityIdentifier("pdf.textbox.field")
             Button("Done") {
                 let t = textBoxText.trimmingCharacters(in: .whitespacesAndNewlines)
-                if let p = textAt, !t.isEmpty { model.textBox(page: p.page, at: p.at, text: t) }
+                if !t.isEmpty { model.textBox(page: place.page, at: place.at, text: t) }
                 textAt = nil
                 textBoxText = ""
             }
             .accessibilityIdentifier("pdf.textbox.place")
             Button("Cancel", role: .cancel) { textAt = nil; textBoxText = "" }
         }
+    }
+
+    private var documentPrompts: some View {
+        editorPrompts
         .alert("Password", isPresented: passwordAsked) {
             SecureField("Password", text: $password).accessibilityIdentifier("pdf.password")
             Button("Open") { Task { await model.open(password: password) } }
@@ -84,8 +83,10 @@ struct PdfScreen: View {
         .alert("This form runs scripts", isPresented: needsWebShown) {
             Button("Open on the web") {
                 let path = "/pdf/\(model.entry.id)", name = model.entry.name
-                app.closePdf()
-                Task { await app.openWeb(path, title: name) }
+                model.needsWeb = false
+                app.closePdf { [weak app] in
+                    Task { await app?.openWeb(path, title: name) }
+                }
             }
             .accessibilityIdentifier("pdf.open.web")
             Button("Cancel", role: .cancel) { model.needsWeb = false }
@@ -93,7 +94,44 @@ struct PdfScreen: View {
         .alert(model.notice ?? "", isPresented: noticeShown) {
             Button("OK") { model.notice = nil }
         }
-        .onChange(of: phase) { if phase == .background { Task { await model.save() } } }
+    }
+
+    /// A link asks for the screen, and nothing half made would be lost:
+    /// words being typed for a text box, or a signature being drawn or
+    /// signed with, are finished first.
+    private var leaving: Bool {
+        app.leaveAsked && !model.closing && !sign.busy && textAt == nil && sheet != .signature
+    }
+
+    private var closePrompt: some View {
+        // Only a button carrying this specific failure may clear it.
+        documentPrompts.alert("Could not save this PDF", isPresented: Binding(
+            get: { app.pdfCloseFailure != nil }, set: { _ in }
+        ), presenting: app.pdfCloseFailure) { failure in
+            Button("Retry") { app.answerPdfClose(.retry, for: failure) }
+                .accessibilityIdentifier("pdf.close.retry")
+            Button("Discard", role: .destructive) { app.answerPdfClose(.discard, for: failure) }
+                .accessibilityIdentifier("pdf.close.discard")
+            Button("Cancel", role: .cancel) { app.answerPdfClose(.cancel, for: failure) }
+                .accessibilityIdentifier("pdf.close.cancel")
+        } message: { failure in
+            Text("\(failure.words)\n\nDiscard closes the PDF. You may lose changes that have not reached Hearth.")
+        }
+    }
+
+    var body: some View {
+        closePrompt
+        // A link waiting closes this as Close does.
+        .onChange(of: leaving, initial: true) {
+            guard leaving else { return }
+            app.leaveTaken()
+            app.closePdf()
+        }
+        .onChange(of: phase) {
+            if phase == .background {
+                Task { _ = await model.save() }
+            }
+        }
         .onChange(of: model.hit) { reader.marks = marks }
         .onChange(of: model.hits.count) { reader.marks = marks }
         .onChange(of: model.field) {
@@ -103,7 +141,16 @@ struct PdfScreen: View {
             }
         }
         .onChange(of: sign.place) { reader.marks = marks }
+        .task(id: foot) {
+            guard foot == .sign else { return }
+            let certificates = try? await model.core.signCertificates()
+            guard !Task.isCancelled else { return }
+            sign.certificates = certificates
+            sign.with = certificates?.preferred ?? .picture
+            await placeFirst()
+        }
         .onAppear {
+            app.screenOver(screenID, active: true)
             reader.onFirstPage = { [model, reader, app] in
                 model.firstPageShown()
                 Task { await PdfBudget.turnIfAsked(reader, budgets: app.budgets) }
@@ -116,6 +163,7 @@ struct PdfScreen: View {
             if model.reading { PdfReadingPlace.save(model: model, page: reader.visiblePage, core: app.core) }
         }
         .onDisappear {
+            app.screenOver(screenID, active: false)
             if model.reading { Task { [core = app.core] in try? await core.readerSendPlaces() } }
         }
     }
@@ -133,7 +181,9 @@ struct PdfScreen: View {
                 PdfReaderView(url: model.shown, version: model.version, reader: reader, onTap: tap)
                     .ignoresSafeArea(.container, edges: .bottom)
                 PdfToolLayer(model: model, reader: reader)
-                pageChip
+                #if os(iOS)
+                pageChip.padding(12)
+                #endif
                 if reader.canGoBack { backChip }
             }
         }
@@ -149,11 +199,13 @@ struct PdfScreen: View {
         switch model.tool {
         case .read, .fill:
             if let f = model.fieldAt(page: page, at: at), model.editable {
-                model.tool = .fill
+                if foot == .search { selectFoot(.none) }
                 model.goToField(f)
             }
         case .text:
             textAt = (page, at)
+        case .tick, .cross, .dot:
+            if let mark = model.tool.mark { model.markBox(page: page, at: at, mark: mark) }
         case .eraser:
             model.erase(page: page, at: at)
         default: break
@@ -191,46 +243,80 @@ struct PdfScreen: View {
                 .background(.thinMaterial, in: Capsule())
         }
         .buttonStyle(.plain)
-        .padding(12)
         .accessibilityIdentifier("pdf.page.chip")
     }
 
     // MARK: The bar
 
-    @ToolbarContentBuilder private var bar: some ToolbarContent {
-        ToolbarItem(placement: .cancellationAction) {
-            Button { app.closePdf() } label: { Image("ic_close") }
-                .accessibilityLabel("Close")
-                .accessibilityIdentifier("pdf.close")
-        }
-        if model.phase == .ready {
-            ToolbarItemGroup(placement: .primaryAction) {
-                // Contents, in the bar itself when the PDF has one (Maintainer,
-                // 2026-12-09: in More nobody found it).
-                if !model.outline.isEmpty {
-                    Button { sheet = .outline } label: { Image("ic_pdf_outline") }
-                        .accessibilityLabel("Contents")
-                        .accessibilityIdentifier("pdf.outline")
+    /// On Mac a sheet puts cancellation and the first primary action
+    /// into its bottom button row. Keep the whole toolbar in the sheet.
+    @ViewBuilder private var readerScreen: some View {
+        #if os(macOS)
+        VStack(spacing: 0) {
+            HStack(spacing: 12) {
+                closeButton.keyboardShortcut(.cancelAction)
+                Text(model.entry.name).font(.headline).lineLimit(1).truncationMode(.middle)
+                Spacer(minLength: 0)
+                if model.phase == .ready {
+                    // PDFKit's Mac scroll view can claim a hit on a button
+                    // drawn over it. Keep Go to page beside the other controls.
+                    pageChip.fixedSize()
+                    actions
                 }
-                Button { foot = foot == .search ? .none : .search } label: { Image("ic_search") }
-                    .accessibilityLabel("Search")
-                    .accessibilityIdentifier("pdf.search")
-                // Opened to read: the tools wait behind Edit.
-                if model.mayEdit && !model.editable {
-                    Button("Edit") { model.editing = true }
-                        .accessibilityIdentifier("pdf.edit")
-                }
-                if model.editable {
-                    Button {
-                        foot = foot == .annotate ? .none : .annotate
-                        model.tool = foot == .annotate ? .pen : .read
-                    } label: { Image("ic_pen") }
-                        .accessibilityLabel("Annotate")
-                        .accessibilityIdentifier("pdf.annotate")
-                }
-                more
             }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .background(.bar)
+            Divider()
+            content.frame(maxWidth: .infinity, maxHeight: .infinity)
+            footer
         }
+        .accessibilityElement(children: .contain)
+        #else
+        NavigationStack {
+            content
+                .navigationTitle(model.entry.name)
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) { closeButton }
+                    if model.phase == .ready {
+                        ToolbarItemGroup(placement: .primaryAction) { actions }
+                    }
+                }
+                .safeAreaInset(edge: .bottom) { footer }
+        }
+        #endif
+    }
+
+    private var closeButton: some View {
+        Button { app.closePdf() } label: { Image("ic_close") }
+            .accessibilityLabel("Close")
+            .accessibilityIdentifier("pdf.close")
+    }
+
+    /// Keep Contents on the toolbar whenever the PDF has an outline.
+    @ViewBuilder private var actions: some View {
+        if !model.outline.isEmpty {
+            Button { sheet = .outline } label: { Image("ic_pdf_outline") }
+                .accessibilityLabel("Contents")
+                .accessibilityIdentifier("pdf.outline")
+        }
+        Button { selectFoot(foot == .search ? .none : .search) } label: { Image("ic_search") }
+            .accessibilityLabel("Search")
+            .accessibilityIdentifier("pdf.search")
+        // Opened to read: the tools wait behind Edit.
+        if model.mayEdit && !model.editable {
+            Button("Edit") { model.editing = true }
+                .accessibilityIdentifier("pdf.edit")
+        }
+        if model.editable {
+            Button {
+                selectFoot(foot == .annotate ? .none : .annotate)
+            } label: { Image("ic_pen") }
+                .accessibilityLabel("Annotate")
+                .accessibilityIdentifier("pdf.annotate")
+        }
+        more
     }
 
     private var more: some View {
@@ -252,14 +338,13 @@ struct PdfScreen: View {
                 .accessibilityIdentifier("pdf.menu.jump")
             if model.editable && !model.fieldOrder.isEmpty {
                 Button {
-                    foot = .none
-                    model.tool = .fill
+                    selectFoot(.none)
                     model.goToField(0)
                 } label: { Label { Text("Fill in") } icon: { Image("ic_pdf_form") } }
                     .accessibilityIdentifier("pdf.menu.fill")
             }
             if model.editable {
-                Button { sheet = .signature } label: { Label { Text("Sign") } icon: { Image("ic_signature") } }
+                Button { selectFoot(.none); sheet = .signature } label: { Label { Text("Sign") } icon: { Image("ic_signature") } }
                     .accessibilityIdentifier("pdf.menu.sign")
             }
         } label: { Image("ic_more") }
@@ -269,15 +354,24 @@ struct PdfScreen: View {
 
     // MARK: The foot
 
+    /// Finish the previous bar's edits before switching. In particular,
+    /// a field must not cover Sign or a drawing tool take placement taps.
+    private func selectFoot(_ next: PdfFoot) {
+        if foot == .search { model.search("") }
+        if foot == .sign { sign.place = nil }
+        model.useTool(next == .annotate ? .pen : .read)
+        foot = next
+    }
+
     @ViewBuilder private var footer: some View {
         if let f = model.field {
             PdfFormBar(model: model, index: f)
         } else {
             switch foot {
-            case .annotate: PdfAnnotateBar(model: model) { foot = .none; model.tool = .read }
-            case .search: PdfSearchPanel(model: model, reader: reader) { foot = .none; model.search("") }
+            case .annotate: PdfAnnotateBar(model: model) { selectFoot(.none) }
+            case .search: PdfSearchPanel(model: model, reader: reader) { selectFoot(.none) }
             case .sign:
-                PdfSignBar(state: sign, onSign: signNow, onCancel: { foot = .none; sign.place = nil })
+                PdfSignBar(state: sign, onSign: signNow, onCancel: { selectFoot(.none) })
             case .none: EmptyView()
             }
         }
@@ -307,6 +401,7 @@ struct PdfScreen: View {
     /// when the PDF may be drawn on; else nowhere until a tap.
     private func placeFirst() async {
         if let field = await model.firstSignatureField() {
+            guard !Task.isCancelled, foot == .sign else { return }
             sign.placeIn(field)
             // The field low in view, the form above it.
             reader.go(to: Int(field.page), top: max(0, field.rect.y0 - 240))
@@ -314,7 +409,8 @@ struct PdfScreen: View {
         }
         let page = reader.visiblePage
         guard model.sizes.indices.contains(page),
-              await model.signRefusal(inField: false, with: sign.with) == nil else { return }
+              await model.signRefusal(inField: false, with: sign.with) == nil,
+              !Task.isCancelled, foot == .sign else { return }
         let s = model.sizes[page]
         sign.placeAt(page: page, x: s.width / 2, y: s.height * 0.75, pageWidth: s.width, pageHeight: s.height)
     }
@@ -326,8 +422,7 @@ struct PdfScreen: View {
             let level = await model.sign(at: place, signature: mark, with: sign.with, nameDate: sign.nameDate)
             sign.busy = false
             if let level {
-                foot = .none
-                sign.place = nil
+                selectFoot(.none)
                 model.notice = level == "picture" ? "Signed" : "Signed (\(level))"
             }
         }
@@ -353,13 +448,7 @@ struct PdfScreen: View {
             PdfSignatureSheet(core: model.core) { id in
                 sheet = nil
                 sign.signature = id
-                sign.place = nil
-                foot = .sign
-                Task {
-                    sign.certificates = try? await model.core.signCertificates()
-                    sign.with = sign.certificates?.preferred ?? .picture
-                    await placeFirst()
-                }
+                selectFoot(.sign)
             }
         }
     }

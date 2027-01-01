@@ -45,6 +45,15 @@ class TransfersModel(
     init {
         reload()
         viewModelScope.launch { events.transfersChanged.collect { reload() } }
+        // One that waited (its row says for what) moves again.
+        viewModelScope.launch {
+            var before = events.progress.value
+            events.progress.collect { now ->
+                val waited = transfers.filter { it.state == com.danvics.hearth.core.TransferState.QUEUED && it.error.isNotEmpty() }
+                if (waited.any { now[it.id] != before[it.id] }) reload()
+                before = now
+            }
+        }
     }
 
     fun reload() {

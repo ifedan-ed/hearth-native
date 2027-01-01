@@ -7,6 +7,115 @@ import Testing
 
 @MainActor
 struct AppModelTests {
+    @Test(.timeLimit(.minutes(1))) func endingTheSessionClosesThePageAndRetiresPendingOpens() async {
+        let core = FakeCore()
+        core.kept = account(apps: ["files", "spaces"])
+        let app = AppModel(core: core, events: CoreEvents().stream, budgets: budgets(), links: links, store: MemoryStore())
+        await app.openWeb("/spaces")
+        #expect(app.webScreen != nil)
+        let (entered, enter) = AsyncStream<Void>.makeStream()
+        let (gate, resume) = AsyncStream<Void>.makeStream()
+        core.ticketHeld = {
+            enter.yield()
+            for await _ in gate { break }
+        }
+        let opening = Task { await app.openWeb("/spaces/studio/libraries/8") }
+        for await _ in entered { break }
+        await app.signOut()
+        #expect(app.webScreen == nil)
+        resume.yield()
+        await opening.value
+        #expect(app.webScreen == nil && app.notice == nil)
+    }
+
+    @Test func outsideLinksWaitForTheDocumentAndStayWithTheSession() async throws {
+        let core = FakeCore()
+        core.kept = account(apps: ["files"])
+        let app = AppModel(core: core, events: CoreEvents().stream, budgets: budgets(), links: links, store: MemoryStore())
+        await app.openWeb("/office/12")
+        let first = UUID()
+        app.webDocument(first, active: true)
+        app.follow(.folder("/Documents"))
+        await app.openWeb("/calendar")
+        #expect(app.route == nil)
+        // The document is asked to close for the links, once.
+        #expect(app.leaveAsked)
+        app.leaveTaken()
+        #expect(!app.leaveAsked)
+        #expect(core.requestedWebPath == "/office/12")
+        app.webScreenClosed()
+        app.webDocument(first, active: false)
+        try await until { core.requestedWebPath == "/calendar" }
+
+        let second = UUID()
+        app.webDocument(second, active: true)
+        app.follow(.folder("/Documents"))
+        app.webDocument(first, active: false)
+        #expect(app.route == nil)
+        await app.signOut()
+        app.webDocument(second, active: false)
+        #expect(app.route == nil && !app.leaveAsked)
+    }
+
+    /// A shared link opened over a PDF: the PDF is asked to close, and the
+    /// link's page shows once the PDF's screen has gone, never under it.
+    @Test func aLinkClosesThePdfAndThenOpens() async throws {
+        let core = FakeCore()
+        core.kept = account(apps: ["files"])
+        let app = AppModel(core: core, events: CoreEvents().stream, budgets: budgets(), links: links, store: MemoryStore())
+        app.openPdf(entry("/a.pdf"))
+        let screen = UUID()
+        app.screenOver(screen, active: true)
+        let share = try #require(URL(string: "https://hearth.test/s/abc123"))
+        #expect(app.open(share))
+        #expect(app.route == nil && app.leaveAsked)
+        app.leaveTaken()
+        app.closePdf()
+        try await until { app.pdf == nil }
+        #expect(app.route == nil)
+        app.screenOver(screen, active: false)
+        #expect(app.route == .publicLink(share))
+        #expect(!app.leaveAsked)
+    }
+
+    /// A Quick Note asked for by the widget over an open photo: the photo
+    /// is asked to close, and the note comes once it has gone.
+    @Test func aNoteAskedForOverAViewerWaitsForItToGo() throws {
+        let core = FakeCore()
+        core.kept = account(apps: ["files", "notes"])
+        let app = AppModel(core: core, events: CoreEvents().stream, budgets: budgets(), links: links, store: MemoryStore())
+        let photo = UUID()
+        app.screenOver(photo, active: true)
+        app.follow(.newNote(quick: true))
+        #expect(app.route == nil && app.leaveAsked)
+        app.leaveTaken()
+        app.screenOver(photo, active: false)
+        #expect(app.route == .newNote(quick: true))
+        #expect(!app.leaveAsked)
+    }
+
+    @Test func aLibraryUsesItsOwnGrantEvenWhenFilesAlreadyKnowsTheId() async throws {
+        let core = FakeCore()
+        core.kept = account(apps: ["files", "spaces"])
+        core.rows["/"] = [entry("/draft.pdf")]
+        let id = try #require(core.rows["/"]?.first?.id)
+        let path = "/spaces/studio/libraries/8?file=policy.pdf&expectedFileId=\(id)&expectedEtag=a%2Bb#page=2"
+        let url = try #require(links.webAddress(path))
+        let app = AppModel(core: core, events: CoreEvents().stream, budgets: budgets(), links: links, store: MemoryStore())
+        let current = try #require(app.account)
+        #expect(Navigation.hasSpaces(current))
+        #expect(!Navigation.hasSpaces(account(apps: ["files"])))
+        #expect(Navigation.webPlaces(current).isEmpty)
+        // An offline open must report the missing connection. A local
+        // file with the same id can contain an unapproved draft.
+        core.ticket = nil
+        #expect(app.open(url, fromApp: true))
+        try await until { app.notice != nil }
+        #expect(app.notice == CoreErrors.message(CoreError.Offline))
+        #expect(core.requestedWebPath == path)
+        #expect(app.webScreen == nil && app.pdf == nil)
+    }
+
     @Test func opensSignedInFromTheKeptSessionAndMeasuresTheColdStart() async {
         let core = FakeCore()
         core.kept = account()
@@ -41,6 +150,23 @@ struct AppModelTests {
         // (a 5 s wait ran out once at load 55).
         await observed { app.phase == .signedOut && app.files == nil }
         #expect(app.phase == .signedOut && app.files == nil)
+        run.cancel()
+    }
+
+    /// A document handed over waits for its folder; the session ends
+    /// first: the next person signed in is not asked where it goes.
+    @Test(.timeLimit(.minutes(1))) func aDocumentHandedOverGoesWithTheSession() async {
+        let core = FakeCore()
+        core.kept = account()
+        core.restored = Restored(account: account(), offline: true)
+        let events = CoreEvents()
+        let app = AppModel(core: core, events: events.stream, budgets: budgets(), links: links, store: MemoryStore())
+        let run = Task { await app.run() }
+        #expect(app.open(URL(fileURLWithPath: "/x/Inbox/Letter.docx")))
+        #expect(app.handedOver != nil)
+        events.signedOut()
+        await observed { app.phase == .signedOut && app.files == nil }
+        #expect(app.handedOver == nil)
         run.cancel()
     }
 
@@ -87,6 +213,42 @@ struct AppModelTests {
         #expect(root.entry(at: 220)?.name == "g220")
         #expect(core.pageReads == reads, "the pages on screen were read again with the reload")
         run.cancel()
+    }
+}
+
+/// What the core keeps current while the app is in front: the folders
+/// and Notes lists on screen, counted per view (a folder in two columns
+/// stays watched until both leave).
+@MainActor
+struct LiveWatchTests {
+    @Test func foldersOnScreenAreTheCoresToFollow() {
+        let core = FakeCore()
+        core.kept = account()
+        let app = AppModel(core: core, events: CoreEvents().stream, budgets: budgets(), links: links, store: MemoryStore())
+        let files = app.files!
+        files.folderShown("/")
+        files.folderShown("/Docs")
+        files.folderShown("/Docs")
+        #expect(core.watched["app"] == ["/", "/Docs"])
+        files.folderHidden("/Docs")
+        #expect(core.watched["app"] == ["/", "/Docs"], "still in one column")
+        files.folderHidden("/Docs")
+        files.folderHidden("/")
+        #expect(core.watched["app"] == nil, "nothing on screen")
+        files.folderHidden("/")
+        #expect(core.watched["app"] == nil)
+    }
+
+    @Test func notesListsOnScreenAreTheCoresToFollow() {
+        let core = FakeCore()
+        let notes = NotesModel(core: core)
+        notes.listShown()
+        notes.listShown()
+        #expect(core.notesWatched)
+        notes.listHidden()
+        #expect(core.notesWatched, "the folders still show")
+        notes.listHidden()
+        #expect(!core.notesWatched)
     }
 }
 

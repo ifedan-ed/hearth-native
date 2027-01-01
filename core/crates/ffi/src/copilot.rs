@@ -1007,7 +1007,7 @@ impl Hearth {
         let account = self.session.account().ok_or(CoreError::SignedOut)?;
         let store = self.account_store(account.user_id)?;
         let inner = Arc::new(core_copilot::Copilot::new(store, self.account_dir(account.user_id)));
-        Ok(Arc::new(Copilot { inner, api: self.session.api().clone(), hearth: Arc::downgrade(&self) }))
+        Ok(Arc::new(Copilot { inner, api: self.session.api(), hearth: Arc::downgrade(&self) }))
     }
 }
 
@@ -1375,10 +1375,13 @@ impl Copilot {
         self.start(&t, cut, Ask::Send(question)).await
     }
 
-    /// A watch for turns made on the person's other devices (its stream
-    /// opens on the first call to changed).
-    pub fn watch(&self) -> Arc<CopilotWatch> {
-        Arc::new(CopilotWatch { inner: core_copilot::Watch::new(self.inner.clone(), self.api.clone()) })
+    /// A watch for turns made on the person's other devices, on the
+    /// account's live connection (it hears from now on). SignedOut once
+    /// the account is gone.
+    pub fn watch(&self) -> Result<Arc<CopilotWatch>, CoreError> {
+        let h = self.hearth.upgrade().ok_or(CoreError::SignedOut)?;
+        let sub = h.live_subscribe()?;
+        Ok(Arc::new(CopilotWatch { inner: core_copilot::Watch::new(self.inner.clone(), sub) }))
     }
 
     /// Answers the question of turn `key` again (with `model`; empty: the

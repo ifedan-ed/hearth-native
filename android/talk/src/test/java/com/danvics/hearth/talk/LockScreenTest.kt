@@ -22,4 +22,11 @@ class LockScreenTest {
         assertEquals(View.Call, LockScreen.view(locked = true, onCall = true, ringing = false))
         assertEquals(View.Call, LockScreen.view(locked = true, onCall = true, ringing = true))
     }
+
+    /** Not locked, a ring stays the notification's until the person opens it
+     *  (or no notification can show). */
+    @Test fun an_opened_ring_shows_over_the_app() {
+        assertEquals(View.App, LockScreen.view(locked = false, onCall = false, ringing = true))
+        assertEquals(View.Ringing, LockScreen.view(locked = false, onCall = false, ringing = true, shown = true))
+    }
 }

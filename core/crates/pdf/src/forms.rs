@@ -8,7 +8,9 @@
 //! a form with such scripts is refused here ([`PdfError::NeedsScripts`])
 //! rather than filled differently from the web.
 
-use crate::{Pdf, PdfError};
+use crate::geometry::check_finite;
+use crate::{CommentStyle, Pdf, PdfError};
+use pdfcraft_annot::{FillMark, Shape};
 use pdfcraft_forms::{Field, FieldValue};
 
 /// What kind of field.
@@ -94,7 +96,57 @@ pub enum FieldInput {
     Choice(Vec<String>),
 }
 
+/// Marks for printed boxes that have no interactive form field.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FormMark {
+    /// A check mark.
+    Tick,
+    /// Two crossing strokes.
+    Cross,
+    /// A filled circle.
+    Dot,
+}
+
 impl Pdf {
+    /// Puts a mark at a press. A tick on a real checkbox toggles its value
+    /// so the form and the picture cannot disagree. On paper, use the
+    /// engine's 12-point Fill & Sign stamps, one undoable comment each.
+    pub fn mark_box(&mut self, page: u32, at: [f64; 2], mark: FormMark, author: &str) -> Result<(), PdfError> {
+        check_finite(&at)?;
+        let p = self.page(page)?;
+        if mark == FormMark::Tick
+            && let Some(field) = self.form_fields().into_iter().find(|f| {
+                f.kind == FieldKind::CheckBox
+                    && f.widgets.iter().any(|w| {
+                        let [x0, y0, x1, y1] = w.rect;
+                        w.page == page && (x0..=x1).contains(&at[0]) && (y0..=y1).contains(&at[1])
+                    })
+            })
+        {
+            if field.read_only {
+                return Err(PdfError::BadValue { field: field.name, reason: "This checkbox is read only".into() });
+            }
+            let on = field.value.first().is_some_and(|v| v != "Off");
+            return self.fill(&[(field.name, FieldInput::Check(!on))]);
+        }
+
+        let (w, h) = (f64::from(p.width), f64::from(p.height));
+        let side = 12.0_f64.min(w).min(h);
+        if side <= 0.0 {
+            return Err(PdfError::Invalid("the page has no room for a mark".into()));
+        }
+        let left = (at[0] - side / 2.0).clamp(0.0, w - side);
+        let top = (at[1] - side / 2.0).clamp(0.0, h - side);
+        let rect = self.rect_to_user(page, [left, top, left + side, top + side])?;
+        let mark = match mark {
+            FormMark::Tick => FillMark::Check,
+            FormMark::Cross => FillMark::Cross,
+            FormMark::Dot => FillMark::Dot,
+        };
+        self.add_comment(page, Shape::Mark { rect, mark }, CommentStyle::default(), "", author)?;
+        Ok(())
+    }
+
     /// The form's fields, in the engine's order.
     pub fn form_fields(&self) -> Vec<FormField> {
         pdfcraft_forms::fields(&self.cos).iter().map(|f| self.public_field(f)).collect()

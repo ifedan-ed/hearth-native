@@ -15,7 +15,12 @@
 //!   - session: one open page (its edits, Hearth's relay, saving);
 //!   - sync: the notebooks and pages, lists, search, pages made, moved,
 //!     deleted and pinned, files of a page, the inbox; notebooks and
-//!     sections made, renamed, moved and deleted (sync/folders.rs);
+//!     sections made, renamed, moved and deleted (sync/folders.rs); a
+//!     diary's days (sync/days.rs); every tag with its pages, a tag
+//!     renamed (sync/tags.rs);
+//!   - tags: what is a tag in a page's text, a page's own tags put on and
+//!     taken off;
+//!   - diary: which day a diary page's title names;
 //!   - capture: Quick capture's pages (words, links, pictures, a
 //!     recording), made at once and completed once Hearth has them;
 //!   - link: a captured link's title and picture, read from its page;
@@ -24,6 +29,7 @@
 
 pub mod blocks;
 pub mod capture;
+pub mod diary;
 pub mod doc;
 pub mod freehand;
 pub mod history;
@@ -33,15 +39,18 @@ pub mod lines;
 pub mod link;
 pub mod list;
 pub mod merge;
+mod pagefile;
 pub mod paste;
 pub mod session;
 pub mod sync;
+pub mod tags;
 pub mod ycodec;
 
 pub use capture::Capture;
 pub use session::PageSession;
 pub use sync::{
-    FIRST_SECTION, Folder, INBOX_PENDING, Notes, QUICK_SECTION, clean_name, default_folder_of, resolve_src,
+    DAYS_SECTION, FIRST_SECTION, Folder, INBOX_PENDING, Notes, QUICK_SECTION, TagRenamed, clean_name,
+    default_folder_of, resolve_src,
 };
 
 use hearth_core_api::{Error as ApiError, types};
@@ -86,6 +95,12 @@ pub enum Error {
     /// words).
     #[error("Something with this name is already there")]
     Exists,
+    /// A section was to be made in a diary (Hearth's words).
+    #[error("A diary holds only its days")]
+    IntoDiary,
+    /// Words that can be no tag (Hearth's words).
+    #[error("A tag has letters, digits, - _ and /, and is not a number alone")]
+    BadTag,
     /// Anything else (a broken state).
     #[error("{0}")]
     Internal(String),
@@ -140,8 +155,7 @@ pub(crate) fn snippet_of(plain: &str) -> String {
 /// refusal that trying again at once will not change.
 pub(crate) fn passing(e: &Error) -> bool {
     match e {
-        Error::Api(hearth_core_api::Error::Offline) => true,
-        Error::Api(hearth_core_api::Error::Api { status, .. }) => *status >= 500 || *status == 429 || *status == 408,
+        Error::Api(e) => e.passing(),
         _ => false,
     }
 }

@@ -1398,14 +1398,10 @@ dependencies = [
 name = "hearth-core-desktop"
 version = "0.1.0"
 dependencies = [
- "base64 0.22.1",
- "hearth-core-updates",
  "interprocess",
  "qrcode",
- "ring",
  "serde",
  "serde_json",
- "sha2 0.10.9",
  "tempfile",
  "thiserror",
  "uniffi",
@@ -1452,7 +1448,6 @@ dependencies = [
  "hearth-core-tasks",
  "hearth-core-theme",
  "hearth-core-transfers",
- "hearth-core-updates",
  "serde_json",
  "tempfile",
  "thiserror",
@@ -1492,6 +1487,7 @@ dependencies = [
  "thiserror",
  "time",
  "tokio",
+ "unicode-properties",
  "url",
  "wiremock",
  "yrs",
@@ -1505,6 +1501,7 @@ dependencies = [
  "pdfcraft-cos",
  "pdfcraft-forms",
  "pdfcraft-model",
+ "pdfcraft-organize",
  "pdfcraft-render",
  "pdfcraft-testkit",
  "rand 0.9.5",
@@ -1557,7 +1554,6 @@ dependencies = [
  "hearth-core-tasks",
  "hearth-crypt",
  "reqwest",
- "ring",
  "serde_json",
  "sha2 0.10.9",
  "tempfile",
@@ -1633,22 +1629,6 @@ dependencies = [
  "tempfile",
  "thiserror",
  "time",
- "tokio",
- "wiremock",
-]
-
-[[package]]
-name = "hearth-core-updates"
-version = "0.1.0"
-dependencies = [
- "base64 0.22.1",
- "hearth-core-api",
- "ring",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "tempfile",
- "thiserror",
  "tokio",
  "wiremock",
 ]
@@ -2372,6 +2352,15 @@ name = "pdfcraft-model"
 version = "0.22.0"
 dependencies = [
  "pdfcraft-cos",
+]
+
+[[package]]
+name = "pdfcraft-organize"
+version = "0.22.0"
+dependencies = [
+ "pdfcraft-content",
+ "pdfcraft-cos",
+ "thiserror",
 ]
 
 [[package]]

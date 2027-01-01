@@ -30,8 +30,8 @@ Two programs per computer, as sync.md 6.2 has it:
     ------------------------------           ---------------------------------
     tray / menu bar icon, window,            hearth-sync run --home <account>
     sign-in, settings, activity,    <---->   the engine, the watcher, the
-    conflicts, selective sync,      control  transfers, the state database,
-    updates                         socket   the device's token
+    conflicts, selective sync       control  transfers, the state database,
+                                    socket   the device's token
 
 - The service is hearth-sync's own host (crates/cli `run`), unchanged in
   kind: one process per account (one home is one synced folder and one
@@ -46,7 +46,7 @@ Two programs per computer, as sync.md 6.2 has it:
 - The shared Rust code of the apps is one crate in the core,
   `hearth-core-desktop` (core/crates/desktop): the control protocol's
   types and client, the tray state, accounts, settings, the sign-in
-  driver, the QR code of a sign-in page, the updates check. Linux's app
+  driver, the QR code of a sign-in page. Linux's app
   links it as Rust; Windows' (C#) and the Mac's (Swift) through
   `hearth-core-desktop-ffi` (UniFFI 0.32: Swift, and C# with
   uniffi-bindgen-cs 0.12, docs/decisions.md "UniFFI 0.32 for every
@@ -72,7 +72,7 @@ Two programs per computer, as sync.md 6.2 has it:
 | Files on demand, later | Cloud Files API: a registered sync root, placeholders, Explorer's cloud, tick and pin states | File Provider (replicated), the folder under ~/Library/CloudStorage | FUSE, last |
 | File manager states, later | from the Cloud Files states | from File Provider | a Nautilus and a Dolphin extension |
 | Installers | MSIX through the Microsoft Store (the Store signs and updates); the same MSIX on winget | universal, signed and notarised .app in a DMG (Developer ID, needed from Maintainer) | Flatpak from Hearth's own repository; AppImage; deb |
-| In-app updater | none in the Store build; on in the side-loaded MSIX | on | AppImage only (Flatpak and deb update from their repositories) |
+| In-app updater | none | none | none |
 
 Files on demand comes when sync.md 6.6 says: after plain sync has been in
 daily use, with its own gates, since that is where sync clients lose
@@ -125,8 +125,7 @@ control only; no sentences telling the person what to do.
    - Folders: selective sync, a tree of Hearth's folders with checks
      (`folders`, `folders exclude|include`); waiting choices shown.
    - Network: upload and download limits (none, or a rate in KB/s).
-   - General: start at login, notifications, updates (version, Check now,
-     install when one is offered).
+   - General: start at login, notifications.
 6. The about box is the OS's own (version, licence).
 
 The tray icon's states: up to date, syncing (animated), paused, offline,
@@ -158,8 +157,6 @@ the attention badge.
   expired or failed.
 - `qr`: the QR code of the grant's page as a square of modules each app
   draws.
-- `updates`: the desktop's use of hearth-core-updates (platform
-  `windows`, `macos` or `linux`, package `com.danvics.hearth.desktop`).
 
 ## 5. What the service must add (asks to hearth-sync)
 
@@ -181,8 +178,7 @@ NTFS's rules, long paths, sharing violations as "in use"), its watcher
 named pipe of ask 8, the stop), each through hearth-sync's second
 reading, and a GitHub Windows run that installs the MSIX and syncs with
 a throwaway Hearth. Open: 2 (the token is kept in its file,
-`--token-store file`, the one store the service has), 5, 6, 8 and 9 (the
-service refuses `release_latest` and the updater shows that).
+`--token-store file`, the one store the service has), 5, 6 and 8.
 
 1. `connect --events`: the grant as JSON lines on stdout (`grant`
    with the page, the code and the expiry; then `connected` with the
@@ -210,33 +206,14 @@ service refuses `release_latest` and the updater shows that).
    hash of the `--home` path (FNV-1a, 64 bits, hex): pipe names are one
    namespace for the whole computer, and account ids are each person's
    own (hearth-core-desktop's `link::pipe_name`).
-9. `release_latest {platform}` (answered `release {latest: {manifest,
-   signature} | null}`, Hearth's answer passed on unchanged) and
-   `release_fetch {path, dest}` (the file written to `dest`): the
-   updater's courier, with the device's sync token.
 
 ## 6. Updates
 
-The signed manifest of hearth-core-updates (docs/decisions.md, "In-app
-updates"), one per desktop platform (`windows`, `macos`, `linux`, package
-`com.danvics.hearth.desktop`), published by release/release.sh.
-hearth-core-desktop's `updates` does the checks (the phones' own) over
-a fetcher the app hands in; whether a build updates itself is one
-setting per build (Store, repository, or downloaded from Hearth).
-
-Decided 2026-12-05: Hearth's desktop platforms' release addresses
-(`releases/{windows,macos,linux}/latest` and their files) also accept a
-sync device's token, read-only, and nothing else of the releases does;
-no new public address. The app asks its service, which holds the
-token (`release_latest`, `release_fetch`: ask 9 below), and checks the
-manifest and the file itself; the service is only a courier.
-The app asks Hearth, verifies the manifest against the release key built
-in, downloads and checks the file, then: Windows side-loaded MSIX,
-App Installer; Mac, the new .app replaces the old after its signature is
-checked (as Sparkle does, without Sparkle); AppImage, the new file
-replaces the old. The service is told to stop between two steps first
-and is started again by the new app. Store, Flatpak and deb builds have
-no updater.
+The desktop apps have no updater of their own for now, as the phone apps
+have none (docs/decisions.md, "The stores update the apps"): a build is
+updated by where it was installed from (the Store, a package repository),
+or by installing the next one. What was built of one went with the
+phones' (1 January 2027).
 
 ## 7. Builds and tests
 
@@ -278,7 +255,7 @@ idle service; the app idles under 60 MB of memory with its window closed
    conflict kept on both, pause and resume, a cut line and its return,
    sign out; a refused sign-in ends as denied). Windows and macOS wait
    for the engine's file system on those systems (ask 5).
-5. Installers and the updater; the Store listing (Maintainer reserves the
+5. Installers; the Store listing (Maintainer reserves the
    name in Partner Center) and the Developer ID certificate (Maintainer).
    Hearth's Administration > Get the apps lists the Windows, macOS and
    Linux builds once their releases exist, so every app installs from

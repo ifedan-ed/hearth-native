@@ -2,37 +2,30 @@
 // at the top centre, video and call in one glass capsule, the pinned
 // message as a slim bar under them, the messages on the plain ground (a
 // lazy column, MessageColumn), and one bottom bar floating over them that
-// rides on the keyboard: attach, the field with the camera inside its
-// end, and the microphone (held to record) or Send.
+// rides on the keyboard: attach, the field, stickers, the camera,
+// and the microphone (held to record) or Send.
 
 import HearthKit
+import QuickLook
 import SwiftUI
 import TalkKit
 import UIKit
 
 struct ChatView: View {
     let chat: ChatModel
+    /// What stays as the app's frame changes: the sheets, the voice note,
+    /// the scrolling.
+    let place: ChatPlace
     @Environment(TalkAppModel.self) private var app
     @Environment(\.colours) private var colours
     @Environment(\.calls) private var calls
     @Environment(\.dynamicTypeSize) private var typeSize
-    @State private var attaching = false
-    @State private var camera = false
-    @State private var shown: ChatMessage?
-    @State private var forwarding: ChatMessage?
+    @Environment(\.scenePhase) private var phase
+    @State private var onScreen = false
+    /// This screen, among those that show the chat (ChatPlace.screen).
+    @State private var screen = UUID()
     @State private var deleting: ChatMessage?
-    @State private var forwardingSelected = false
-    @State private var showingDetails = false
-    /// Details' Scheduled messages: the list opens once details closed.
-    @State private var listAfterDetails = false
-    @Environment(\.dismiss) private var close
     @State private var deletingSelected = false
-    /// A message's web link open in the browser inside Talk.
-    @State private var browsing: BrowsedLink?
-    /// The picker sheet over the composer, at a tab and with words.
-    @State private var picking: PickerModel?
-    /// The chat's one voice player: notes play one after another.
-    @State private var voicePlayer = VoicePlayer()
     @Environment(\.joinMeeting) private var joinMeeting
     @Environment(\.hearthOrigin) private var origin
     /// How far the title's photo and capsule hang below the bar (ChatTitle;
@@ -41,7 +34,6 @@ struct ChatView: View {
 
     var body: some View {
         column
-            .opensMessageLinks($browsing)
             .background(TalkTheme.ground.ignoresSafeArea())
             // A soft wash of the ground under the floating top, so the photo,
             // the name and the buttons read over any message behind them.
@@ -53,11 +45,12 @@ struct ChatView: View {
             }
             .safeAreaInset(edge: .top, spacing: 0) {
                 VStack(spacing: 0) {
+                    if let live { joinBar(live) }
                     if chat.finding != nil {
                         FindBar(chat: chat)
                     } else if !chat.pins.isEmpty {
                         PinnedBar(chat: chat)
-                    } else {
+                    } else if live == nil {
                         // The first message starts below the title's photo
                         // and capsule, not under them; scrolled, the
                         // column still passes beneath.
@@ -66,21 +59,6 @@ struct ChatView: View {
                         Color.clear.frame(height: Self.titleOverhang + (typeSize.isAccessibilitySize ? 34 : 0))
                             .allowsHitTesting(false)
                     }
-                }
-            }
-            .sheet(isPresented: $showingDetails, onDismiss: {
-                if listAfterDetails { listAfterDetails = false; chat.laterSheet = .list }
-            }) {
-                if let talk = app.talk {
-                    DetailsView(model: DetailsModel(talk: talk, roomId: chat.roomId), left: { close() },
-                                scheduled: { listAfterDetails = true; showingDetails = false })
-                }
-            }
-            .sheet(item: Bindable(chat).laterSheet) { sheet in
-                switch sheet {
-                case .custom: LaterTimeSheet(zone: chat.zone) { at in Task { await chat.schedule(at: at) } }
-                case .list:
-                    if let talk = app.talk { ScheduledSheet(model: LaterModel(talk: talk, roomId: chat.roomId), zone: chat.zone) }
                 }
             }
             // "Scheduled for ..." for a moment after Send later.
@@ -98,67 +76,64 @@ struct ChatView: View {
                         }
                 }
             }
+            // What did not work, in Hearth's words, for a moment.
+            .overlay(alignment: .bottom) {
+                if let error = chat.error {
+                    Text(error)
+                        .font(.subheadline)
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, 14).padding(.vertical, 10)
+                        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                        .padding(.horizontal, 24).padding(.bottom, 12)
+                        .onTapGesture { chat.errorSeen() }
+                        .accessibilityIdentifier("chat.error")
+                        .task(id: error) {
+                            UIAccessibility.post(notification: .announcement, argument: error)
+                            do { try await Task.sleep(for: .seconds(5)) } catch { return }
+                            chat.errorSeen()
+                        }
+                }
+            }
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 if chat.selected != nil {
-                    SelectionBar(chat: chat, forward: { forwardingSelected = true }, delete: { deletingSelected = true })
+                    SelectionBar(chat: chat, forward: { place.forwardingSelected = true }, delete: { deletingSelected = true })
                 } else {
-                    ComposerBar(chat: chat, attach: { attaching = true }, camera: { camera = true }) { tab, query in
-                        if let talk = app.talk { picking = PickerModel(talk: talk, roomId: chat.roomId, tab: tab, query: query) }
+                    ComposerBar(chat: chat, place: place, attach: { place.attaching = true }, camera: { place.camera = true }) { tab, query in
+                        if let talk = app.talk { place.picking = PickerModel(talk: talk, roomId: chat.roomId, tab: tab, query: query) }
                     }
                 }
             }
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { toolbar }
-            .task { await chat.opened() }
+            .task {
+                // Its notifications go once it is on the screen.
+                await ChatPushes.clear(room: chat.roomId)
+                await chat.opened()
+            }
+            .onAppear {
+                onScreen = true
+                place.screen = screen
+            }
             .onDisappear {
-                voicePlayer.pause()
-                app.closed(chat: chat.roomId)
-            }
-            .sheet(item: $picking) { model in
-                PickerSheet(model: model) { picking = nil }
-                    .presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.medium, .large])
-                    .presentationDragIndicator(.visible)
-            }
-            .sheet(isPresented: $attaching) {
-                AttachSheet(chat: chat, camera: { attaching = false; camera = true })
-                    // Its own height; the largest text sizes need the whole
-                    // screen.
-                    .presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.height(330)])
-                    .presentationDragIndicator(.visible)
-            }
-            .fullScreenCover(isPresented: $camera) {
-                CameraPicker { file in chat.sendFile(path: file.path, mime: file.mime, name: file.name, width: file.width, height: file.height) }
-                    .ignoresSafeArea()
-            }
-            .fullScreenCover(item: $shown) { message in
-                MediaViewer(roomId: chat.roomId, message: message) { shown = nil }
-            }
-            .sheet(item: $forwarding) { message in
-                ForwardSheet { rooms in
-                    forwarding = nil
-                    Task { await chat.forward(message, to: rooms) }
+                onScreen = false
+                // Looked at once the change on the screen is done: the
+                // app's other frame may show the chat now.
+                Task {
+                    guard place.screen == screen else { return }
+                    chat.showing(nil)
+                    place.player.pause()
+                    app.closed(chat: chat)
                 }
             }
-            .sheet(isPresented: $forwardingSelected) {
-                ForwardSheet { rooms in
-                    forwardingSelected = false
-                    Task { await chat.forwardSelected(to: rooms) }
-                }
-            }
-            .sheet(item: Bindable(chat).thread) { root in
-                if let model = app.thread(roomId: chat.roomId, rootKey: root.key) {
-                    ThreadView(model: model, chatName: chat.chat?.name ?? "")
-                        .presentationDragIndicator(.visible)
-                }
-            }
-            .confirmationDialog("Delete", isPresented: $deletingSelected) {
+            .confirmationDialog(chat.selectedMessages.count == 1 ? "Delete message?" : "Delete \(chat.selectedMessages.count) messages?",
+                                isPresented: $deletingSelected, titleVisibility: .visible) {
                 if chat.selectedMessages.allSatisfy(\.canDeleteForEveryone) {
                     Button("Delete for everyone", role: .destructive) { chat.deleteSelected(forEveryone: true) }
                 }
                 Button("Delete for me", role: .destructive) { chat.deleteSelected(forEveryone: false) }
             }
-            .confirmationDialog("Delete", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
-                                presenting: deleting) { message in
+            .confirmationDialog("Delete message?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
+                                titleVisibility: .visible, presenting: deleting) { message in
                 if message.canDeleteForEveryone {
                     Button("Delete for everyone", role: .destructive) { chat.delete(message, forEveryone: true) }
                 }
@@ -166,7 +141,47 @@ struct ChatView: View {
             }
     }
 
+    /// The call going on in this chat, unless this device is in it.
+    private var live: CallInfo? {
+        guard let call = chat.chat?.call, call.active, app.call?.callId != call.id, app.incoming?.callId != call.id,
+              !app.hungUp.contains(call.id) else { return nil }
+        return call
+    }
+
+    /// A call goes on here: into it. Below the title's photo and name.
+    private func joinBar(_ call: CallInfo) -> some View {
+        Button {
+            guard let name = chat.chat?.name else { return }
+            calls?.start(roomId: chat.roomId, title: name, video: call.video, joining: call.id)
+        } label: {
+            HStack(spacing: 10) {
+                HearthIcon(name: call.video ? "ic_video" : "ic_call", size: 20)
+                Text("Join the call").font(.subheadline.weight(.semibold))
+            }
+            .foregroundStyle(.white)
+            .frame(maxWidth: .infinity, minHeight: 44)
+            .background(Color(colours.accent), in: Capsule())
+        }
+        .buttonStyle(.plain)
+        .padding(.horizontal, 16)
+        .padding(.top, Self.titleOverhang + (typeSize.isAccessibilitySize ? 34 : 0))
+        .accessibilityIdentifier("chat.join")
+    }
+
+    /// A tap on a picture shows it full screen; on a file or a video,
+    /// opens it in the system's viewer (a page or an SVG drawing as its
+    /// text: the core keeps those under `.txt`).
+    private func open(_ message: ChatMessage) {
+        guard UndrawnPictures.shared.opensAsFile(message) else { return place.shown = message }
+        Task { place.opened = try? await app.talk?.attachment(roomId: chat.roomId, key: message.key) }
+    }
+
     // MARK: The column
+
+    private var reading: Bool {
+        onScreen && phase == .active && !place.covered && deleting == nil && !deletingSelected &&
+        chat.thread == nil && chat.finding == nil && chat.laterSheet == nil
+    }
 
     /// The messages, lazily: only the rows on screen exist (MessageColumn
     /// says why it is a collection view and not SwiftUI's lazy stack). The
@@ -178,16 +193,18 @@ struct ChatView: View {
             // A bubble is at most four fifths of the column (and no wider
             // than a comfortable line on an iPad).
             let bubbleMax = min(geo.size.width * 0.8, 560)
-            let opener = MessageLinks.action(origin: origin, joinMeeting: joinMeeting) { browsing = BrowsedLink(url: $0) }
-            MessageColumn(items: chat.items, room: geo.safeAreaInsets, epoch: RowEpoch(bubbleMax: bubbleMax, colours: colours, typeSize: typeSize, selecting: chat.selected != nil),
-                          hasOlder: chat.hasOlder, loadOlder: { Task { await chat.loadOlder() } }, reveal: chat.playingVoice) { item in
-                MessageRow(item: item, chat: chat, openMedia: { shown = $0 }, forward: { forwarding = $0 }, delete: { deleting = $0 },
+            let opener = MessageLinks.action(origin: origin, joinMeeting: joinMeeting) { place.browsing = BrowsedLink(url: $0) }
+            MessageColumn(items: chat.items, room: geo.safeAreaInsets, epoch: RowEpoch(bubbleMax: bubbleMax, colours: colours, typeSize: typeSize, selecting: chat.selected != nil,
+                                                                                        undrawn: UndrawnPictures.shared.keys),
+                          hasOlder: chat.hasOlder, loadOlder: { Task { await chat.loadOlder() } },
+                          reading: reading, showing: chat.showing, reveal: chat.playingVoice, place: place.column) { item in
+                MessageRow(item: item, chat: chat, openMedia: open, forward: { place.forwarding = $0 }, delete: { deleting = $0 },
                         openLink: { opener($0) })
                     .environment(app)
                     .environment(\.colours, colours)
                     .environment(\.bubbleMax, bubbleMax)
                     .environment(\.openURL, opener)
-                    .environment(\.voicePlayer, voicePlayer)
+                    .environment(\.voicePlayer, place.player)
             }
             // Under the bars above and below (their room is the column's
             // inset), never beside it: on an iPad the chat list floats over
@@ -204,6 +221,8 @@ struct ChatView: View {
         /// the marks beside them (the column measures its rows).
         let typeSize: DynamicTypeSize
         let selecting: Bool
+        /// The pictures that became files: a name is lower than a picture.
+        let undrawn: Set<String>
     }
 
     // MARK: The top
@@ -221,20 +240,27 @@ struct ChatView: View {
                 // The photo and name open the chat's details.
                 // ChatTitle names itself (chat.title): an identifier here
                 // would hide it.
-                Button { showingDetails = true } label: { ChatTitle(chat: chat) }
+                Button { place.showingDetails = true } label: { ChatTitle(chat: chat) }
                     .buttonStyle(.plain)
             }
             .sharedBackgroundVisibility(.hidden)
             // Find beside Back, so the title stays in the middle.
             ToolbarItem(placement: .topBarLeading) {
-                Button { chat.finding = "" } label: { Label("Find in chat", image: "ic_search") }
-                    .accessibilityIdentifier("chat.find")
+                Button { chat.finding = "" } label: {
+                    // The centre of the magnifying glass also takes a tap.
+                    Label("Find in chat", image: "ic_search")
+                        .labelStyle(.iconOnly)
+                        .contentShape(Rectangle())
+                }
+                .accessibilityIdentifier("chat.find")
             }
-            ToolbarItemGroup(placement: .topBarTrailing) {
-                Button { call(video: true) } label: { Label("Video call", image: "ic_video") }
-                    .accessibilityIdentifier("chat.video")
-                Button { call(video: false) } label: { Label("Call", image: "ic_call") }
-                    .accessibilityIdentifier("chat.call")
+            if let room = chat.chat, room.kind != .own {
+                ToolbarItemGroup(placement: .topBarTrailing) {
+                    Button { call(video: true) } label: { Label("Video call", image: "ic_video") }
+                        .accessibilityIdentifier("chat.video")
+                    Button { call(video: false) } label: { Label("Call", image: "ic_call") }
+                        .accessibilityIdentifier("chat.call")
+                }
             }
         }
     }
@@ -522,23 +548,40 @@ struct SelectionBar: View {
     @Environment(\.colours) private var colours
 
     var body: some View {
-        HStack {
-            Button { UIPasteboard.general.string = chat.selectedText; chat.endSelecting() } label: { Label("Copy", image: "ic_copy") }
-                .accessibilityIdentifier("selection.copy")
-            Spacer()
-            Button(action: forward) { Label("Forward", image: "ic_forward") }
-                .accessibilityIdentifier("selection.forward")
-            Spacer()
-            Button(role: .destructive, action: delete) { Label("Delete", image: "ic_delete") }
-                .foregroundStyle(Color(colours.danger))
-                .accessibilityIdentifier("selection.delete")
+        // Keep the words together. Where even the titles alone would
+        // wrap, the icons still have their full names for VoiceOver.
+        ViewThatFits(in: .horizontal) {
+            actions.labelStyle(.titleAndIcon)
+            actions.labelStyle(.titleOnly)
+            actions.labelStyle(.iconOnly)
         }
-        .labelStyle(.titleAndIcon)
         .padding(.horizontal, 24)
-        .padding(.vertical, 14)
+        .padding(.vertical, 2)
         .glass(Capsule())
         .padding(.horizontal, 16)
         .padding(.bottom, 8)
+    }
+
+    private var actions: some View {
+        HStack {
+            Button { UIPasteboard.general.string = chat.selectedText; chat.endSelecting() } label: { action("Copy", "ic_copy") }
+                .accessibilityIdentifier("selection.copy")
+            Spacer()
+            Button(action: forward) { action("Forward", "ic_forward") }
+                .accessibilityIdentifier("selection.forward")
+            Spacer()
+            Button(role: .destructive, action: delete) { action("Delete", "ic_delete") }
+                .foregroundStyle(Color(colours.danger))
+                .accessibilityIdentifier("selection.delete")
+        }
+    }
+
+    /// Keep a full touch target even when only an icon fits.
+    private func action(_ title: LocalizedStringKey, _ image: String) -> some View {
+        Label(title, image: image)
+            .fixedSize(horizontal: true, vertical: false)
+            .frame(minWidth: 44, minHeight: 44)
+            .contentShape(Rectangle())
     }
 }
 
@@ -574,6 +617,7 @@ extension Array {
 /// a tap closes it (the chat's own column is where the message is).
 struct FindBar: View {
     @Bindable var chat: ChatModel
+    @Environment(\.dynamicTypeSize) private var typeSize
     @FocusState private var focused: Bool
 
     var body: some View {
@@ -590,7 +634,9 @@ struct FindBar: View {
             .padding(.vertical, 10)
             .glass(Capsule())
             .padding(.horizontal, 12)
-            .padding(.top, 52)
+            // Keep the first match clear of the taller composer and the
+            // keyboard at accessibility sizes. The title ends above Find.
+            .padding(.top, typeSize.isAccessibilitySize ? 30 : ChatView.titleOverhang)
             if !chat.found.isEmpty {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 0) {

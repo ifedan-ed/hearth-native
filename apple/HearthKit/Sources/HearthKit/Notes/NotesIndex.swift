@@ -32,15 +32,16 @@ final class NotesIndexSync {
     }
 
     /// Reads every note from the store and hands over the new and changed
-    /// ones, and the ids gone.
-    func pass(core: any HearthProtocol, nowMs: Int64, offset: Int32) {
+    /// ones, and the ids gone. An earlier list event may still see a
+    /// note while its deletion is on the way to the core.
+    func pass(core: any HearthProtocol, nowMs: Int64, offset: Int32, excluding: Set<String>) {
         var seen: [String: Int64] = [:]
         var changed: [NoteRow] = []
         var at: UInt32 = 0
         while true {
             guard let rows = try? core.notesList(scope: .all, limit: Self.page, offset: at, nowMs: nowMs, utcOffsetMin: offset),
                   !rows.isEmpty else { break }
-            for r in rows {
+            for r in rows where !excluding.contains(r.id) {
                 seen[r.id] = r.updatedMs
                 if held[r.id] != r.updatedMs { changed.append(r) }
             }
@@ -57,6 +58,14 @@ final class NotesIndexSync {
     func removed(_ id: String) {
         held[id] = nil
         indexer.remove([id])
+    }
+
+    /// A deletion can fail before or after the row leaves the device.
+    /// Put back only a note the store still has.
+    func recover(_ id: String, core: any HearthProtocol, nowMs: Int64, offset: Int32) {
+        guard let row = try? core.notesRow(id: id, nowMs: nowMs, utcOffsetMin: offset) else { return }
+        held[id] = row.updatedMs
+        indexer.index([row])
     }
 
     /// Everything out (sign-out, wipe).

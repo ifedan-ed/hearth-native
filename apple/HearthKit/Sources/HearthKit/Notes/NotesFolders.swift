@@ -34,6 +34,8 @@ public enum FolderEdit: Hashable, Sendable, Identifiable {
     case move(NoteFolder)
     /// Deleting (or leaving a shared notebook): confirmed first.
     case delete(NoteFolder, leave: Bool)
+    /// A new name for a tag (NotesTags.swift).
+    case renameTag(String)
 
     public var id: Self { self }
 
@@ -45,6 +47,7 @@ public enum FolderEdit: Hashable, Sendable, Identifiable {
         case .rename(let f): f.kind == .notebook ? "Rename Notebook" : "Rename Section"
         case .move(let f): "Move \(f.name)"
         case .delete(let f, let leave): leave ? "Leave \(f.name)" : "Delete \(f.name)"
+        case .renameTag(let tag): "Rename #\(tag)"
         }
     }
 }
@@ -78,7 +81,8 @@ public struct FolderPlace: Identifiable, Equatable, Sendable {
 extension NotesModel {
     /// A scope as it stands now: a placeholder Hearth has made since
     /// becomes Hearth's id, and a folder no longer here (deleted, on this
-    /// device or elsewhere) becomes All Notes.
+    /// device or elsewhere) becomes All Notes; a tag renamed here goes by
+    /// its new name.
     public func current(_ scope: NotesScope) -> NotesScope {
         switch scope {
         case .all:
@@ -89,6 +93,8 @@ extension NotesModel {
         case .section(let id):
             let id = made[id] ?? id
             return books.contains { $0.sections.contains { $0.id == id } } ? .section(id) : .all
+        case .tag(let tag):
+            return .tag(renamedTags[tag.lowercased()] ?? tag)
         }
     }
 
@@ -96,9 +102,12 @@ extension NotesModel {
     public func actions(notebook id: Int64) -> FolderActions {
         guard let b = books.first(where: { $0.id == id }) else { return FolderActions() }
         if b.shared {
-            return FolderActions(newSection: b.canEdit, delete: true, leave: true)
+            return FolderActions(newSection: b.canEdit && !b.diary, delete: true, leave: true)
         }
-        let own = books.filter { !$0.shared }
+        // A diary holds only its days, and leads the notebooks wherever
+        // Hearth keeps it.
+        if b.diary { return FolderActions(rename: b.canEdit, delete: b.canEdit) }
+        let own = books.filter { !$0.shared && !$0.diary }
         // The Notes notebook holding the default folder stays, as it is.
         return FolderActions(newSection: b.canEdit, rename: b.canEdit && !b.fixed, move: b.canEdit && own.count > 1,
                              delete: b.canEdit && !b.fixed)
@@ -121,7 +130,7 @@ extension NotesModel {
         let siblings: [(Int64, String)]
         switch folder.kind {
         case .notebook:
-            siblings = books.filter { !$0.shared }.map { ($0.id, $0.name) }
+            siblings = books.filter { !$0.shared && !$0.diary }.map { ($0.id, $0.name) }
         case .section:
             siblings = (books.first { $0.sections.contains { $0.id == folder.id } }?.sections ?? []).map { ($0.id, $0.name) }
         }
@@ -132,10 +141,35 @@ extension NotesModel {
             + others.map { FolderPlace(after: $0.0, name: $0.1, current: $0.0 == before) }
     }
 
-    /// Makes a notebook; answers its scope to show, or nil (the notice
-    /// says why).
-    public func createNotebook(_ name: String) async -> NotesScope? {
-        await folderChange { NotesScope.notebook(try await core.notesCreateNotebook(name: name)) }
+    /// The notebooks as the folders list them: one's own diary first.
+    public var orderedBooks: [NoteBookInfo] {
+        books.filter { $0.diary && !$0.shared } + books.filter { !$0.diary || $0.shared }
+    }
+
+    /// The diary a scope shows, or nil.
+    public func diary(of scope: NotesScope) -> NoteBookInfo? {
+        guard case .section(let id) = scope else { return nil }
+        return books.first { $0.diary && $0.sections.contains { $0.id == id } }
+    }
+
+    /// Where a page is, for its line in a list: its section, or the diary,
+    /// whose one section is all of it.
+    public func place(of row: NoteRow) -> String {
+        books.contains { $0.id == row.notebookId && $0.diary } ? row.notebook : row.section
+    }
+
+    /// The person has no diary of their own yet, so New Notebook offers
+    /// one.
+    public var canMakeDiary: Bool { !books.contains { $0.diary && !$0.shared } }
+
+    /// Makes a notebook, or a diary, which is then shown (``toShow``);
+    /// answers its scope to show, or nil (the notice says why).
+    @discardableResult
+    public func createNotebook(_ name: String, diary: Bool = false) async -> NotesScope? {
+        let made = await folderChange { NotesScope.notebook(try await core.notesCreateNotebook(name: name, diary: diary)) }
+        guard diary, case .notebook(let id)? = made, let days = books.first(where: { $0.id == id })?.sections.first else { return made }
+        toShow = .section(days.id)
+        return toShow
     }
 
     /// Makes a section at the end of a notebook; answers its scope.

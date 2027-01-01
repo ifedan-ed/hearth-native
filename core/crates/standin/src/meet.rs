@@ -8,7 +8,8 @@
 //! Controls for tests: `POST /standin/talk/meeting` with `{"wait": "Ada"}`
 //! puts a guest in the lobby (for the organiser's Admit), with
 //! `{"admit": true}` or `{"admit": false}` decides for everyone waiting
-//! (for a guest's wait), `{"reset": true}` starts the meeting over.
+//! (for a guest's wait), `{"provider": "plugnmeet"}` holds the meeting on
+//! another service, `{"reset": true}` starts the meeting over.
 
 use crate::talk::real_text;
 use serde_json::{Value, json};
@@ -42,6 +43,8 @@ pub(crate) struct Meetings {
     ended: bool,
     /// Who is in the call, as the call knows them.
     joined: Vec<i64>,
+    /// The other service it is held on (Hearth's id of it), if any.
+    provider: Option<String>,
 }
 
 type Answer = Option<(u16, Value)>;
@@ -176,6 +179,9 @@ impl Meetings {
         let mut v = json!({"title": "Weekly planning", "organiser": "Demo Person", "startsAt": real_text(-600),
             "endsAt": real_text(3000), "untilSet": false, "ended": false, "organising": demo, "me": me,
             "calls": true, "door": self.door, "lobby": lobby, "admits": demo, "waiting": waiting});
+        if let Some(p) = &self.provider {
+            v["provider"] = json!(p);
+        }
         if !self.joined.is_empty() {
             v["call"] = self.call_json();
         }
@@ -186,6 +192,9 @@ impl Meetings {
     pub(crate) fn control(&mut self, body: &Value) -> (u16, Value) {
         if body["reset"].as_bool() == Some(true) {
             *self = Meetings::default();
+        }
+        if let Some(p) = body["provider"].as_str() {
+            self.provider = Some(p.to_string());
         }
         if let Some(name) = body["wait"].as_str() {
             let id = self.guests.len() as i64 + 1;

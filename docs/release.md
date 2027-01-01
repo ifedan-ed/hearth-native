@@ -1,7 +1,6 @@
 # Release builds
 
-How release builds are made, signed and published. Moved here from the
-README on 2026-12-13.
+How release builds are made, signed and published.
 
 Release builds run on GitHub's runners with fastlane
 (`.github/workflows/release.yml`, started by hand from `main` only):
@@ -15,8 +14,8 @@ Release builds run on GitHub's runners with fastlane
   release certificate, and then a Maestro flow
   (`flows/maestro/release-smoke.yaml`) installs the signed APK on GitHub's
   emulator and checks that it starts on its sign-in screen. On request,
-  the app's Google Play build (`hearth.distribution=play`: no in-app
-  updater, no REQUEST_INSTALL_PACKAGES, checked in the AAB) is also
+  the app's Google Play build (no
+  REQUEST_INSTALL_PACKAGES, checked in the AAB) is also
   uploaded as an AAB to a Google Play track as a draft.
 - iOS: the iPhone and iPad app, signed ad hoc for the registered devices
   or for the App Store (TestFlight through pilot), with one profile per
@@ -24,14 +23,35 @@ Release builds run on GitHub's runners with fastlane
   and strict.
 - One version for both platforms: `hearthVersion` and `hearthBuild` in
   `android/app/build.gradle.kts`.
-- The iOS lane sets the in-app updater per type: `HEARTH_UPDATER=YES` for
-  ad hoc builds, `NO` for the App Store.
+- No build has an updater or an install link (decisions.md, "The stores
+  update the apps"); the iOS lane searches the IPA for one and fails.
 - The workflow runs only in the `release` environment, which holds the
   signing material. A release build writes Hearth's real address over
   `hearth.example`, in exactly the two places that hold it. The address
   and the signer's name are masked in the log, and Xcode's own output is
   kept out of it. The results leave the runner only encrypted with
   [age](https://age-encryption.org) to the publishing server's key.
+
+For changes to the PDF tools, the device checks in `PdfFlowTest` and
+`testPdf` cover signing from a form and reading the signed copy in place.
+Also try closing a signed form while its last field needs permission
+and retry after a failed write to the upload queue. Check that the
+previous alert cannot discard the new attempt. Rotate an Android
+device while an Office save is pending and check the text after
+cancelling. Delete a note from a folder while reaching the next page
+and check the order against the device store.
+
+For Files, `FilesActionsTest` and `testChanges` cover Rename with a
+file extension.
+
+For Spaces, open Files on a phone and tablet with a reader account. Follow
+a library link to an approved PDF and an Office document while a newer
+draft of each is pending. Compare the displayed text with the approved
+copies. Confirm a stale review link reports the change, leaving the page
+returns to Files and an offline open reports the missing connection.
+Repeat with an account without Spaces and check the button is absent.
+
+The release smoke check covers startup only.
 
 The App Store listing:
 

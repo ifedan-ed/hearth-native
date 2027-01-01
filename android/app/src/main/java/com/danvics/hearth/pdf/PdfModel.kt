@@ -21,6 +21,7 @@ import com.danvics.hearth.core.PdfFieldValue
 import com.danvics.hearth.core.PdfLink
 import com.danvics.hearth.core.PdfLinkGo
 import com.danvics.hearth.core.PdfFormField
+import com.danvics.hearth.core.PdfFormMark
 import com.danvics.hearth.core.PdfGlyphRange
 import com.danvics.hearth.core.PdfHit
 import com.danvics.hearth.core.PdfMarkup
@@ -69,7 +70,7 @@ class PdfModel(
     val entry: FileEntry,
     /** The app's cache folder: where the shown copy is written. */
     private val cacheDir: File,
-    /** Starts the transfers after an upload was queued (WorkManager). */
+    /** Starts the transfers after an upload was queued. */
     private val sendQueued: () -> Unit,
     private val scope: CoroutineScope,
 ) {
@@ -139,6 +140,7 @@ class PdfModel(
 
     /** The tool in hand; Read when none. */
     var tool by mutableStateOf(Tool.Read)
+        private set
 
     /** The colour of the pen, shapes and text boxes, and the highlighter's. */
     var ink by mutableStateOf(InkColour.Black)
@@ -156,8 +158,22 @@ class PdfModel(
     var field by mutableStateOf<Int?>(null)
         private set
 
-    private var doc: PdfDocument? = null
+    /** A text field's draft belongs to the document. Closing or signing
+     *  can start the save before Compose disposes of the field. */
+    var fieldText by mutableStateOf("")
+        private set
+    private var originalText = ""
+
+    // Both the edit worker and the page renderer read this reference.
+    // PdfDocument serialises access to its engine internally.
+    @Volatile private var doc: PdfDocument? = null
     private var local: String? = null
+    // A background save may still be queued when the person signs.
+    @Volatile private var lastUpload: Long? = null
+    // Only the serial worker touches this. saveTo marks the copy clean
+    // before saveEdit can fail, so a retry must still queue those bytes.
+    private var needsUpload = false
+    private var editCount = 0
     private var password: String? = null
     private var search: Job? = null
     private var searchStop: AtomicBoolean? = null
@@ -167,6 +183,9 @@ class PdfModel(
 
     /** The account's username: who comments are by, as on the web. */
     private val author: String get() = core.account()?.username.orEmpty()
+
+    /** Called on the page renderer's own thread, only on a cache miss. */
+    internal fun annotatedPage(page: Int) = doc?.annotatedPageDescriptor(page, cacheDir)
 
     /** Opens the file: its copy on the device (fetched when there is no
      *  current one), then the document. */
@@ -232,6 +251,11 @@ class PdfModel(
     /** A shape drawn with the shapes tool. */
     fun shape(page: Int, shape: PdfShape) = edit { it.addShape(page.toUInt(), shape, style(ink, width = SHAPE_WIDTH), "", author) }
 
+    /** A printed box, or a checkbox with a real value. */
+    fun markBox(page: Int, at: PdfPoint, mark: PdfFormMark) = edit {
+        it.markBox(page.toUInt(), at, mark, author)
+    }
+
     /** A text box with [text] in [rect]. */
     fun textBox(page: Int, rect: PdfRect, text: String) = edit {
         it.addTextBox(page.toUInt(), rect, text, null, style(ink), author)
@@ -296,9 +320,41 @@ class PdfModel(
             f.widgets.isNotEmpty() && !f.readOnly && f.kind != PdfFieldKind.PUSH_BUTTON && f.kind != PdfFieldKind.SIGNATURE
         }
 
+    /** Changing tools ends a field before its bar disappears. */
+    fun useTool(next: Tool) {
+        if (next != Tool.Fill) goToField(null)
+        tool = next
+    }
+
     /** Starts filling at the field [index] of [fieldOrder] (none: ends). */
     fun goToField(index: Int?) {
-        field = index?.takeIf { it in fieldOrder.indices }
+        val order = fieldOrder
+        val next = index?.takeIf { it in order.indices }
+        if (next == field) return
+        commitFieldText()
+        field = next
+        tool = if (next == null) Tool.Read else Tool.Fill
+        originalText = next?.let { order[it].value.firstOrNull() }.orEmpty()
+        fieldText = originalText
+    }
+
+    /** Limit characters without cutting a supplementary character in two. */
+    fun editFieldText(value: String) {
+        val f = field?.let { fieldOrder.getOrNull(it) } ?: return
+        if (f.kind != PdfFieldKind.TEXT) return
+        val limit = f.maxLen
+        fieldText = if (limit != null && value.codePointCount(0, value.length).toUInt() > limit) {
+            value.substring(0, value.offsetByCodePoints(0, limit.toInt()))
+        } else value
+    }
+
+    /** One undo step on leaving the field or saving, including an empty value. */
+    private fun commitFieldText() {
+        if (fieldText == originalText) return
+        val f = field?.let { fieldOrder.getOrNull(it) } ?: return
+        if (f.kind != PdfFieldKind.TEXT) return
+        fill(f.name, PdfFieldInput.Text(fieldText))
+        originalText = fieldText
     }
 
     /** The field whose widget is at [at] on [page], to fill it. */
@@ -318,33 +374,80 @@ class PdfModel(
 
     /** Writes the edits into the core's copy and queues the conditional
      *  upload. Answers the upload's transfer id (none: nothing to save). */
-    suspend fun save(): Long? {
-        settle()
-        return saveNow()
+    suspend fun save(): Long? = try {
+        saveEdits()
+    } catch (e: PdfException) {
+        notice = e.words()
+        null
+    } catch (e: CoreException) {
+        notice = e.words()
+        null
     }
 
-    /** Waits for the edits under way (a field's value goes in as its bar
-     *  leaves it, which may be as the screen closes). */
+    /** Leave only once every edit is accounted for. A pending question
+     *  belongs to this screen, even when the file is still unchanged. */
+    enum class Close { Saved, Stay, Failed }
+
+    /** Each failed attempt has its own identity, even for the same error.
+     *  A late dismissal cannot clear the failure from a newer retry. */
+    class CloseFailure(val words: String, val web: Boolean)
+    var closeFailure by mutableStateOf<CloseFailure?>(null)
+        private set
+
+    fun answerClose(failure: CloseFailure): Boolean {
+        if (closeFailure !== failure) return false
+        closeFailure = null
+        return true
+    }
+
+    /** An unchanged file succeeds. Snackbars, including an earlier
+     *  success, say nothing about this particular save. */
+    suspend fun saveForClose(web: Boolean = false): Close {
+        if (closeFailure != null) return Close.Failed
+        commitFieldText()
+        val atStart = editCount
+        val error = try {
+            saveEdits()
+            null
+        } catch (e: PdfException) {
+            e.words()
+        } catch (e: CoreException) {
+            e.words()
+        }
+        if (error != null) {
+            closeFailure = CloseFailure(error, web)
+            return Close.Failed
+        }
+        if (askSignatures || needsWeb || atStart != editCount || fieldText != originalText) return Close.Stay
+        return Close.Saved
+    }
+
+    /** Signing needs to tell a failed save apart from an unchanged file. */
+    private suspend fun saveEdits(): Long? {
+        commitFieldText()
+        settle()
+        val upload = withContext(worker) {
+            val d = doc ?: return@withContext null
+            val path = local ?: return@withContext null
+            if (d.isModified()) {
+                d.saveTo(path)
+                needsUpload = true
+            }
+            if (!needsUpload) return@withContext null
+            core.saveEdit(entry.path, path).also {
+                lastUpload = it
+                needsUpload = false
+                sendQueued()
+            }
+        }
+        refreshHistory()
+        return upload
+    }
+
+    /** Waits for the edits already queued, including the last field. */
     suspend fun settle() {
-        kotlinx.coroutines.yield()
         edits.toList().joinAll()
     }
-
-    private suspend fun saveNow(): Long? = withContext(worker) {
-        val d = doc ?: return@withContext null
-        val path = local ?: return@withContext null
-        if (!d.isModified()) return@withContext null
-        try {
-            d.saveTo(path)
-            core.saveEdit(entry.path, path).also { sendQueued() }
-        } catch (e: PdfException) {
-            withContext(Dispatchers.Main) { notice = e.words() }
-            null
-        } catch (e: CoreException) {
-            withContext(Dispatchers.Main) { notice = e.words() }
-            null
-        }
-    }.also { withContext(Dispatchers.Main) { refreshHistory() } }
 
     /** The form's empty signature field a tap at [at] on [page] means
      *  (under it or a fingertip away), or null: there the signature goes
@@ -375,9 +478,12 @@ class PdfModel(
             notice = it
             return null
         }
-        val upload = save()
+        useTool(Tool.Read)
         return try {
+            val upload = saveEdits() ?: lastUpload
+            if (askSignatures || needsWeb) return null
             val signed = coreCall { core.signPdf(entry.path, upload, place, signature, with, "", nameDate) }
+            lastUpload = null
             local = signed.local
             val reopened = withContext(worker) { PdfDocument.open(signed.local, password) }
             show(reopened, File(signed.local))
@@ -397,14 +503,19 @@ class PdfModel(
         askSignatures = false
         val retry = pendingSigned ?: return
         pendingSigned = null
-        scope.launch {
-            withContext(worker) { doc?.agreeSignaturesMayBreak() }
-            edit(retry)
+        // Track the retry immediately so even a prompt Close waits for it.
+        edit { d ->
+            d.agreeSignaturesMayBreak()
+            retry(d)
         }
     }
 
     fun declineSignatures() {
         askSignatures = false
+        if (pendingSigned != null && fieldText == originalText) {
+            originalText = field?.let { fieldOrder.getOrNull(it)?.value?.firstOrNull() }.orEmpty()
+            fieldText = originalText
+        }
         pendingSigned = null
     }
 
@@ -425,6 +536,7 @@ class PdfModel(
      */
     private fun edit(change: (PdfDocument) -> Unit) {
         val d = doc ?: return
+        editCount++
         val job = scope.launch {
             val failed = withContext(worker) {
                 try {
@@ -449,7 +561,12 @@ class PdfModel(
                     askSignatures = true
                 }
                 is PdfException.NeedsScripts -> needsWeb = true
-                else -> notice = failed.words()
+                else -> {
+                    // A refused edit is reported even if saving the rest
+                    // succeeded. Do not leave while reporting the refusal.
+                    editCount++
+                    notice = failed.words()
+                }
             }
             refreshHistory()
         }
@@ -487,7 +604,10 @@ class PdfModel(
 }
 
 /** What a press on the page does. */
-enum class Tool { Read, Pen, Highlighter, Text, Rectangle, Oval, Line, Arrow, Eraser, Fill }
+enum class Tool(val mark: PdfFormMark? = null) {
+    Read, Pen, Highlighter, Text, Rectangle, Oval, Line, Arrow, Eraser, Fill,
+    Tick(PdfFormMark.TICK), Cross(PdfFormMark.CROSS), Dot(PdfFormMark.DOT),
+}
 
 /** The few colours the annotate bar offers (the web's defaults among them). */
 enum class InkColour(val red: Int, val green: Int, val blue: Int) {

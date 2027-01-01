@@ -20,7 +20,7 @@ final class NoteSpotlight: NotesIndexer {
     func index(_ rows: [NoteRow]) {
         let items = rows.map { row -> CSSearchableItem in
             let a = CSSearchableItemAttributeSet(contentType: .text)
-            a.title = row.title.isEmpty ? "New Note" : row.title
+            a.title = NoteFormat().name(row)
             a.contentDescription = row.snippet
             a.contentModificationDate = Date(timeIntervalSince1970: Double(row.updatedMs) / 1000)
             a.contentCreationDate = Date(timeIntervalSince1970: Double(row.createdMs) / 1000)

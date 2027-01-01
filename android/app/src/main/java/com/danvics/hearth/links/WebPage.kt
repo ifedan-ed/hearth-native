@@ -51,6 +51,8 @@ fun WebPage(
     views: WebViews,
     place: WebPlace,
     onBack: (() -> Unit)?,
+    /** A link waiting closes the screen, once the page has saved. */
+    ask: LeaveAsk,
     tag: String,
     /** Back goes through the page's own history first (false: back is
      *  the screen's at once, as for the kept Office page, whose history
@@ -89,16 +91,13 @@ fun WebPage(
         }
         onDispose { place.chooser = null }
     }
-    // The page's own history first; then the screen's back, if it has one.
-    BackHandler(enabled = (pageHistory && place.canGoBack) || onBack != null) {
-        if (pageHistory && place.view.canGoBack()) place.view.goBack() else onBack?.invoke()
-    }
     val ground = MaterialTheme.colorScheme.background
     val accent = MaterialTheme.colorScheme.primary
     // Back in the bar whenever the page has somewhere to go back to (a
     // book opened from Library, a mail from its list), as the system's
     // back gesture does; else the screen's own back, if any.
-    val back: (() -> Unit)? = if (pageHistory && place.canGoBack) ({ place.view.goBack() }) else onBack
+    val back = officeBack(place, if (pageHistory && place.canGoBack) ({ place.view.goBack() }) else onBack, onBack, ask)
+    BackHandler(enabled = back != null) { back?.invoke() }
     // The covered foot: how far the view reaches into the system's bars
     // at the screen's foot (none with the phones' foot below it; the
     // gesture bar on a screen opened over it, and on tablets). With the
@@ -132,9 +131,10 @@ fun WebPage(
                     // page cannot see into, so the page always looks "at
                     // its top" and a drag down in the document was also
                     // taken as a pull, which shook it (Maintainer, 2026-12-06).
-                    setOnChildScrollUpCallback { _, _ -> !place.scroll.atTop || pinching || isOfficePath(place.path) }
+                    setOnChildScrollUpCallback { _, _ -> !place.scroll.atTop || pinching || mayHostOffice(place.path) }
                     setOnRefreshListener {
-                        place.view.reload()
+                        // A gesture begun before the page changed can finish late.
+                        if (!mayHostOffice(place.path)) place.view.reload()
                         isRefreshing = false
                     }
                 }
@@ -146,7 +146,7 @@ fun WebPage(
                 // An office document fills the view and scrolls itself:
                 // no refresh spinner and no overscroll glow from the view.
                 val office = isOfficePath(place.path)
-                layout.isEnabled = !office
+                layout.isEnabled = !mayHostOffice(place.path)
                 place.view.overScrollMode = if (office) android.view.View.OVER_SCROLL_NEVER else android.view.View.OVER_SCROLL_IF_CONTENT_SCROLLS
                 place.view.alpha = if (place.painted) 1f else 0f
                 layout.setColorSchemeColors(accent.toArgb())
@@ -164,6 +164,10 @@ var SemanticsPropertyReceiver.webPath by WebPath
 
 /** Whether [path] is an office document's page (Hearth's /office/<id>). */
 internal fun isOfficePath(path: String): Boolean = path.startsWith("/office/")
+
+/** A public link can open its editor in front of the same page. Keep
+ *  ordinary scrolling there, but do not let a pull reload the draft. */
+internal fun mayHostOffice(path: String): Boolean = isOfficePath(path) || path.startsWith("/s/")
 
 /**
  * Pull to refresh that never starts during a gesture of two or more

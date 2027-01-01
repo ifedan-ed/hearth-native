@@ -64,14 +64,16 @@ appId: com.danvics.hearth
 - tapOn:
     id: "task:Walk task one"
 - extendedWaitUntil:
-    visible: "Priority"
+    visible:
+      id: "sheet-priority"
     timeout: 15000
 - takeScreenshot: 04-task-sheet
 - tapOn: "Notes"
 - inputText: "Bring the map"
 - hideKeyboard
-# (Priority 2 is iCalendar's 5: 1 high, 5 medium, 9 low.)
-- tapOn: "Priority 2"
+# (Medium is iCalendar's 5: 1 high, 5 medium, 9 low.)
+- tapOn:
+    id: "priority:2"
 - takeScreenshot: 05-task-edited
 - back
 - runScript:
@@ -91,9 +93,11 @@ appId: com.danvics.hearth
 - tapOn:
     id: "task:Walk task one"
 - extendedWaitUntil:
-    visible: "Due date"
+    visible:
+      id: "sheet-due"
     timeout: 15000
-- tapOn: "Due date"
+- tapOn:
+    id: "sheet-due"
 - takeScreenshot: 06-date-picker
 - tapOn: "Done"
 - takeScreenshot: 07-due-set
@@ -148,7 +152,8 @@ appId: com.danvics.hearth
       id: "task-views"
     timeout: 15000
 - takeScreenshot: 11-views
-- tapOn: "Today"
+- tapOn:
+    id: "view:today"
 - extendedWaitUntil:
     visible:
       id: "tasks"

@@ -6,6 +6,24 @@
 // machines keep Maven Central itself.
 def central = 'https://repo.maven.apache.org/maven2'
 def mirror = 'https://maven-central.storage-download.googleapis.com/maven2/'
+// Readium and its separate buildSrc both use the implicit plugin portal.
+// It redirects requests for Kotlin libraries and their BOM to Central.
+def readiumRoot = { File dir -> dir.toPath().endsWith('.engine/readium-kotlin') }
+def readiumTools = { File dir -> dir.name == 'buildSrc' && readiumRoot(dir.parentFile) }
+beforeSettings { settings ->
+    if (readiumRoot(settings.settingsDir) || readiumTools(settings.settingsDir)) {
+        def plugins = settings.pluginManagement.repositories
+        plugins.maven { url = mirror }
+        // Adding a repository removes Gradle's implicit plugin portal.
+        plugins.gradlePluginPortal()
+    }
+}
+beforeProject { project ->
+    // Only buildSrc declares project repositories. The root forbids them.
+    if (readiumTools(project.projectDir)) {
+        project.repositories.maven { url = mirror }
+    }
+}
 def useMirror = { repos ->
     repos.withType(MavenArtifactRepository).configureEach { r ->
         if (r.url.toString().startsWith(central)) r.url = mirror

@@ -376,7 +376,10 @@ async fn a_watch_hears_turns_made_elsewhere_and_catches_up_after_a_drop() {
         .await;
     let (cp, api, _dir) = setup(&server);
     cp.own(41);
-    let w = Watch::new(cp.clone(), api);
+    let live = hearth_core_api::Live::start(api, &tokio::runtime::Handle::current(), true);
+    let w = Watch::new(cp.clone(), live.subscribe());
+    // The stream opened: anything may have changed (0); then the turn.
+    assert_eq!(w.changed().await.unwrap(), 0);
     assert_eq!(w.changed().await.unwrap(), 7);
     // The stream ended: it is opened again and says events may have been
     // missed (0), then hears the next.

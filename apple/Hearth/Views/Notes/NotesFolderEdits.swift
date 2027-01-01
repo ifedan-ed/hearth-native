@@ -56,9 +56,7 @@ extension View {
         return contextMenu { FolderMenu(notes: notes, folder: folder) }
             .swipeActions(edge: .trailing) {
                 if can.delete {
-                    Button(role: .destructive) { notes.editing = .delete(folder, leave: can.leave) } label: {
-                        Label { Text(can.leave ? "Leave" : "Delete") } icon: { Image("ic_delete") }
-                    }
+                    Swipe.delete(can.leave ? "Leave" : "Delete") { notes.editing = .delete(folder, leave: can.leave) }
                 }
                 if can.move {
                     Button { notes.editing = .move(folder) } label: {
@@ -91,7 +89,7 @@ struct FolderDialogs: ViewModifier {
                 TextField("Name", text: $name)
                     .accessibilityIdentifier("folder.name")
                 Button("Cancel", role: .cancel) {}
-                Button(isNew ? "Create" : "Save") { submit(editing) }
+                Button(isSection ? "Create" : "Save") { submit(editing) }
                     .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
                     .accessibilityIdentifier("folder.name.save")
             }
@@ -100,6 +98,14 @@ struct FolderDialogs: ViewModifier {
                     Button(leave ? "Leave" : "Delete", role: .destructive) { Task { await notes.delete(folder) } }
                         .accessibilityIdentifier("folder.delete.confirm")
                 }
+            }
+            .sheet(isPresented: newNotebook) {
+                NewNotebookSheet(notes: notes)
+                    .environment(\.colours, colours)
+            }
+            .sheet(item: renamingTag) { tag in
+                RenameTagSheet(notes: notes, tag: tag.src)
+                    .environment(\.colours, colours)
             }
             .sheet(item: moving) { folder in
                 MoveFolderSheet(notes: notes, folder: folder)
@@ -110,11 +116,8 @@ struct FolderDialogs: ViewModifier {
             }
     }
 
-    private var isNew: Bool {
-        switch notes.editing {
-        case .newNotebook, .newSection: true
-        default: false
-        }
+    private var isSection: Bool {
+        if case .newSection = notes.editing { true } else { false }
     }
 
     /// Makes or renames with the name typed.
@@ -122,8 +125,6 @@ struct FolderDialogs: ViewModifier {
         let typed = name
         Task {
             switch edit {
-            case .newNotebook:
-                _ = await notes.createNotebook(typed)
             case .newSection(let book):
                 _ = await notes.createSection(in: book, typed)
             case .rename(let folder):
@@ -137,15 +138,24 @@ struct FolderDialogs: ViewModifier {
     private var naming: Binding<Bool> {
         Binding(get: {
             switch notes.editing {
-            case .newNotebook, .newSection, .rename: true
+            case .newSection, .rename: true
             default: false
             }
         }, set: { if !$0 { notes.editing = nil } })
     }
 
+    private var newNotebook: Binding<Bool> {
+        Binding(get: { notes.editing == .newNotebook }, set: { if !$0 { notes.editing = nil } })
+    }
+
     private var deleting: Binding<Bool> {
         Binding(get: { if case .delete = notes.editing { true } else { false } },
                 set: { if !$0 { notes.editing = nil } })
+    }
+
+    private var renamingTag: Binding<DrawingItem?> {
+        Binding(get: { if case .renameTag(let t) = notes.editing { DrawingItem(src: t) } else { nil } },
+                set: { if $0 == nil { notes.editing = nil } })
     }
 
     private var moving: Binding<NoteFolder?> {
@@ -165,6 +175,63 @@ struct OptionalFolderDialogs: ViewModifier {
         } else {
             content
         }
+    }
+}
+
+/// A new notebook: its name, and Notebook or Diary while the person has no
+/// diary of their own (an alert holds no such choice).
+struct NewNotebookSheet: View {
+    let notes: NotesModel
+    @State private var name = ""
+    @State private var diary = false
+    @FocusState private var typing: Bool
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                if notes.canMakeDiary {
+                    Picker("Kind", selection: $diary) {
+                        Text("Notebook").tag(false)
+                        Text("Diary").tag(true)
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .accessibilityIdentifier("folder.kind")
+                }
+                TextField("Name", text: $name)
+                    .focused($typing)
+                    .onSubmit(create)
+                    .accessibilityIdentifier("folder.name")
+            }
+            .navigationTitle(FolderEdit.newNotebook.title)
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+            #else
+            .frame(minWidth: 360, minHeight: 160)
+            #endif
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(role: .cancel) { dismiss() } label: { Text("Cancel") }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Create", action: create)
+                        .disabled(blank)
+                        .accessibilityIdentifier("folder.name.save")
+                }
+            }
+            .onAppear { typing = true }
+        }
+        .presentationDetents([.medium, .large])
+    }
+
+    private var blank: Bool { name.trimmingCharacters(in: .whitespaces).isEmpty }
+
+    private func create() {
+        guard !blank else { return }
+        let (typed, kind) = (name, diary)
+        Task { await notes.createNotebook(typed, diary: kind) }
+        dismiss()
     }
 }
 

@@ -36,6 +36,86 @@ fn reopening_keeps_rows_and_runs_no_migration_twice() {
 }
 
 #[test]
+fn updating_an_old_talk_cache_keeps_its_badge_until_the_list_supplies_a_total() {
+    let old = Connection::open_in_memory().unwrap();
+    for sql in &MIGRATIONS[..16] {
+        old.execute_batch(sql).unwrap();
+    }
+    old.pragma_update(None, "user_version", 16).unwrap();
+    old.execute(
+        "INSERT INTO talk_rooms (id, kind, name, gen, rotate, favourite, unread, read_seq, \
+         last_seq, last_at, peer, peer_read, picture, members, joinable) \
+         VALUES (1, 'direct', 'Ben', 1, 0, 0, 1, 6, 8, 100, 4, 0, 0, 2, 0)",
+        [],
+    )
+    .unwrap();
+    let store = Store::setup(old).unwrap();
+    let mut row = store.talk_room(1).unwrap().unwrap();
+    assert_eq!((row.msgs, row.read_seq, row.unread), (None, 6, 1));
+    row.msgs = Some(5);
+    store.put_talk_rooms(&[row], 1).unwrap();
+    store.talk_room_arrived(1, 10, 200, true, Some(7)).unwrap();
+    let updated = store.talk_room(1).unwrap().unwrap();
+    assert_eq!((updated.msgs, updated.read_seq, updated.unread), (Some(7), 6, 3));
+}
+
+#[test]
+fn what_an_older_version_hid_waits_to_be_told_and_removals_keep_the_counts() {
+    let old = Connection::open_in_memory().unwrap();
+    for sql in &MIGRATIONS[..19] {
+        old.execute_batch(sql).unwrap();
+    }
+    old.pragma_update(None, "user_version", 19).unwrap();
+    old.execute(
+        "INSERT INTO talk_rooms (id, kind, name, gen, rotate, favourite, unread, read_seq, \
+         last_seq, last_at, peer, peer_read, picture, members, joinable, msgs) \
+         VALUES (1, 'direct', 'Ben', 1, 0, 0, 3, 2, 5, 100, 4, 0, 0, 2, 0, 5)",
+        [],
+    )
+    .unwrap();
+    for seq in 1..=5 {
+        old.execute(
+            "INSERT INTO talk_messages (room, seq, sender, kind, ref, gen, at, client, body, hidden) \
+             VALUES (1, ?1, 4, 1, 0, 1, 100, 'c' || ?1, x'00', ?1 = 1)",
+            [seq],
+        )
+        .unwrap();
+    }
+    let store = Store::setup(old).unwrap();
+    let lines = || store.talk_lines(1, None, 50).unwrap().iter().map(|m| m.seq).collect::<Vec<_>>();
+    let unread = || store.talk_room(1).unwrap().unwrap().unread;
+    assert_eq!(store.talk_removed_waiting().unwrap(), [(1, vec![1])]);
+
+    // An unread one goes, once however often it is said.
+    store.remove_talk_messages(1, &[4], 9, false).unwrap();
+    store.remove_talk_messages(1, &[4], 9, true).unwrap();
+    assert_eq!((lines(), unread()), (vec![5, 3, 2], 2));
+    // Read on another device up to 3: only 5 is left unread.
+    store.confirm_talk_read(1, 3, 9, Some(3)).unwrap();
+    assert_eq!(unread(), 1);
+
+    // Hearth's total is kept only when this device has as many.
+    store.talk_removed_sent(1, &[1], 3).unwrap();
+    assert_eq!(store.talk_removed_totals().unwrap()[&1], 0);
+    assert!(store.talk_removed_waiting().unwrap().is_empty());
+    store.remove_talk_messages(1, &[5], 9, false).unwrap();
+    store.put_talk_removed(1, &[2, 4, 7], 3).unwrap();
+    assert_eq!(lines(), [3, 1], "Hearth's set, and what waits to be told");
+    assert_eq!(store.talk_removed_totals().unwrap()[&1], 3);
+    // One not held yet stays away when a page brings it.
+    let mut late = store.talk_message(1, 3).unwrap().unwrap();
+    (late.seq, late.client) = (7, "c7".into());
+    store.put_talk_messages(&[late.clone()]).unwrap();
+    assert_eq!(lines(), [3, 1]);
+
+    // A pin list asked for before the deletion does not bring it back.
+    let kept = store.talk_message(1, 3).unwrap().unwrap();
+    let pin = |message| crate::TalkPinRow { pinned_by: 9, pinned_at: 100, message };
+    store.put_talk_pins(1, &[pin(late), pin(kept)]).unwrap();
+    assert_eq!(store.talk_pins(1).unwrap().iter().map(|p| p.message.seq).collect::<Vec<_>>(), [3]);
+}
+
+#[test]
 fn folders_first_then_names_without_case() {
     let s = Store::in_memory().unwrap();
     let kids =

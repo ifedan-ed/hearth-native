@@ -1,13 +1,17 @@
 package com.danvics.hearth.links
 
 import android.annotation.SuppressLint
+import android.app.DownloadManager
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
+import android.os.Environment
 import android.util.Log
 import android.webkit.ConsoleMessage
+import android.webkit.CookieManager
+import android.webkit.URLUtil
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.view.ViewGroup
@@ -119,6 +123,19 @@ class WebViews(private val context: Context, origin: String) {
                 return true
             }
         }
+        // Download on one of Hearth's pages: into the phone's Downloads by
+        // the system's own downloader, asked for as the page was.
+        view.setDownloadListener { url, agent, disposition, mime, _ ->
+            val from = Uri.parse(url)
+            if (hearth.step(from.scheme, from.host, from.port) == WebStep.STAY) {
+                val name = URLUtil.guessFileName(url, disposition, mime)
+                val request = DownloadManager.Request(from).setTitle(name).setMimeType(mime).addRequestHeader("User-Agent", agent)
+                    .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                    .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, name)
+                CookieManager.getInstance().getCookie(url)?.let { request.addRequestHeader("Cookie", it) }
+                view.context.getSystemService(DownloadManager::class.java).enqueue(request)
+            }
+        }
         view.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                 val to = request.url
@@ -145,6 +162,13 @@ class WebViews(private val context: Context, origin: String) {
             // the places waiting for it make their own.
             override fun onReceivedError(view: WebView, request: WebResourceRequest, error: android.webkit.WebResourceError) {
                 if (request.isForMainFrame) {
+                    if (!place.painted) {
+                        place.unreachable = when (error.errorCode) {
+                            WebViewClient.ERROR_HOST_LOOKUP, WebViewClient.ERROR_CONNECT,
+                            WebViewClient.ERROR_IO, WebViewClient.ERROR_TIMEOUT -> true
+                            else -> false
+                        }
+                    }
                     place.finished?.invoke(false)
                     place.finished = null
                 }
@@ -264,6 +288,11 @@ class WebPlace internal constructor(val view: WebView) {
     /** Some page has painted: until then the view stays hidden on the
      *  theme's ground. */
     var painted by mutableStateOf(false)
+        internal set
+
+    /** The first page could not reach Hearth, including when another
+     *  view has already signed in and opening it needs no ticket. */
+    var unreachable by mutableStateOf(false)
         internal set
 
     /** The address of the page shown, its path and query ("/typst/7?edit=1";

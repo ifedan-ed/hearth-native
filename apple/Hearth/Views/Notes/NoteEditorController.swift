@@ -42,9 +42,22 @@ final class NoteTextView: UITextView {
     /// Paste asked of the view (`plain`: Paste and Match Style, the
     /// clipboard's text as it is): true when the editor took it.
     var pasteHandler: ((_ plain: Bool) -> Bool)?
+    /// The keyboard was asked for before the view was in its window (a
+    /// new note): it takes it on arriving there.
+    var focusOnWindow = false
+    /// The screens' frames made for it (NoteTextFrame): it is in one.
+    let frames = NSHashTable<NoteTextFrame>.weakObjects()
 
     override func paste(_ sender: Any?) {
         if pasteHandler?(false) != true { super.paste(sender) }
+    }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if focusOnWindow, window != nil {
+            focusOnWindow = false
+            becomeFirstResponder()
+        }
     }
 
     /// The system's own "paste as plain text", offered whenever there is
@@ -69,6 +82,33 @@ final class NoteTextView: UITextView {
     }
 }
 #else
+/// AppKit exposes the document text as a single text area. The tags' bar
+/// and the editable tables laid over it need to be reachable beside it, in
+/// document order, without replacing the native text area.
+final class NoteScrollView: NSScrollView {
+    var groups: [NSView] = [] {
+        didSet {
+            if oldValue != groups { NSAccessibility.post(element: self, notification: .layoutChanged) }
+        }
+    }
+
+    override func accessibilityChildren() -> [Any]? {
+        let native = super.accessibilityChildren()
+        guard !groups.isEmpty else { return native }
+        return (native ?? []) + groups
+    }
+
+    override func accessibilityHitTest(_ point: NSPoint) -> Any? {
+        if let window {
+            let p = window.convertPoint(fromScreen: point)
+            for group in groups.reversed() where group.visibleRect.contains(group.convert(p, from: nil)) {
+                return group.accessibilityHitTest(point)
+            }
+        }
+        return super.accessibilityHitTest(point)
+    }
+}
+
 final class NoteTextView: NSTextView {
     /// The page's history (NoteUndo): Edit > Undo and Command-Z.
     var pageUndo: UndoManager?
@@ -79,9 +119,20 @@ final class NoteTextView: NSTextView {
     /// Paste asked of the view (`plain`: Paste and Match Style): true
     /// when the editor took it.
     var pasteHandler: ((_ plain: Bool) -> Bool)?
+    /// The keyboard was asked for before the view was in its window (a
+    /// new note, opened beside the list): it takes it on arriving there.
+    var focusOnWindow = false
 
     override func paste(_ sender: Any?) {
         if pasteHandler?(false) != true { super.paste(sender) }
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if focusOnWindow, let window {
+            focusOnWindow = false
+            window.makeFirstResponder(self)
+        }
     }
 
     override func pasteAsPlainText(_ sender: Any?) {
@@ -132,6 +183,12 @@ final class NoteEditorController: NSObject {
     private(set) var caretMarks: NoteMarks = []
     /// A drawing to open in the drawing editor (its line's src).
     var drawing: String?
+    /// Says why something asked for could not be done.
+    @ObservationIgnored var onProblem: (@MainActor (String) -> Void)?
+    /// Add tag was asked for: its sheet is shown over the note.
+    var addingTag = false
+    /// The tags' bar, laid under the title.
+    @ObservationIgnored private var tagBar: BlockView?
     /// The blocks' views laid over their places, by attachment.
     @ObservationIgnored private var blockViews: [ObjectIdentifier: BlockView] = [:]
     /// A table's cell has the caret (Done shows then too).
@@ -154,7 +211,7 @@ final class NoteEditorController: NSObject {
     /// The text view's undo manager (the page's history in the core).
     @ObservationIgnored private let history = NoteUndo()
     #if os(macOS)
-    @ObservationIgnored let scrollView: NSScrollView
+    @ObservationIgnored let scrollView: NoteScrollView
     #endif
     /// The paragraphs' lines' boxes, one per line (index = line).
     @ObservationIgnored private var boxes: [LineBox] = []
@@ -189,7 +246,7 @@ final class NoteEditorController: NSObject {
         textView = NoteTextView(usingTextLayoutManager: true)
         #else
         textView = NoteTextView(usingTextLayoutManager: true)
-        scrollView = NSScrollView()
+        scrollView = NoteScrollView()
         #endif
         super.init()
         history.controller = self
@@ -263,7 +320,7 @@ final class NoteEditorController: NSObject {
         let markers = NoteLines.markers(lines)
         boxes = lines.indices.map { LineBox(lines[$0], marker: markers[$0]) }
         applying = true
-        storage.setAttributedString(text.page(title: session.title, lines: lines, boxes: boxes))
+        storage.setAttributedString(text.page(title: session.firstLine, lines: lines, boxes: boxes))
         applying = false
         #if os(iOS)
         textView.typingAttributes = text.typing(lines.first ?? .make(.paragraph), box: boxes.first ?? LineBox(.make(.paragraph)))
@@ -310,6 +367,9 @@ final class NoteEditorController: NSObject {
     func close() -> Bool {
         let dropped = session.close()
         running = nil
+        // Its view holds the editor.
+        tagBar?.view.removeFromSuperview()
+        tagBar = nil
         return dropped
     }
 
@@ -319,6 +379,17 @@ final class NoteEditorController: NSObject {
         textView.window?.endEditing(true)
         #else
         textView.window?.makeFirstResponder(nil)
+        #endif
+    }
+
+    /// The keyboard again where the caret is (the note moved to the app's
+    /// other frame).
+    func focusAgain() {
+        guard session.canEdit else { return }
+        #if os(iOS)
+        if textView.window == nil { textView.focusOnWindow = true } else { textView.becomeFirstResponder() }
+        #else
+        textView.window?.makeFirstResponder(textView)
         #endif
     }
 
@@ -333,13 +404,35 @@ final class NoteEditorController: NSObject {
         selectedRange = NSRange(location: storage.length, length: 0)
     }
 
+    /// Starts editing at the start of the text below the title (the title's
+    /// end in a note of only a title).
+    func focusBelowTitle() {
+        guard session.canEdit else { return }
+        focusEnd()
+        let title = range(ofParagraphAt: 0)
+        selectedRange = NSRange(location: min(title.location + title.length + 1, storage.length), length: 0)
+    }
+
     /// Starts editing in the title (a new, empty note).
     func focusTitle() {
         guard session.canEdit else { return }
         #if os(iOS)
-        textView.becomeFirstResponder()
+        // Not in its window yet: the view takes the keyboard on arriving.
+        if textView.window == nil {
+            textView.focusOnWindow = true
+        } else {
+            textView.becomeFirstResponder()
+        }
         #else
-        textView.window?.makeFirstResponder(textView)
+        // A new note's view may not be in its window yet when this runs
+        // (more so while the live connection redraws the list): asked of
+        // no window, the keyboard stayed with nothing and what the person
+        // typed went nowhere. The view takes it on arriving instead.
+        if let window = textView.window {
+            window.makeFirstResponder(textView)
+        } else {
+            textView.focusOnWindow = true
+        }
         #endif
         selectedRange = NSRange(location: 0, length: 0)
     }
@@ -384,7 +477,7 @@ final class NoteEditorController: NSObject {
 
     /// The page as plain text (the share sheet's).
     var plainText: String {
-        ([session.title] + session.lines.map(\.plain)).joined(separator: "\n")
+        ([session.firstLine] + session.lines.map(\.plain)).joined(separator: "\n")
     }
 
     // MARK: Paragraphs
@@ -726,9 +819,17 @@ final class NoteEditorController: NSObject {
         if replacement.isEmpty, range.length == 1, range.location < ns.length, ns.character(at: range.location) == 10 {
             let index = paragraph(at: range.location)
             guard index < lines.count else { return true }
-            return joining(index, lines)
+            // Nothing joins the heading of a diary's day.
+            return joining(index, lines) && (index > 0 || session.heading == nil)
         }
         let p = paragraph(at: range.location)
+        if p == 0, session.heading != nil {
+            // The heading is not typed in: a change reaching past it is
+            // made to the lines alone.
+            let rest = belowHeading(range)
+            if rest.length > 0 { insert(replacement, at: rest) }
+            return false
+        }
         // The title, and changes across lines: as typed.
         guard p >= 1, p - 1 < lines.count else { return true }
         let index = p - 1
@@ -748,6 +849,14 @@ final class NoteEditorController: NSObject {
         }
         split(at: range, line: line, paragraph: p)
         return false
+    }
+
+    /// The part of `range` below the heading of a diary's day; the whole
+    /// range on any other page.
+    private func belowHeading(_ range: NSRange) -> NSRange {
+        guard session.heading != nil else { return range }
+        let body = start(of: 1)
+        return range.location >= body ? range : NSRange(location: body, length: max(0, range.upperBound - body))
     }
 
     /// Delete at the start of line `index`: an item leaves its list (a
@@ -882,7 +991,7 @@ final class NoteEditorController: NSObject {
     func paste(_ pasted: [NoteLine], text: String) {
         // A paste is a step of its own, never run on with the typing.
         session.cutStep()
-        var sel = selectedRange
+        var sel = belowHeading(selectedRange)
         // A selection across lines goes first, as Delete takes it; the
         // paste then lands at a caret.
         if sel.length > 0, paragraph(at: sel.location) != paragraph(at: sel.upperBound) {
@@ -1084,6 +1193,58 @@ final class NoteEditorController: NSObject {
         return para >= 1 ? para - 1 : nil
     }
 
+    // MARK: Tags
+
+    /// Lays the tags' bar under the title.
+    func show(tagBar bar: NoteTagBar) {
+        // The one of the screen before (the app's frame changed).
+        tagBar?.view.removeFromSuperview()
+        let root = AnyView(bar.environment(\.colours, colours))
+        #if os(iOS)
+        let host = UIHostingController(rootView: root)
+        // At the note's top it lies near the bar of the screen, whose
+        // height is no part of it.
+        host.safeAreaRegions = []
+        host.view.backgroundColor = .clear
+        tagBar = BlockView(view: host.view, host: host)
+        #else
+        let host = NSHostingView(rootView: root)
+        tagBar = BlockView(view: group(host, label: "Tags", identifier: "note.tags"), host: host)
+        #endif
+        placeBlocks()
+    }
+
+    /// The tags' bar is this high now: the space after the title follows.
+    func makeRoom(forTags height: CGFloat) {
+        guard abs(height - text.tagsHeight) > 0.5 else { return }
+        text.tagsHeight = height
+        applying = true
+        restyleTitle(NSRange(location: 0, length: min(range(ofParagraphAt: 0).length + 1, storage.length)))
+        applying = false
+        placeBlocks()
+    }
+
+    /// Takes a tag off the note; its words in the text stay, and the caret
+    /// where it is.
+    func takeOff(tag: String) throws {
+        guard let s = try session.remove(tag: tag) else { return }
+        write([s])
+        caretMoved()
+        placeBlocks()
+    }
+
+    /// Puts the tags' bar just below the title's last line. It joins the
+    /// text view once that has its width: laid out narrower, it would say
+    /// it is higher than it is.
+    private func placeTagBar(_ lm: NSTextLayoutManager, x: CGFloat, top: CGFloat, width: CGFloat) {
+        guard let bar = tagBar?.view, let f = lm.textLayoutFragment(for: lm.documentRange.location),
+              let last = f.textLineFragments.last else { return }
+        let y = top + f.layoutFragmentFrame.minY + last.typographicBounds.maxY + NoteMetrics.belowTitle
+        let rect = CGRect(x: x, y: y, width: width, height: max(1, text.tagsHeight))
+        if bar.frame != rect { bar.frame = rect }
+        if bar.superview == nil { textView.addSubview(bar) }
+    }
+
     // MARK: Blocks
 
     /// Where a block's attachment character is.
@@ -1114,6 +1275,7 @@ final class NoteEditorController: NSObject {
         let origin = CGPoint(x: textView.textContainerInset.left, y: textView.textContainerInset.top)
         #else
         let origin = textView.textContainerOrigin
+        var groups: [NSView] = tagBar.map { text.tagsHeight > 0 ? [$0.view] : [] } ?? []
         #endif
         #if os(iOS)
         let container: NSTextContainer? = textView.textContainer
@@ -1121,6 +1283,9 @@ final class NoteEditorController: NSObject {
         let container = textView.textContainer
         #endif
         let padding = container?.lineFragmentPadding ?? 0
+        if let width = container?.size.width, width > 40 {
+            placeTagBar(lm, x: origin.x + padding, top: origin.y, width: width - padding * 2)
+        }
         var seen = Set<ObjectIdentifier>()
         lm.enumerateTextLayoutFragments(from: lm.documentRange.location, options: []) { f in
             guard let p = f.textElement as? NSTextParagraph, p.attributedString.length > 0,
@@ -1136,12 +1301,18 @@ final class NoteEditorController: NSObject {
             let block = blockViews[id] ?? makeBlockView(a)
             blockViews[id] = block
             if block.view.frame != rect { block.view.frame = rect }
+            #if os(macOS)
+            if a.line.kind == .table { groups.append(block.view) }
+            #endif
             return true
         }
         for (id, block) in blockViews where !seen.contains(id) {
             block.view.removeFromSuperview()
             blockViews[id] = nil
         }
+        #if os(macOS)
+        scrollView.groups = groups
+        #endif
     }
 
     /// A block's SwiftUI view hosted over the text.
@@ -1154,10 +1325,33 @@ final class NoteEditorController: NSObject {
         return BlockView(view: host.view, host: host)
         #else
         let host = NSHostingView(rootView: root)
+        if a.line.kind == .table {
+            let table = group(host, label: "Table", identifier: "note.block.table")
+            textView.addSubview(table)
+            return BlockView(view: table, host: host)
+        }
         textView.addSubview(host)
         return BlockView(view: host, host: host)
         #endif
     }
+
+    #if os(macOS)
+    /// SwiftUI controls laid over the text, inside one named AppKit group
+    /// that is reachable beside it (NoteScrollView.groups). TextKit still
+    /// positions and clips the whole.
+    private func group(_ host: NSView, label: String, identifier: String) -> NSView {
+        let group = NSView(frame: host.frame)
+        host.frame = group.bounds
+        host.autoresizingMask = [.width, .height]
+        group.addSubview(host)
+        group.setAccessibilityElement(true)
+        group.setAccessibilityRole(.group)
+        group.setAccessibilityParent(scrollView)
+        group.setAccessibilityLabel(label)
+        group.setAccessibilityIdentifier(identifier)
+        return group
+    }
+    #endif
 
     /// A drawing was saved: its block reads it again.
     func inkSaved(_ src: String) {

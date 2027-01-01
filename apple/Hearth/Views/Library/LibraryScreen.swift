@@ -149,9 +149,7 @@ struct LibraryScreen: View {
             .tint(Color(colours.accent))
         }
         .swipeActions(edge: .trailing) {
-            Button(role: .destructive) { removing = book } label: {
-                Label { Text("Remove") } icon: { Image("ic_delete") }
-            }
+            Swipe.delete("Remove") { removing = book }
             Button { shelving = book } label: {
                 Label { Text("Shelves") } icon: { Image("ic_shelf") }
             }

@@ -6,6 +6,7 @@
 // is read in UTF-16 units, as the core counts. It grows with its lines
 // up to five, then scrolls.
 
+import HearthKit
 import SwiftUI
 import TalkKit
 import UIKit
@@ -14,6 +15,8 @@ struct ComposerField: UIViewRepresentable {
     @Binding var text: String
     /// The format mark chosen over the selection: the new selection.
     let format: (DraftMark, Range<Int>) -> Range<Int>
+    /// The keyboard goes on from the field of the app's other frame.
+    var keyboard: KeyboardPlace? = nil
     var placeholder = "Message"
     /// The most lines shown before the field scrolls.
     var maxLines = 5
@@ -22,6 +25,7 @@ struct ComposerField: UIViewRepresentable {
         let v = FieldView()
         v.delegate = context.coordinator
         v.coordinator = context.coordinator
+        v.keyboard = keyboard
         v.font = .preferredFont(forTextStyle: .body)
         v.adjustsFontForContentSizeCategory = true
         v.backgroundColor = .clear
@@ -32,6 +36,7 @@ struct ComposerField: UIViewRepresentable {
         v.accessibilityIdentifier = "composer.field"
         v.accessibilityLabel = placeholder
         v.placeholder.text = placeholder
+        v.placeholder.textColor = UIColor(context.environment.colours.muted)
         v.text = text
         return v
     }
@@ -135,23 +140,51 @@ struct ComposerField: UIViewRepresentable {
     /// The text view with its placeholder and the formatted paste.
     final class FieldView: UITextView {
         weak var coordinator: Coordinator?
+        /// The open chat's, of both frames.
+        var keyboard: KeyboardPlace?
         let placeholder = UILabel()
 
         override init(frame: CGRect, textContainer: NSTextContainer?) {
             super.init(frame: frame, textContainer: textContainer)
             placeholder.font = .preferredFont(forTextStyle: .body)
             placeholder.adjustsFontForContentSizeCategory = true
-            placeholder.textColor = .placeholderText
             placeholder.isAccessibilityElement = false
+            // A text view scrolls. Its content can be wider than what one
+            // sees, so keep the hint inside the visible field. Only the
+            // hint can shrink on a very narrow screen.
+            placeholder.adjustsFontSizeToFitWidth = true
+            placeholder.minimumScaleFactor = 0.7
+            placeholder.baselineAdjustment = .alignCenters
             placeholder.translatesAutoresizingMaskIntoConstraints = false
             addSubview(placeholder)
             NSLayoutConstraint.activate([
-                placeholder.leadingAnchor.constraint(equalTo: leadingAnchor),
-                placeholder.topAnchor.constraint(equalTo: topAnchor, constant: 9),
+                placeholder.leadingAnchor.constraint(equalTo: frameLayoutGuide.leadingAnchor),
+                placeholder.trailingAnchor.constraint(equalTo: frameLayoutGuide.trailingAnchor),
+                placeholder.topAnchor.constraint(equalTo: frameLayoutGuide.topAnchor, constant: 9),
             ])
         }
 
         required init?(coder: NSCoder) { fatalError("made in code") }
+
+        /// The keyboard goes on here when the app's other frame had it.
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            if window != nil { keyboard?.comes(self) } else { keyboard?.goes(self) }
+        }
+
+        /// Taken down with the keyboard up: said here, as the field's
+        /// delegate may have gone before it.
+        override func willMove(toWindow newWindow: UIWindow?) {
+            if newWindow == nil, isFirstResponder { keyboard?.ends(self) }
+            super.willMove(toWindow: newWindow)
+        }
+
+        override func resignFirstResponder() -> Bool {
+            let had = isFirstResponder
+            let gone = super.resignFirstResponder()
+            if had && gone { keyboard?.ends(self) }
+            return gone
+        }
 
         override func paste(_ sender: Any?) {
             if coordinator?.pasteFormatted(in: self) == true { return }

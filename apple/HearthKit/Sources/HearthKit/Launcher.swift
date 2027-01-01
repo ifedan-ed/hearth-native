@@ -88,6 +88,9 @@ public enum Navigation {
         ("reader", "files", .library, "Library"),
     ]
 
+    /// Notes' place id.
+    public static let notes = "notes"
+
     /// The Library's place id.
     public static let library = "reader"
 
@@ -109,6 +112,11 @@ public enum Navigation {
     /// with its button; plan section 0).
     public static func hasCopilot(_ account: Account) -> Bool {
         account.apps.contains { $0.id == "copilot" }
+    }
+
+    /// Spaces appears within Files when Hearth includes it for this account.
+    public static func hasSpaces(_ account: Account) -> Bool {
+        account.apps.contains { $0.id == "spaces" }
     }
 
     /// Whether the account has Notes (New's "New note").

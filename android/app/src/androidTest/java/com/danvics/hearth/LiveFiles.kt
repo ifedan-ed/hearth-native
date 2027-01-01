@@ -71,7 +71,7 @@ class LiveFiles {
                 assertEquals(OnDevice.KEPT, core.fileEntry("/Native sample.txt")!!.onDevice)
 
                 // A link, then none.
-                val link = core.shareLink("/Native sample.txt", ShareRole.VIEW)
+                val link = core.shareLink("/Native sample.txt", ShareRole.VIEW, null)
                 assertTrue(link.url.startsWith("https://"))
                 core.unshare(link)
 

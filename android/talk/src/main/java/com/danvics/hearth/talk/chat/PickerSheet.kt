@@ -93,7 +93,7 @@ fun PickerSheet(model: PickerModel, close: () -> Unit) {
                     modifier = Modifier.fillMaxWidth().testTag("picker-search"))
             }
         }
-        ui.error?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 13.sp, modifier = Modifier.testTag("picker-error")) }
+        ui.error?.let { Text(it.ifEmpty { stringResource(com.danvics.hearth.shared.R.string.error_offline) }, color = MaterialTheme.colorScheme.error, fontSize = 13.sp, modifier = Modifier.testTag("picker-error")) }
         when (ui.tab) {
             PickerTab.Stickers -> Stickers(ui, model, send)
             PickerTab.Gifs -> Gifs(ui, model, send)
