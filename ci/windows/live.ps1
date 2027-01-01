@@ -269,7 +269,7 @@ function Journey {
         See 'Up to date'
         # Out of the folder in one step, on the same disk.
         [IO.Directory]::Move((Join-Path $folder 'Many'), (Join-Path $env:USERPROFILE "gone-$($answer.Left)"))
-        Press 'Large removal on this device' 120
+        Press 'Large removal on Hearth' 120
         See $answer.Press
         Start-Sleep -Seconds 1
         Shot "journey-removal-$($answer.Left)"

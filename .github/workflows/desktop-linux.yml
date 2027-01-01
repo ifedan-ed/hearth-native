@@ -114,8 +114,8 @@ jobs:
           chmod +x .work/e2e/live .work/e2e/hearth-desktop
           export HEARTH_DESKTOP_E2E_SHOTS=$PWD/ci/desktop-e2e/shots.sh HEARTH_DESKTOP_APP=$PWD/.work/e2e/hearth-desktop
           # A short folder: the service's socket is in it.
-          ci/desktop-e2e/run.sh out/hearth hearth/deploy/postgres/postgresql.conf "$PWD/engine/hearth-sync" \
-            .work/e2e/live /tmp/e2e .work/live
+          ci/desktop-e2e/run.sh "$PWD/out/hearth" "$PWD/hearth/deploy/postgres/postgresql.conf" "$PWD/engine/hearth-sync" \
+            "$PWD/.work/e2e/live" /tmp/e2e .work/live
       - uses: actions/upload-artifact@v4
         if: always()
         with:
