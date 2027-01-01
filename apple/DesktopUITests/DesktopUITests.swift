@@ -186,12 +186,16 @@ final class LiveTests: DesktopTestCase {
         waitForState("Up to date", within: 60)
     }
 
-    func testConflict() {
-        shot("5-conflict", window: openPanel())
+    func testKeepBoth() { settle("Keep Both", "5-conflict") }
+
+    func testKeepThisCopy() { settle("Keep This Copy", "6-conflict") }
+
+    private func settle(_ choice: String, _ name: String) {
+        shot(name, window: openPanel())
         tap("sync.conflicts")
         waitInWindow("sync.conflictsPage")
-        shot("6-conflicts", window: window(with: "sync.conflictsPage"))
-        let keep = app.windows.buttons["Keep Both"]
+        shot(name + "-window", window: window(with: "sync.conflictsPage"))
+        let keep = app.windows.buttons[choice]
         keep.click()
         XCTAssertTrue(keep.waitForNonExistence(timeout: 30), "the conflict is still listed")
     }

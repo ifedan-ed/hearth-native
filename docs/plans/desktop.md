@@ -1,13 +1,11 @@
 # Hearth Desktop
 
-State (2027-01-01): N5 under way, on hearth-sync's main of 31 December
+State (2027-01-01): N5 under way, on one hearth-sync for every system
 (desktop/HEARTH_SYNC_REV, its public copy's commit beside it). The shared
 crate reads the service's lines field for field; the end-to-end run
-(ci/desktop-e2e, core/crates/desktop/tests/live.rs) runs on the test machine
+(ci/desktop-e2e, core/crates/desktop/tests/live.rs) runs on GitHub
 against a throwaway Hearth. Linux is complete on the real service, and so
-is Windows on the engine's Windows branch (desktop/windows/HEARTH_SYNC_PUBLIC_REV);
-the Mac still draws against the stand-in, since the engine on main has a
-file system for Linux only (ask 5). No public release before the sync
+is Windows; the Mac still draws against the stand-in. No public release before the sync
 engine's 7-day soak passes.
 
 Hearth's own desktop app for Windows, macOS and Linux (Maintainer,

@@ -130,22 +130,36 @@ until_true 60 "a deletion reaches the Mac" test ! -e "$a/Docs/a.txt"
 until_true 60 "both hold the same" same
 ui testUpToDate
 
-step "pause, and a conflict"
-ui testPause
-echo "the Mac's words" > "$a/shared.txt"
-echo "the other's words" > "$b/shared.txt"
-sleep 15
-holds "$a/shared.txt" "the Mac's words" && holds "$b/shared.txt" "the other's words" || { echo "FAILED: a file moved while paused" >&2; exit 1; }
-echo "  ok: nothing moved while paused"
-ui testResume
-both_kept() { cat "$1"/shared*.txt | sort | tr '\n' '|' | grep -qx "the Mac's words|the other's words|"; }
-until_true 60 "both versions are on the Mac" both_kept "$a"
-until_true 60 "both versions are on the other device" both_kept "$b"
-until_true 60 "both hold the same" same
-ls "$a"
-ui testConflict
-settled() { [ -z "$(find "$1" -name 'shared (conflict*')" ] && both_kept "$1"; }
+# conflict MAC OTHER: both change shared.txt while the Mac is paused, and
+# both versions arrive on both.
+both_kept() { for w in "$mine" "$theirs"; do grep -qxF "$w" "$1"/shared*.txt || return 1; done; }
+conflict() {
+  mine=$1 theirs=$2
+  ui testPause
+  echo "$mine" > "$a/shared.txt"
+  echo "$theirs" > "$b/shared.txt"
+  sleep 15
+  holds "$a/shared.txt" "$mine" && holds "$b/shared.txt" "$theirs" || { echo "FAILED: a file moved while paused" >&2; exit 1; }
+  echo "  ok: nothing moved while paused"
+  ui testResume
+  until_true 60 "both versions are on the Mac" both_kept "$a"
+  until_true 60 "both versions are on the other device" both_kept "$b"
+  until_true 60 "both hold the same" same
+}
+no_copies() { [ -z "$(find "$1" -name '*(conflict *' -o -name '*(replaced*')" ]; }
+
+step "pause, and a conflict: Keep Both"
+conflict "the Mac's words" "the other's words"
+ui testKeepBoth
+settled() { no_copies "$1" && both_kept "$1"; }
 until_true 10 "Keep Both gave the copy a name of its own" settled "$a"
+until_true 60 "on the other device too" settled "$b"
+
+step "another: Keep This Copy"
+conflict "the Mac's later words" "the other's later words"
+ui testKeepThisCopy
+settled() { no_copies "$1" && holds "$1/shared.txt" "$mine"; }
+until_true 10 "the copy took the original's place" settled "$a"
 until_true 60 "on the other device too" settled "$b"
 
 step "Quit, and a new start"

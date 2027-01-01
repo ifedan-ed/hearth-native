@@ -12,6 +12,9 @@ on:
       - core/crates/desktop/**
       - core/crates/desktop-standin/**
       - ci/lanes/desktop-linux.sh
+      - ci/lanes/desktop-e2e-build.sh
+      - ci/desktop-e2e/**
+      - .github/actions/hearth-server/**
       - ci/images/desktop-linux.Dockerfile
       - design/icons.json
       - .github/workflows/desktop-linux.yml
@@ -67,6 +70,57 @@ jobs:
         with:
           name: desktop-linux-shots
           path: .work/out/shots
+          retention-days: 14
+
+  # The end-to-end run (ci/desktop-e2e/run.sh): two computers through the
+  # shared code on the real sync service and a throwaway Hearth, and the
+  # app's own buttons pressed on it.
+  live:
+    needs: linux
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - id: pin
+        run: echo "rev=$(tr -d '[:space:]' < desktop/HEARTH_SYNC_PUBLIC_REV)" >> "$GITHUB_OUTPUT"
+      - id: built
+        uses: actions/cache@v4
+        with:
+          path: engine
+          key: desktop-linux-engine-${{ steps.pin.outputs.rev }}
+      - if: steps.built.outputs.cache-hit != 'true'
+        uses: actions/checkout@v4
+        with:
+          repository: ifedan-ed/hearth-sync
+          ref: ${{ steps.pin.outputs.rev }}
+          path: hearth-sync
+      - if: steps.built.outputs.cache-hit != 'true'
+        name: The sync service
+        working-directory: hearth-sync
+        run: |
+          cargo build --release -p hearth-sync-cli --locked
+          mkdir -p ../engine && cp target/release/hearth-sync ../engine/
+      - uses: ./.github/actions/hearth-server
+      - uses: actions/download-artifact@v4
+        with:
+          name: desktop-e2e
+          path: .work/e2e
+      - name: Image
+        run: docker build -q -t desktop-linux -f ci/images/desktop-linux.Dockerfile ci/images
+      - name: The run
+        env:
+          HEARTH_DESKTOP_IMAGE: desktop-linux
+        run: |
+          chmod +x .work/e2e/live .work/e2e/hearth-desktop
+          export HEARTH_DESKTOP_E2E_SHOTS=$PWD/ci/desktop-e2e/shots.sh HEARTH_DESKTOP_APP=$PWD/.work/e2e/hearth-desktop
+          # A short folder: the service's socket is in it.
+          ci/desktop-e2e/run.sh "$PWD/out/hearth" "$PWD/hearth/deploy/postgres/postgresql.conf" "$PWD/engine/hearth-sync" \
+            "$PWD/.work/e2e/live" /tmp/e2e .work/live
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: linux-live
+          path: .work/live
           retention-days: 14
 
   # The Flatpak (desktop/linux/flatpak), a test build kept as an artifact:

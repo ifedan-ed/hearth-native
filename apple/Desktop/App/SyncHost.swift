@@ -119,6 +119,9 @@ final class SyncHost {
         }
         NSApp.activate()
         window.makeKeyAndOrderFront(nil)
+        // At a start the system may leave another app active: in front then
+        // all the same.
+        window.orderFrontRegardless()
     }
 
     /// Closes the sync window (a finished sign-in).

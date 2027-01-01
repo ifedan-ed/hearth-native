@@ -4,7 +4,7 @@
 # and run against the stand-in in every scene for its screenshots and
 # budgets (ci/windows/shots.ps1), and the library cross-built for Arm64.
 # Then the app as people get it: the real sync service (hearth-sync at the
-# commit of its public mirror that desktop/windows/HEARTH_SYNC_PUBLIC_REV
+# commit of its public mirror that desktop/HEARTH_SYNC_PUBLIC_REV
 # names), Hearth-Setup.exe and the unsigned MSIX with it inside, and both
 # installed and used against a throwaway Hearth (ci/windows/live.ps1).
 # Nothing generated here is committed. A failed step does not hide what the
@@ -19,6 +19,8 @@ on:
       - "design/icons.json"
       - "ci/windows/**"
       - "ci/desktop-e2e/web.py"
+      - "desktop/HEARTH_SYNC_PUBLIC_REV"
+      - ".github/actions/hearth-server/**"
       - ".github/workflows/desktop-windows.yml"
   workflow_dispatch:
 
@@ -146,7 +148,7 @@ jobs:
       - uses: actions/checkout@v4
       - id: pin
         shell: bash
-        run: echo "rev=$(tr -d '[:space:]' < desktop/windows/HEARTH_SYNC_PUBLIC_REV)" >> "$GITHUB_OUTPUT"
+        run: echo "rev=$(tr -d '[:space:]' < desktop/HEARTH_SYNC_PUBLIC_REV)" >> "$GITHUB_OUTPUT"
       - id: built
         uses: actions/cache@v4
         with:
@@ -227,27 +229,13 @@ jobs:
           path: .work/store/Hearth.msix
           retention-days: 14
 
-  # Hearth's server program for the live run, built from the public mirror
-  # of its main branch. These runs never open its web app, so the page's
-  # unbuilt source stands in for the built one (the server needs a page).
+  # Hearth's server program for the live run.
   hearth:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-        with:
-          repository: ifedan-ed/hearth
-          ref: main
-          path: hearth
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: hearth/go.mod
-          cache-dependency-path: hearth/go.sum
-      - working-directory: hearth
-        run: |
-          mkdir -p internal/web/dist ../out
-          cp web/index.html internal/web/dist/index.html
-          CGO_ENABLED=0 go build -trimpath -o ../out/hearth ./cmd/hearth
+      - uses: ./.github/actions/hearth-server
       - uses: actions/upload-artifact@v4
         with:
           name: hearth-server

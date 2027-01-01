@@ -5,7 +5,9 @@
 #  journey  Hearth-Setup.exe installed, the app driven through its own
 #           windows (UI Automation) and the browser's page allowed
 #           (ci/desktop-e2e/web.py): sign in, both ways with a second
-#           computer, a pause, a conflict, an update over the running app,
+#           computer, a pause, a conflict settled with Keep this copy, a
+#           folder's with Keep both, a large removal kept and then
+#           allowed, an update over the running app,
 #           a start as at sign-in to Windows, sign out, sign in again, an
 #           uninstall while it syncs.
 #  msix     the unsigned MSIX installed (Add-AppxPackage -AllowUnsigned):
@@ -219,6 +221,66 @@ function Journey {
     See 'Keep both'
     Start-Sleep -Seconds 1
     Shot 'journey-conflicts'
+    Press 'Keep this copy'
+    foreach ($side in $folder, $other.Folder) {
+        Until "one version in $side" { (Get-ChildItem $side -Filter 'shared*').Count -eq 1 } | Out-Null
+        Holds (Join-Path $side 'shared.txt') 'changed here'
+    }
+    # 10 is the Recycle Bin.
+    $bin = (New-Object -ComObject Shell.Application).Namespace(10)
+    Until 'the original in the Recycle Bin' { $bin.Items() | Where-Object { $_.Name -like 'shared (replaced)*' } } | Out-Null
+
+    Step 'a folder on each side takes one name: Keep both'
+    Put (Join-Path $folder 'Left\l.txt') 'from the left'
+    Put (Join-Path $other.Folder 'Right\r.txt') 'from the right'
+    Holds (Join-Path $other.Folder 'Left\l.txt') 'from the left'
+    Holds (Join-Path $folder 'Right\r.txt') 'from the right'
+    Start-Process $app
+    See 'Up to date'
+    Press 'Pause syncing'
+    See 'Resume syncing'
+    OtherAsks 'pause'
+    Start-Sleep -Seconds 2
+    [IO.Directory]::Move((Join-Path $folder 'Left'), (Join-Path $folder 'Trip'))
+    [IO.Directory]::Move((Join-Path $other.Folder 'Right'), (Join-Path $other.Folder 'Trip'))
+    OtherAsks 'resume'
+    Start-Sleep -Seconds 10
+    Press 'Resume syncing'
+    Press '1 conflict' 120
+    See 'Keep both'
+    Start-Sleep -Seconds 1
+    Shot 'journey-conflict-folder'
+    Press 'Keep both'
+    foreach ($side in $folder, $other.Folder) {
+        Until "both folders in $side under names of their own" {
+            $trips = @(Get-ChildItem $side -Directory -Filter 'Trip*')
+            $files = ($trips | Get-ChildItem | ForEach-Object Name | Sort-Object) -join '|'
+            $trips.Count -eq 2 -and -not ($trips.Name -like '*(conflict *') -and $files -eq 'l.txt|r.txt'
+        } | Out-Null
+    }
+
+    Step 'a large removal: Keep files puts them back, Allow lets them go'
+    # Over the service's line of 100 files.
+    1..120 | ForEach-Object { Put (Join-Path $folder "Many\$_.txt") "file $_" }
+    $many = { param($side) @(Get-ChildItem (Join-Path $side 'Many') -ErrorAction SilentlyContinue).Count }
+    Until 'the many files there' { (& $many $other.Folder) -eq 120 } | Out-Null
+    foreach ($answer in @{ Press = 'Keep files'; Left = 120 }, @{ Press = 'Allow'; Left = 0 }) {
+        Start-Process $app
+        See 'Up to date'
+        # Out of the folder in one step, on the same disk.
+        [IO.Directory]::Move((Join-Path $folder 'Many'), (Join-Path $env:USERPROFILE "gone-$($answer.Left)"))
+        Press 'Large removal on Hearth' 120
+        See $answer.Press
+        Start-Sleep -Seconds 1
+        Shot "journey-removal-$($answer.Left)"
+        if ((& $many $other.Folder) -ne 120) { throw 'the removal did not wait' }
+        Press $answer.Press
+        foreach ($side in $folder, $other.Folder) {
+            Until "$($answer.Left) files in $side" { (& $many $side) -eq $answer.Left } | Out-Null
+        }
+    }
+    Start-Process $app
+    See 'Up to date'
 
     Step 'an update over the running app'
     $before = (Services).Id
