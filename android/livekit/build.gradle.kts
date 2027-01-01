@@ -71,9 +71,11 @@ val unpack by tasks.registering {
         sync { from(zipTree(published(".aar"))); into(work.dir("livekit")) }
         sync { from(zipTree(webrtc.singleFile)); into(work.dir("webrtc")) }
         sync { from(zipTree(published("-sources.jar"))) { include("$path.kt") }; into(work.dir("source")) }
-        // No fuzz: a patch that does not fit exactly stops the build.
+        // No fuzz, and forward only: a patch that does not fit exactly, or is
+        // in already, stops the build (--batch would take it out again and
+        // say that all went well).
         // Started once, by hand, so that what it says is in the log.
-        val run = ProcessBuilder("patch", "-p1", "--fuzz=0", "--batch", "-d", work.dir("source").get().asFile.path, "-i", patch.path)
+        val run = ProcessBuilder("patch", "-p1", "--fuzz=0", "--forward", "-d", work.dir("source").get().asFile.path, "-i", patch.path)
             .redirectErrorStream(true).start()
         val said = run.inputStream.bufferedReader().readText()
         check(run.waitFor() == 0) { "offer.patch does not fit:\n$said" }
