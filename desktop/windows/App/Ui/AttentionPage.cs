@@ -83,8 +83,11 @@ internal static class AttentionPage
         icon.VerticalAlignment = VerticalAlignment.Center;
         head.Children.Add(icon);
         var texts = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-        texts.Children.Add(Kit.Text(m.Title, "BodyStrongTextBlockStyle"));
-        texts.Children.Add(Kit.Caption(m.Detail));
+        var title = Kit.Text(m.Title, "BodyStrongTextBlockStyle");
+        var detail = Kit.Caption(m.Detail);
+        title.TextWrapping = detail.TextWrapping = TextWrapping.WrapWholeWords;
+        texts.Children.Add(title);
+        texts.Children.Add(detail);
         Grid.SetColumn(texts, 1);
         head.Children.Add(texts);
         var allow = Kit.Button("Allow", () => _ = vm.AllowAsync(), accent: true);

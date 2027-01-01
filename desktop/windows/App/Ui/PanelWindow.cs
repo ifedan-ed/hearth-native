@@ -292,6 +292,8 @@ internal sealed class PanelWindow : Window
             Padding = new Thickness(12, 10, 12, 10),
         };
         button.Click += (_, _) => open();
+        // The row's name is its title, which changes with the status.
+        title.RegisterPropertyChangedCallback(TextBlock.TextProperty, (_, _) => Kit.AutomationName(button, title.Text));
         return (button, title);
     }
 
@@ -454,6 +456,7 @@ internal sealed class PanelWindow : Window
     private static Button FootButton(string icon, string label, Action click)
     {
         var b = new Button { Content = Kit.IconLabel(icon, label), Style = Kit.Res<Style>("SubtleButtonStyle"), Padding = new Thickness(10, 7, 10, 7) };
+        Kit.AutomationName(b, label);
         b.Click += (_, _) => click();
         return b;
     }

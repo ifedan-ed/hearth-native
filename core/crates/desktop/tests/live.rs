@@ -19,6 +19,7 @@
 //! - `HEARTH_DESKTOP_E2E_USER`, `HEARTH_DESKTOP_E2E_PASSWORD_FILE`: the
 //!   temporary account made for the run.
 //! - `HEARTH_DESKTOP_E2E_WEB`: ci/desktop-e2e/web.py, the person's browser.
+//! - `HEARTH_DESKTOP_E2E_PYTHON`: the Python that runs it.
 //! - `HEARTH_SYNC_PROGRAM`: the real service's program.
 //! - `HEARTH_DESKTOP_E2E_WORK`: a folder on a disk for the run.
 //! - `HEARTH_DESKTOP_E2E_OUT`: where the service's own lines are kept
@@ -28,9 +29,7 @@
 //!   draws the Linux app's screens on the real service
 //!   (ci/desktop-e2e/shots.sh).
 //!
-//! Unix only: the control socket is read raw once, for the fixture.
-
-#![cfg(unix)]
+//! The same test on every system; ci/windows/live.ps1 runs it on Windows.
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{Shutdown, TcpListener, TcpStream};
@@ -41,6 +40,7 @@ use std::time::{Duration, Instant};
 
 use hearth_core_desktop::conflict;
 use hearth_core_desktop::hub::{Hub, HubError};
+use hearth_core_desktop::link::Endpoint;
 use hearth_core_desktop::protocol::{ActivityKind, ConnectEvent, Request, State, StatusReport};
 use hearth_core_desktop::service::Program;
 
@@ -118,7 +118,7 @@ fn pipe(mut from: TcpStream, mut to: TcpStream) {
 
 /// The person's browser: Allow or Cancel on Hearth's page of a grant.
 fn browser(decision: &str, verify_url: &str) {
-    let out = std::process::Command::new("python3")
+    let out = std::process::Command::new(setting("HEARTH_DESKTOP_E2E_PYTHON"))
         .arg("-I")
         .arg(setting("HEARTH_DESKTOP_E2E_WEB"))
         .args([&setting("HEARTH_DESKTOP_E2E_URL"), &setting("HEARTH_DESKTOP_E2E_USER")])
@@ -146,8 +146,9 @@ impl Computer {
         // XDG_CONFIG_HOME, so its screens can be drawn on this state.
         let config = work.join(name).join("hearth-desktop");
         let hub = Hub::open(&config, program).unwrap();
+        // Not there yet, as on most computers: the app makes it.
         let folder = work.join(format!("{name}-Hearth"));
-        std::fs::create_dir_all(&folder).unwrap();
+        assert!(!folder.exists());
         let mut signing = hub.sign_in(&setting("HEARTH_DESKTOP_E2E_URL"), &folder, name).unwrap();
         let ConnectEvent::Grant { verify_url, code, .. } = signing.next_event().unwrap() else {
             panic!("no grant");
@@ -245,12 +246,12 @@ fn two_computers_sign_in_sync_both_ways_and_survive_a_conflict_a_pause_and_a_los
         let program = Program { path: PathBuf::from(setting("HEARTH_SYNC_PROGRAM")) };
         let hub = Hub::open(&work.join("refused").join("hearth-desktop"), program).unwrap();
         let folder = work.join("refused-Hearth");
-        std::fs::create_dir_all(&folder).unwrap();
         let mut signing = hub.sign_in(&setting("HEARTH_DESKTOP_E2E_URL"), &folder, "refused").unwrap();
         let ConnectEvent::Grant { verify_url, .. } = signing.next_event().unwrap() else { panic!("no grant") };
         browser("cancel", &verify_url);
         assert_eq!(signing.next_event().unwrap(), ConnectEvent::Denied);
         assert!(hub.accounts().is_empty());
+        assert!(!folder.exists(), "the folder made for a refused sign-in was left");
     }
 
     step("two computers sign in; each service starts and is up to date");
@@ -343,16 +344,21 @@ fn two_computers_sign_in_sync_both_ways_and_survive_a_conflict_a_pause_and_a_los
     }
 
     step("Keep This Copy, where the service says which file the original is");
-    // The one that made the copy knows it. A service from before
-    // `originals` tells neither, and no app offers the button then.
+    // The one that made the copy knows it. Only a service from before
+    // `originals`, whose status has no such list, may leave it unsaid; no
+    // app offers the button then.
+    let tells = raw(&a, r#"{"ask":"status"}"#).contains(r#""originals":"#);
     let maker = [&a, &b].into_iter().find_map(|c| c.report().filter(|r| !r.originals.is_empty()).map(|r| (c, r)));
     match maker {
+        None if tells => panic!("the service names no original: {:#?} {:#?}", a.report(), b.report()),
         None => eprintln!("   not told by this service: not offered"),
         Some((c, r)) => {
-            let copy = conflict::parse(&r.conflicts[0], &r.originals).unwrap();
+            let copy = conflict::read(&c.folder, &r.conflicts[0], &r.originals).unwrap();
             assert_eq!(copy.original.as_deref(), Some("shared.txt"));
             let mine = std::fs::read(c.path(&copy.path)).unwrap();
             let replaced = conflict::take_place(&c.folder, &copy).unwrap();
+            // A second press finds nothing left to do.
+            assert!(conflict::take_place(&c.folder, &copy).is_err());
             // The app's trash.
             std::fs::remove_file(c.path(&replaced)).unwrap();
             a.until_holds("shared.txt", &mine, SETTLE);
@@ -387,23 +393,31 @@ fn step(what: &str) {
 }
 
 /// Keeps the service's own status and folders lines, as it wrote them on
-/// its socket, for the protocol's fixture.
+/// its endpoint, for the protocol's fixture.
 fn keep_lines(c: &Computer, out: &Path) {
-    let home = c.hub_home();
-    let mut lines = String::new();
-    for ask in [r#"{"ask":"status"}"#, r#"{"ask":"folders"}"#] {
-        let mut s = std::os::unix::net::UnixStream::connect(home.join("control.sock")).unwrap();
-        s.write_all(format!("{ask}\n").as_bytes()).unwrap();
-        let mut line = String::new();
-        BufReader::new(&s).read_line(&mut line).unwrap();
-        lines.push_str(&line);
-    }
+    let lines: String = [r#"{"ask":"status"}"#, r#"{"ask":"folders"}"#].iter().map(|ask| raw(c, ask)).collect();
     std::fs::write(out.join("service-lines.jsonl"), lines).unwrap();
 }
 
-impl Computer {
-    /// The account's service home, as the hub keeps it.
-    fn hub_home(&self) -> PathBuf {
-        hearth_core_desktop::accounts::Accounts::load(&self.config).unwrap().home(&self.id)
-    }
+/// The service's answer to `ask`, the line as it wrote it.
+fn raw(c: &Computer, ask: &str) -> String {
+    let accounts = hearth_core_desktop::accounts::Accounts::load(&c.config).unwrap();
+    let mut s = connect(&accounts.endpoint(&c.id));
+    s.write_all(format!("{ask}\n").as_bytes()).unwrap();
+    let mut line = String::new();
+    BufReader::new(s).read_line(&mut line).unwrap();
+    line
+}
+
+#[cfg(unix)]
+fn connect(at: &Endpoint) -> std::os::unix::net::UnixStream {
+    let Endpoint::Socket(path) = at else { panic!("{at:?}") };
+    std::os::unix::net::UnixStream::connect(path).unwrap()
+}
+
+/// A named pipe's client side is a file opened for both ways.
+#[cfg(windows)]
+fn connect(at: &Endpoint) -> std::fs::File {
+    let Endpoint::Pipe(name) = at else { panic!("{at:?}") };
+    std::fs::OpenOptions::new().read(true).write(true).open(name).unwrap()
 }

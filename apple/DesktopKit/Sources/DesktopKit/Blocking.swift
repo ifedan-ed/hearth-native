@@ -3,8 +3,8 @@
 // waits for the person), so none runs on the main actor. They run on a
 // queue of their own rather than on Swift's cooperative threads, which are
 // few and must never wait long. The shared code's pure functions
-// (qrCode, conflictCopy, stopAction, folderChoice) do no I/O and are called
-// where they are needed.
+// (qrCode, stopAction, folderChoice) do no I/O and are called where they are
+// needed; conflictCopy only looks at one file's size and time.
 
 import Dispatch
 

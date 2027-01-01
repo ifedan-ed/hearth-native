@@ -158,7 +158,7 @@ fn the_windows_and_mac_interface_signs_in_pauses_and_signs_out() {
     assert_eq!(d.overall(d.statuses()).state, TrayState::UpToDate);
     d.pause(id.clone()).unwrap();
     assert_eq!(d.overall(d.statuses()).state, TrayState::Paused);
-    assert!(matches!(d.approve(id.clone()), Err(DesktopError::Refused { .. })));
+    assert!(matches!(d.approve(id.clone(), None), Err(DesktopError::Refused { .. })));
     d.sign_out(id.clone()).unwrap();
     assert!(d.accounts().is_empty());
     assert_eq!(d.overall(d.statuses()).state, TrayState::SignedOut);
@@ -184,7 +184,7 @@ fn the_linux_hub_signs_in_asks_and_signs_out() {
     assert_eq!(hub.statuses()[0].tray.state, TrayState::Paused);
     hub.done(&id, &Request::Resume).unwrap();
     assert_eq!(hub.statuses()[0].tray.state, TrayState::UpToDate);
-    assert!(matches!(hub.done(&id, &Request::ApproveMassChange), Err(HubError::Refused(_))));
+    assert!(matches!(hub.done(&id, &Request::ApproveMassChange { token: None }), Err(HubError::Refused(_))));
     assert!(matches!(hub.done("a9", &Request::Pause), Err(HubError::NoAccount)));
     hub.sign_out(&id).unwrap();
     assert!(hub.accounts().is_empty());

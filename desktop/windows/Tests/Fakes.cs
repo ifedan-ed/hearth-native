@@ -22,8 +22,8 @@ internal sealed class FakeHearth : IHearth
     public string Resume(string id) => Call($"resume {id}");
     public string Exclude(string id, string path) => Call($"exclude {id} {path}");
     public string Include(string id, string path) => Call($"include {id} {path}");
-    public string Approve(string id) => Call($"approve {id}");
-    public string KeepFiles(string id) => Call($"keep_files {id}");
+    public string Approve(string id, ulong? token) => Call($"approve {id} {token}");
+    public string KeepFiles(string id, ulong? token) => Call($"keep_files {id} {token}");
     public string ConfirmInstance(string id) => Call($"confirm_instance {id}");
     public string ConfirmRoot(string id) => Call($"confirm_root {id}");
     public void SetLimits(Limit upload, Limit download) => Call($"limits {upload} {download}");
@@ -32,6 +32,9 @@ internal sealed class FakeHearth : IHearth
     public ISigningIn SignIn(string server, string folder, string deviceName) { Call($"sign_in {server} {folder} {deviceName}"); return new Signing(this); }
     public void SignOut(string id) => Call($"sign_out {id}");
     public void StartService(string id) => Call($"start {id}");
+    public string? Last { get; set; }
+    public string? LastServer() => Last;
+    public void StopService(string id) => Call($"stop {id}");
 
     private string Call(string what)
     {
@@ -93,7 +96,7 @@ internal static class Reports
         ulong recovered = 0,
         string root = Root) =>
         new(state, stopped, stopKind, true, "https://hearth.example", root, "laptop", "ada", 4812, 236, inFlight, [],
-            problems ?? [], conflicts ?? [], originals ?? [], recovered, 12, massChange ?? [], 0, [], activity ?? [], transfers ?? [], null, null);
+            problems ?? [], conflicts ?? [], originals ?? [], recovered, 12, massChange ?? [], massChange is null ? null : 7, 0, [], activity ?? [], transfers ?? [], null, null);
 
     public static AccountStatus Status(StatusReport? report, TrayState tray = TrayState.UpToDate, string label = "Up to date") =>
         new(new Account("a1", "https://hearth.example", "ada", "d_1", Root), new TrayView(tray, label), report);

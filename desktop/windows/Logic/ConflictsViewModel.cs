@@ -115,6 +115,11 @@ public sealed class ConflictsViewModel : Observable
         {
             Busy = false;
         }
+        if (HasError)
+        {
+            // Drawn again from the files as they are now.
+            Items.Clear();
+        }
         await hub.RefreshAsync();
     }
 }
@@ -139,7 +144,7 @@ public sealed class ConflictItem
     public string Path { get; }
     /// <summary>The synced folder.</summary>
     public string Root { get; }
-    /// <summary>The copy as the shared code read it; null for a name it does not know.</summary>
+    /// <summary>The copy as the shared code read it when the row was made; null for a name it does not know.</summary>
     public ConflictCopy? Copy { get; }
     /// <summary>The copy's name.</summary>
     public string Name { get; }
@@ -160,5 +165,5 @@ public sealed class ConflictItem
 
     /// <summary>The item for a conflict copy's path under <paramref name="root"/>, with the same report's originals.</summary>
     public static ConflictItem Of(string path, OriginalLine[] originals, string root) =>
-        new(path, root, HearthDesktopMethods.ConflictCopy(path, originals));
+        new(path, root, HearthDesktopMethods.ConflictCopy(root, path, originals));
 }

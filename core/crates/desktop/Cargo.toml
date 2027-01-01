@@ -19,9 +19,15 @@ qrcode = { version = "0.14", default-features = false }
 # second copy of each.
 uniffi = { workspace = true, optional = true }
 
-# Windows: cancelling a pipe exchange that passed its time limit.
+# A rename that refuses a name already taken (conflict.rs); the standard
+# library has only the one that replaces.
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1.1", features = ["fs", "std"] }
+
+# Windows: cancelling a pipe exchange that passed its time limit, and the
+# same rename.
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_System_IO", "Win32_System_JobObjects", "Win32_System_Threading"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_IO", "Win32_System_JobObjects", "Win32_System_Threading"] }
 
 [features]
 ffi = ["dep:uniffi"]

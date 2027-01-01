@@ -167,6 +167,7 @@ impl Hub {
         };
         // The service syncs a folder that is there; the one offered
         // (Hearth in the person's home folder) is new on most computers.
+        let made = !folder.exists();
         std::fs::create_dir_all(folder)?;
         let connecting = Connecting::start(&self.program, &home, server, folder, device_name)?;
         Ok(SigningIn {
@@ -174,6 +175,7 @@ impl Hub {
             id,
             server: server.to_string(),
             folder: folder.display().to_string(),
+            made,
             connecting: Some(connecting),
         })
     }
@@ -181,6 +183,19 @@ impl Hub {
     /// Signs account `id` out: its service is stopped, the device
     /// disconnected on Hearth, the account removed. The folder stays.
     pub fn sign_out(&self, id: &str) -> Result<(), HubError> {
+        self.stop_service(id)?;
+        let home = self.home(id)?;
+        let out = self.program.disconnect(&home).output()?;
+        if !out.status.success() {
+            return Err(HubError::Refused(String::from_utf8_lossy(&out.stderr).trim().to_string()));
+        }
+        Ok(self.held().remove(id)?)
+    }
+
+    /// Ends account `id`'s service and waits until it has ended (before a
+    /// sign-out, and before the app's files are replaced or removed). One
+    /// that is not running is ended already.
+    pub fn stop_service(&self, id: &str) -> Result<(), HubError> {
         let home = self.home(id)?;
         match self.ask(id, &Request::Stop) {
             Ok(_) | Err(HubError::NotRunning) => {}
@@ -190,12 +205,7 @@ impl Hub {
         // until it has ended; `disconnect` takes the same lock, so it
         // waits for that (the end-to-end run's sign-out was refused
         // "running" while the service was still ending).
-        wait_until_ended(&home, SERVICE_END)?;
-        let out = self.program.disconnect(&home).output()?;
-        if !out.status.success() {
-            return Err(HubError::Refused(String::from_utf8_lossy(&out.stderr).trim().to_string()));
-        }
-        Ok(self.held().remove(id)?)
+        wait_until_ended(&home, SERVICE_END)
     }
 
     fn held(&self) -> MutexGuard<'_, Accounts> {
@@ -209,7 +219,10 @@ impl Hub {
 
     fn status_of(&self, account: Account) -> AccountStatus {
         let report = match self.ask(&account.id, &Request::Status) {
-            Ok(Reply::Status(r)) => Some(*r),
+            Ok(Reply::Status(mut r)) => {
+                r.root = plain_path(&r.root);
+                Some(*r)
+            }
             _ => None,
         };
         let tray = tray::view(&report.as_ref().map_or(Seen::NotRunning, Seen::Report));
@@ -229,6 +242,17 @@ impl Hub {
             Asked::Reply(Reply::Refused { text }) => Err(HubError::Refused(text)),
             Asked::Reply(r) => Ok(r),
         }
+    }
+}
+
+/// A path as the system's other programs take it. The service names the
+/// synced folder on Windows in the long form (`\\?\C:\...`,
+/// `\\?\UNC\server\...`), which Explorer does not open; every other path
+/// is left as it is.
+fn plain_path(path: &str) -> String {
+    match path.strip_prefix(r"\\?\") {
+        Some(rest) => rest.strip_prefix(r"UNC\").map_or_else(|| rest.to_string(), |share| format!(r"\\{share}")),
+        None => path.to_string(),
     }
 }
 
@@ -275,6 +299,8 @@ pub struct SigningIn {
     id: String,
     server: String,
     folder: String,
+    /// The folder was made for this sign-in.
+    made: bool,
     connecting: Option<Connecting>,
 }
 
@@ -303,6 +329,10 @@ impl SigningIn {
         }
         if event.is_final() {
             self.connecting = None;
+            if self.made && !matches!(event, ConnectEvent::Connected { .. }) {
+                // Only an empty folder goes; one with anything in it stays.
+                let _ = std::fs::remove_dir(&self.folder);
+            }
         }
         Ok(event)
     }
@@ -318,6 +348,13 @@ mod tests {
     use std::time::Duration;
 
     use super::*;
+
+    #[test]
+    fn a_long_form_path_is_shown_as_explorer_takes_it() {
+        assert_eq!(plain_path(r"\\?\C:\Users\ada\Hearth"), r"C:\Users\ada\Hearth");
+        assert_eq!(plain_path(r"\\?\UNC\nas\ada\Hearth"), r"\\nas\ada\Hearth");
+        assert_eq!(plain_path("/home/ada/Hearth"), "/home/ada/Hearth");
+    }
 
     /// The end-to-end run's sign-out: `disconnect` was refused while the
     /// stopped service still held its home. The wait ends when the lock

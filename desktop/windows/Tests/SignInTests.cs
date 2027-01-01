@@ -95,6 +95,22 @@ public class SignInTests
         await blocking.Cancelled.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
     }
 
+    [Fact]
+    public async Task A_new_form_offers_the_last_server_and_a_folder_no_account_has()
+    {
+        hearth.Last = "https://hearth.example.org";
+        hearth.Status.Add(Reports.Status(null));
+        hearth.Status[0] = hearth.Status[0] with { Account = hearth.Status[0].Account with { Folder = @"c:\users\ada\hearth" } };
+        await vm.LoadAsync();
+        Assert.Equal("hearth.example.org", vm.Server);
+        Assert.Equal(@"C:\Users\ada\Hearth 2", vm.Folder);
+
+        var again = new SignInViewModel(hearth, shell, @"C:\Users\ada\Hearth", "ADA-PC", new Account("a1", "https://other.example", "ada", "d_1", @"D:\Hearth"));
+        await again.LoadAsync();
+        Assert.Equal("other.example", again.Server);
+        Assert.Equal(@"D:\Hearth", again.Folder);
+    }
+
     /// <summary>A grant that waits after its page until the test releases it.</summary>
     private sealed class BlockingSignIn : IHearth, ISigningIn
     {
@@ -124,8 +140,8 @@ public class SignInTests
         public string Resume(string id) => "";
         public string Exclude(string id, string path) => "";
         public string Include(string id, string path) => "";
-        public string Approve(string id) => "";
-        public string KeepFiles(string id) => "";
+        public string Approve(string id, ulong? token) => "";
+        public string KeepFiles(string id, ulong? token) => "";
         public string ConfirmInstance(string id) => "";
         public string ConfirmRoot(string id) => "";
         public void SetLimits(Limit upload, Limit download) { }
@@ -133,5 +149,7 @@ public class SignInTests
         public void SaveSettings(Settings settings) { }
         public void SignOut(string id) { }
         public void StartService(string id) { }
+        public void StopService(string id) { }
+        public string? LastServer() => null;
     }
 }

@@ -41,6 +41,7 @@ internal sealed class SettingsWindow : Window
         Title = "Settings - Hearth";
         SystemBackdrop = new MicaBackdrop();
         ExtendsContentIntoTitleBar = true;
+        AppWindow.TitleBar.PreferredHeightOption = TitleBarHeightOption.Tall;
         AppWindow.SetIcon("Assets/Hearth.ico");
         var titleBar = new Grid { Height = 48, Padding = new Thickness(16, 0, 0, 0) };
         var caption = Kit.Caption("Settings");
@@ -52,7 +53,7 @@ internal sealed class SettingsWindow : Window
             IsBackButtonVisible = NavigationViewBackButtonVisible.Collapsed,
             IsSettingsVisible = false,
             IsPaneToggleButtonVisible = false,
-            OpenPaneLength = 240,
+            OpenPaneLength = 240 * Kit.TextGrowth(0.25),
             IsTitleBarAutoPaddingEnabled = false,
         };
         foreach (var (page, icon) in new[] { (SettingsPage.Account, FluentIcons.Person), (SettingsPage.Folders, FluentIcons.Folder), (SettingsPage.Network, FluentIcons.TopSpeed), (SettingsPage.General, FluentIcons.Settings) })
@@ -264,9 +265,9 @@ internal sealed class SettingsWindow : Window
         var body = new StackPanel { Spacing = 4 };
         var error = Kit.Bar(InfoBarSeverity.Warning);
         body.Children.Add(error);
-        var start = new ToggleSwitch { OnContent = "On", OffContent = "Off" };
+        var start = new ToggleSwitch { MinWidth = 0, OnContent = "On", OffContent = "Off" };
         Kit.AutomationName(start, "Start at sign-in");
-        var notify = new ToggleSwitch { OnContent = "On", OffContent = "Off" };
+        var notify = new ToggleSwitch { MinWidth = 0, OnContent = "On", OffContent = "Off" };
         Kit.AutomationName(notify, "Notifications");
         body.Children.Add(Kit.SettingsRow(FluentIcons.PlayCircle, "Start at sign-in", null, start));
         body.Children.Add(Kit.SettingsRow(FluentIcons.Info, "Notifications", null, notify));

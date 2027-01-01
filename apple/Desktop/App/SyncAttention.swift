@@ -53,9 +53,9 @@ struct SyncAttentionCards: View {
         ForEach(Array(attention.massChanges.enumerated()), id: \.offset) { _, change in
             SyncCard(icon: "sync_warning", title: "Large removal",
                      detail: SyncWordsMac.massChange(change)) {
-                Button("Keep Files") { Task { await model.keepFiles(attention.account.id) } }
+                Button("Keep Files") { Task { await model.keepFiles(attention.account.id, token: attention.massChangeToken) } }
                     .accessibilityIdentifier("sync.keepFiles")
-                Button("Allow") { Task { await model.allow(attention.account.id) } }
+                Button("Allow") { Task { await model.allow(attention.account.id, token: attention.massChangeToken) } }
                     .accessibilityIdentifier("sync.allow")
                 Button("Details…") { open(.attention) }
                     .accessibilityIdentifier("sync.massChange.details")
@@ -120,9 +120,9 @@ struct SyncAttentionPage: View {
                         }
                         HStack {
                             Spacer()
-                            Button("Keep Files") { Task { await model.keepFiles(attention.account.id) } }
+                            Button("Keep Files") { Task { await model.keepFiles(attention.account.id, token: attention.massChangeToken) } }
                                 .accessibilityIdentifier("sync.window.keepFiles")
-                            Button("Allow") { Task { await model.allow(attention.account.id) } }
+                            Button("Allow") { Task { await model.allow(attention.account.id, token: attention.massChangeToken) } }
                                 .accessibilityIdentifier("sync.window.allow")
                         }
                     }
@@ -218,6 +218,7 @@ struct SyncConflictsPage: View {
             failure = nil
         } catch {
             failure = error.localizedDescription
+            model.readCopiesAgain()
         }
         Task { await model.refresh() }
     }

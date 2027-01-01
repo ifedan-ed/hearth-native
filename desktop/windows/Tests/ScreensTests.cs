@@ -28,15 +28,15 @@ public class AttentionTests
     }
 
     [Fact]
-    public async Task Sign_in_again_is_the_apps_to_do()
+    public async Task Sign_in_again_signs_out_then_asks_for_the_same_account()
     {
         hearth.Status.Add(Reports.Status(Reports.Make(State.Stopped, "Signed out on Hearth", StopKind.SignedOut), TrayState.Attention));
         await hub.RefreshAsync();
-        string? asked = null;
-        vm.SignInAgain += id => asked = id;
+        Account? asked = null;
+        vm.SignInAgain += account => asked = account;
         await vm.RunStopActionAsync();
-        Assert.Equal("a1", asked);
-        Assert.Empty(hearth.Calls);
+        Assert.Equal("a1", asked?.Id);
+        Assert.Equal("sign_out a1", hearth.Calls.Single());
     }
 
     [Fact]
@@ -51,7 +51,7 @@ public class AttentionTests
         Assert.False(vm.IsClear);
         await vm.AllowAsync();
         await vm.KeepFilesAsync();
-        Assert.Equal(["approve a1", "keep_files a1"], hearth.Calls);
+        Assert.Equal(["approve a1 7", "keep_files a1 7"], hearth.Calls);
     }
 
     [Fact]
@@ -126,10 +126,22 @@ public class ConflictsTests
             Assert.Equal("theirs", File.ReadAllText(replaced));
             Assert.Equal([$"trash {replaced}"], shell.Did);
 
+            // Another file took the original's place since it was shown:
+            // said, and the list is drawn again with that one.
+            var copy = Paths.Local(root, Copy);
+            File.WriteAllText(copy, "mine again");
+            await hub.RefreshAsync();
+            File.WriteAllText(original, "another version");
+            await vm.KeepThisAsync(vm.Items[0]);
+            Assert.Equal("Report.docx has changed since it was shown", vm.Error);
+            Assert.Equal("another version", File.ReadAllText(original));
+            Assert.Single(shell.Did);
+            File.Delete(copy);
+
             // The copy is gone now: said, and nothing else moves.
             await vm.KeepThisAsync(vm.Items[0]);
             Assert.NotNull(vm.Error);
-            Assert.Equal("mine", File.ReadAllText(original));
+            Assert.Equal("another version", File.ReadAllText(original));
             Assert.Single(shell.Did);
         }
         finally

@@ -57,6 +57,9 @@ struct SyncSignInView: View {
                         Button("Change…", action: chooseFolder)
                     }
                 }
+                Text("The folder must not be inside iCloud, OneDrive or Dropbox.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
             .formStyle(.grouped)
             .scrollDisabled(true)

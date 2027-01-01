@@ -105,6 +105,9 @@ internal sealed partial class App : Application, IXamlMetadataProvider
         }
     });
 
+    /// <summary>The installer asked the app to end (before it replaces or removes its files).</summary>
+    public void Ended() => queue.TryEnqueue(Quit);
+
     /// <summary>
     /// Hearth's accent in place of the system's, in both themes: the ramp
     /// WinUI's controls draw from (buttons, toggles, focus, progress).
@@ -265,22 +268,19 @@ internal sealed partial class App : Application, IXamlMetadataProvider
         settings?.Close();
     }
 
-    internal SignInViewModel SignIn
+    internal SignInViewModel SignIn => signInVm ??= NewSignIn(null);
+
+    private SignInViewModel NewSignIn(Account? again)
     {
-        get
+        var vm = new SignInViewModel(hub.Hearth, shell, Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Hearth"), Environment.MachineName, again);
+        vm.SignedIn += () =>
         {
-            if (signInVm is null)
-            {
-                signInVm = new SignInViewModel(hub.Hearth, shell, Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Hearth"), Environment.MachineName);
-                signInVm.SignedIn += () =>
-                {
-                    main?.Close();
-                    _ = AfterSignInAsync();
-                };
-                _ = signInVm.LoadAsync();
-            }
-            return signInVm;
-        }
+            signInVm = null;
+            main?.Close();
+            _ = AfterSignInAsync();
+        };
+        _ = vm.LoadAsync();
+        return vm;
     }
 
     private async Task AfterSignInAsync()
@@ -289,7 +289,15 @@ internal sealed partial class App : Application, IXamlMetadataProvider
         ShowPanel();
     }
 
-    /// <summary>The sign-in page (a fresh form each time).</summary>
+    /// <summary>The sign-in page for <paramref name="again"/>: its server, its folder.</summary>
+    private void SignInAgain(Account again)
+    {
+        signInVm?.Cancel();
+        signInVm = NewSignIn(again);
+        ShowSignIn();
+    }
+
+    /// <summary>The sign-in page (a fresh form after each sign-in).</summary>
     internal void ShowSignIn() => Main.Show("Hearth", () => SignInPage.Build(SignIn, PickFolderAsync), 480, 620);
 
     internal AttentionViewModel Attention
@@ -299,7 +307,7 @@ internal sealed partial class App : Application, IXamlMetadataProvider
             if (attentionVm is null)
             {
                 attentionVm = new AttentionViewModel(hub, shell);
-                attentionVm.SignInAgain += _ => ShowSignIn();
+                attentionVm.SignInAgain += SignInAgain;
                 attentionVm.Apply(hub.Current);
             }
             return attentionVm;
