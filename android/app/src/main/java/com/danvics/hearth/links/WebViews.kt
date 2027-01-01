@@ -1,13 +1,17 @@
 package com.danvics.hearth.links
 
 import android.annotation.SuppressLint
+import android.app.DownloadManager
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
+import android.os.Environment
 import android.util.Log
 import android.webkit.ConsoleMessage
+import android.webkit.CookieManager
+import android.webkit.URLUtil
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.view.ViewGroup
@@ -117,6 +121,19 @@ class WebViews(private val context: Context, origin: String) {
                 val chooser = place.chooser ?: return false
                 chooser(callback, params)
                 return true
+            }
+        }
+        // Download on one of Hearth's pages: into the phone's Downloads by
+        // the system's own downloader, asked for as the page was.
+        view.setDownloadListener { url, agent, disposition, mime, _ ->
+            val from = Uri.parse(url)
+            if (hearth.step(from.scheme, from.host, from.port) == WebStep.STAY) {
+                val name = URLUtil.guessFileName(url, disposition, mime)
+                val request = DownloadManager.Request(from).setTitle(name).setMimeType(mime).addRequestHeader("User-Agent", agent)
+                    .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                    .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, name)
+                CookieManager.getInstance().getCookie(url)?.let { request.addRequestHeader("Cookie", it) }
+                view.context.getSystemService(DownloadManager::class.java).enqueue(request)
             }
         }
         view.webViewClient = object : WebViewClient() {
