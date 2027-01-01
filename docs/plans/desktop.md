@@ -4,8 +4,9 @@ State (2027-01-01): N5 under way, on hearth-sync's main of 31 December
 (desktop/HEARTH_SYNC_REV, its public copy's commit beside it). The shared
 crate reads the service's lines field for field; the end-to-end run
 (ci/desktop-e2e, core/crates/desktop/tests/live.rs) runs on the test machine
-against a throwaway Hearth. Linux is complete on the real service; Windows
-and the Mac still draw against the stand-in, since the engine on main has a
+against a throwaway Hearth. Linux is complete on the real service, and so
+is Windows on the engine's Windows branch (desktop/windows/HEARTH_SYNC_PUBLIC_REV);
+the Mac still draws against the stand-in, since the engine on main has a
 file system for Linux only (ask 5). No public release before the sync
 engine's 7-day soak passes.
 
@@ -234,7 +235,13 @@ phones' (1 January 2027).
   .github/workflows/desktop-windows.yml on GitHub's free Windows runners: the core
   for x64 and arm64, the C# bindings, the build, the tests, the
   screenshots of each screen (light, dark, the largest text) against the
-  stand-in, and the MSIX.
+  stand-in. Then the real service: hearth-sync.exe built from the pinned
+  commit, put into Hearth-Setup.exe (desktop/windows/Setup/Hearth.iss: one
+  person's install, no administrator) and the unsigned MSIX, and both
+  installed, used and removed against a throwaway Hearth
+  (ci/windows/live.ps1). Neither is signed: SmartScreen stops the
+  installer once (More info, Run anyway); the MSIX needs Windows 11 and
+  `Add-AppxPackage -AllowUnsigned` in an administrator's PowerShell.
 - macOS: the Hearth app's Mac target (apple/), the menu bar and settings
   scenes; .github/workflows/desktop-mac.yml on GitHub's macOS runners or an EAS macOS worker (ci/eas-run.sh,
   started by the main session).
@@ -258,8 +265,9 @@ idle service; the app idles under 60 MB of memory with its window closed
    macOS. Linux done 2026-12-15 (ci/desktop-e2e/run.sh on the test machine: two
    computers sign in through the browser grant, sync both ways, a
    conflict kept on both, pause and resume, a cut line and its return,
-   sign out; a refused sign-in ends as denied). Windows and macOS wait
-   for the engine's file system on those systems (ask 5).
+   sign out; a refused sign-in ends as denied). Windows done
+   2027-01-01 on the engine's branch (ci/windows/live.ps1 on GitHub);
+   macOS waits for the engine's file system there (ask 5).
 5. Installers; the Store listing (Maintainer reserves the
    name in Partner Center) and the Developer ID certificate (Maintainer).
    Hearth's Administration > Get the apps lists the Windows, macOS and

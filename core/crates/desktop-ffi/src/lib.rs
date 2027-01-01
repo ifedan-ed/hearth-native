@@ -166,6 +166,12 @@ impl Desktop {
         Ok(self.hub.start_service(&id)?)
     }
 
+    /// Ends account `id`'s service and waits until it has ended (before
+    /// the app's files are replaced or removed).
+    pub fn stop_service(&self, id: String) -> Result<(), DesktopError> {
+        Ok(self.hub.stop_service(&id)?)
+    }
+
     /// The app's settings.
     pub fn settings(&self) -> Result<Settings, DesktopError> {
         Ok(self.hub.settings()?)

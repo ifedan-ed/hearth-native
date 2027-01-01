@@ -28,15 +28,15 @@ public class AttentionTests
     }
 
     [Fact]
-    public async Task Sign_in_again_is_the_apps_to_do()
+    public async Task Sign_in_again_signs_out_then_asks_for_the_same_account()
     {
         hearth.Status.Add(Reports.Status(Reports.Make(State.Stopped, "Signed out on Hearth", StopKind.SignedOut), TrayState.Attention));
         await hub.RefreshAsync();
-        string? asked = null;
-        vm.SignInAgain += id => asked = id;
+        Account? asked = null;
+        vm.SignInAgain += account => asked = account;
         await vm.RunStopActionAsync();
-        Assert.Equal("a1", asked);
-        Assert.Empty(hearth.Calls);
+        Assert.Equal("a1", asked?.Id);
+        Assert.Equal("sign_out a1", hearth.Calls.Single());
     }
 
     [Fact]

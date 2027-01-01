@@ -23,6 +23,8 @@ internal sealed class MainWindow : Window
         Title = "Hearth";
         SystemBackdrop = new MicaBackdrop();
         ExtendsContentIntoTitleBar = true;
+        // Caption buttons as tall as the title bar below (48 px).
+        AppWindow.TitleBar.PreferredHeightOption = TitleBarHeightOption.Tall;
         AppWindow.SetIcon("Assets/Hearth.ico");
         if (AppWindow.Presenter is OverlappedPresenter p)
         {
@@ -86,7 +88,7 @@ internal static class PageFrame
     /// <summary>A scrolling column with <paramref name="title"/> over <paramref name="body"/>.</summary>
     public static UIElement Of(string? title, UIElement body, double maxWidth = 640)
     {
-        var column = new StackPanel { Spacing = 8, MaxWidth = maxWidth, Padding = new Thickness(24, 4, 24, 24), HorizontalAlignment = HorizontalAlignment.Stretch };
+        var column = new StackPanel { Spacing = 8, MaxWidth = maxWidth * Kit.TextGrowth(0.5), Padding = new Thickness(24, 4, 24, 24), HorizontalAlignment = HorizontalAlignment.Stretch };
         if (title is not null)
         {
             var t = Kit.Text(title, "TitleTextBlockStyle");
