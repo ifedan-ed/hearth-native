@@ -39,10 +39,12 @@ import com.danvics.hearth.copilot.MdActions
 import com.danvics.hearth.copilot.MdBlocks
 import com.danvics.hearth.core.MdBlock
 import com.danvics.hearth.core.copilotMarkdown
+import com.danvics.hearth.ui.EmptyState
 import com.danvics.hearth.ui.HearthTopBar
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.IOException
 
 /** What the viewer shows of a text file: Markdown as the core reads it,
  *  or its lines as they are. */
@@ -83,9 +85,21 @@ fun TextViewer(
     var saved by remember(opened.local) { mutableStateOf<String?>(null) }
     var editing by remember(opened.local) { mutableStateOf(editable && opened.editing) }
     var draft by remember(opened.local) { mutableStateOf("") }
+    var unread by remember(opened.local) { mutableStateOf(false) }
     LaunchedEffect(opened.local) {
-        // A file that cannot be read is not an empty one to edit.
-        val read = withContext(Dispatchers.IO) { runCatching { readText(File(opened.local)) }.getOrDefault(ReadText("", false)) }
+        // A file that cannot be read is not an empty one: said, never edited.
+        val read = withContext(Dispatchers.IO) {
+            try {
+                readText(File(opened.local))
+            } catch (e: IOException) {
+                null
+            }
+        }
+        if (read == null) {
+            editing = false
+            unread = true
+            return@LaunchedEffect
+        }
         whole = read.whole
         if (!read.whole) editing = false
         saved = read.text
@@ -134,6 +148,7 @@ fun TextViewer(
                     TextEditorField(draft, { draft = it }, Modifier.fillMaxSize().padding(padding))
                     return@Column
                 }
+                if (unread) EmptyState(R.drawable.ic_file, stringResource(R.string.file_not_read))
                 when (val p = page) {
                     null -> Unit
                     is TextPage.Markdown -> LazyColumn(Modifier.fillMaxSize().testTag("text-viewer-text"), contentPadding = padding) {
