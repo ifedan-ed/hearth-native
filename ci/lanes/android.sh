@@ -413,10 +413,9 @@ boot() {
     printf 'hw.lcd.width=%s\nhw.lcd.height=%s\nhw.lcd.density=%s\nskin.name=%s\nskin.path=_no_skin\nhw.initialOrientation=%s\n' \
       "$w" "$h" "${display#*@}" "$size" "$([ "$w" -gt "$h" ] && echo landscape || echo portrait)" >> "$ANDROID_AVD_HOME/$name.avd/config.ini"
   fi
-  # HN_EMU_AUDIO=1 (calls over a real LiveKit): the device keeps its sound
+  # HN_EMU_AUDIO=1 (the live call check): the device keeps its sound
   # devices, fed by no host device (the microphone hears silence), so a
-  # call's audio is captured and sent; otherwise none at all, and WebRTC
-  # ends the app at the first sound it records.
+  # call's audio is captured and sent; otherwise none at all.
   local audio=(-no-audio)
   [ -n "${HN_EMU_AUDIO:-}" ] && { audio=(); export QEMU_AUDIO_DRV=none; }
   # HN_EMU_CAMERA=1 (the live call check): both cameras emulated (a moving
@@ -600,8 +599,7 @@ talk_permissions() {
 # talk_share NAME: this phone's screen shared with someone else in a call
 # (ShareScreenTest), over a LiveKit server of the run's own: the release
 # Hearth runs, in the lane's container. Signalling comes through adb's tunnel,
-# media to the host as the emulator sees it (10.0.2.2). The system's own end
-# of a share is a hidden call, so the test may make it.
+# media to the host as the emulator sees it (10.0.2.2).
 livekit_version=1.14.1
 livekit_sha256=29343c0fec9fd0ef87e68fd339eb7aae4b8c9c22217db7b5695bb0290f91eb54
 talk_share() {
@@ -617,7 +615,7 @@ talk_share() {
     '  node_ip: 10.0.2.2' '  enable_loopback_candidate: true' 'keys:' "  test: $secret")" > "$out/livekit-$name.log" 2>&1 &
   lk=$!
   adb reverse tcp:7880 tcp:7880 >/dev/null
-  use_runner=$talk_runner instrument "talk-$name-share" --no-hidden-api-checks -e livekitSecret "$secret" -e class com.danvics.hearth.talk.ShareScreenTest
+  use_runner=$talk_runner instrument "talk-$name-share" -e livekitSecret "$secret" -e class com.danvics.hearth.talk.ShareScreenTest
   kill "$lk" 2>/dev/null || true
   wait "$lk" 2>/dev/null || true
 }
@@ -1856,8 +1854,7 @@ emulator_() {
   fi
   for d in phone:pixel_7 tablet:pixel_tablet; do
     step "emulator ${d%%:*} (${d#*:})"
-    # With its sound devices: the shared screen's call has a microphone.
-    HN_EMU_AUDIO=1 boot "${d%%:*}" "${d#*:}"
+    boot "${d%%:*}" "${d#*:}"
     device_tests "${d%%:*}"
     halt
   done

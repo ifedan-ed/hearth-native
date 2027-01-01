@@ -229,14 +229,20 @@ class ShareScreenTest {
             Shots.note("share", "the other side got ${other.frames.get()} frames, the last ${other.size}")
             assertEquals("the screen's own shape", upright, h > w)
             assertTrue("the call's sound goes on", other.hears() && model.ui.value.microphone)
-            val notice = notices.single { it.id == Calls.SHARING_ID }.notification
-            device.openNotification()
-            Thread.sleep(1_500)
-            Shots.shot("share-shade")
-            shell("cmd statusbar collapse")
 
             // Stop sharing on the notification, over that app.
-            notice.actions.single().actionIntent.send()
+            device.openNotification()
+            val said = find(By.text("Sharing your screen"))
+            Thread.sleep(1_000)
+            Shots.shot("share-shade")
+            if (!device.hasObject(By.text(STOP))) {
+                val at = said.visibleCenter
+                device.swipe(at.x, at.y, at.x, at.y + device.displayHeight / 5, 40)
+            }
+            find(By.text(STOP))
+            Shots.shot("share-shade-stop")
+            device.findObject(By.text(STOP)).click()
+            shell("cmd statusbar collapse")
             waitFor("the share ends") { !model.ui.value.sharing }
             nothingLeft(other)
             assertTrue("the call goes on", other.hears())
@@ -266,20 +272,28 @@ class ShareScreenTest {
         other.leave()
     }
 
-    /** What the system's Stop does (SystemUI calls the same). */
+    /** The system's own control: Quick Settings' Cast tile, which ends what
+     *  captures the screen. Put first there, and the tiles put back. */
     private fun stopBySystem() {
-        val automation = instrumentation.uiAutomation
-        automation.adoptShellPermissionIdentity()
+        val tiles = shell("settings get secure sysui_qs_tiles").trim()
+        shell("settings put secure sysui_qs_tiles cast,internet")
         try {
-            val projection = checkNotNull(ctx.getSystemService(android.media.projection.MediaProjectionManager::class.java))
-            val stop = projection.javaClass.methods.first { it.name == "stopActiveProjection" }
-            if (stop.parameterCount == 0) stop.invoke(projection) else stop.invoke(projection, 0)
+            Thread.sleep(1_000)
+            shell("cmd statusbar expand-settings")
+            val tile = find(By.desc(CAST))
+            Thread.sleep(1_000)
+            Shots.shot("share-system-stop")
+            tile.click()
+            Thread.sleep(1_000)
+            shell("cmd statusbar collapse")
         } finally {
-            automation.dropShellPermissionIdentity()
+            if (tiles == "null") shell("settings delete secure sysui_qs_tiles") else shell("settings put secure sysui_qs_tiles $tiles")
         }
     }
 
     private companion object {
         const val URL = "ws://127.0.0.1:7880"
+        val STOP: Pattern = Pattern.compile("(?i)stop sharing")
+        val CAST: Pattern = Pattern.compile("(?i)(screen )?cast\\b.*")
     }
 }

@@ -477,6 +477,11 @@ object Calls {
         )
         return NotificationCompat.Builder(context, ongoingChannel(context))
             .setSmallIcon(R.drawable.ic_share_screen)
+            // While the screen is shared Android 15 hides what private
+            // notifications say, and it folds an app's silent ones together:
+            // this one stays by itself and readable, with its Stop.
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setGroup("sharing")
             .setContentTitle(context.getString(R.string.sharing_screen))
             .setContentText(OnCall.name)
             .setContentIntent(open)

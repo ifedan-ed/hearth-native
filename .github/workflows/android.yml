@@ -259,8 +259,6 @@ jobs:
           HN_CLASS: ${{ inputs.hearth_class }}
           HN_CLASS_MODES: ${{ inputs.modes }}
           HN_UI_REPEAT: ${{ inputs.repeat }}
-          # The shared screen's call records and sends silence: no host device.
-          QEMU_AUDIO_DRV: none
         with:
           api-level: ${{ env.API }}
           target: google_apis
@@ -268,7 +266,7 @@ jobs:
           profile: ${{ matrix.profile }}
           ram-size: 3072M
           disable-animations: true
-          emulator-options: -no-window -gpu swiftshader_indirect -no-boot-anim -no-snapshot -camera-back none
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -camera-back none
           script: ci/lanes/android.sh attached
       - uses: actions/upload-artifact@v4
         if: always()

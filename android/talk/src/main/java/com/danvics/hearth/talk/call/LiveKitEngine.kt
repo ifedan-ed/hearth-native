@@ -99,7 +99,10 @@ class LiveKitEngine(context: Context) : CallEngine, CallVideo {
             adaptiveStream = true, dynacast = true, e2eeOptions = E2EEOptions(keyProvider = keys),
             audioTrackPublishDefaults = AudioTrackPublishDefaults(red = false),
         ),
-        LiveKitOverrides(audioOptions = AudioOptions(audioHandler = NoAudioHandler())),
+        // The microphone is not started ahead of the track (LiveKit's default):
+        // its thread could bring sound while WebRTC was still setting up the
+        // recording, and that ended the app as the call began (now and then).
+        LiveKitOverrides(audioOptions = AudioOptions(audioHandler = NoAudioHandler(), disableAudioPrewarming = true)),
     )
     private val screen = ScreenShare(app, room, scope)
     override val sharing: StateFlow<Boolean> get() = screen.on
