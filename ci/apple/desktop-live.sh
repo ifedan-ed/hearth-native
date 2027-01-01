@@ -144,6 +144,9 @@ until_true 60 "both versions are on the other device" both_kept "$b"
 until_true 60 "both hold the same" same
 ls "$a"
 ui testConflict
+settled() { [ -z "$(find "$1" -name 'shared (conflict*')" ] && both_kept "$1"; }
+until_true 10 "Keep Both gave the copy a name of its own" settled "$a"
+until_true 60 "on the other device too" settled "$b"
 
 step "Quit, and a new start"
 ui testQuit

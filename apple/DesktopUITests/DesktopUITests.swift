@@ -191,6 +191,9 @@ final class LiveTests: DesktopTestCase {
         tap("sync.conflicts")
         waitInWindow("sync.conflictsPage")
         shot("6-conflicts", window: window(with: "sync.conflictsPage"))
+        let keep = app.windows.buttons["Keep Both"]
+        keep.click()
+        XCTAssertTrue(keep.waitForNonExistence(timeout: 30), "the conflict is still listed")
     }
 
     /// Settings on the real service, then Sign Out.
