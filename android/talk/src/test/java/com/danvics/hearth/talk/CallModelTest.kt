@@ -2,6 +2,10 @@ package com.danvics.hearth.talk
 
 import com.danvics.hearth.talk.call.CallAudio
 import com.danvics.hearth.talk.call.CallAudioSwitch
+import com.danvics.hearth.core.BoardPoint
+import com.danvics.hearth.talk.call.BoardModel
+import com.danvics.hearth.talk.call.BoardSaved
+import com.danvics.hearth.talk.call.BoardTool
 import com.danvics.hearth.talk.call.CallEngine
 import com.danvics.hearth.talk.call.CallModel
 import com.danvics.hearth.talk.call.CallPerson
@@ -65,7 +69,11 @@ class CallModelTest {
         val packets = MutableSharedFlow<CallPacket>(extraBufferCapacity = 8)
         override val received = packets
         override suspend fun move(url: String, token: String) { asked += "move $url" }
-        override suspend fun send(data: ByteArray, topic: String) { asked += "send $topic ${String(data)}" }
+        override suspend fun send(data: ByteArray, topic: String, to: String?) {
+            asked += "send $topic ${String(data)}" + (to?.let { " to $it" } ?: "")
+        }
+        var isFirst = true
+        override fun first(asker: String) = isFirst
     }
 
     /** A call whose sound the recorder switches too. */
@@ -95,7 +103,7 @@ class CallModelTest {
         assertEquals(listOf("move sample:-r2", """send hearth.board {"t":"q"}"""), engine.asked.takeLast(2))
         val rect = """{"t":"e","els":[{"id":"a","type":"rectangle","version":1,"versionNonce":3,"x":0,"y":0,"width":40,"height":20,"strokeColor":"#1e1e1e","index":"a0"}]}"""
         engine.packets.tryEmit(CallPacket(CallTopic.BOARD, rect.toByteArray(), true))
-        assertEquals(listOf("rectangle"), m.ui.value.board?.shapes?.map { it.kind })
+        assertEquals(listOf("rectangle"), m.board.ui.value.scene?.shapes?.map { it.kind })
         engine.packets.tryEmit(CallPacket(CallTopic.SAY, """{"text":"Two minutes"}""".toByteArray(), true))
         assertEquals(null, m.ui.value.said)
         engine.packets.tryEmit(CallPacket(CallTopic.SAY, """{"text":"Two minutes"}""".toByteArray(), false))
@@ -103,7 +111,78 @@ class CallModelTest {
         talk.breakoutRoom = 0
         engine.packets.tryEmit(CallPacket(CallTopic.BREAKOUTS, """{"v":2}""".toByteArray(), false))
         assertEquals(0, m.ui.value.breakoutRoom)
-        assertEquals(null, m.ui.value.board)
+        assertEquals(null, m.board.ui.value.scene)
+        m.hangUp()
+    }
+
+    /**
+     * The whiteboard drawn on here: it opens for everyone, and by itself
+     * when someone else opens it, but not again once left; a line goes to
+     * the room and its erasing after it; who came in first hands the board
+     * to one who asks; a failed Save says so, and a second goes over the
+     * first.
+     */
+    @Test fun the_board_is_drawn_on_and_kept() {
+        val engine = Recorder()
+        val kept = mutableListOf<String?>()
+        val talk = object : TalkService by Samples.talk() {
+            override suspend fun saveBoard(roomId: Long, board: com.danvics.hearth.core.CallBoard, picture: String, saved: String?): String {
+                check(picture == "board.png") { "no picture" }
+                kept += saved
+                return "/Talk/Board"
+            }
+        }
+        val m = CallModel(talk, engine, 1, "Family", video = false, callId = null)
+        val b = m.board
+        fun sent() = engine.asked.filter { it.startsWith("send hearth.board") }.drop(1)
+        fun wait() {
+            main.dispatcher.scheduler.advanceTimeBy(BoardModel.SEND_EVERY_MS + 1)
+            main.dispatcher.scheduler.runCurrent()
+        }
+        b.open()
+        assertEquals(listOf("""send hearth.board {"t":"o"}"""), sent())
+        assertTrue(b.ui.value.open)
+        b.down(BoardPoint(0.0, 0.0))
+        b.move(listOf(BoardPoint(20.0, 0.0), BoardPoint(60.0, 0.0)), 5.0)
+        assertEquals(3, b.ui.value.drawing?.points?.size)
+        b.up()
+        assertEquals(null, b.ui.value.drawing)
+        assertEquals(listOf("freedraw"), b.ui.value.scene?.shapes?.map { it.kind })
+        wait()
+        assertTrue(sent().last().let { "\"freedraw\"" in it && "\"isDeleted\":false" in it })
+
+        engine.packets.tryEmit(CallPacket(CallTopic.BOARD, """{"t":"q"}""".toByteArray(), true, "web-4"))
+        assertTrue(sent().last().let { it.contains("""{"t":"s"""") && it.endsWith(" to web-4") })
+        engine.isFirst = false
+        val before = sent().size
+        engine.packets.tryEmit(CallPacket(CallTopic.BOARD, """{"t":"q"}""".toByteArray(), true, "web-4"))
+        assertEquals(before, sent().size)
+
+        b.choose(BoardTool.Eraser)
+        b.down(BoardPoint(30.0, -20.0))
+        b.move(listOf(BoardPoint(30.0, 20.0)), 5.0)
+        b.up()
+        assertEquals(0, b.ui.value.scene?.shapes?.size)
+        wait()
+        assertTrue("\"isDeleted\":true" in sent().last())
+
+        b.choose(BoardTool.Text)
+        b.down(BoardPoint(5.0, 5.0))
+        b.up()
+        assertEquals(BoardPoint(5.0, 5.0), b.ui.value.writing)
+        b.write("Ideas")
+        assertEquals(listOf("Ideas"), b.ui.value.scene?.shapes?.map { it.text })
+
+        b.save { "none" }
+        assertEquals(BoardSaved.Failed, b.ui.value.saved)
+        b.save { "board.png" }
+        b.save { "board.png" }
+        assertEquals(listOf(null, "/Talk/Board"), kept)
+        assertEquals(BoardSaved.Again, b.ui.value.saved)
+
+        b.close()
+        engine.packets.tryEmit(CallPacket(CallTopic.BOARD, """{"t":"o"}""".toByteArray(), true, "web-4"))
+        assertTrue("it stays away once left", !b.ui.value.open)
         m.hangUp()
     }
 

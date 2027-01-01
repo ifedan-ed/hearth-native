@@ -70,31 +70,30 @@ interface CallVideo {
  * four ([CallGrid]: whoever speaks is on the first page), swiped through.
  * In a call split into breakout rooms (by the host, on the web) the room
  * and its time left stand under the call's length, a host's broadcast
- * under them, and the room's whiteboard, once someone opens it, between
- * the top and the controls, hidden and shown again by its own button.
+ * under them. The room's whiteboard ([BoardScreen]) is a button away, and
+ * takes the whole screen when someone first opens it.
  * On hold for an ordinary phone call, it says so, with Resume.
  */
 @Composable
 fun CallScreen(model: CallModel, video: CallVideo, devices: CallDevices, pictureKey: String?, picture: suspend () -> String?, onResume: () -> Unit) {
     val ui by model.ui.collectAsState()
     val remote by model.remoteVideo.collectAsState()
-    var boardHidden by remember { mutableStateOf(false) }
-    // The room's board, while shown, takes the grid's place (as on Apple):
-    // drawn over it, the tiles showed around its edges.
-    val boardShown = ui.board?.shown == true && !boardHidden
+    val board by model.board.ui.collectAsState()
     // The caller's ringback while it rings (Ringback: the voice call's
     // stream, the system's own supervisory tone).
     val ringback = remember { Ringback() }
     LaunchedEffect(ui.ringing) { ringback.set(ui.ringing) }
     androidx.compose.runtime.DisposableEffect(Unit) { onDispose { ringback.set(false) } }
+    if (board.open && ui.phase !is CallPhase.Ended) {
+        BoardScreen(model, ui, devices.microphone)
+        return
+    }
     Box(Modifier.fillMaxSize().background(Color(0xFF101214)).testTag("call").semantics { stateDescription = if (ui.ringing) "ringing" else "" }) {
         if (ui.people.size >= 2) {
-            if (!boardShown) {
-                // Under the self view when the camera is on, so it covers no one,
-                // and under the breakout room's line and a host's broadcast.
-                val words = 84.dp + (if (ui.breakoutRoom > 0) 24.dp else 0.dp) + (if (ui.said != null) 64.dp else 0.dp)
-                Grid(ui.people, video, top = if (ui.camera) maxOf(196.dp, words) else words)
-            }
+            // Under the self view when the camera is on, so it covers no one,
+            // and under the breakout room's line and a host's broadcast.
+            val words = 84.dp + (if (ui.breakoutRoom > 0) 24.dp else 0.dp) + (if (ui.said != null) 64.dp else 0.dp)
+            Grid(ui.people, video, top = if (ui.camera) maxOf(196.dp, words) else words)
         } else if (remote) {
             // The other's picture whenever it comes: a voice call where they
             // turn their camera on or share their screen shows it (it was
@@ -126,25 +125,14 @@ fun CallScreen(model: CallModel, video: CallVideo, devices: CallDevices, picture
             if (ui.held && ui.phase !is CallPhase.Ended) Pill(stringResource(R.string.resume), Color.White, "call-resume", onResume)
             if (ui.mayEndForEveryone && ui.phase !is CallPhase.Ended) Pill(stringResource(R.string.end_for_everyone), Color(0xFFFF6B60), "call-end-all", model::endForEveryone)
         }
-        val board = ui.board
-        if (board != null && board.shown) {
+        if (ui.phase is CallPhase.Live) {
             Box(
                 Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(top = if (ui.camera) 188.dp else 16.dp, end = 16.dp).size(48.dp)
-                    .clip(RoundedCornerShape(24.dp)).background(Color.White.copy(alpha = 0.2f)).clickable { boardHidden = !boardHidden }
+                    .clip(RoundedCornerShape(24.dp)).background(Color.White.copy(alpha = 0.2f)).clickable(onClick = model.board::open)
                     .testTag("call-board-toggle").semantics { role = Role.Button },
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(
-                    painterResource(R.drawable.ic_whiteboard),
-                    stringResource(if (boardHidden) R.string.show_whiteboard else R.string.hide_whiteboard), Modifier.size(24.dp), tint = Color.White,
-                )
-            }
-            if (!boardHidden) {
-                BoardCanvas(
-                    board,
-                    Modifier.fillMaxWidth().statusBarsPadding().navigationBarsPadding()
-                        .padding(start = 16.dp, end = 16.dp, top = 260.dp, bottom = 132.dp).fillMaxSize(),
-                )
+                Icon(painterResource(R.drawable.ic_whiteboard), stringResource(R.string.show_whiteboard), Modifier.size(24.dp), tint = Color.White)
             }
         }
         if (ui.camera) {
@@ -262,7 +250,7 @@ private fun Pill(words: String, colour: Color, tag: String, onClick: () -> Unit)
 
 /** A host's broadcast to every room, until dismissed. */
 @Composable
-private fun Said(text: String, onDismiss: () -> Unit) {
+internal fun Said(text: String, onDismiss: () -> Unit) {
     Row(
         Modifier.padding(top = 12.dp, end = 20.dp).clip(RoundedCornerShape(18.dp)).background(Color.Black.copy(alpha = 0.55f))
             .padding(start = 16.dp).testTag("call-said"),

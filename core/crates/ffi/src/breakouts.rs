@@ -1,7 +1,8 @@
 //! Breakout rooms and the whiteboard of a call for the apps
 //! (hearth-core-talk breakouts.rs and board.rs): the plan the app follows
 //! (moving to its room with a new token and the same key), and the board
-//! the app shows, fed the room's data channel packets as they come.
+//! the app shows and draws on, fed the room's data channel packets as they
+//! come and giving those to send.
 
 use hearth_core_talk as core_talk;
 use std::sync::Mutex;
@@ -73,10 +74,16 @@ pub struct BoardShape {
     pub stroke: String,
     /// "#rrggbb", "" for none.
     pub fill: String,
+    /// The stroke on the dark board.
+    pub stroke_dark: String,
+    /// The fill on the dark board.
+    pub fill_dark: String,
     /// The line's width, board units.
     pub stroke_width: f64,
     /// A line's, an arrow's or a stroke's points, on the board.
     pub points: Vec<BoardPoint>,
+    /// An arrow's heads, each a line of three points.
+    pub heads: Vec<Vec<BoardPoint>>,
     /// A text's words ("" for other shapes).
     pub text: String,
     /// A text's size, board units.
@@ -100,27 +107,42 @@ pub struct BoardScene {
     pub shown: bool,
 }
 
+impl From<BoardPoint> for core_talk::BoardPoint {
+    fn from(p: BoardPoint) -> Self {
+        core_talk::BoardPoint { x: p.x, y: p.y }
+    }
+}
+
+fn given(points: Vec<core_talk::BoardPoint>) -> Vec<BoardPoint> {
+    points.into_iter().map(|p| BoardPoint { x: p.x, y: p.y }).collect()
+}
+
+impl From<core_talk::BoardShape> for BoardShape {
+    fn from(x: core_talk::BoardShape) -> Self {
+        BoardShape {
+            kind: x.kind,
+            x: x.x,
+            y: x.y,
+            width: x.width,
+            height: x.height,
+            angle: x.angle,
+            stroke: x.stroke,
+            fill: x.fill,
+            stroke_dark: x.stroke_dark,
+            fill_dark: x.fill_dark,
+            stroke_width: x.stroke_width,
+            points: given(x.points),
+            heads: x.heads.into_iter().map(given).collect(),
+            text: x.text,
+            font_size: x.font_size,
+        }
+    }
+}
+
 impl From<core_talk::BoardScene> for BoardScene {
     fn from(s: core_talk::BoardScene) -> Self {
         BoardScene {
-            shapes: s
-                .shapes
-                .into_iter()
-                .map(|x| BoardShape {
-                    kind: x.kind,
-                    x: x.x,
-                    y: x.y,
-                    width: x.width,
-                    height: x.height,
-                    angle: x.angle,
-                    stroke: x.stroke,
-                    fill: x.fill,
-                    stroke_width: x.stroke_width,
-                    points: x.points.into_iter().map(|p| BoardPoint { x: p.x, y: p.y }).collect(),
-                    text: x.text,
-                    font_size: x.font_size,
-                })
-                .collect(),
+            shapes: s.shapes.into_iter().map(Into::into).collect(),
             min_x: s.min_x,
             min_y: s.min_y,
             max_x: s.max_x,
@@ -142,6 +164,12 @@ impl Default for CallBoard {
     }
 }
 
+impl CallBoard {
+    pub(crate) fn lock(&self) -> std::sync::MutexGuard<'_, core_talk::Board> {
+        self.inner.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+}
+
 #[uniffi::export]
 impl CallBoard {
     /// An empty board.
@@ -153,12 +181,63 @@ impl CallBoard {
     /// Takes a packet of the room's data channel on the board's topic;
     /// true when the board changed.
     pub fn take(&self, data: Vec<u8>) -> bool {
-        self.inner.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take(&data)
+        self.lock().take(&data)
     }
 
-    /// What to draw.
+    /// What to draw, but for what the person is drawing now (`drawing`).
     pub fn scene(&self) -> BoardScene {
-        self.inner.lock().unwrap_or_else(std::sync::PoisonError::into_inner).scene().into()
+        self.lock().scene().into()
+    }
+
+    /// The person opens the board: the packet that shows it to everyone in
+    /// the room, or None when it is open already.
+    pub fn open(&self) -> Option<Vec<u8>> {
+        self.lock().open()
+    }
+
+    /// The finger came down with a tool: "freedraw" (the pen), "line",
+    /// "arrow", "rectangle", "ellipse" or "diamond"; `colour` "#rrggbb".
+    pub fn begin(&self, kind: String, colour: String, at: BoardPoint) {
+        self.lock().begin(&kind, &colour, at.into());
+    }
+
+    /// The finger moved, through these points: what it has drawn so far.
+    pub fn extend(&self, through: Vec<BoardPoint>) -> Option<BoardShape> {
+        let mut board = self.lock();
+        board.extend(&through.into_iter().map(Into::into).collect::<Vec<_>>());
+        board.drawing().map(Into::into)
+    }
+
+    /// The finger came up: what it drew is on the board.
+    pub fn finish(&self) {
+        self.lock().finish();
+    }
+
+    /// What was begun was no drawing (a second finger came down).
+    pub fn cancel(&self) {
+        self.lock().cancel();
+    }
+
+    /// Puts words on the board; false for none.
+    pub fn write(&self, words: String, colour: String, at: BoardPoint) -> bool {
+        self.lock().write(&words, &colour, at.into())
+    }
+
+    /// The eraser went from `from` to `to`, `reach` to each side of it;
+    /// true when something went.
+    pub fn erase(&self, from: BoardPoint, to: BoardPoint, reach: f64) -> bool {
+        self.lock().erase(from.into(), to.into(), reach)
+    }
+
+    /// The packets with what changed here since last asked, to send to the
+    /// room.
+    pub fn outgoing(&self) -> Vec<Vec<u8>> {
+        self.lock().outgoing()
+    }
+
+    /// The packets with the whole board, for one who asked for it.
+    pub fn handover(&self) -> Vec<Vec<u8>> {
+        self.lock().handover()
     }
 }
 
@@ -166,6 +245,18 @@ impl CallBoard {
 #[uniffi::export]
 pub fn board_ask() -> Vec<u8> {
     core_talk::board::ask()
+}
+
+/// The packet asks for the board.
+#[uniffi::export]
+pub fn board_asked(data: Vec<u8>) -> bool {
+    core_talk::board::asked(&data)
+}
+
+/// A colour ("#rrggbb") on the dark board.
+#[uniffi::export]
+pub fn board_dark(colour: String) -> String {
+    core_talk::board::dark(&colour)
 }
 
 /// A host's broadcast's words, or None for anything else.

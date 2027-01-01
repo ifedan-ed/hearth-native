@@ -42,6 +42,17 @@ object Shots {
         )
     }
 
+    /** The phone is in its dark look. */
+    val isNight: Boolean
+        get() = instrumentation.targetContext.getSystemService(android.app.UiModeManager::class.java).nightMode == android.app.UiModeManager.MODE_NIGHT_YES
+
+    /** The phone's dark look on or off, as the person would switch it. */
+    fun night(on: Boolean) {
+        val fd = instrumentation.uiAutomation.executeShellCommand("cmd uimode night ${if (on) "yes" else "no"}")
+        android.os.ParcelFileDescriptor.AutoCloseInputStream(fd).use { it.readBytes() }
+        instrumentation.waitForIdleSync()
+    }
+
     /** The whole screen, system bars and all, as files/shots/<prefix>-<name>.png. */
     fun shot(name: String) {
         instrumentation.waitForIdleSync()

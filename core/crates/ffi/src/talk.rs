@@ -1185,6 +1185,20 @@ impl Talk {
         Ok(self.check(self.inner.send_voice(room_id, &path, &mime, duration_ms, &waveform))?.into())
     }
 
+    /// Keeps the call's whiteboard in the chat with its picture (a PNG file
+    /// the app drew), as the web's Save. `saved`: what the last Save of this
+    /// board answered, to save over it.
+    pub async fn save_board(
+        &self,
+        room_id: i64,
+        board: Arc<crate::CallBoard>,
+        picture: String,
+        saved: Option<String>,
+    ) -> Result<Option<String>, CoreError> {
+        let document = board.lock().document();
+        self.check(self.inner.save_board(room_id, &document, std::path::Path::new(&picture), saved.as_deref()).await)
+    }
+
     /// Comics from Hearth's xkcd index.
     pub async fn xkcd(&self, query: String) -> Result<Vec<TalkComic>, CoreError> {
         Ok(self

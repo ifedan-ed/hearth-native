@@ -64,7 +64,7 @@ fun rememberCallDevices(call: LiveCall): CallDevices {
 /**
  * The screen during a call: off while the phone is at the ear (the sound in
  * the earpiece and no picture on the screen), so a cheek presses nothing;
- * on for as long as there is a picture to look at.
+ * on for as long as there is a picture to look at, or the whiteboard.
  */
 @Composable
 fun CallAtTheEar(model: CallModel) {
@@ -72,8 +72,9 @@ fun CallAtTheEar(model: CallModel) {
     val view = LocalView.current
     val ui by model.ui.collectAsState()
     val remote by model.remoteVideo.collectAsState()
+    val board by model.board.ui.collectAsState()
     val on = ui.phase !is CallPhase.Ended
-    val picture = on && (ui.camera || remote)
+    val picture = on && (ui.camera || remote || board.open)
     DisposableEffect(picture) {
         view.keepScreenOn = picture
         onDispose { view.keepScreenOn = false }

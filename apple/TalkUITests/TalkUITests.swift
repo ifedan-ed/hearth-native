@@ -1059,8 +1059,8 @@ final class TalkUITests: XCTestCase {
     /// A group call the host split into breakout rooms on the web: the app
     /// moves into the room Hearth places it in (Room 2, with the time
     /// left), shows the host's broadcast and the room's whiteboard as the
-    /// web drew it (a box, a stroke, a word), and hides the board on
-    /// its button. The sample call's media hands over the web's packets.
+    /// web drew it (a box, a stroke, a word), which takes the screen as it
+    /// comes, and goes back to the call. The sample call's media hands over the web's packets.
     func testBreakoutAndBoard() throws {
         launch(reset: true, breakout: 2)
         wait("signin.login")
@@ -1070,19 +1070,78 @@ final class TalkUITests: XCTestCase {
         tap("pinned.Family")
         wait("composer.field")
         tap("chat.call")
-        wait("call.end")
-        let room = element("call.room")
-        XCTAssertTrue(room.waitForExistence(timeout: 15), "the breakout room's line")
-        XCTAssertTrue(room.label.hasPrefix("Room 2"), "the room: \(room.label)")
         let board = element("call.board")
         XCTAssertTrue(board.waitForExistence(timeout: 15), "the room's whiteboard")
         XCTAssertEqual(board.value as? String, "3 shapes")
         XCTAssertTrue(labelled("Five minutes left").waitForExistence(timeout: 10), "the host's broadcast")
         shot("call", "03-breakout-board")
-        tap("call.boardToggle")
-        XCTAssertTrue(board.waitForNonExistence(timeout: 5), "the board hides")
+        tap("board.back")
+        XCTAssertTrue(board.waitForNonExistence(timeout: 5), "the board goes")
+        let room = element("call.room")
+        XCTAssertTrue(room.waitForExistence(timeout: 15), "the breakout room's line")
+        XCTAssertTrue(room.label.hasPrefix("Room 2"), "the room: \(room.label)")
         tap("call.end")
         XCTAssertTrue(element("call.end").waitForNonExistence(timeout: 5), "the call screen closes")
+    }
+
+    /// Drawing on a call's whiteboard: opened from the phone, the other side
+    /// draws a circle on it (SampleMedia), the person a line, which the
+    /// other side has too, and erases it on both; an arrow and words; two
+    /// fingers move the board and draw nothing; Save puts a card in the
+    /// chat; back to the call.
+    func testDrawOnTheBoard() throws {
+        openAda()
+        tap("chat.video")
+        tap("call.boardToggle")
+        let board = wait("call.board")
+        func shapes(_ n: Int, _ why: String, line: UInt = #line) {
+            let here = NSPredicate(format: "value == %@", n == 1 ? "1 shape" : "\(n) shapes")
+            let there = NSPredicate(format: "label == %@", "\(n)")
+            let both = [XCTNSPredicateExpectation(predicate: here, object: board),
+                        XCTNSPredicateExpectation(predicate: there, object: element("test.otherBoard"))]
+            let met = XCTWaiter().wait(for: both, timeout: 10) == .completed
+            XCTAssertTrue(met, "\(why): \(String(describing: board.value)), the other side \(element("test.otherBoard").label)", line: line)
+        }
+        func drag(_ x: CGFloat, _ y: CGFloat, to x2: CGFloat, _ y2: CGFloat) {
+            board.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y))
+                .press(forDuration: 0.05, thenDragTo: board.coordinate(withNormalizedOffset: CGVector(dx: x2, dy: y2)))
+        }
+        shapes(1, "the other side's circle")
+        XCTAssertFalse(element("call.self").exists, "no video with the board")
+        drag(0.2, 0.6, to: 0.8, 0.7)
+        shapes(2, "the line")
+        shot("board", "01-line")
+        tap("board.eraser")
+        drag(0.5, 0.5, to: 0.5, 0.8)
+        shapes(1, "the line erased")
+
+        tap("board.shapes")
+        app.buttons["Arrow"].firstMatch.tap()
+        drag(0.3, 0.6, to: 0.7, 0.5)
+        shapes(2, "the arrow")
+        tap("board.text")
+        board.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.8)).tap()
+        let field = app.alerts.textFields.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 5), "the words' field")
+        field.typeText("Ideas")
+        app.alerts.buttons["Done"].tap()
+        shapes(3, "the words")
+        tap("board.pen")
+        board.pinch(withScale: 1.5, velocity: 1)
+        shapes(3, "two fingers draw nothing")
+        shot("board", "02-drawn")
+
+        tap("board.mute")
+        XCTAssertTrue(element("board.mute").isSelected, "muted")
+        tap("board.save")
+        let saved = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "Whiteboard saved to the chat"), object: element("board.status"))
+        XCTAssertEqual(XCTWaiter().wait(for: [saved], timeout: 10), .completed, "saved")
+        tap("board.back")
+        XCTAssertTrue(board.waitForNonExistence(timeout: 5), "the board goes")
+        wait("call.self")
+        tap("call.end")
+        XCTAssertTrue(element("call.end").waitForNonExistence(timeout: 5), "the call screen closes")
+        XCTAssertTrue(labelled("Whiteboard").waitForExistence(timeout: 10), "its card in the chat")
     }
 
     /// A call started here never rings here: Hearth tells the call's start

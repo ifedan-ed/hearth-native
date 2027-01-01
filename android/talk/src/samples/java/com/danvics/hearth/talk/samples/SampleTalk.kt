@@ -368,6 +368,13 @@ class SampleTalk(
 
     override suspend fun breakoutJoin(roomId: Long, callId: Long, room: Int) = "$SAMPLE_CALL_URL-r$room" to "sample"
 
+    /** The board's card in the chat, once: a later Save goes over it. */
+    override suspend fun saveBoard(roomId: Long, board: com.danvics.hearth.core.CallBoard, picture: String, saved: String?): String {
+        check(java.io.File(picture).length() > 0) { "no picture of the board" }
+        if (saved == null) add(roomId, Body.Card("sketch", "Whiteboard", "12 KB", "/files/id/77"), null)
+        return "/Talk/Whiteboard.excalidraw.png"
+    }
+
     override fun leftCall(callId: Long) {
         rooms.values.firstOrNull { it.call?.id == callId }?.let { r -> update(r.id) { it.copy(call = null) } }
     }
