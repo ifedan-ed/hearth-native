@@ -9,6 +9,8 @@ import com.danvics.hearth.talk.call.CallPacket
 import com.danvics.hearth.talk.call.CallPhase
 import com.danvics.hearth.talk.call.CallRoute
 import com.danvics.hearth.talk.call.CallTopic
+import com.danvics.hearth.talk.call.ScreenConsent
+import com.danvics.hearth.talk.call.ScreenSize
 import com.danvics.hearth.talk.model.CallJoin
 import com.danvics.hearth.talk.model.TalkEvent
 import com.danvics.hearth.talk.model.TalkService
@@ -53,6 +55,17 @@ class CallModelTest {
         override suspend fun setMicrophone(on: Boolean): Boolean { asked += "mic $on"; return on && works }
         override suspend fun setCamera(on: Boolean): Boolean { asked += "camera $on"; return on && works }
         override fun flipCamera() { asked += "flip" }
+        /** LiveKit's word on the shared screen; [works] says if it starts. */
+        override val sharing = MutableStateFlow(false)
+        override suspend fun shareScreen(consent: ScreenConsent): Boolean {
+            asked += "share"
+            sharing.value = works
+            return works
+        }
+        override fun stopSharing() {
+            if (sharing.value) asked += "stop sharing"
+            sharing.value = false
+        }
         override fun setHeld(held: Boolean) { asked += "held $held" }
         override val now = MutableStateFlow<CallAudio?>(null)
         override fun select(route: CallRoute) {
@@ -129,6 +142,78 @@ class CallModelTest {
             listOf("prefer speaker", "connect video=true", """send hearth.board {"t":"q"}""", "mic false", "sound Earpiece", "flip", "leave"),
             engine.asked,
         )
+    }
+
+    /** The system's yes; the recorder never opens it. */
+    private val consent = ScreenConsent { error("not opened here") }
+
+    @Test fun a_screen_is_shared_stopped_and_shared_again() {
+        val engine = Recorder()
+        val m = CallModel(Samples.talk(), engine, 2, "Ada", video = false, callId = null)
+        assertFalse(m.ui.value.sharing)
+        m.shareScreen(consent)
+        assertTrue(m.ui.value.sharing)
+        assertTrue("the microphone stays as it was", m.ui.value.microphone)
+        m.stopSharing()
+        assertFalse(m.ui.value.sharing)
+        m.shareScreen(consent)
+        assertTrue(m.ui.value.sharing)
+        // The system's own Stop, or the phone locked.
+        engine.sharing.value = false
+        assertFalse(m.ui.value.sharing)
+        assertFalse("that is no failure", m.ui.value.shareFailed)
+        assertEquals("and no end of the call", CallPhase.Calling, m.ui.value.phase)
+        assertEquals(listOf("share", "stop sharing", "share"), engine.asked.takeLast(3))
+        m.hangUp()
+    }
+
+    /** The system refuses after the person's yes: said, until the next try. */
+    @Test fun a_screen_that_cannot_be_shared_is_said() {
+        val engine = Recorder(works = false)
+        val m = CallModel(Samples.talk(), engine, 2, "Ada", video = false, callId = null)
+        m.shareScreen(consent)
+        assertTrue(m.ui.value.shareFailed && !m.ui.value.sharing)
+        engine.works = true
+        m.shareScreen(consent)
+        assertTrue(!m.ui.value.shareFailed && m.ui.value.sharing)
+        m.hangUp()
+    }
+
+    /** However the call ends, and on hold, nothing of the screen is sent: on
+     *  hanging up before Hearth is told. Off hold it does not come back. */
+    @Test fun a_shared_screen_ends_with_the_call_and_on_hold() {
+        val hangingUp = CompletableDeferred<Unit>()
+        val engine = Recorder()
+        val m = CallModel(Told(Samples.talk(), hangingUp = hangingUp), engine, 2, "Ada", video = false, callId = null)
+        m.shareScreen(consent)
+        m.hangUp()
+        assertFalse(m.ui.value.sharing)
+        assertEquals("before Hearth's answer", "stop sharing", engine.asked.last())
+        hangingUp.complete(Unit)
+        assertEquals(listOf("stop sharing", "leave"), engine.asked.takeLast(2))
+        m.shareScreen(consent)
+        assertEquals("no share after the call", "leave", engine.asked.last())
+
+        val lost = Recorder()
+        val other = CallModel(Samples.talk(), lost, 2, "Ada", video = false, callId = null)
+        other.shareScreen(consent)
+        other.hold(true)
+        assertFalse(other.ui.value.sharing)
+        other.shareScreen(consent)
+        assertFalse("not on hold", other.ui.value.sharing)
+        other.hold(false)
+        assertFalse(other.ui.value.sharing)
+        other.shareScreen(consent)
+        assertTrue(other.ui.value.sharing)
+        lost.onLost()
+        assertEquals(listOf("stop sharing", "leave"), lost.asked.takeLast(2))
+        assertFalse(other.ui.value.sharing)
+    }
+
+    @Test fun a_shared_screen_keeps_its_shape() {
+        assertEquals(1920 to 864, ScreenSize.fit(1080, 2400))
+        assertEquals(1920 to 1200, ScreenSize.fit(2560, 1600))
+        assertEquals("never enlarged", 1280 to 720, ScreenSize.fit(720, 1280))
     }
 
     /** What the model tells Hearth as a call ends, over the samples. */

@@ -72,6 +72,7 @@ object Calls {
     private const val CHANNEL_ONGOING = "ongoing"
     private const val RING_ID = 41
     const val ONGOING_ID = 42
+    const val SHARING_ID = 43
 
     /** What Telecom carries about a call to the connection service. */
     const val EXTRA_ROOM = "talk.call.room"
@@ -464,6 +465,27 @@ object Calls {
             .build()
     }
 
+    /** What stands in the notifications while this phone's screen is shared,
+     *  over any app, with Stop sharing (LiveKit's capture service shows it). */
+    internal fun sharing(context: Context): Notification {
+        val open = PendingIntent.getActivity(
+            context, 9, Intent(context, TalkActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            PendingIntent.FLAG_IMMUTABLE,
+        )
+        val stop = PendingIntent.getService(
+            context, 10, Intent(context, CallService::class.java).setAction(CallService.STOP_SHARING), PendingIntent.FLAG_IMMUTABLE,
+        )
+        return NotificationCompat.Builder(context, ongoingChannel(context))
+            .setSmallIcon(R.drawable.ic_share_screen)
+            .setContentTitle(context.getString(R.string.sharing_screen))
+            .setContentText(OnCall.name)
+            .setContentIntent(open)
+            .setOngoing(true)
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
+            .addAction(0, context.getString(R.string.stop_sharing), stop)
+            .build()
+    }
+
     /** The channel of whatever is going on (a call, a meeting), made. */
     internal fun ongoingChannel(context: Context): String {
         channels(context)
@@ -653,6 +675,7 @@ class CallService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             HANG_UP -> Calls.hangUp(this)
+            STOP_SHARING -> OnCall.stopSharing()
             DECLINE -> Calls.ringing()?.onReject()
             TELL_DECLINED -> OnCall.decline(this, intent.getLongExtra(Calls.EXTRA_ROOM, 0), intent.getLongExtra(Calls.EXTRA_CALL, 0), ::rest)
             else -> show()
@@ -702,6 +725,7 @@ class CallService : Service() {
 
     companion object {
         const val HANG_UP = "talk.call.hangup"
+        const val STOP_SHARING = "talk.call.stopSharing"
         const val DECLINE = "talk.call.decline"
         private const val TELL_DECLINED = "talk.call.declined"
 

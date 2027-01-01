@@ -101,6 +101,8 @@ class LiveKitEngine(context: Context) : CallEngine, CallVideo {
         ),
         LiveKitOverrides(audioOptions = AudioOptions(audioHandler = NoAudioHandler())),
     )
+    private val screen = ScreenShare(app, room, scope)
+    override val sharing: StateFlow<Boolean> get() = screen.on
     private val remote = MutableStateFlow<VideoTrack?>(null)
     /** The full-screen picture is a shared screen (its description says so). */
     private val remoteIsScreen = MutableStateFlow(false)
@@ -145,6 +147,8 @@ class LiveKitEngine(context: Context) : CallEngine, CallVideo {
                     is RoomEvent.TrackSubscribed, is RoomEvent.ParticipantDisconnected,
                     is RoomEvent.ParticipantConnected, is RoomEvent.TrackMuted, is RoomEvent.TrackUnmuted,
                     is RoomEvent.ActiveSpeakersChanged, is RoomEvent.ParticipantNameChanged -> findRemote()
+                    is RoomEvent.TrackPublished -> if (e.participant === room.localParticipant) screen.published(e.publication)
+                    is RoomEvent.TrackPublicationFailed -> screen.failed(e.track)
                     is RoomEvent.Reconnecting -> mending.value = true
                     is RoomEvent.Reconnected -> mending.value = false
                     // LiveKit mends a broken connection itself and says
@@ -187,6 +191,9 @@ class LiveKitEngine(context: Context) : CallEngine, CallVideo {
     override suspend fun move(url: String, token: String) {
         ready = false
         moves++
+        // The people in the next room were not the ones shared with, and
+        // Android's consent is for one capture.
+        screen.stop()
         dropCryptors()
         room.disconnect()
         local.value = null
@@ -347,6 +354,10 @@ class LiveKitEngine(context: Context) : CallEngine, CallVideo {
         }
     }
 
+    override suspend fun shareScreen(consent: ScreenConsent): Boolean = ready && !held && screen.start(consent)
+
+    override fun stopSharing() = screen.stop()
+
     override fun flipCamera() {
         val track = local.value ?: return
         val front = track.options.position != CameraPosition.BACK
@@ -360,6 +371,7 @@ class LiveKitEngine(context: Context) : CallEngine, CallVideo {
     override suspend fun leave() {
         leaving = true
         ready = false
+        screen.stop()
         dropCryptors()
         room.disconnect()
         // The room is let go only once LiveKit has closed it: released at

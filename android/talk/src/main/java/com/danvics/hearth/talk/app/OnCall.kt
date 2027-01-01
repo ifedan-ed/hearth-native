@@ -206,6 +206,11 @@ object OnCall {
         return true
     }
 
+    /** Stop sharing, pressed on the notification. */
+    internal fun stopSharing() {
+        shown.value?.takeIf { it.args == current }?.model?.stopSharing()
+    }
+
     /** An ordinary phone call took the line, or gave it back. */
     internal fun held(on: Boolean) {
         shown.value?.takeIf { it.args == current }?.model?.hold(on)

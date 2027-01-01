@@ -12,6 +12,7 @@ import com.danvics.hearth.talk.call.CallPerson
 import com.danvics.hearth.talk.call.CallPacket
 import com.danvics.hearth.talk.call.CallTopic
 import com.danvics.hearth.talk.call.CallVideo
+import com.danvics.hearth.talk.call.ScreenConsent
 import com.danvics.hearth.talk.model.CallJoin
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -89,6 +90,10 @@ class SampleCall(
     override suspend fun setMicrophone(on: Boolean) = on
     override suspend fun setCamera(on: Boolean) = on
     override fun flipCamera() = Unit
+    private val screen = MutableStateFlow(false)
+    override val sharing: StateFlow<Boolean> = screen
+    override suspend fun shareScreen(consent: ScreenConsent): Boolean = true.also { screen.value = it }
+    override fun stopSharing() { screen.value = false }
     override fun setHeld(held: Boolean) = Unit
     override fun rekey(key: ByteArray, index: Int) = Unit
     override suspend fun leave() {

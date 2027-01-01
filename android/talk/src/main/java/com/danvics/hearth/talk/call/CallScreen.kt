@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -43,6 +44,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.danvics.hearth.talk.R
@@ -65,7 +67,9 @@ interface CallVideo {
  * person's video full screen (their photo, large, when there is none),
  * the name and the call's length at the top, the person's own camera as a
  * rounded tile at the top right, and one row of large round controls at
- * the foot: microphone (white while muted), speaker, camera, end (red).
+ * the foot: microphone (white while muted), speaker, camera, share screen
+ * (white while shared), end (red). While this phone's screen is shared it says
+ * so under the call's length, with Stop sharing.
  * With two or more others (a group's call), a grid of them in pages of
  * four ([CallGrid]: whoever speaks is on the first page), swiped through.
  * In a call split into breakout rooms (by the host, on the web) the room
@@ -92,7 +96,8 @@ fun CallScreen(model: CallModel, video: CallVideo, devices: CallDevices, picture
             if (!boardShown) {
                 // Under the self view when the camera is on, so it covers no one,
                 // and under the breakout room's line and a host's broadcast.
-                val words = 84.dp + (if (ui.breakoutRoom > 0) 24.dp else 0.dp) + (if (ui.said != null) 64.dp else 0.dp)
+                val words = 84.dp + (if (ui.breakoutRoom > 0) 24.dp else 0.dp) + (if (ui.said != null) 64.dp else 0.dp) +
+                    (if (ui.sharing) 84.dp else 0.dp)
                 Grid(ui.people, video, top = if (ui.camera) maxOf(196.dp, words) else words)
             }
         } else if (remote) {
@@ -123,6 +128,13 @@ fun CallScreen(model: CallModel, video: CallVideo, devices: CallDevices, picture
             )
             if (ui.breakoutRoom > 0) RoomLine(ui.breakoutRoom, ui.breakoutEndsMs)
             ui.said?.let { Said(it, model::dismissSaid) }
+            if (ui.sharing || ui.shareFailed) {
+                Text(
+                    stringResource(if (ui.sharing) R.string.sharing_screen else R.string.share_failed),
+                    color = Color.White, fontSize = 15.sp, modifier = Modifier.padding(top = 4.dp).testTag(if (ui.sharing) "call-sharing" else "call-share-failed"),
+                )
+            }
+            if (ui.sharing) Pill(stringResource(R.string.stop_sharing), Color(0xFFFF6B60), "call-share-stop", model::stopSharing)
             if (ui.held && ui.phase !is CallPhase.Ended) Pill(stringResource(R.string.resume), Color.White, "call-resume", onResume)
             if (ui.mayEndForEveryone && ui.phase !is CallPhase.Ended) Pill(stringResource(R.string.end_for_everyone), Color(0xFFFF6B60), "call-end-all", model::endForEveryone)
         }
@@ -154,22 +166,32 @@ fun CallScreen(model: CallModel, video: CallVideo, devices: CallDevices, picture
                     .testTag("self-view"),
             ) { video.Self(Modifier.fillMaxSize()) }
         }
-        Row(
-            Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding().padding(start = 16.dp, end = 16.dp, bottom = 40.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
+        Controls(ui, model, devices, Modifier.align(Alignment.BottomCenter))
+    }
+}
+
+/** The row at the foot: as large as five fit across the phone. */
+@Composable
+private fun Controls(ui: CallUi, model: CallModel, devices: CallDevices, modifier: Modifier) {
+    BoxWithConstraints(modifier.fillMaxWidth().navigationBarsPadding().padding(start = 16.dp, end = 16.dp, bottom = 40.dp)) {
+        // Four round ones, End 1.3 times as wide, and 8 dp between them.
+        val size = ((maxWidth - 32.dp) / 5.3f).coerceAtMost(68.dp)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Control(
                 if (ui.microphone) R.drawable.ic_mic_on else R.drawable.ic_mic_off, R.string.microphone, on = !ui.microphone,
-                tag = "call-mic", onClick = devices.microphone,
+                tag = "call-mic", size = size, onClick = devices.microphone,
             )
-            Sound(ui, model)
+            Sound(ui, model, size)
             Control(
                 if (ui.camera) R.drawable.ic_video_on else R.drawable.ic_video_off, R.string.camera_on, on = false,
-                tag = "call-camera", onClick = devices.camera,
+                tag = "call-camera", size = size, onClick = devices.camera,
+            )
+            Control(
+                R.drawable.ic_share_screen, if (ui.sharing) R.string.stop_sharing else R.string.share_screen, on = ui.sharing,
+                tag = "call-share", size = size, enabled = !ui.held && (ui.phase is CallPhase.Calling || ui.phase is CallPhase.Live), onClick = devices.screen,
             )
             Box(
-                Modifier.size(96.dp, 68.dp).clip(RoundedCornerShape(34.dp)).background(Color(0xFFE5372C))
+                Modifier.size(size * 1.3f, size).clip(RoundedCornerShape(size / 2)).background(Color(0xFFE5372C))
                     .clickable(onClick = model::hangUp).testTag("call-end").semantics { role = Role.Button },
                 contentAlignment = Alignment.Center,
             ) {
@@ -278,15 +300,15 @@ private fun Said(text: String, onDismiss: () -> Unit) {
 /** The speaker, on or off; with a Bluetooth device there, the choice of
  *  where the sound goes. */
 @Composable
-private fun Sound(ui: CallUi, model: CallModel) {
+private fun Sound(ui: CallUi, model: CallModel, size: Dp) {
     val audio = ui.audio
     if (audio == null || CallRoute.Bluetooth !in audio.available) {
-        Control(R.drawable.ic_speaker, R.string.speaker, on = ui.speaker, tag = "call-speaker", onClick = model::toggleSpeaker)
+        Control(R.drawable.ic_speaker, R.string.speaker, on = ui.speaker, tag = "call-speaker", size = size, onClick = model::toggleSpeaker)
         return
     }
     var choosing by remember { mutableStateOf(false) }
     Box {
-        Control(R.drawable.ic_speaker, R.string.sound, on = ui.speaker, tag = "call-speaker", onClick = { choosing = true })
+        Control(R.drawable.ic_speaker, R.string.sound, on = ui.speaker, tag = "call-speaker", size = size, onClick = { choosing = true })
         DropdownMenu(choosing, onDismissRequest = { choosing = false }, modifier = Modifier.testTag("call-routes")) {
             for (route in audio.available) {
                 DropdownMenuItem(
@@ -311,15 +333,15 @@ private fun Sound(ui: CallUi, model: CallModel) {
 
 /** One round control: frosted white, or solid white while [on]. */
 @Composable
-private fun Control(icon: Int, label: Int, on: Boolean, tag: String, onClick: () -> Unit) {
+private fun Control(icon: Int, label: Int, on: Boolean, tag: String, size: Dp, enabled: Boolean = true, onClick: () -> Unit) {
     val words = stringResource(label)
     Box(
-        Modifier.size(68.dp).clip(RoundedCornerShape(34.dp)).background(if (on) Color.White else Color.White.copy(alpha = 0.2f))
-            .clickable(onClick = onClick).testTag(tag)
+        Modifier.size(size).clip(RoundedCornerShape(size / 2)).background(if (on) Color.White else Color.White.copy(alpha = 0.2f))
+            .clickable(enabled = enabled, onClick = onClick).testTag(tag)
             .semantics { role = Role.Switch; stateDescription = if (on) "on" else "off" },
         contentAlignment = Alignment.Center,
     ) {
-        Icon(painterResource(icon), words, Modifier.size(28.dp), tint = if (on) Color(0xFF111111) else Color.White)
+        Icon(painterResource(icon), words, Modifier.size(28.dp), tint = if (on) Color(0xFF111111) else Color.White.copy(alpha = if (enabled) 1f else 0.4f))
     }
 }
 

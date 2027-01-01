@@ -335,14 +335,18 @@ class SampleTalk(
         return id
     }
 
+    /** A LiveKit of the test's own for the sample calls (ShareScreenTest). */
+    var callUrl = SAMPLE_CALL_URL
+    var callToken = "sample"
+
     override suspend fun startCall(roomId: Long, video: Boolean): CallJoin {
         val callId = 7000 + roomId
         update(roomId) { it.copy(call = Call(callId, video, ME, listOf(ME), active = true)) }
-        return CallJoin(callId, roomId, SAMPLE_CALL_URL, "sample", ByteArray(32), 0, video)
+        return CallJoin(callId, roomId, callUrl, callToken, ByteArray(32), 0, video)
     }
 
     override suspend fun joinCall(roomId: Long, callId: Long): CallJoin =
-        CallJoin(callId, roomId, SAMPLE_CALL_URL, "sample", ByteArray(32), 0, rooms[roomId]?.call?.video ?: false)
+        CallJoin(callId, roomId, callUrl, callToken, ByteArray(32), 0, rooms[roomId]?.call?.video ?: false)
 
     override suspend fun declineCall(roomId: Long, callId: Long) = update(roomId) { it.copy(call = null) }
 
