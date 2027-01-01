@@ -9,8 +9,7 @@
 #           a start as at sign-in to Windows, sign out, sign in again, an
 #           uninstall while it syncs.
 #  msix     the unsigned MSIX installed (Add-AppxPackage -AllowUnsigned):
-#           sign in, a file each way, removal while it
-#           syncs.
+#           sign in, a file each way, removal while it syncs.
 #  shared   core/crates/desktop/tests/live.rs: two computers through the
 #           shared code, with the line cut.
 #
