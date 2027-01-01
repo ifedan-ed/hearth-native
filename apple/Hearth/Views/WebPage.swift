@@ -20,7 +20,7 @@ import AppKit
 /// One web place: its view and what its screen draws from.
 @MainActor
 @Observable
-final class WebPlace: NSObject, WKNavigationDelegate {
+final class WebPlace: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
     @ObservationIgnored let view: WKWebView
     /// Its first page was asked for.
     private(set) var started = false
@@ -31,6 +31,14 @@ final class WebPlace: NSObject, WKNavigationDelegate {
     private(set) var painted = false
     /// Connection lost between receiving a ticket and loading the page.
     private(set) var unreachable = false
+    /// Files a page's Download brought, each waiting for the system's
+    /// save panel (WebScreenView); then the system clears its folder.
+    private(set) var downloaded: [URL] = []
+    /// A download that failed, to be said once.
+    var notDownloaded = false
+    /// The downloads under way and where each goes.
+    private var downloads: [WKDownload: URL?] = [:]
+    var downloading: Bool { !downloads.isEmpty }
     /// The page's own title (WKWebView.title, observed): what the bar
     /// shows over a page that moves by itself (WebScreenView followsPage).
     private(set) var pageTitle: String?
@@ -81,6 +89,7 @@ final class WebPlace: NSObject, WKNavigationDelegate {
         view = WKWebView(frame: .zero, configuration: config)
         super.init()
         view.navigationDelegate = self
+        view.uiDelegate = self
         view.allowsBackForwardNavigationGestures = true
         titleWatch = view.observe(\.title, options: [.new]) { [weak self] view, _ in
             let title = view.title
@@ -217,6 +226,9 @@ final class WebPlace: NSObject, WKNavigationDelegate {
             switch failure.code {
             case .notConnectedToInternet, .networkConnectionLost, .cannotConnectToHost, .cannotFindHost, .timedOut, .dnsLookupFailed:
                 unreachable = true
+                // Its first page is still to come: Retry, or the next
+                // visit, asks for it again.
+                started = false
             default: break
             }
         }
@@ -235,13 +247,76 @@ final class WebPlace: NSObject, WKNavigationDelegate {
         if let url = action.request.url, !WebLinks.allows(url) { return .cancel }
         guard let hearth, action.targetFrame?.isMainFrame ?? true, let url = action.request.url,
               url.scheme == "http" || url.scheme == "https", !hearth.holds(url)
-        else { return .allow }
+        else { return action.shouldPerformDownload ? .download : .allow }
         #if os(iOS)
         await UIApplication.shared.open(url)
         #else
         NSWorkspace.shared.open(url)
         #endif
         return .cancel
+    }
+
+    /// A file Hearth sends to be kept, not shown, is downloaded. Another
+    /// site's (in a frame) is not.
+    func webView(_ webView: WKWebView, decidePolicyFor response: WKNavigationResponse) async -> WKNavigationResponsePolicy {
+        let disposition = (response.response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Content-Disposition")
+        guard WebLinks.downloads(disposition: disposition, shown: response.canShowMIMEType) else { return .allow }
+        guard let hearth, let url = response.response.url else { return .cancel }
+        return hearth.holds(url) ? .download : .cancel
+    }
+
+    func webView(_ webView: WKWebView, navigationAction: WKNavigationAction, didBecome download: WKDownload) { begin(download) }
+
+    func webView(_ webView: WKWebView, navigationResponse: WKNavigationResponse, didBecome download: WKDownload) { begin(download) }
+
+    private func begin(_ download: WKDownload) {
+        loading = false
+        download.delegate = self
+        downloads[download] = .some(nil)
+    }
+
+    // MARK: WKUIDelegate
+
+    /// A link of Hearth's that asks for a window of its own opens in this
+    /// view: the app has no other (a link elsewhere went to the browser
+    /// above). Over an open document it is refused, as it would close it.
+    func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration, for action: WKNavigationAction,
+                 windowFeatures: WKWindowFeatures) -> WKWebView? {
+        if let url = action.request.url, let hearth, hearth.holds(url), !Self.isOffice(webView.url?.path ?? "") {
+            webView.load(action.request)
+        }
+        return nil
+    }
+
+    // MARK: WKDownloadDelegate
+
+    /// Into a folder of its own, under the name Hearth gives it. Hearth's
+    /// refusal is no file.
+    func download(_ download: WKDownload, decideDestinationUsing response: URLResponse, suggestedFilename: String) async -> URL? {
+        if let http = response as? HTTPURLResponse, http.statusCode >= 400 { fail(download); return nil }
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let file = dir.appendingPathComponent(FilesModel.stagedName(suggestedFilename))
+        downloads[download] = file
+        return file
+    }
+
+    func downloadDidFinish(_ download: WKDownload) {
+        if let file = downloads.removeValue(forKey: download) ?? nil { downloaded.append(file) }
+    }
+
+    func download(_ download: WKDownload, didFailWithError error: any Error, resumeData: Data?) { fail(download) }
+
+    /// Once: a refused one is told of its end again.
+    private func fail(_ download: WKDownload) {
+        guard let at = downloads.removeValue(forKey: download) else { return }
+        if let at { try? FileManager.default.removeItem(at: at.deletingLastPathComponent()) }
+        notDownloaded = true
+    }
+
+    /// The save panel over the first file has closed.
+    func downloadShown() {
+        if !downloaded.isEmpty { downloaded.removeFirst() }
     }
 }
 
@@ -374,6 +449,8 @@ struct WebScreenView: View {
     var followsPage = false
     /// Only a sheet offers Done. History Back uses the same save check.
     var done: (() -> Void)? = nil
+    /// Asks for the first page again when Hearth could not be reached.
+    var retry: (() -> Void)? = nil
     @Environment(\.colours) private var colours
     @Environment(AppModel.self) private var app
     @State private var documentID = UUID()
@@ -436,9 +513,13 @@ struct WebScreenView: View {
             if place.unreachable {
                 ContentUnavailableView {
                     Label { Text("Cannot reach Hearth") } icon: { HearthIcon(name: "ic_offline", size: 48) }
+                } actions: {
+                    if let retry {
+                        Button("Retry", action: retry).accessibilityIdentifier("web.retry")
+                    }
                 }
             }
-            if place.loading || pending != nil {
+            if place.loading || place.downloading || pending != nil {
                 ProgressView().progressViewStyle(.linear).tint(Color(colours.accent)).frame(height: 2)
             }
         }
@@ -483,6 +564,13 @@ struct WebScreenView: View {
             guard pending?.id == request.id else { return }
             pending = nil
             warning = ExitWarning(request: request, older: false)
+        }
+        .fileMover(isPresented: Binding(get: { !place.downloaded.isEmpty }, set: { if !$0 { place.downloadShown() } }),
+                   file: place.downloaded.first) { result in
+            if case .failure = result { place.notDownloaded = true }
+        }
+        .alert("Not downloaded", isPresented: Binding(get: { place.notDownloaded }, set: { place.notDownloaded = $0 })) {
+            Button("OK") {}
         }
         .alert("Save not confirmed", isPresented: Binding(
             get: { warning != nil }, set: { if !$0 { warning = nil } }
@@ -547,7 +635,7 @@ struct AppWebScreen: View {
                 }
                 .navigationTitle(title)
             } else {
-                WebScreenView(place: place, title: title)
+                WebScreenView(place: place, title: title, retry: { Task { await start() } })
             }
         }
         .task(id: key) { await start() }
@@ -566,12 +654,16 @@ struct AppWebScreen: View {
 /// outside), in a sheet with Done, in the app's frame as the places are.
 struct WebSheet: View {
     let request: URLRequest
+    /// The request again after Hearth could not be reached: a screen's
+    /// takes a new ticket, as one is good for a minute and for one use.
+    let again: () async throws -> URLRequest
     let title: String
     let done: () -> Void
     @State private var place: WebPlace
 
-    init(request: URLRequest, title: String, done: @escaping () -> Void) {
+    init(request: URLRequest, title: String, again: @escaping () async throws -> URLRequest, done: @escaping () -> Void) {
         self.request = request
+        self.again = again
         self.title = title
         self.done = done
         _place = State(initialValue: WebPlace(hearth: request.url.map { LinkRouter(origin: $0) }))
@@ -579,12 +671,17 @@ struct WebSheet: View {
 
     var body: some View {
         NavigationStack {
-            WebScreenView(place: place, title: title, followsPage: true, done: done)
+            WebScreenView(place: place, title: title, followsPage: true, done: done, retry: retry)
         }
         .onAppear { place.start(request) }
         #if os(macOS)
         .frame(minWidth: 640, minHeight: 480)
         #endif
+    }
+
+    /// No ticket either: the screen stays as it is, with Retry.
+    private func retry() {
+        Task { if let request = try? await again() { place.start(request) } }
     }
 }
 

@@ -20,6 +20,15 @@ struct LinkTests {
         }
     }
 
+    /// Hearth's Download answers with a file to keep, whatever its type.
+    @Test func whatHearthSendsToKeepIsDownloaded() {
+        #expect(WebLinks.downloads(disposition: "attachment; filename=\"Plan.pdf\"", shown: true))
+        #expect(WebLinks.downloads(disposition: "ATTACHMENT", shown: true))
+        #expect(WebLinks.downloads(disposition: nil, shown: false))
+        #expect(!WebLinks.downloads(disposition: "inline; filename=\"Plan.pdf\"", shown: true))
+        #expect(!WebLinks.downloads(disposition: nil, shown: true))
+    }
+
     @Test func pullToRefreshAndBackGuardTheSameDocuments() {
         #expect(LinkRouter.mayHostOffice("/office/7"))
         #expect(LinkRouter.mayHostOffice("/s/share"))

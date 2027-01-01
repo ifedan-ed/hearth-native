@@ -803,6 +803,14 @@ impl State {
                     .with_header(Header::from_bytes("Content-Type", "application/pdf").unwrap()),
             );
         }
+        // A shared page's Download, as Hearth answers it: a file to keep.
+        if *m == Method::Get && path == "/standin/shared-file" {
+            return Some(
+                Response::from_string("The plan")
+                    .with_header(Header::from_bytes("Content-Type", "text/plain").unwrap())
+                    .with_header(Header::from_bytes("Content-Disposition", "attachment; filename=\"Trip plan.txt\"").unwrap()),
+            );
+        }
         if *m == Method::Get && path == "/standin/link-picture.png" {
             return Some(
                 Response::from_data(png::picture(240, 160, [214, 120, 60], [90, 140, 200]))
@@ -818,13 +826,20 @@ impl State {
             // Notes' pages look like Hearth's Notes (a notebook's sections
             // and pages, a page open), so the apps' pictures show the place
             // as it is; every other path is a plain page.
+            // A shared link's page has a Download and a link that asks for
+            // a window of its own.
+            let shared = if path.starts_with("/s/") {
+                "<p><a href='/standin/shared-file' download>Download</a></p><p><a href='/s/second' target=_blank>New window</a></p>"
+            } else {
+                ""
+            };
             let (title, body) = notes_page(path)
                 .or_else(|| office::editor_page(&self.tree, path))
                 .unwrap_or_else(|| ("Hearth".into(), "<h1>Hearth</h1>".into()));
             let page = format!(
                 "<!doctype html><meta name=viewport content='width=device-width, viewport-fit=cover'><meta name=color-scheme content='light dark'><title>{title} - Hearth</title>\
                  <style>body{{font:16px -apple-system,system-ui,sans-serif;margin:0;padding:12px 16px}}nav a{{display:block;padding:8px 0;color:inherit}}small{{opacity:.6}}</style>\
-                 {body}<p><small>{path}</small></p>\
+                 {body}{shared}<p><small>{path}</small></p>\
                  <p><a href='/further{path}'>Further</a></p><p id=inset>Inset</p>\
                  <script>setInterval(()=>{{document.getElementById('inset').textContent='Inset '+(getComputedStyle(document.documentElement).getPropertyValue('--app-bottom-inset').trim()||'none')}},200)</script>"
             );

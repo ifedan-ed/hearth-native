@@ -2744,6 +2744,43 @@ final class HearthUITests: XCTestCase {
         #endif
     }
 
+    /// A shared link's page: a link that asks for a window of its own opens
+    /// in the page's place, and Download ends in the system's save panel.
+    /// Both did nothing.
+    func testSharedPageDownloads() throws {
+        try requireStandin()
+        launch(reset: true, link: "hearth:///s/abc123")
+        wait("web.done")
+        let window = app.webViews.links["New window"].firstMatch
+        XCTAssertTrue(window.waitForExistence(timeout: 15), "the shared page did not open")
+        window.tap()
+        XCTAssertTrue(app.webViews.staticTexts["/s/second"].firstMatch.waitForExistence(timeout: 15), "the link for a new window did nothing")
+        tap("web.back")
+        XCTAssertTrue(app.webViews.staticTexts["/s/abc123"].firstMatch.waitForExistence(timeout: 15))
+        app.webViews.links["Download"].firstMatch.tap()
+        let save = app.buttons.matching(NSPredicate(format: "label IN {'Move', 'Save'}")).firstMatch
+        XCTAssertTrue(save.waitForExistence(timeout: 30), "no save panel for the file downloaded")
+        shot("links", "07-download")
+    }
+
+    /// A shared link opened while Hearth cannot be reached offers Retry,
+    /// which asks for the page again. There was no Retry.
+    func testSharedPageRetry() throws {
+        try requireStandin()
+        launch(reset: true)
+        signIn("demo", "demo")
+        files()
+        app.terminate()
+        // Hearth not answering, as in testOffline.
+        launch(reset: false, origin: "http://127.0.0.1:9", link: "hearth:///s/abc123", dataOf: env["HN_STANDIN_ORIGIN"])
+        wait("web.retry", timeout: 60)
+        shot("links", "08-unreachable")
+        tap("web.retry")
+        wait("web.retry", timeout: 60)
+        tap("web.done")
+        files()
+    }
+
     /// What the system's search and quick actions open in the app, each
     /// handed over at start as the app's own link (a tap on one of
     /// Spotlight's results hands the app that link; Search Hearth and Open

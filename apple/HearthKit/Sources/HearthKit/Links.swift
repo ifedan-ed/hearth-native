@@ -244,5 +244,11 @@ public struct LinkRouter: Sendable {
 public enum WebLinks {
     private static let schemes: Set<String> = ["http", "https", "about", "blob", "data", "mailto", "tel", "sms", "facetime"]
 
+    /// Whether an answer is a file to keep and not a page to show: Hearth
+    /// says so (Content-Disposition), or the web view cannot show it.
+    public static func downloads(disposition: String?, shown: Bool) -> Bool {
+        !shown || disposition?.lowercased().hasPrefix("attachment") == true
+    }
+
     public static func allows(_ url: URL) -> Bool { url.scheme.map { schemes.contains($0.lowercased()) } ?? false }
 }

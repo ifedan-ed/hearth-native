@@ -73,11 +73,13 @@ struct RootView: View {
         // app's bar with the file's name; on the Mac, a sheet.
         #if os(iOS)
         .fullScreenCover(item: webScreen) { screen in
-            WebSheet(request: screen.request, title: screen.title ?? webTitle(screen.next)) { app.webScreenClosed() }
+            WebSheet(request: screen.request, title: screen.title ?? webTitle(screen.next),
+                     again: { try WebScreen(await app.core.webTicket(next: screen.next)).request }) { app.webScreenClosed() }
         }
         #else
         .sheet(item: webScreen) { screen in
-            WebSheet(request: screen.request, title: screen.title ?? webTitle(screen.next)) { app.webScreenClosed() }
+            WebSheet(request: screen.request, title: screen.title ?? webTitle(screen.next),
+                     again: { try WebScreen(await app.core.webTicket(next: screen.next)).request }) { app.webScreenClosed() }
         }
         #endif
         // A document another app handed over: its folder, then Office.
@@ -107,7 +109,7 @@ struct RootView: View {
         }
         #endif
         .sheet(item: publicLink) { link in
-            WebSheet(request: URLRequest(url: link.url), title: "Shared link") { app.routeOpened() }
+            WebSheet(request: URLRequest(url: link.url), title: "Shared link", again: { URLRequest(url: link.url) }) { app.routeOpened() }
         }
         // Talk is Hearth Talk's: a Talk link opens that app, or offers it.
         .modifier(TalkHandoff())
