@@ -567,6 +567,8 @@ instrument_once() {
   if ! adb shell am instrument -w -e hearthOrigin "$origin" -e shots "$prefix" "$@" "${use_runner:-$runner}" | tr -d '\r' | tee "$log"; then
     echo "UI tests $prefix: adb lost the device; the run again" | tee -a "$log" >&2
     device_ready
+    # What the run needs in place and has used up by now.
+    if [ -n "${before_again:-}" ]; then $before_again; fi
     if ! adb shell am instrument -w -e hearthOrigin "$origin" -e shots "$prefix" "$@" "${use_runner:-$runner}" | tr -d '\r' | tee -a "$log"; then
       echo "UI tests $prefix: adb lost the device again" | tee -a "$log" >&2
       device_ready
@@ -654,6 +656,11 @@ talk_share() {
   wait "$lk" 2>/dev/null || true
 }
 
+# Hearth signed in on the device, for Talk's handoff flow (see talk_tests).
+hearth_signed_in() {
+  adb shell am instrument -w -e hearthOrigin "$origin" -e class com.danvics.hearth.HandoffSide#signIn "$runner" || true
+}
+
 # talk_tests NAME: Hearth Talk's UI tests on the device adb sees, in light,
 # dark and at the largest text, screenshots talk-NAME-<mode>-*.png.
 talk_tests() {
@@ -682,8 +689,10 @@ talk_tests() {
   for m in light dark large; do
     mode $m
     instrument "handoff-$name-$m" -e class com.danvics.hearth.HandoffSide#signIn
+    # The handoff flow ends with Hearth signed out: a run made again after a
+    # lost device needs it signed in again.
     # LiveTalkPresence and LiveTalkMatrix run against live Hearth only (live, HN_ONLY=talk-presence, talk-call).
-    use_runner=$talk_runner instrument "talk-$name-$m" -e notClass com.danvics.hearth.talk.LiveTalkPresence,com.danvics.hearth.talk.LiveTalkMatrix,com.danvics.hearth.talk.LiveCallPair,com.danvics.hearth.talk.LiveTyping,com.danvics.hearth.talk.CallPermissionsTest,com.danvics.hearth.talk.ShareScreenTest
+    before_again=hearth_signed_in use_runner=$talk_runner instrument "talk-$name-$m" -e notClass com.danvics.hearth.talk.LiveTalkPresence,com.danvics.hearth.talk.LiveTalkMatrix,com.danvics.hearth.talk.LiveCallPair,com.danvics.hearth.talk.LiveTyping,com.danvics.hearth.talk.CallPermissionsTest,com.danvics.hearth.talk.ShareScreenTest
   done
   mode light
   talk_permissions "$name"

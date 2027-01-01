@@ -67,7 +67,9 @@ class CallRingTest {
         fun now() = Calls.connection.value?.let { it.callId == call && it.state == Connection.STATE_RINGING } == true
         while (!now() && System.currentTimeMillis() < until) Thread.sleep(50)
         assertTrue("call $call does not ring", now())
-        while (!noticed() && System.currentTimeMillis() < until) Thread.sleep(50)
+        // The ring before's can still be there for a moment: this one's stays.
+        fun stays() = noticed() && run { Thread.sleep(500); noticed() }
+        while (!stays() && System.currentTimeMillis() < until) Thread.sleep(50)
         assertTrue("call $call has no notification", noticed())
     }
 
