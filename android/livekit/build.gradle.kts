@@ -94,7 +94,8 @@ java {
 }
 dependencies {
     compileOnly(classes)
-    compileOnly(files(work.file("webrtc/classes.jar")).builtBy(unpack))
+    // (That library's own classes.jar is empty: all is in this one.)
+    compileOnly(files(work.file("webrtc/libs/shadow-all.jar")).builtBy(unpack))
 }
 tasks.compileKotlin {
     dependsOn(unpack)
