@@ -566,6 +566,16 @@ docs/design.md (Hearth Talk) has the look.
 - The call's service is a phone call that uses the microphone and, while
   it is on, the camera (Android's foreground service types), from dialing
   or answering to the end, so both go on behind other apps.
+- Share screen in a call shares this phone's screen, over any app, as the
+  web's does (1080p at 15 frames a second, the call's encryption;
+  call/ScreenShare.kt). The system asks each time; on Android 14 and later
+  the person chooses one app or the whole screen. The call says Sharing your
+  screen, with Stop sharing there and in a notification. It ends by either,
+  by the system's own stop, with the call, on hold, and on a move to or from
+  a breakout room. The phone's own sound is not shared. Meetings from a link
+  have no Share screen. The capture runs in LiveKit's service of the type
+  mediaProjection. `HN_ONLY=talk HN_TALK_CLASS=share ci/lanes/android.sh
+  emulator` checks it over a LiveKit server of its own (ShareScreenTest).
 - A ring is the phone's own ringtone and vibration until it is taken
   (channel `calls-ring`; silent mode and do not disturb treat it as any
   call). It shows also where notifications are refused (Android 13 and

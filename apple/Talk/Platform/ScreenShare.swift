@@ -9,6 +9,7 @@
 // is joined: LiveKit would publish one into any room it has, a meeting's too.
 
 import Combine
+import Foundation
 import LiveKit
 
 @MainActor

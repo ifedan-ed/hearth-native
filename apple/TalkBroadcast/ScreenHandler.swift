@@ -6,5 +6,6 @@
 // extension holds neither the session nor a key.
 
 import LiveKit
+import ReplayKit
 
 final class ScreenHandler: LKSampleHandler, @unchecked Sendable {}
