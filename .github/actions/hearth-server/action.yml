@@ -1,0 +1,24 @@
+# Hearth's server program for a throwaway Hearth, built from the public
+# mirror of its main branch into out/hearth; its source stays in hearth/.
+# These runs never open its web app, so the page's unbuilt source stands in
+# for the built one (the server needs a page).
+name: hearth-server
+description: Builds Hearth's server program into out/hearth
+runs:
+  using: composite
+  steps:
+    - uses: actions/checkout@v4
+      with:
+        repository: ifedan-ed/hearth
+        ref: main
+        path: hearth
+    - uses: actions/setup-go@v5
+      with:
+        go-version-file: hearth/go.mod
+        cache-dependency-path: hearth/go.sum
+    - shell: bash
+      working-directory: hearth
+      run: |
+        mkdir -p internal/web/dist ../out
+        cp web/index.html internal/web/dist/index.html
+        CGO_ENABLED=0 go build -trimpath -o ../out/hearth ./cmd/hearth

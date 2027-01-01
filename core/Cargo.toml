@@ -46,8 +46,17 @@ members = [
     "crates/pdf",
     # The UniFFI interface the apps call, and nothing else.
     "crates/ffi",
+    # The desktop apps' shared code: the sync service's control protocol,
+    # the tray state, accounts, settings, sign-in (docs/plans/desktop.md).
+    # Not linked into the phone apps.
+    "crates/desktop",
+    # Its UniFFI interface for the Windows (C#) and Mac (Swift) apps.
+    "crates/desktop-ffi",
     # Not linked into the apps: a stand-in Hearth for their UI tests.
     "crates/standin",
+    # Not linked into the apps: a stand-in sync service for the desktop
+    # apps' tests and screenshots.
+    "crates/desktop-standin",
 ]
 # The parity tests run the server's engine whole beside crates/pdf, in a
 # workspace of their own (pdf-parity/Cargo.toml) so the apps' lock file
@@ -81,6 +90,7 @@ hearth-core-copilot = { path = "crates/copilot" }
 hearth-crypt = { path = "crates/crypt/core" }
 hearth-core-pdf = { path = "crates/pdf" }
 hearth-core-ffi = { path = "crates/ffi" }
+hearth-core-desktop = { path = "crates/desktop" }
 # rustls with ring, never OpenSSL: it cross-builds for iOS and Android with
 # no C library of the system, and ring needs no cmake (aws-lc-rs does).
 reqwest = { version = "0.12.24", default-features = false, features = ["json", "rustls-tls-webpki-roots", "http2", "stream"] }

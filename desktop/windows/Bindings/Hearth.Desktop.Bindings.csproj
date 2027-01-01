@@ -1,0 +1,34 @@
+<!-- The C# bindings of hearth-core-desktop-ffi (the hearth_desktop
+     library), written by uniffi-bindgen-cs from the built library and
+     never committed (ci/windows/core.ps1 writes them), with the library
+     beside them. Two settings, both required, never guessed:
+       HearthBindingsDir  the generator's output (hearth_desktop.cs and
+                          hearth_core_desktop.cs)
+       HearthNativeDir    the folder holding hearth_desktop.dll (Windows)
+                          or libhearth_desktop.so (the tests on Linux) -->
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <RootNamespace>Hearth.Desktop.Core</RootNamespace>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <!-- Generated code: its warnings are the generator's, not ours. -->
+    <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
+    <NoWarn>$(NoWarn);CS1591;CS8600;CS8601;CS8602;CS8603;CS8604;CS8618;CS8625;CS0108;CS0114;CS0168;CS0219</NoWarn>
+    <NativeLibraryName Condition="$([MSBuild]::IsOSPlatform('Windows'))">hearth_desktop.dll</NativeLibraryName>
+    <NativeLibraryName Condition="!$([MSBuild]::IsOSPlatform('Windows'))">libhearth_desktop.so</NativeLibraryName>
+  </PropertyGroup>
+
+  <Target Name="HearthBindingsInputs" BeforeTargets="CoreCompile;PrepareForBuild">
+    <Error Condition="'$(HearthBindingsDir)' == ''" Text="HearthBindingsDir is not set: the folder of uniffi-bindgen-cs's output (ci/windows/core.ps1)." />
+    <Error Condition="'$(HearthNativeDir)' == ''" Text="HearthNativeDir is not set: the folder of the built $(NativeLibraryName) (ci/windows/core.ps1)." />
+    <Error Condition="!Exists('$(HearthBindingsDir)/hearth_desktop.cs')" Text="$(HearthBindingsDir)/hearth_desktop.cs is missing." />
+    <Error Condition="!Exists('$(HearthNativeDir)/$(NativeLibraryName)')" Text="$(HearthNativeDir)/$(NativeLibraryName) is missing." />
+  </Target>
+
+  <ItemGroup Condition="'$(HearthBindingsDir)' != ''">
+    <Compile Include="$(HearthBindingsDir)/hearth_desktop.cs;$(HearthBindingsDir)/hearth_core_desktop.cs" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(HearthNativeDir)' != ''">
+    <None Include="$(HearthNativeDir)/$(NativeLibraryName)" Link="$(NativeLibraryName)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

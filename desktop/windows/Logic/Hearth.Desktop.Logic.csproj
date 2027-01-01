@@ -1,0 +1,14 @@
+<!-- The app's logic below its drawing: the view models of each screen,
+     the calls into the shared code (hearth-core-desktop through the
+     bindings) and the OS's pieces as interfaces the app fills. No WinUI:
+     the tests run it anywhere .NET runs. -->
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <RootNamespace>Hearth.Desktop.Logic</RootNamespace>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Bindings/Hearth.Desktop.Bindings.csproj" />
+  </ItemGroup>
+</Project>
