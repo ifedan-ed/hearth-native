@@ -46,6 +46,22 @@ jobs:
             -e HOME=/src/.work/home -e CARGO_TARGET_DIR=/src/.work/target -e HN_OUT=/src/.work/out \
             -e CARGO_TERM_COLOR=never -e CARGO_INCREMENTAL=0 \
             desktop-linux bash ci/lanes/desktop-linux.sh
+      # The programs of the end-to-end run (ci/desktop-e2e/run.sh), for a
+      # machine with a throwaway Hearth.
+      - name: End-to-end programs
+        run: |
+          docker run --rm --init --user "$(id -u):$(id -g)" --ulimit core=0 \
+            -v /etc/passwd:/etc/passwd:ro -v /etc/group:/etc/group:ro \
+            -v "$PWD:/src" -w /src \
+            -v "$PWD/.work/cargo-registry:/usr/local/cargo/registry" \
+            -e HOME=/src/.work/home -e CARGO_TARGET_DIR=/src/.work/target -e HN_OUT=/src/.work/out \
+            -e CARGO_TERM_COLOR=never -e CARGO_INCREMENTAL=0 \
+            desktop-linux bash ci/lanes/desktop-e2e-build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-e2e
+          path: .work/out/e2e
+          retention-days: 7
       - uses: actions/upload-artifact@v4
         if: always()
         with:
