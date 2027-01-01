@@ -50,8 +50,7 @@ impl Talk {
             platform: platform.into(),
             token: token.into(),
         };
-        self.api.push_register(None, &body).await?;
-        Ok(())
+        self.register(&body).await
     }
 
     /// Registers an iPhone's alert token for Talk's notifications of new
@@ -65,8 +64,14 @@ impl Talk {
             platform: "ios".into(),
             token: token.into(),
         };
-        self.api.push_register(None, &body).await?;
-        Ok(())
+        self.register(&body).await
+    }
+
+    /// Registers a token with the phone's key (Talk's own: each app keeps
+    /// its secrets to itself).
+    async fn register(&self, body: &types::PushDeviceBody) -> Result<()> {
+        let key = hearth_core_session::phone_key(self.secrets.as_ref());
+        Ok(self.api.push_register(None, key.as_deref(), body).await?)
     }
 }
 

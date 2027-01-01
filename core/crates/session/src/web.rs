@@ -72,7 +72,8 @@ impl Session {
     /// app's FCM token (no environment) on Android. Hearth pushes straight
     /// to APNs and FCM and binds the token to this session, so a sign-out
     /// stops the pushes. Hearth Talk's calls have a token of their own
-    /// (hearth-core-talk's register_push, kind `voip`).
+    /// (hearth-core-talk's register_push, kind `voip`). The phone's key goes
+    /// with it ([`crate::phone_key`]).
     pub async fn register_push(&self, platform: &str, token: &str, environment: Option<&str>) -> Result<(), Error> {
         let body = types::PushDeviceBody {
             environment: environment.map(str::to_string),
@@ -80,7 +81,8 @@ impl Session {
             platform: platform.into(),
             token: token.into(),
         };
-        let r = self.api().push_register(None, &body).await;
+        let key = crate::phone_key(self.secrets.as_ref());
+        let r = self.api().push_register(None, key.as_deref(), &body).await;
         self.guard(r)?;
         Ok(())
     }

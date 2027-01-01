@@ -612,11 +612,11 @@ impl Tasks {
             "create" => {
                 let a: arg::Create = serde_json::from_str(&o.arg).map_err(json_err)?;
                 let mut body = types::TaskCreateInputBody { list: (a.list != 0).then_some(a.list), task: a.task };
-                let mut t = api.task_create(&body).await;
+                let mut t = api.task_create(Some(&o.key), &body).await;
                 if body.list.is_some() && matches!(t, Err(ApiError::Api { status: 404, .. })) {
                     // Its list is gone: into the default one.
                     body.list = None;
-                    t = api.task_create(&body).await;
+                    t = api.task_create(Some(&o.key), &body).await;
                 }
                 self.made(api, o, &t?).await
             }
@@ -628,10 +628,10 @@ impl Tasks {
                     text: a.text,
                     zone: a.zone,
                 };
-                let mut t = api.task_quick(&body).await;
+                let mut t = api.task_quick(Some(&o.key), &body).await;
                 if body.list.is_some() && matches!(t, Err(ApiError::Api { status: 404, .. })) {
                     body.list = None;
-                    t = api.task_quick(&body).await;
+                    t = api.task_quick(Some(&o.key), &body).await;
                 }
                 self.made(api, o, &t?).await
             }

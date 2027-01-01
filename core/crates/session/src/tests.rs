@@ -377,3 +377,67 @@ async fn a_web_ticket_names_the_exchange() {
     assert_eq!(t.exchange_url, format!("{}/api/v1/auth/web-ticket/exchange", s.uri()));
     assert_eq!((t.ticket.as_str(), t.expires_in, t.next.as_str()), ("t", 60, "/mail"));
 }
+
+/// The phone's push registrations all carry one key, the install's: the
+/// same after a sign-out, when somebody else signs in.
+#[tokio::test]
+async fn every_push_registration_carries_the_phones_key() {
+    let s = MockServer::start().await;
+    Mock::given(path("/api/v1/auth/signin"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(boot("app1", &[])))
+        .mount(&s)
+        .await;
+    Mock::given(path("/api/v1/auth/signout")).respond_with(ResponseTemplate::new(204)).mount(&s).await;
+    Mock::given(path("/api/v1/push/devices")).respond_with(ResponseTemplate::new(204)).mount(&s).await;
+    let (sess, mem) = session(&s.uri());
+    for _ in 0..2 {
+        sess.sign_in("ada", "pw").await.unwrap();
+        assert_eq!(kept_account_id(&mem.get(keys::ACCOUNT).unwrap()), Some(5), "whose pushes are taken");
+        sess.register_push("android", "token", None).await.unwrap();
+        sess.sign_out().await;
+    }
+    let sent: Vec<String> = (s.received_requests().await.unwrap().iter())
+        .filter(|r| r.url.path() == "/api/v1/push/devices")
+        .map(|r| r.headers.get("x-hearth-phone-key").expect("the key goes with it").to_str().unwrap().to_string())
+        .collect();
+    assert_eq!(sent.len(), 2);
+    assert_eq!(sent[0], sent[1], "kept through the sign-out");
+    assert!(sent[0].len() == 64 && sent[0].bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')));
+    // Another install has its own.
+    assert_ne!(phone_key(&Mem::default()).unwrap(), sent[0]);
+}
+
+/// A key the phone's store did not keep is not sent: the token registered
+/// with it could never be taken over.
+#[test]
+fn a_phone_key_that_cannot_be_kept_is_not_used() {
+    struct Full;
+    impl Secrets for Full {
+        fn get(&self, _: &str) -> Option<String> {
+            None
+        }
+        fn set(&self, _: &str, _: &str) {}
+        fn delete(&self, _: &str) {}
+    }
+    assert_eq!(phone_key(&Full), None);
+}
+
+/// A push is dropped only when it names an account that is not the one
+/// signed in, whichever way the platform writes the number.
+#[test]
+fn a_push_names_whose_it_is() {
+    let me = Some(7);
+    for (payload, anothers) in [
+        (r#"{"aps": {}, "account": 7, "call": {}}"#, false),
+        (r#"{"account": "7", "kind": "chat"}"#, false),
+        (r#"{"aps": {}, "account": 8, "call": {}}"#, true),
+        (r#"{"account": "8", "kind": "chat"}"#, true),
+        // A Hearth from before this; what is no push at all.
+        (r#"{"aps": {}, "call": {}}"#, false),
+        ("nothing", false),
+    ] {
+        assert_eq!(push_is_anothers(payload, me), anothers, "{payload}");
+    }
+    assert!(push_is_anothers(r#"{"account": 7}"#, None), "nobody is signed in");
+    assert!(!push_is_anothers(r#"{"kind": "chat"}"#, None));
+}

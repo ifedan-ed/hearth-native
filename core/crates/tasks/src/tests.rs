@@ -348,3 +348,30 @@ async fn a_task_whose_list_is_gone_goes_into_the_default_list() {
     assert_eq!(store.task("1/n.ics").unwrap().unwrap().summary, "Buy stamps");
     assert!(store.task_outbox().unwrap().is_empty());
 }
+
+/// Every try of one task made is sent under the same key (Hearth makes it
+/// once), another task under its own.
+#[tokio::test]
+async fn a_task_is_asked_for_again_under_its_key() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .respond_with(
+            ResponseTemplate::new(500)
+                .set_body_json(serde_json::json!({"status": 500, "code": "internal", "message": "Not now"})),
+        )
+        .mount(&server)
+        .await;
+    mount_reads(&server, serde_json::json!([])).await;
+    let (t, _, _) = seeded();
+    t.quick_add(quick("Buy stamps", View::All, None)).unwrap();
+    for _ in 0..2 {
+        let _ = t.refresh(&api(&server.uri())).await;
+    }
+    let keys: Vec<String> = (server.received_requests().await.unwrap().iter())
+        .filter(|r| r.method.as_str() == "POST")
+        .map(|r| r.headers.get("idempotency-key").expect("a key").to_str().unwrap().to_string())
+        .collect();
+    assert_eq!(keys.len(), 2);
+    assert_eq!(keys[0], keys[1]);
+    assert!(keys[0].len() == 32 && keys[0].bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')));
+}

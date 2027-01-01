@@ -120,6 +120,9 @@ pub struct NoteBody {
     pub dirty: bool,
     /// The title (its row's) was changed here and Hearth has not been told.
     pub title_dirty: bool,
+    /// The request that makes the page on Hearth, as first sent (the
+    /// core's JSON); empty before that and once Hearth has the page.
+    pub ask: String,
 }
 
 /// A change to a page waiting for Hearth.
@@ -412,7 +415,7 @@ impl Store {
         let conn = self.conn();
         Ok(conn
             .query_row(
-                "SELECT id, base_doc, etag, path, can_edit, base_sv, yseq, state, acked, dirty, title_dirty FROM note_bodies WHERE id = ?1",
+                "SELECT id, base_doc, etag, path, can_edit, base_sv, yseq, state, acked, dirty, title_dirty, ask FROM note_bodies WHERE id = ?1",
                 params![id],
                 |r| {
                     Ok(NoteBody {
@@ -427,6 +430,7 @@ impl Store {
                         acked: r.get(8)?,
                         dirty: r.get(9)?,
                         title_dirty: r.get(10)?,
+                        ask: r.get(11)?,
                     })
                 },
             )
@@ -436,8 +440,8 @@ impl Store {
     /// Keeps an opened page's body.
     pub fn put_note_body(&self, b: &NoteBody) -> Result<(), Error> {
         self.conn().execute(
-            "INSERT OR REPLACE INTO note_bodies (id, base_doc, etag, path, can_edit, base_sv, yseq, state, acked, dirty, title_dirty)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+            "INSERT OR REPLACE INTO note_bodies (id, base_doc, etag, path, can_edit, base_sv, yseq, state, acked, dirty, title_dirty, ask)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
             params![
                 b.id,
                 b.base_doc,
@@ -449,7 +453,8 @@ impl Store {
                 b.state,
                 b.acked,
                 b.dirty,
-                b.title_dirty
+                b.title_dirty,
+                b.ask
             ],
         )?;
         Ok(())
