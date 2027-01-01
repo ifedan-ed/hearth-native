@@ -101,6 +101,10 @@ public class PanelTests
         Assert.Equal("Syncing stopped", PanelViewModel.AttentionTitle(Reports.Make(State.Stopped)));
         Assert.Equal("Large removal on Hearth", PanelViewModel.AttentionTitle(Reports.Make(massChange: [new MassChangeLine("m_own", "Hearth", 1204, [])], problems: problems)));
         Assert.Null(PanelViewModel.AttentionTitle(Reports.Make()));
+        Assert.False(panel.HasRecovered);
+        hearth.Status[0] = Reports.Status(Reports.Make(recovered: 1));
+        await hub.RefreshAsync();
+        Assert.Equal("1 recovered item", panel.Recovered);
     }
 
     [Fact]

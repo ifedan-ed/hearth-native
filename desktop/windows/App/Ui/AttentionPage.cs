@@ -89,8 +89,10 @@ internal static class AttentionPage
         head.Children.Add(texts);
         var allow = Kit.Button("Allow", () => _ = vm.AllowAsync(), accent: true);
         allow.VerticalAlignment = VerticalAlignment.Center;
-        Grid.SetColumn(allow, 2);
-        head.Children.Add(allow);
+        var keep = Kit.Button("Keep files", () => _ = vm.KeepFilesAsync());
+        var answers = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { keep, allow } };
+        Grid.SetColumn(answers, 2);
+        head.Children.Add(answers);
         column.Children.Add(head);
         var examples = new StackPanel { Margin = new Thickness(36, 8, 0, 0), Spacing = 2 };
         foreach (var e in m.Examples)
@@ -98,7 +100,7 @@ internal static class AttentionPage
             examples.Children.Add(Kit.Caption(e));
         }
         column.Children.Add(examples);
-        Kit.Watch(allow, vm, () => allow.IsEnabled = !vm.Busy, nameof(vm.Busy));
+        Kit.Watch(allow, vm, () => keep.IsEnabled = allow.IsEnabled = !vm.Busy, nameof(vm.Busy));
         return Kit.Card(column);
     }
 }
@@ -167,7 +169,7 @@ internal static class ConflictsPage
         Grid.SetColumn(texts, 1);
         head.Children.Add(texts);
         var corner = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Top };
-        corner.Children.Add(Kit.IconButton(FluentIcons.Open, "Open both", () => vm.OpenBoth(item)));
+        corner.Children.Add(Kit.IconButton(FluentIcons.Open, item.HasOriginal ? "Open both" : "Open", () => vm.OpenBoth(item)));
         corner.Children.Add(Kit.IconButton(FluentIcons.FolderArrowRight, "Show in folder", () => vm.ShowInFolder(item)));
         Grid.SetColumn(corner, 2);
         head.Children.Add(corner);
@@ -176,6 +178,7 @@ internal static class ConflictsPage
         {
             var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Margin = new Thickness(36, 0, 0, 0) };
             var keep = Kit.Button("Keep this copy", () => _ = vm.KeepThisAsync(item));
+            keep.Visibility = item.HasOriginal ? Visibility.Visible : Visibility.Collapsed;
             var both = Kit.Button("Keep both", () => _ = vm.KeepBothAsync(item));
             buttons.Children.Add(keep);
             buttons.Children.Add(both);

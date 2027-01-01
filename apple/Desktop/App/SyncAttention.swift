@@ -1,7 +1,8 @@
 // What needs the person (docs/plans/desktop.md, section 3, screens 3 and
-// 4): in the panel, a card each for a large removal (Allow), a stop (its
-// one action), items not synced and conflict copies (each opening the sync
-// window); in the window, the full lists.
+// 4): in the panel, a card each for a large removal (Keep Files, Allow), a
+// stop (its one action), items not synced and conflict copies (each opening
+// the sync window) and recovered items (shown in the Finder); in the
+// window, the full lists.
 
 import AppKit
 import DesktopKit
@@ -52,6 +53,8 @@ struct SyncAttentionCards: View {
         ForEach(Array(attention.massChanges.enumerated()), id: \.offset) { _, change in
             SyncCard(icon: "sync_warning", title: "Large removal",
                      detail: SyncWordsMac.massChange(change)) {
+                Button("Keep Files") { Task { await model.keepFiles(attention.account.id) } }
+                    .accessibilityIdentifier("sync.keepFiles")
                 Button("Allow") { Task { await model.allow(attention.account.id) } }
                     .accessibilityIdentifier("sync.allow")
                 Button("Details…") { open(.attention) }
@@ -87,6 +90,12 @@ struct SyncAttentionCards: View {
                     .accessibilityIdentifier("sync.conflicts")
             }
         }
+        if let recovered = attention.recovered {
+            SyncCard(icon: "sync_folder", title: SyncWordsMac.count(recovered.count, "recovered item", "recovered items"), tint: .secondary) {
+                Button("Show in Finder") { NSWorkspace.shared.open(recovered.folder) }
+                    .accessibilityIdentifier("sync.recovered")
+            }
+        }
     }
 }
 
@@ -107,6 +116,8 @@ struct SyncAttentionPage: View {
                         }
                         HStack {
                             Spacer()
+                            Button("Keep Files") { Task { await model.keepFiles(attention.account.id) } }
+                                .accessibilityIdentifier("sync.window.keepFiles")
                             Button("Allow") { Task { await model.allow(attention.account.id) } }
                                 .accessibilityIdentifier("sync.window.allow")
                         }
@@ -148,7 +159,8 @@ struct SyncAttentionPage: View {
 
 /// The sync window's Conflicts page: each copy with its original beside
 /// it, the device and time from its name; Open Both, Show in Finder, Keep
-/// This Copy, Keep Both.
+/// This Copy, Keep Both. Without a known original, the copy alone: Open,
+/// Show in Finder, Keep Both.
 struct SyncConflictsPage: View {
     let host: SyncHost
     let model: SyncModel
@@ -164,17 +176,21 @@ struct SyncConflictsPage: View {
                     Section {
                         SyncConflictFile(name: SyncPaths.name(conflict.path),
                                          detail: "\(conflict.device) · \(SyncWordsMac.localTime(conflict.made))")
-                        SyncConflictFile(name: SyncPaths.name(conflict.original), detail: "Original")
+                        if let original = conflict.original {
+                            SyncConflictFile(name: SyncPaths.name(original), detail: "Original")
+                        }
                         HStack(spacing: 8) {
-                            let urls = [conflict.path, conflict.original].map { SyncPaths.url($0, in: attention.account) }
-                            Button("Open Both") { urls.forEach(host.open) }
+                            let urls = [conflict.path, conflict.original].compactMap(\.self).map { SyncPaths.url($0, in: attention.account) }
+                            Button(conflict.original == nil ? "Open" : "Open Both") { urls.forEach(host.open) }
                             Button("Show in Finder") { host.showInFinder(urls) }
                             Spacer()
                             Button("Keep Both") {
                                 resolve { try host.conflictFiles.keepBoth(conflict, in: attention.account) }
                             }
-                            Button("Keep This Copy") {
-                                resolve { try host.conflictFiles.keepCopy(conflict, in: attention.account) }
+                            if conflict.original != nil {
+                                Button("Keep This Copy") {
+                                    resolve { try host.conflictFiles.keepCopy(conflict, in: attention.account) }
+                                }
                             }
                         }
                     }

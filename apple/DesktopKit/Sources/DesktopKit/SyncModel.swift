@@ -40,22 +40,32 @@ public struct SyncActivity: Identifiable, Equatable, Sendable {
 /// conflict copies (screen 4).
 public struct SyncAttention: Equatable, Sendable {
     public let account: Account
-    /// Large removals or overwrites waiting for Allow.
+    /// Large removals waiting for Keep Files or Allow.
     public let massChanges: [MassChangeLine]
     /// Why a guard stopped the service, and its one action.
     public let stop: Stop?
     /// Items not synced, with their reasons.
     public let problems: [ProblemLine]
-    /// Conflict copies, read back into their originals.
+    /// Conflict copies, with their originals where the service knows them.
     public let conflicts: [ConflictCopy]
+    /// How many recovered items the service keeps for the person, and
+    /// their folder; none when there are none.
+    public let recovered: Recovered?
 
     public struct Stop: Equatable, Sendable {
         public let text: String
         public let action: StopAction
     }
 
+    public struct Recovered: Equatable, Sendable {
+        public let count: Int
+        public let folder: URL
+    }
+
     /// Anything the panel's attention part shows.
-    public var isEmpty: Bool { massChanges.isEmpty && stop == nil && problems.isEmpty && conflicts.isEmpty }
+    public var isEmpty: Bool {
+        massChanges.isEmpty && stop == nil && problems.isEmpty && conflicts.isEmpty && recovered == nil
+    }
 }
 
 /// What the app tells the person in a system notification (when its
@@ -125,10 +135,14 @@ public final class SyncModel {
     public var attention: [SyncAttention] {
         statuses.compactMap { s -> SyncAttention? in
             guard let r = s.report else { return nil }
-            // stopAction answers only for a stopped service.
+            // stopAction answers only for a stopped service, and not for
+            // one that waits for the large removal's answer.
             let stop = stopAction(report: r).map { SyncAttention.Stop(text: r.stopped ?? "", action: $0) }
             let a = SyncAttention(account: s.account, massChanges: r.massChange, stop: stop, problems: r.problems,
-                                  conflicts: r.conflicts.compactMap { conflictCopy(path: $0) })
+                                  conflicts: r.conflicts.compactMap { conflictCopy(path: $0, originals: r.originals) },
+                                  recovered: recoveredFolder(report: r).map {
+                                      SyncAttention.Recovered(count: Int(r.recovered), folder: SyncPaths.url($0, in: s.account))
+                                  })
             return a.isEmpty ? nil : a
         }
     }
@@ -200,6 +214,11 @@ public final class SyncModel {
     /// Lets account `id`'s large change go on.
     public func allow(_ id: String) async {
         await act { d in _ = try d.approve(id: id) }
+    }
+
+    /// Keeps the files account `id`'s large removal would take.
+    public func keepFiles(_ id: String) async {
+        await act { d in _ = try d.keepFiles(id: id) }
     }
 
     /// The stop's one action for account `id`. Sign in again is the app's

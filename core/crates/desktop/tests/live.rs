@@ -39,6 +39,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use hearth_core_desktop::conflict;
 use hearth_core_desktop::hub::{Hub, HubError};
 use hearth_core_desktop::protocol::{ActivityKind, ConnectEvent, Request, State, StatusReport};
 use hearth_core_desktop::service::Program;
@@ -339,6 +340,34 @@ fn two_computers_sign_in_sync_both_ways_and_survive_a_conflict_a_pause_and_a_los
         step("the Linux app's screens, drawn on the real service");
         let ok = std::process::Command::new(&shots).arg(work.join(a.name)).status().unwrap().success();
         assert!(ok, "{shots} failed");
+    }
+
+    step("Keep This Copy, where the service says which file the original is");
+    // The one that made the copy knows it. A service from before
+    // `originals` tells neither, and no app offers the button then.
+    let maker = [&a, &b].into_iter().find_map(|c| c.report().filter(|r| !r.originals.is_empty()).map(|r| (c, r)));
+    match maker {
+        None => eprintln!("   not told by this service: not offered"),
+        Some((c, r)) => {
+            let copy = conflict::parse(&r.conflicts[0], &r.originals).unwrap();
+            assert_eq!(copy.original.as_deref(), Some("shared.txt"));
+            let mine = std::fs::read(c.path(&copy.path)).unwrap();
+            let replaced = conflict::take_place(&c.folder, &copy).unwrap();
+            // The app's trash.
+            std::fs::remove_file(c.path(&replaced)).unwrap();
+            a.until_holds("shared.txt", &mine, SETTLE);
+            b.until_holds("shared.txt", &mine, SETTLE);
+            let deadline = Instant::now() + SETTLE;
+            let settled = |c: &Computer| {
+                c.named_like("shared").len() == 1 && c.report().is_some_and(|r| r.conflicts.is_empty())
+            };
+            while !(settled(&a) && settled(&b)) && Instant::now() < deadline {
+                std::thread::sleep(Duration::from_millis(300));
+            }
+            for c in [&a, &b] {
+                assert!(settled(c), "{}: {:?} {:#?}", c.name, c.named_like("shared"), c.report());
+            }
+        }
     }
 
     step("sign out: the service stops, the device is removed, the folder stays");

@@ -9,8 +9,8 @@
 //! section 5, ask 6), this module becomes a re-export of it.
 //!
 //! The service the apps run is the hearth-sync build pinned with them
-//! (desktop/HEARTH_SYNC_REV), which writes every field here. Two lists of
-//! the status, `activity` and `transfers`, are read as empty when a
+//! (desktop/HEARTH_SYNC_REV). Three lists of the status, `originals`,
+//! `activity` and `transfers`, are read as empty when a
 //! service from before them answers (an app updated while its service
 //! still runs the older program), as the service's own `status` reads
 //! them; the `Option` fields read as none the same way.
@@ -41,6 +41,9 @@ pub enum Request {
     },
     /// Let the large removal or overwrite that waits go on.
     ApproveMassChange,
+    /// Keep the files the large removal that waits would take: they are
+    /// put back where they were removed.
+    KeepMassChange,
     /// The Hearth now answering at the address is the person's.
     ConfirmInstance,
     /// The folder now at the synced folder's place is the one to sync.
@@ -122,6 +125,17 @@ pub enum Reply {
         /// Why.
         text: String,
     },
+}
+
+/// A conflict copy the service made and the file both versions wanted to
+/// be, where the service knows it (by its own record, not by the name).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ffi", derive(uniffi::Record))]
+pub struct OriginalLine {
+    /// The copy, as in the report's `conflicts`.
+    pub copy: String,
+    /// The original, from the synced folder.
+    pub original: String,
 }
 
 /// What the running service is doing.
@@ -343,8 +357,14 @@ pub struct StatusReport {
     pub problems: Vec<ProblemLine>,
     /// Conflict copies made so far, from the synced folder.
     pub conflicts: Vec<String>,
-    /// Files a crash left whose record was lost, kept in the synced
-    /// folder's `.hearthsync/recovered/`.
+    /// The originals of the copies this device made, where both are here;
+    /// none for a copy that came from another device, and none from a
+    /// service from before this list.
+    #[serde(default)]
+    pub originals: Vec<OriginalLine>,
+    /// What the service keeps in the synced folder's
+    /// `.hearthsync/recovered/` until the person takes it: files a crash
+    /// left, and the old folder of a share that was given again.
     pub recovered: u64,
     /// Items the ignore rules keep out.
     pub ignored: u64,
@@ -370,6 +390,14 @@ pub struct StatusReport {
     pub upload_kib: Option<u64>,
     /// The download limit in force.
     pub download_kib: Option<u64>,
+}
+
+impl StatusReport {
+    /// The folder (from the synced one) that holds what was recovered;
+    /// none when there is nothing in it.
+    pub fn recovered_folder(&self) -> Option<&'static str> {
+        (self.recovered > 0).then_some(".hearthsync/recovered")
+    }
 }
 
 /// One line of the service's `connect --events` output (the desktop's
