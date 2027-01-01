@@ -60,6 +60,7 @@ import com.danvics.hearth.talk.model.Message
 import com.danvics.hearth.talk.model.Person
 import com.danvics.hearth.talk.model.Room
 import com.danvics.hearth.talk.model.RoomKind
+import com.danvics.hearth.talk.model.said
 import com.danvics.hearth.talk.model.TalkEvent
 import com.danvics.hearth.talk.model.TalkService
 import com.danvics.hearth.talk.platform.Media
@@ -110,7 +111,7 @@ class DetailsModel(private val talk: TalkService, val roomId: Long) : ViewModel(
 
     /** Runs [work]; Hearth's refusal is shown in the details. */
     private suspend fun attempt(work: suspend () -> Unit) {
-        runCatching { work() }.onFailure { e -> state.update { it.copy(error = e.message) } }
+        runCatching { work() }.onFailure { e -> state.update { it.copy(error = e.said()) } }
     }
 
     fun show(kind: MediaKind) = loadMedia(kind)
@@ -229,7 +230,7 @@ fun DetailsScreen(
             }
         }
         if (room.kind == RoomKind.Group) item { About(room, model) }
-        ui.error?.let { e -> item { Text(e, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(16.dp)) } }
+        ui.error?.let { e -> item { Text(e.ifEmpty { stringResource(com.danvics.hearth.shared.R.string.error_offline) }, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(16.dp)) } }
         if (room.kind != RoomKind.Own) {
             item { Header(stringResource(R.string.members_title)) }
             items(ui.members, key = { "m-${it.userId}" }) { m ->
