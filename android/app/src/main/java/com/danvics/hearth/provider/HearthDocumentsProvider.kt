@@ -10,6 +10,7 @@ import android.os.Bundle
 import android.os.CancellationSignal
 import android.os.Handler
 import android.os.HandlerThread
+import android.os.Looper
 import android.os.ParcelFileDescriptor
 import android.provider.DocumentsContract
 import android.provider.DocumentsContract.Document
@@ -17,6 +18,7 @@ import android.provider.DocumentsContract.Root
 import android.provider.DocumentsProvider
 import android.util.Log
 import android.webkit.MimeTypeMap
+import android.widget.Toast
 import com.danvics.hearth.R
 import com.danvics.hearth.app.CoreServices
 import com.danvics.hearth.app.HearthApplication
@@ -205,9 +207,20 @@ class HearthDocumentsProvider : DocumentsProvider() {
                     Work.transfers(context!!)
                 } catch (x: CoreException) {
                     // The core took nothing: what was written stays in staging.
+                    // The app that wrote has closed the file and can no longer
+                    // be told, so the person is.
                     Log.w(TAG, "save $documentId: kept at ${draft.path}", x)
+                    notSaved(documentId.substringAfterLast('/'))
                 }
             }
+        }
+    }
+
+    /** Says that [name] was not saved, over whatever app is in front. */
+    private fun notSaved(name: String) {
+        val context = context!!
+        Handler(Looper.getMainLooper()).post {
+            Toast.makeText(context, context.getString(R.string.not_saved) + ": " + name, Toast.LENGTH_LONG).show()
         }
     }
 
