@@ -727,8 +727,10 @@ private func make(_ html: String, picture: Bool, _ guardian: PageGuard) -> WKWeb
     view.navigationDelegate = guardian
     view.uiDelegate = guardian
     Task {
-        // The page loads only once nothing can leave it.
-        if let rules = await NoNetwork.list() { config.userContentController.add(rules) }
+        // The page loads only once nothing can leave it: without the rule
+        // it does not load at all.
+        guard let rules = await NoNetwork.list() else { return }
+        config.userContentController.add(rules)
         view.loadHTMLString(html, baseURL: nil)
     }
     return view
