@@ -100,15 +100,20 @@ impl Window {
                     self.nav.replace(std::slice::from_ref(&self.panel.page));
                 }
                 self.panel.update(statuses, s);
-                if let Some(a) = self.attention.borrow().clone() {
+                // Taken out first: a page with nothing left closes itself,
+                // which empties its place here.
+                let attention = self.attention.borrow().clone();
+                if let Some(a) = attention {
                     a.update(s);
                 }
-                if let Some(c) = self.conflicts.borrow().clone() {
+                let conflicts = self.conflicts.borrow().clone();
+                if let Some(c) = conflicts {
                     c.update(s);
                 }
             }
         }
-        if let Some(st) = self.settings.borrow().clone() {
+        let settings = self.settings.borrow().clone();
+        if let Some(st) = settings {
             st.update(statuses);
         }
     }
