@@ -521,11 +521,42 @@ device_ready() {
   echo "the device was not booted 120 s after it came back to adb" >&2
 }
 
-# tunnel: the stand-in reachable from the device at $origin (adb reverse),
-# made again when missing, and checked from the device's side.
+# tunnel: the stand-in reachable from the device at $origin, made again when
+# missing: through adb (adb reverse), or with way=net past it (net_tunnel).
 tunnel() {
+  if [ "${way:-}" = net ]; then net_tunnel && return 0; fi
   adb reverse --list 2>/dev/null | grep -q 'tcp:18990 tcp:18990' || adb reverse tcp:18990 tcp:18990 >/dev/null || true
   adb reverse --list 2>/dev/null | grep -q 'tcp:18990 tcp:18990' || echo "the stand-in's tunnel could not be made again" >&2
+}
+
+# net_tunnel: the device's own port handed on to the host over the
+# emulator's network (10.0.2.2), past adb. A photo of megabytes sent
+# through adb's reverse tunnel broke adb's connection on GitHub, four times
+# of four in ShareFlowTest's photosAndAFileSharedWithTalkOpen (runs
+# 53185211317 and 53199215149, phone). Airplane mode cuts this way, so the
+# runs that use it keep adb's. Fails when the device's nc cannot do it.
+net_tunnel() {
+  net_answers && return 0
+  adb reverse --remove tcp:18990 >/dev/null 2>&1 || true
+  adb shell 'setsid toybox nc -s 127.0.0.1 -p 18990 -L toybox nc 10.0.2.2 18990 >/dev/null 2>&1 </dev/null &' || true
+  local i
+  for i in 1 2 3 4 5; do net_answers && return 0; sleep 1; done
+  echo "no way to the stand-in past adb; through adb then" >&2
+  net_end
+  return 1
+}
+
+# net_answers: whether the stand-in answers on the device, and not through adb.
+net_answers() {
+  ! adb reverse --list 2>/dev/null | grep -q 'tcp:18990 tcp:18990' &&
+    adb shell 'printf "GET / HTTP/1.0\r\n\r\n" | timeout 5 toybox nc 127.0.0.1 18990' 2>/dev/null | grep -aq '^HTTP/1'
+}
+
+# net_end: back to adb's tunnel (the listening nc ended, its port free).
+net_end() {
+  way=
+  adb shell 'pkill -f "[n]c -s 127.0.0.1 -p 18990"' >/dev/null 2>&1 || true
+  tunnel
 }
 
 # instrument PREFIX ARGS...: one am instrument run (its log
@@ -669,6 +700,9 @@ talk_tests() {
   adb install -r -t "$talk_apks/androidTest/debug/talk-debug-androidTest.apk" >/dev/null
   # The permissions its flows use, granted as a person would.
   for perm in RECORD_AUDIO CAMERA POST_NOTIFICATIONS; do adb shell pm grant $talk_pkg android.permission.$perm 2>/dev/null || true; done
+  # Talk's photos go past adb, which they broke (net_tunnel).
+  way=net
+  tunnel
   # Hearth too, for the handoff flow (signed in before each round).
   # HN_TALK_CLASS: only these Talk tests (Class or Class#test, a run each), light (a
   # quick look at one while fixing it, as HN_CLASS for Hearth's);
@@ -682,6 +716,7 @@ talk_tests() {
       elif [ "$c" = share ]; then talk_share "$name"
       else use_runner=$talk_runner instrument "talk-$name-${c##*[.#]}" -e class "$c"; fi
     done
+    net_end
     return 0
   fi
   adb install -r -t "$apks/debug/app-debug.apk" >/dev/null
@@ -698,6 +733,7 @@ talk_tests() {
   talk_permissions "$name"
   talk_share "$name"
   talk_scroll "$name"
+  net_end
 }
 
 # talk_scroll NAME: how a chat of 5,000 messages scrolls (the samples'
