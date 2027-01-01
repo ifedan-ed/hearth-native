@@ -145,8 +145,10 @@ fn the_windows_and_mac_interface_signs_in_pauses_and_signs_out() {
     let config = tempfile::tempdir().unwrap();
     let p = program("allow 10", "up-to-date");
     let d = Desktop::new(config.path().display().to_string(), p.path.display().to_string()).unwrap();
-    let s =
-        d.clone().sign_in("https://hearth.example".into(), folder().display().to_string(), "laptop".into()).unwrap();
+    // Made by the sign-in, so a place that can be written.
+    let folder = config.path().join("Hearth");
+    let s = d.clone().sign_in("https://hearth.example".into(), folder.display().to_string(), "laptop".into()).unwrap();
+    assert!(folder.is_dir());
     assert!(matches!(s.next_event().unwrap(), ConnectEvent::Grant { .. }));
     assert!(matches!(s.next_event().unwrap(), ConnectEvent::Connected { .. }));
     let id = d.accounts()[0].id.clone();
@@ -171,7 +173,7 @@ fn the_linux_hub_signs_in_asks_and_signs_out() {
 
     let config = tempfile::tempdir().unwrap();
     let hub = Hub::open(config.path(), program("allow 10", "paused")).unwrap();
-    let mut s = hub.sign_in("https://hearth.example", Path::new("/tmp/Hearth"), "laptop").unwrap();
+    let mut s = hub.sign_in("https://hearth.example", &config.path().join("Hearth"), "laptop").unwrap();
     assert!(matches!(s.next_event().unwrap(), ConnectEvent::Grant { .. }));
     assert!(matches!(s.next_event().unwrap(), ConnectEvent::Connected { .. }));
     let id = s.id().to_string();
