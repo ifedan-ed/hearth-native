@@ -184,9 +184,10 @@ public class SettingsTests
     private readonly FakeHearth hearth = new();
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task A_sign_out_that_fails_offers_to_remove_the_account_here(bool remove)
+    [InlineData(AfterFailedSignOut.Cancel)]
+    [InlineData(AfterFailedSignOut.TryAgain)]
+    [InlineData(AfterFailedSignOut.Remove)]
+    public async Task A_sign_out_that_fails_says_why_and_asks_what_to_do(AfterFailedSignOut choice)
     {
         hearth.Status.Add(Reports.Status(Reports.Make(), TrayState.UpToDate));
         var vm = new AccountsViewModel(new Hub(hearth));
@@ -194,14 +195,19 @@ public class SettingsTests
         hearth.Throw = new DesktopException.Refused("Hearth could not be told");
         await vm.SignOutAsync(row);
         Assert.Equal("Hearth could not be told", vm.Error);
-        vm.AskRemove = () =>
+        var asked = new List<string>();
+        vm.AskAfterFailure = why =>
         {
+            asked.Add(why);
             hearth.Throw = null;
-            return Task.FromResult(remove);
+            return Task.FromResult(choice);
         };
+        hearth.Calls.Clear();
         await vm.SignOutAsync(row);
         Assert.False(vm.HasError);
-        Assert.Equal(remove, hearth.Calls.Contains("remove a1"));
+        Assert.Equal(["Hearth could not be told"], asked);
+        Assert.Equal(choice == AfterFailedSignOut.Remove, hearth.Calls.Contains("remove a1"));
+        Assert.Equal(choice == AfterFailedSignOut.TryAgain ? 2 : 1, hearth.Calls.Count(c => c == "sign_out a1"));
     }
 
     [Fact]

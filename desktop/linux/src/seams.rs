@@ -199,6 +199,10 @@ async fn drive(shared: &Rc<Shared>) -> Result<(), String> {
         until(label, || button(w.window.upcast_ref(), label).is_some()).await?;
         pause(Duration::from_millis(400)).await;
         save(&w.window, &out)?;
+        // Try Again fails again, in a dialog of its own.
+        let again = button(w.window.upcast_ref(), "Try Again").ok_or("no Try Again")?;
+        again.emit_clicked();
+        until("the second failure", || button(w.window.upcast_ref(), "Try Again").is_some_and(|b| b != again)).await?;
         button(w.window.upcast_ref(), label).ok_or("no button")?.emit_clicked();
         return until("the account's end", || shared.statuses().is_empty()).await;
     }

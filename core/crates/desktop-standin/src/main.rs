@@ -110,7 +110,7 @@ fn say(event: &ConnectEvent) -> Result<(), String> {
 fn disconnect(home: &Path, opts: &[String]) -> Result<(), String> {
     let who = connected(home)?;
     if who.server == "https://gone.example" && !opts.iter().any(|o| o == "--forget") {
-        return Err("Hearth could not be told".into());
+        return Err("Hearth could not be told (no answer: gone.example)".into());
     }
     std::fs::remove_file(saved(home)).map_err(|e| e.to_string())
 }

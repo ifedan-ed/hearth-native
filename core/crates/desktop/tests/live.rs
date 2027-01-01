@@ -514,7 +514,8 @@ fn two_computers_sign_in_sync_both_ways_and_survive_a_conflict_a_pause_and_a_los
     b.write("Docs/meanwhile.txt", b"meanwhile");
     let before = files(&b.folder);
     assert!(before.len() >= 3, "{:?}", before.keys());
-    assert!(matches!(b.hub.sign_out(&b.id), Err(HubError::Refused(_))));
+    let why = b.hub.sign_out(&b.id).unwrap_err();
+    assert_eq!(why.to_string(), "Hearth did not answer. Try again when you are connected.");
     press(&b, "Remove from This Computer", || b.hub.remove_account(&b.id).unwrap());
     let home = b.config.join("accounts").join(&b.id);
     for gone in ["settings.json", "token", "state.db"] {

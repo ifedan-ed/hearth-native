@@ -261,7 +261,8 @@ fn an_account_whose_hearth_is_gone_can_be_removed() {
     sign_in("https://gone.example");
     std::fs::write(folder.join("mine.txt"), "mine").unwrap();
     wait_for_reply(&at, &Request::Status);
-    assert!(matches!(hub.sign_out("a1"), Err(HubError::Refused(_))));
+    let why = hub.sign_out("a1").unwrap_err();
+    assert_eq!(why.to_string(), "Hearth did not answer. Try again when you are connected.");
     wait_for_reply(&at, &Request::Status);
     hub.remove_account("a1").unwrap();
     assert!(hub.accounts().is_empty() && !home.join("settings.json").exists());

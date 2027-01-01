@@ -25,8 +25,8 @@ public sealed class AccountsViewModel : Observable
     /// <summary>After an account was signed out (the app shows sign-in when none is left).</summary>
     public event Action? SignedOut;
 
-    /// <summary>Asks, after a sign-out that failed, whether to remove the account from this computer alone (the app's dialog).</summary>
-    public Func<Task<bool>>? AskRemove { get; set; }
+    /// <summary>Says why a sign-out failed and asks what to do (the app's dialog).</summary>
+    public Func<string, Task<AfterFailedSignOut>>? AskAfterFailure { get; set; }
 
     /// <summary>The accounts.</summary>
     public ObservableCollection<AccountRow> Items { get; } = [];
@@ -54,12 +54,29 @@ public sealed class AccountsViewModel : Observable
         Error = null;
         try
         {
-            await Task.Run(() => hub.Hearth.SignOut(row.Id));
-            SignedOut?.Invoke();
+            var next = AfterFailedSignOut.TryAgain;
+            while (next == AfterFailedSignOut.TryAgain)
+            {
+                try
+                {
+                    await Task.Run(() => hub.Hearth.SignOut(row.Id));
+                    SignedOut?.Invoke();
+                    break;
+                }
+                catch (DesktopException e) when (AskAfterFailure is not null)
+                {
+                    next = await AskAfterFailure(Errors.Text(e));
+                }
+            }
+            if (next == AfterFailedSignOut.Remove)
+            {
+                await Task.Run(() => hub.Hearth.RemoveAccount(row.Id));
+                SignedOut?.Invoke();
+            }
         }
         catch (DesktopException e)
         {
-            await OfferRemoveAsync(row, e);
+            Error = Errors.Text(e);
         }
         finally
         {
@@ -67,28 +84,17 @@ public sealed class AccountsViewModel : Observable
         }
         await hub.RefreshAsync();
     }
+}
 
-    private async Task OfferRemoveAsync(AccountRow row, DesktopException failed)
-    {
-        if (AskRemove is not { } ask)
-        {
-            Error = Errors.Text(failed);
-            return;
-        }
-        if (!await ask())
-        {
-            return;
-        }
-        try
-        {
-            await Task.Run(() => hub.Hearth.RemoveAccount(row.Id));
-            SignedOut?.Invoke();
-        }
-        catch (DesktopException e)
-        {
-            Error = Errors.Text(e);
-        }
-    }
+/// <summary>What the person chose after a sign-out that failed.</summary>
+public enum AfterFailedSignOut
+{
+    /// <summary>Leave the account as it is.</summary>
+    Cancel,
+    /// <summary>Sign out again.</summary>
+    TryAgain,
+    /// <summary>Remove the account from this computer alone.</summary>
+    Remove,
 }
 
 /// <summary>One account on the Account page.</summary>

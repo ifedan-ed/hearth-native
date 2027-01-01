@@ -380,32 +380,38 @@ pub(crate) fn confirm_sign_out(shared: &Weak<Shared>, id: &str, user: &str) {
     alert.set_default_response(Some("cancel"));
     alert.set_close_response("cancel");
     let (s2, id) = (s.clone(), id.to_string());
-    alert.connect_response(Some("out"), move |_, _| {
-        let (hub, id, s3) = (s2.hub.clone(), id.clone(), s2.clone());
-        glib::spawn_future_local(async move {
-            let to = id.clone();
-            if let Ok(Err(e)) = gio::spawn_blocking(move || hub.sign_out(&to)).await {
-                eprintln!("hearth-desktop: the sign-out failed: {e}");
-                offer_remove(&s3, &id);
-            }
-            s3.ask_now();
-        });
-    });
+    alert.connect_response(Some("out"), move |_, _| sign_out(&s2, &id));
     present(&alert, &w);
 }
 
-/// After a Sign Out that failed.
-fn offer_remove(shared: &Rc<Shared>, id: &str) {
+fn sign_out(shared: &Rc<Shared>, id: &str) {
+    let (hub, id, s) = (shared.hub.clone(), id.to_string(), shared.clone());
+    glib::spawn_future_local(async move {
+        let to = id.clone();
+        if let Ok(Err(e)) = gio::spawn_blocking(move || hub.sign_out(&to)).await {
+            sign_out_failed(&s, &id, &said(&e));
+        }
+        s.ask_now();
+    });
+}
+
+/// Why a Sign Out failed, and what can be done.
+fn sign_out_failed(shared: &Rc<Shared>, id: &str, why: &str) {
     let Some(w) = shared.window() else { return };
     let alert = adw::AlertDialog::builder()
         .heading("Sign Out Failed")
-        .body("The files stay in the folder. The device can still be removed in Hearth's Settings, under Devices.")
+        .body(format!(
+            "{why}\n\nThe files stay in the folder. \
+             The device can still be removed in Hearth's Settings, under Devices."
+        ))
         .build();
-    alert.add_responses(&[("cancel", "Cancel"), ("remove", "Remove from This Computer")]);
+    alert.add_responses(&[("cancel", "Cancel"), ("again", "Try Again"), ("remove", "Remove from This Computer")]);
     alert.set_response_appearance("remove", adw::ResponseAppearance::Destructive);
     alert.set_default_response(Some("cancel"));
     alert.set_close_response("cancel");
     let (s, id) = (shared.clone(), id.to_string());
+    let (s2, id2) = (s.clone(), id.clone());
+    alert.connect_response(Some("again"), move |_, _| sign_out(&s2, &id2));
     alert.connect_response(Some("remove"), move |_, _| {
         let (hub, id, s2) = (s.hub.clone(), id.clone(), s.clone());
         glib::spawn_future_local(async move {

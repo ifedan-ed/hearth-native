@@ -36,8 +36,12 @@ private struct SyncAccountsForm: View {
     let host: SyncHost
     let model: SyncModel
     @State private var signingOut: SyncAccount?
-    /// Its sign-out failed.
-    @State private var removing: SyncAccount?
+    @State private var failed: FailedSignOut?
+
+    private struct FailedSignOut {
+        let account: SyncAccount
+        let why: String
+    }
 
     var body: some View {
         Form {
@@ -78,17 +82,28 @@ private struct SyncAccountsForm: View {
         .confirmationDialog("Sign out?", isPresented: Binding(get: { signingOut != nil }, set: { if !$0 { signingOut = nil } }),
                             presenting: signingOut) { account in
             Button("Sign Out", role: .destructive) {
-                Task { if await !model.signOut(account.id) { removing = account } }
+                signOut(account)
             }
         } message: { account in
             Text(SyncPaths.shown(account.folder, home: NSHomeDirectory()))
         }
-        .alert("Sign Out Failed", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
-               presenting: removing) { account in
-            Button("Remove from This Mac", role: .destructive) { Task { await model.removeAccount(account.id) } }
+        .alert("Sign Out Failed", isPresented: Binding(get: { failed != nil }, set: { if !$0 { failed = nil } }),
+               presenting: failed) { failed in
+            Button("Try Again") { signOut(failed.account) }
             Button("Cancel", role: .cancel) {}
-        } message: { _ in
-            Text("The files stay in the folder. The device can still be removed in Hearth's Settings, under Devices.")
+            Button("Remove from This Mac", role: .destructive) { Task { await model.removeAccount(failed.account.id) } }
+        } message: { failed in
+            Text("""
+                \(failed.why)
+
+                The files stay in the folder. The device can still be removed in Hearth's Settings, under Devices.
+                """)
+        }
+    }
+
+    private func signOut(_ account: SyncAccount) {
+        Task {
+            if let why = await model.signOut(account.id) { failed = FailedSignOut(account: account, why: why) }
         }
     }
 }

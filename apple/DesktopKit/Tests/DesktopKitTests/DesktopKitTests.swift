@@ -244,7 +244,7 @@ struct SyncStandinTests {
         #expect(await model.act(.signInAgain, account: id) == false)
         #expect(model.failure == "Hearth could not be told" && model.accounts.count == 1)
         // From Settings the app offers to remove the account instead.
-        #expect(await model.signOut(id) == false)
+        #expect(await model.signOut(id) == "Hearth could not be told")
         #expect(model.failure == nil && model.accounts.count == 1)
         try put(service)
         #expect(await model.act(.signInAgain, account: id))
@@ -262,7 +262,8 @@ struct SyncStandinTests {
         let model = SyncModel(desktop: desktop)
         try await until(model) { $0.primary?.report != nil }
         let id = try #require(model.primary?.account.id)
-        #expect(await model.signOut(id) == false)
+        #expect(await model.signOut(id) == "Hearth did not answer. Try again when you are connected.")
+        #expect(model.failure == nil)
         await model.removeAccount(id)
         #expect(model.failure == nil && model.accounts.isEmpty)
     }
