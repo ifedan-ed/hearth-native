@@ -31,6 +31,8 @@ public interface IHearth
     string Include(string id, string path);
     /// <summary>Lets the large change that waits go on.</summary>
     string Approve(string id);
+    /// <summary>Keeps the files the large removal that waits would take.</summary>
+    string KeepFiles(string id);
     /// <summary>The Hearth answering now is the person's.</summary>
     string ConfirmInstance(string id);
     /// <summary>The folder now at the synced folder's place is the one.</summary>
@@ -87,6 +89,8 @@ public sealed class CoreHearth(CoreDesktop desktop) : IHearth
     public string Include(string id, string path) => desktop.Include(id, path);
     /// <inheritdoc/>
     public string Approve(string id) => desktop.Approve(id);
+    /// <inheritdoc/>
+    public string KeepFiles(string id) => desktop.KeepFiles(id);
     /// <inheritdoc/>
     public string ConfirmInstance(string id) => desktop.ConfirmInstance(id);
     /// <inheritdoc/>

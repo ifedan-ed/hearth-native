@@ -22,6 +22,7 @@ public sealed class PanelViewModel : Observable
     private string where = "";
     private string? attention;
     private string? conflicts;
+    private string? recovered;
     private string? error;
     private bool busy;
     private bool live = true;
@@ -97,6 +98,12 @@ public sealed class PanelViewModel : Observable
     /// <summary>Whether there are conflict copies.</summary>
     public bool HasConflicts => conflicts is not null;
 
+    /// <summary>The recovered row's title ("2 recovered items"); null without any.</summary>
+    public string? Recovered { get => recovered; private set { if (Set(ref recovered, value)) { Raise(nameof(HasRecovered)); } } }
+
+    /// <summary>Whether the service keeps recovered items for the person.</summary>
+    public bool HasRecovered => recovered is not null;
+
     /// <summary>The last action's failure, shown until the next action.</summary>
     public string? Error { get => error; private set { if (Set(ref error, value)) { Raise(nameof(HasError)); } } }
 
@@ -137,6 +144,7 @@ public sealed class PanelViewModel : Observable
         Where = status is null ? "" : $"{status.Account.User} · {HearthDesktopMethods.ServerShown(status.Account.Server)}";
         Attention = report is null ? null : AttentionTitle(report);
         Conflicts = report is null || report.Conflicts.Length == 0 ? null : Format.Count((ulong)report.Conflicts.Length, "conflict", "conflicts");
+        Recovered = report is null || report.Recovered == 0 ? null : Format.Count(report.Recovered, "recovered item", "recovered items");
         var root = report?.Root ?? status?.Account.Folder ?? "";
         Lists.Sync(Transfers, report?.Transfers.Select(t => TransferItem.Of(t, root)).ToList() ?? [], t => t.Path, (old, fresh) => old.Update(fresh));
         var at = now();
@@ -149,19 +157,19 @@ public sealed class PanelViewModel : Observable
 
     /// <summary>
     /// The attention row's title, the most pressing first (the state line
-    /// above it already says "Needs attention"): "Syncing stopped", then
-    /// the first large removal ("Large removal on Hearth"), then the count
+    /// above it already says "Needs attention"): the first large removal
+    /// ("Large removal on Hearth"), then "Syncing stopped", then the count
     /// of items not synced; null when nothing waits.
     /// </summary>
     public static string? AttentionTitle(StatusReport report)
     {
+        if (report.MassChange.Length > 0)
+        {
+            return MassChangeItem.Of(report.MassChange[0], 0).Title;
+        }
         if (report.State == Core.Types.State.Stopped)
         {
             return "Syncing stopped";
-        }
-        if (report.MassChange.Length > 0)
-        {
-            return MassChangeItem.Of(report.MassChange[0]).Title;
         }
         return report.Problems.Length > 0 ? Format.Count((ulong)report.Problems.Length, "item not synced", "items not synced") : null;
     }
@@ -182,6 +190,15 @@ public sealed class PanelViewModel : Observable
         if (shown is not null)
         {
             shell.Open(shown.Report?.Root ?? shown.Account.Folder);
+        }
+    }
+
+    /// <summary>Opens the folder that holds what was recovered.</summary>
+    public void OpenRecovered()
+    {
+        if (shown?.Report is { } report && HearthDesktopMethods.RecoveredFolder(report) is { } folder)
+        {
+            shell.Open(Paths.Local(report.Root, folder));
         }
     }
 

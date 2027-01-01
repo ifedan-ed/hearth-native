@@ -7,7 +7,7 @@ namespace Hearth.Desktop.Logic;
 /// <summary>
 /// Needs attention (docs/plans/desktop.md, section 3.3): the service's
 /// stop with its one action (the shared code's <c>stop_action</c>), the
-/// large change that waits with Allow, and the items not synced with
+/// large removal that waits with Keep files and Allow, and the items not synced with
 /// their reasons, for the account the hub shows.
 /// </summary>
 public sealed class AttentionViewModel : Observable
@@ -71,9 +71,10 @@ public sealed class AttentionViewModel : Observable
         accountId = status?.Account.Id;
         var report = status?.Report;
         root = report?.Root ?? status?.Account.Folder ?? "";
-        StopReason = report?.State == State.Stopped ? report.Stopped ?? "Stopped" : null;
+        // None too while it only waits for the large removal's answer.
         stopAction = report is null ? null : HearthDesktopMethods.StopAction(report);
-        Lists.Sync(MassChanges, report?.MassChange.Select(MassChangeItem.Of).ToList() ?? [], m => m.Key, (_, _) => { });
+        StopReason = stopAction is null ? null : report?.Stopped ?? "Stopped";
+        Lists.Sync(MassChanges, report?.MassChange.Select((m, i) => MassChangeItem.Of(m, i == 0 ? report.MassRemovedBefore : 0)).ToList() ?? [], m => m.Key, (_, _) => { });
         Lists.Sync(Problems, report?.Problems.Select(p => ProblemItem.Of(p, root)).ToList() ?? [], p => p.Key, (_, _) => { });
         Raise(nameof(StopActionLabel));
         Raise(nameof(HasMassChanges));
@@ -83,6 +84,9 @@ public sealed class AttentionViewModel : Observable
 
     /// <summary>Allow: the large change goes on.</summary>
     public Task AllowAsync() => Act(id => hub.Hearth.Approve(id));
+
+    /// <summary>Keep files: what the large removal would take stays.</summary>
+    public Task KeepFilesAsync() => Act(id => hub.Hearth.KeepFiles(id));
 
     /// <summary>The stop's one action.</summary>
     public Task RunStopActionAsync()
@@ -134,13 +138,15 @@ public sealed class AttentionViewModel : Observable
 /// <summary>A large removal or overwrite that waits for Allow.</summary>
 /// <param name="Key">The mount and side, which tell two apart.</param>
 /// <param name="Title">"Large removal on Hearth".</param>
-/// <param name="Detail">"1,204 of 4,812 items".</param>
+/// <param name="Detail">"1,204 items · 16 removed already".</param>
 /// <param name="Examples">A few of their paths.</param>
 public sealed record MassChangeItem(string Key, string Title, string Detail, IReadOnlyList<string> Examples)
 {
-    /// <summary>The item for the service's line.</summary>
-    public static MassChangeItem Of(MassChangeLine line) =>
-        new($"{line.Mount}\n{line.Side}", $"Large removal on {line.Side}", Format.Count(line.Count, "item", "items"), line.Examples);
+    /// <summary>The item for the service's line; <paramref name="before"/> items were removed already.</summary>
+    public static MassChangeItem Of(MassChangeLine line, ulong before) =>
+        new($"{line.Mount}\n{line.Side}", $"Large removal on {line.Side}",
+            Format.Count(line.Count, "item", "items") + (before > 0 ? $" · {Format.Count(before, "item", "items")} removed already" : ""),
+            line.Examples);
 }
 
 /// <summary>An item not synced, with the reason.</summary>

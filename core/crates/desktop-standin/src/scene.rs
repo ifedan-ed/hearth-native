@@ -10,8 +10,8 @@ use std::collections::BTreeSet;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use hearth_core_desktop::protocol::{
-    ActivityKind, ActivityLine, Direction, FolderLine, LimitChange, MassChangeLine, MountLine, ProblemLine, Reply,
-    Request, State, StatusReport, StopKind, TransferLine,
+    ActivityKind, ActivityLine, Direction, FolderLine, LimitChange, MassChangeLine, MountLine, OriginalLine, ProblemLine,
+    Reply, Request, State, StatusReport, StopKind, TransferLine,
 };
 
 /// One state of the service to draw.
@@ -119,7 +119,11 @@ impl Service {
                 self.approved = true;
                 done("Allowed")
             }
-            Request::ApproveMassChange => Reply::Refused { text: "nothing waits".into() },
+            Request::KeepMassChange if self.scene == Scene::MassChange && !self.approved => {
+                self.approved = true;
+                done("Kept")
+            }
+            Request::ApproveMassChange | Request::KeepMassChange => Reply::Refused { text: "nothing waits".into() },
             Request::ConfirmInstance | Request::ConfirmRoot => {
                 self.stop_cleared = true;
                 done("Confirmed")
@@ -156,6 +160,7 @@ impl Service {
         match self.scene {
             Scene::Offline => State::Offline,
             Scene::Stopped if !self.stop_cleared => State::Stopped,
+            Scene::MassChange if !self.approved => State::Stopped,
             Scene::Syncing => State::Syncing,
             _ => State::UpToDate,
         }
@@ -164,10 +169,14 @@ impl Service {
     pub(crate) fn status(&self) -> StatusReport {
         let state = self.state();
         let now = now();
+        let (kind, reason) = match self.scene {
+            Scene::MassChange => (StopKind::MassChange, "a large number of files would be removed"),
+            _ => (StopKind::RootUnavailable, "The synced folder was replaced"),
+        };
         StatusReport {
             state,
-            stopped: (state == State::Stopped).then(|| "The synced folder was replaced".into()),
-            stop_kind: (state == State::Stopped).then_some(StopKind::RootUnavailable),
+            stopped: (state == State::Stopped).then(|| reason.into()),
+            stop_kind: (state == State::Stopped).then_some(kind),
             watching: true,
             server: self.who.server.clone(),
             root: self.who.folder.clone(),
@@ -179,10 +188,11 @@ impl Service {
             mounts: vec![MountLine { id: "m_own".into(), path: String::new(), selected: true, settled: true }],
             problems: self.problems(),
             conflicts: self.conflicts(),
-            recovered: 0,
+            originals: self.originals(),
+            recovered: if self.scene == Scene::Problems { 2 } else { 0 },
             ignored: 12,
             mass_change: self.mass_change(),
-            mass_removed_before: 0,
+            mass_removed_before: if self.mass_change().is_empty() { 0 } else { 16 },
             exclude_pending: vec![],
             activity: activity(now),
             transfers: if state == State::Syncing { self.transfers() } else { vec![] },
@@ -218,6 +228,14 @@ impl Service {
             "Documents/Report (conflict laptop, 2026-12-04 09.12.05).docx".into(),
             "Projects/roadmap (conflict desktop, 2026-12-03 17.40.22).md".into(),
         ]
+    }
+
+    /// The first copy was made here, beside its original; the second came
+    /// from another computer.
+    fn originals(&self) -> Vec<OriginalLine> {
+        let copies = self.conflicts();
+        let first = copies.into_iter().take(1);
+        first.map(|copy| OriginalLine { copy, original: "Documents/Report.docx".into() }).collect()
     }
 
     fn mass_change(&self) -> Vec<MassChangeLine> {
@@ -307,6 +325,15 @@ mod tests {
         assert!(matches!(s.answer(Request::ApproveMassChange).0, Reply::Done { .. }));
         assert!(s.status().mass_change.is_empty());
         assert!(matches!(s.answer(Request::ApproveMassChange).0, Reply::Refused { .. }));
+    }
+
+    #[test]
+    fn keeping_the_files_answers_the_large_removal_too() {
+        let mut s = Service::new(Scene::MassChange, who());
+        assert_eq!((s.status().state, s.status().stop_kind), (State::Stopped, Some(StopKind::MassChange)));
+        assert!(matches!(s.answer(Request::KeepMassChange).0, Reply::Done { .. }));
+        assert!(s.status().mass_change.is_empty());
+        assert_eq!(s.status().state, State::UpToDate);
     }
 
     #[test]

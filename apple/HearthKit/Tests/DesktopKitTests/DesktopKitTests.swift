@@ -36,7 +36,7 @@ struct SyncPartsTests {
     }
 
     @Test func keepBothTakesTheFirstFreeKeptName() throws {
-        let conflict = try #require(conflictCopy(path: "Documents/Report (conflict laptop, 2026-12-04 09.12.30).docx"))
+        let conflict = try #require(conflictCopy(path: "Documents/Report (conflict laptop, 2026-12-04 09.12.30).docx", originals: []))
         let taken: Set<String> = ["Documents/Report (laptop).docx"]
         #expect(SyncConflictFiles.freeName(for: conflict) { taken.contains($0) } == "Documents/Report (laptop 2).docx")
         #expect(SyncConflictFiles.freeName(for: conflict) { _ in false } == "Documents/Report (laptop).docx")
@@ -70,7 +70,7 @@ struct SyncPartsTests {
         }
         var trashed: [String] = []
         let files = SyncConflictFiles { trashed.append($0.lastPathComponent); try FileManager.default.removeItem(at: $0) }
-        let conflict = try #require(conflictCopy(path: copyPath))
+        let conflict = try #require(conflictCopy(path: copyPath, originals: [OriginalLine(copy: copyPath, original: "Documents/Report.docx")]))
 
         try write("Documents/Report.docx", "theirs")
         try write(copyPath, "mine")
@@ -80,9 +80,16 @@ struct SyncPartsTests {
 
         try write(copyPath, "mine again")
         try files.keepCopy(conflict, in: account)
-        #expect(trashed == ["Report.docx"])
+        #expect(trashed == ["Report (replaced).docx"])
         #expect(try String(contentsOf: docs.appending(path: "Report.docx"), encoding: .utf8) == "mine again")
         #expect(!FileManager.default.fileExists(atPath: root.appending(path: copyPath).path))
+
+        // Without the service's word for the original, nothing is replaced.
+        try write(copyPath, "once more")
+        let untold = try #require(conflictCopy(path: copyPath, originals: []))
+        #expect(throws: (any Error).self) { try files.keepCopy(untold, in: account) }
+        #expect(try String(contentsOf: docs.appending(path: "Report.docx"), encoding: .utf8) == "mine again")
+        #expect(FileManager.default.fileExists(atPath: root.appending(path: copyPath).path))
     }
 }
 

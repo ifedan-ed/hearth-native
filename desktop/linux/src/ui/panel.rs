@@ -1,5 +1,5 @@
 //! The panel (plan section 3.2): the state with its icon, what needs the
-//! person (Needs attention, Conflicts), the transfers in progress with
+//! person (Needs attention, Conflicts, Recovered), the transfers in progress with
 //! their bars, recent activity (Open, Show in Folder), and at the foot
 //! Open Folder, Open Hearth, Pause/Resume and Settings. The header's menu
 //! has the accounts (when there are several), Add Account, Settings,
@@ -47,6 +47,7 @@ pub(crate) struct Panel {
     start: gtk::Button,
     attention: adw::ActionRow,
     conflicts: adw::ActionRow,
+    recovered: adw::ActionRow,
     needs: adw::PreferencesGroup,
     transfers: Section<Transfer>,
     recent: Section<Recent>,
@@ -89,9 +90,13 @@ impl Panel {
         let conflicts = adw::ActionRow::builder().activatable(true).build();
         conflicts.add_prefix(&row_icon("hearth-conflict-symbolic"));
         conflicts.add_suffix(&gtk::Image::from_icon_name("go-next-symbolic"));
+        let recovered = adw::ActionRow::builder().activatable(true).tooltip_text("Show in Folder").build();
+        recovered.add_prefix(&row_icon("hearth-folder-symbolic"));
+        recovered.add_suffix(&gtk::Image::from_icon_name("hearth-folder-open-symbolic"));
         let needs = adw::PreferencesGroup::new();
         needs.add(&attention);
         needs.add(&conflicts);
+        needs.add(&recovered);
 
         let transfers = Section::new("Transfers");
         let recent = Section::new("Recent");
@@ -132,6 +137,7 @@ impl Panel {
             start,
             attention,
             conflicts,
+            recovered,
             needs,
             transfers,
             recent,
@@ -149,6 +155,15 @@ impl Panel {
         panel.conflicts.connect_activated(move |_| {
             if let Some(w) = s.upgrade().and_then(|s| s.window()) {
                 w.show_conflicts();
+            }
+        });
+        let s = Rc::downgrade(shared);
+        panel.recovered.connect_activated(move |_| {
+            if let Some(s) = s.upgrade()
+                && let Some(a) = s.selected()
+                && let Some(folder) = a.report.as_ref().and_then(|r| r.recovered_folder())
+            {
+                s.launch_file(&gio::File::for_path(format!("{}/{folder}", a.account.folder)), false);
             }
         });
         let s = Rc::downgrade(shared);
@@ -198,7 +213,10 @@ impl Panel {
         let n = report.map_or(0, |r| r.conflicts.len());
         self.conflicts.set_visible(n > 0);
         self.conflicts.set_title(&format::count(n as u64, "Conflict", "Conflicts"));
-        self.needs.set_visible(summary.is_some() || n > 0);
+        let kept = report.map_or(0, |r| r.recovered);
+        self.recovered.set_visible(kept > 0);
+        self.recovered.set_title(&format::count(kept, "Recovered Item", "Recovered Items"));
+        self.needs.set_visible(summary.is_some() || n > 0 || kept > 0);
 
         let transfers: Vec<Transfer> = report.map(|r| r.transfers.iter().map(transfer).collect()).unwrap_or_default();
         self.transfers.show(&transfers, transfer_row);
