@@ -693,7 +693,7 @@ struct CallModelTests {
         let o = #"{"t":"o"}"#, c = #"{"t":"c"}"#
         func comes(_ packet: String) { media.received?(CallTopic.board, Array(packet.utf8), "web-4") }
         func box(_ id: String) -> String {
-            #"{"t":"e","els":[{"id":"\#(id)","type":"rectangle","version":1,"versionNonce":3,"x":0,"y":0,"width":40,"height":20,"strokeColor":"#1e1e1e","index":"a0"}]}"#
+            ##"{"t":"e","els":[{"id":"\##(id)","type":"rectangle","version":1,"versionNonce":3,"x":0,"y":0,"width":40,"height":20,"strokeColor":"#1e1e1e","index":"a0"}]}"##
         }
         func sent() -> [String] {
             media.log.filter { $0.hasPrefix("send hearth.board ") }.dropFirst().map { String($0.dropFirst("send hearth.board ".count)) }
