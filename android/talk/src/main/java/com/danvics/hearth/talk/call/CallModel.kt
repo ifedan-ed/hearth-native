@@ -97,9 +97,11 @@ interface CallAudioSwitch {
     fun preferSpeaker()
 }
 
-/** A data packet from the room: [fromSomeone] is false for Hearth's own
- *  and a host's hidden broadcast relay; [from] is whose it is. */
-class CallPacket(val topic: String, val data: ByteArray, val fromSomeone: Boolean, val from: String? = null)
+/** A data packet from the room. [from] is its sender's identity as LiveKit's
+ *  server writes it on every packet of someone in the call, whatever their
+ *  device says. Null for those the server names nobody on: Hearth's own, and
+ *  a host's hidden broadcast relay (Hearth gives only hosts a hidden place). */
+class CallPacket(val topic: String, val data: ByteArray, val from: String? = null)
 
 /** The data channel topics of a call (Hearth's call/breakouts.ts, board.ts). */
 object CallTopic {
@@ -264,7 +266,7 @@ class CallModel(
             CallTopic.BREAKOUTS -> refollow()
             CallTopic.BOARD -> board.received(p.data, p.from)
             // Only a host's relay (never someone in the room) broadcasts.
-            CallTopic.SAY -> if (!p.fromSomeone) breakoutSaid(p.data)?.let { t -> state.update { it.copy(said = t) } }
+            CallTopic.SAY -> if (p.from == null) breakoutSaid(p.data)?.let { t -> state.update { it.copy(said = t) } }
         }
     }
 

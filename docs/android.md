@@ -34,9 +34,9 @@ an emulator: [Containers](development.md#containers).
 
        ci/lanes/android.sh livekit
 
-   It is LiveKit's own 2.29.2 with one file mended, since without that a
-   phone sometimes sent nothing in a call. `android/livekit` says when it
-   can go.
+   It is LiveKit's own 2.29.2 with two of LiveKit's later changes. Without
+   them a phone sometimes sent nothing in a call, and never knew who had
+   sent it a packet. `android/livekit/build.gradle.kts` says when it can go.
 
 ## Building
 
