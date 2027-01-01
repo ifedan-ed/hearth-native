@@ -382,6 +382,13 @@ the Gradle Plugin Portal in the pinned Readium Kotlin toolkit's root
 build and its separate `buildSrc`. The portal remains available for
 plugins. Both apps still take Readium only from local Maven.
 
+Hearth Talk's LiveKit comes from local Maven too: LiveKit's own 2.29.2
+from Maven Central with one file of it mended (`android/livekit`), since
+without that a phone sometimes sent nothing in a call. The Android lane
+builds it before the apps; for a build without the lane, run
+`ci/lanes/android.sh livekit` once (and `readium`, as above). To be dropped
+when a LiveKit release holds its change 1097.
+
 `hearth.abis` names the device ABIs to build the core for (`arm64-v8a`,
 `x86_64`, or both, comma-separated).
 `hearth.push` is `off` or the path of Firebase's `google-services.json`

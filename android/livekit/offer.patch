@@ -1,0 +1,55 @@
+LiveKit's change 1097 ("Fix an unsent offer after join and data sends
+before the channel opens", github.com/livekit/client-sdk-android, commit
+4ac37475719ab889169797e15ab81ec082be0a32, Apache-2.0), its part for
+PeerConnectionTransport.kt alone, put on version 2.29.2 (commit
+2e501e84389cc58b783408ad40d7ad45c45b95f0). Hearth Talk's own changes: none.
+
+--- a/io/livekit/android/room/PeerConnectionTransport.kt
++++ b/io/livekit/android/room/PeerConnectionTransport.kt
+@@ -44,11 +44,13 @@
+ import io.livekit.android.webrtc.peerconnection.launchBlockingOnRTCThread
+ import kotlinx.coroutines.CoroutineDispatcher
+ import kotlinx.coroutines.CoroutineScope
++import kotlinx.coroutines.NonCancellable
+ import kotlinx.coroutines.SupervisorJob
+ import kotlinx.coroutines.cancel
+ import kotlinx.coroutines.runBlocking
+ import kotlinx.coroutines.sync.Mutex
+ import kotlinx.coroutines.sync.withLock
++import kotlinx.coroutines.withContext
+ import livekit.org.webrtc.IceCandidate
+ import livekit.org.webrtc.MediaConstraints
+ import livekit.org.webrtc.PeerConnection
+@@ -160,11 +162,18 @@
+         return result
+     }
+ 
++    /**
++     * Creates and sends an offer after a short wait. A request made during the wait replaces
++     * the earlier one.
++     *
++     * A request also cancels the job of the one before it, so the offer itself runs outside
++     * that cancellation: an offer that is set as the local description but not sent leaves the
++     * signaling state at have-local-offer with no answer to come, and every later offer waits
++     * on that answer.
++     */
+     val negotiate = debounce<MediaConstraints?, Unit>(20, coroutineScope) {
+-        if (it != null) {
+-            createAndSendOffer(it)
+-        } else {
+-            createAndSendOffer()
++        withContext(NonCancellable) {
++            createAndSendOffer(it ?: MediaConstraints())
+         }
+     }
+ 
+@@ -284,6 +293,9 @@
+                     LKLog.i { "createAndSendOffer: simultaneous offer attempt? current: $currentOfferId, offer attempt: $offerId" }
+                     return
+                 }
++                if (isClosed()) {
++                    return
++                }
+                 listener.onOffer(sdp, offerId)
+             }
+         }
