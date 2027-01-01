@@ -2,14 +2,9 @@
    accent only as an accent, solid neutral surfaces). Loaded by
    AdwApplication from the resources. */
 
-/* Hearth's accent (the tokens' brand blue, its dark variant in dark). */
+/* Hearth's accent (the tokens' brand blue), in light and dark. */
 :root {
   --accent-bg-color: #006da9;
-}
-@media (prefers-color-scheme: dark) {
-  :root {
-    --accent-bg-color: #2e99d3;
-  }
 }
 
 /* The panel's state, above the lists. */
