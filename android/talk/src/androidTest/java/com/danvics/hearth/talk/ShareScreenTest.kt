@@ -69,11 +69,14 @@ class ShareScreenTest {
 
     private val secret = InstrumentationRegistry.getArguments().getString("livekitSecret") ?: error("run by the lane's talk_share")
 
+    /** A room of this run's own: a failed run's people are still in theirs. */
+    private val roomName = "share-${System.currentTimeMillis()}"
+
     /** A LiveKit token, signed with the lane server's key. */
     private fun token(who: String): String {
         fun part(bytes: ByteArray) = Base64.encodeToString(bytes, Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP)
         val body = JSONObject().put("iss", "test").put("sub", who).put("name", who).put("exp", System.currentTimeMillis() / 1000 + 3600)
-            .put("video", JSONObject().put("room", "share").put("roomJoin", true).put("canPublish", true).put("canSubscribe", true).put("canPublishData", true))
+            .put("video", JSONObject().put("room", roomName).put("roomJoin", true).put("canPublish", true).put("canSubscribe", true).put("canPublishData", true))
         val said = part("""{"alg":"HS256","typ":"JWT"}""".toByteArray()) + "." + part(body.toString().toByteArray())
         val mac = Mac.getInstance("HmacSHA256").apply { init(SecretKeySpec(secret.toByteArray(), "HmacSHA256")) }
         return said + "." + part(mac.doFinal(said.toByteArray()))
@@ -276,12 +279,14 @@ class ShareScreenTest {
      *  captures the screen. It is not on the first page. */
     private fun stopBySystem() {
         shell("cmd statusbar expand-settings")
-        val (left, right) = listOf("Internet", "Bluetooth").map { find(By.text(it)).visibleCenter }.sortedBy { it.x }
+        val row = find(By.text("Internet")).visibleCenter.y
         Thread.sleep(1_000)
+        val tiles = device.findObject(By.res("com.android.systemui:id/qs_pager"))?.visibleBounds ?: Rect(0, 0, device.displayWidth, device.displayHeight)
         var pages = 0
         while (!device.hasObject(By.text(CAST)) && pages++ < 3) {
-            device.swipe(right.x, right.y, left.x, right.y, 8)
+            device.swipe(tiles.left + tiles.width() * 9 / 10, row, tiles.left + tiles.width() / 10, row, 20)
             Thread.sleep(1_500)
+            Shots.shot("share-system-page-$pages")
         }
         val tile = find(By.text(CAST))
         Shots.shot("share-system-stop")
