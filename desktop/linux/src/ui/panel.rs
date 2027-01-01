@@ -212,10 +212,10 @@ impl Panel {
         self.attention.set_title(summary.as_deref().unwrap_or(""));
         let n = report.map_or(0, |r| r.conflicts.len());
         self.conflicts.set_visible(n > 0);
-        self.conflicts.set_title(&format::count(n as u64, "Conflict", "Conflicts"));
+        self.conflicts.set_title(&format::count(n as u64, "conflict", "conflicts"));
         let kept = report.map_or(0, |r| r.recovered);
         self.recovered.set_visible(kept > 0);
-        self.recovered.set_title(&format::count(kept, "Recovered Item", "Recovered Items"));
+        self.recovered.set_title(&format::count(kept, "recovered item", "recovered items"));
         self.needs.set_visible(summary.is_some() || n > 0 || kept > 0);
 
         let transfers: Vec<Transfer> = report.map(|r| r.transfers.iter().map(transfer).collect()).unwrap_or_default();
@@ -327,7 +327,7 @@ fn recent(r: &StatusReport, root: &str, now: i64) -> Vec<Recent> {
 }
 
 fn recent_row(r: &Recent, shared: &Weak<Shared>) -> gtk::Widget {
-    let row = adw::ActionRow::builder().title(&r.name).subtitle(&r.detail).title_lines(1).subtitle_lines(1).build();
+    let row = adw::ActionRow::builder().title(&r.name).subtitle(&r.detail).title_lines(1).subtitle_lines(2).build();
     // A file name is not markup.
     row.set_use_markup(false);
     row.add_prefix(&row_icon(r.icon));

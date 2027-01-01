@@ -30,7 +30,7 @@ use crate::format;
 pub(crate) struct SignIn {
     pub(crate) form: adw::NavigationPage,
     pub(crate) waiting: adw::NavigationPage,
-    server: adw::EntryRow,
+    pub(crate) server: adw::EntryRow,
     folder_row: adw::ActionRow,
     folder: RefCell<PathBuf>,
     go: gtk::Button,
