@@ -110,7 +110,13 @@ final class SyncHost {
         self.route = route
         let window = self.window ?? makeWindow()
         window.title = Self.title(of: route)
-        if !window.isVisible { window.center() }
+        if !window.isVisible, let page = window.contentView {
+            // Centred at the page's size, which the window would else take
+            // only after, growing off the screen.
+            page.layoutSubtreeIfNeeded()
+            window.setContentSize(page.fittingSize)
+            window.center()
+        }
         NSApp.activate()
         window.makeKeyAndOrderFront(nil)
     }

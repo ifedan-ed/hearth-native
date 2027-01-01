@@ -161,6 +161,8 @@ final class LiveTests: DesktopTestCase {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(env["HN_LIVE_SERVER"]!, forType: .string)
         tap("sync.signin.server")
+        // In place of the last server, which a later sign-in offers.
+        element("sync.signin.server").typeKey("a", modifierFlags: .command)
         element("sync.signin.server").typeKey("v", modifierFlags: .command)
         tap("sync.signin.continue")
         XCTAssertTrue(gone("sync.signin.server", within: 60), "the sign-in never ended")
