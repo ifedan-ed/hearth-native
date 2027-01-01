@@ -2,8 +2,9 @@
 # runners of the public mirror. Macs are few, so a push runs on Linux alone:
 #   kit     DesktopKit built and tested against the stand-in sync service
 #           (ci/lanes/desktop-swift.sh)
-# and by hand (workflow_dispatch) also:
-#   hearth  Hearth's server for macOS, built on Linux, for the live run
+#   hearth  Hearth's server for macOS, for the live run
+#           (ci/apple/build-hearth.sh)
+# and by hand (workflow_dispatch):
 #   mac     one Mac for everything that needs one: DesktopKit's tests on
 #           macOS, every screen against the stand-in in light and dark
 #           (ci/apple/desktop-tests.sh), the disk image
@@ -24,6 +25,7 @@ on:
       - apple/DesktopKit/**
       - apple/DesktopUITests/**
       - ci/lanes/desktop-swift.sh
+      - ci/apple/**
       - .github/workflows/desktop-mac.yml
   workflow_dispatch:
     inputs:
@@ -58,7 +60,7 @@ jobs:
             -e HN_OUT=/src/.work/out hn-swift ci/lanes/desktop-swift.sh
 
   hearth:
-    if: github.event_name == 'workflow_dispatch' && inputs.live
+    if: github.event_name == 'push' || inputs.live
     runs-on: ubuntu-24.04
     outputs:
       sync: ${{ steps.sync.outputs.commit }}
@@ -84,15 +86,7 @@ jobs:
           go-version-file: hearth/go.mod
           cache-dependency-path: hearth/go.sum
       - name: The server program
-        working-directory: hearth
-        run: |
-          # The server will not start without its web app's page; this run
-          # never opens it, so the page's unbuilt source (which has the
-          # markers the server fills in) stands in for the built app.
-          mkdir -p internal/web/dist ../out
-          cp web/index.html internal/web/dist/index.html
-          CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -trimpath -o ../out/hearth-arm64 ./cmd/hearth
-          git rev-parse HEAD | tee ../out/hearth.commit
+        run: native/ci/apple/build-hearth.sh hearth out
       - uses: actions/upload-artifact@v4
         with:
           name: hearth-server-macos
