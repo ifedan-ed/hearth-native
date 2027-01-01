@@ -290,8 +290,7 @@ public final class ChatModel {
                 if case .text(let was) = editing.body, was == text {} else {
                     try talk.edit(roomId: roomId, key: editing.key, text: text)
                 }
-                draft = ""
-                self.editing = nil
+                endEdit()
             }
             return
         }
@@ -372,7 +371,8 @@ public final class ChatModel {
     }
 
     /// Has Hearth send the draft at `at` (sealed now, by the core); the
-    /// field empties at once and takes the words back on a refusal.
+    /// field empties at once and takes the words back on a refusal, before
+    /// what was written meanwhile.
     public func schedule(at: Date) async {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, editing == nil else { return }
@@ -383,9 +383,24 @@ public final class ChatModel {
             scheduledFor = Date(timeIntervalSince1970: Double(l.atMs) / 1000)
             chat = try? talk.room(id: roomId)
         } catch {
-            draft = text
+            if editing == nil { draft = Self.lines(text, draft) } else { refused = Self.lines(refused, text) }
             self.error = CoreErrors.message(error)
         }
+    }
+
+    /// Words refused while another message was being edited: they wait for
+    /// the field.
+    @ObservationIgnored private var refused = ""
+
+    private static func lines(_ first: String, _ then: String) -> String {
+        [first, then].filter { $0.contains { !$0.isWhitespace } }.joined(separator: "\n")
+    }
+
+    /// An edit is over, sent or given up.
+    private func endEdit() {
+        editing = nil
+        draft = refused
+        refused = ""
     }
 
     /// The Copilot's draft of a reply to `message` in the field, to change
@@ -412,8 +427,7 @@ public final class ChatModel {
     }
 
     public func cancelEdit() {
-        editing = nil
-        draft = ""
+        endEdit()
     }
 
     /// Pins a message for everyone in the chat, or unpins it.
@@ -618,10 +632,7 @@ public final class ChatModel {
 
     /// A swipe on a bubble, or Reply in its menu.
     public func reply(to message: ChatMessage) {
-        if editing != nil {
-            editing = nil
-            draft = ""
-        }
+        if editing != nil { endEdit() }
         replyingTo = message
     }
 

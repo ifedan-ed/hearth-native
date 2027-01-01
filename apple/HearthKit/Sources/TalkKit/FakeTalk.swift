@@ -294,7 +294,11 @@ public final class FakeTalk: TalkService, @unchecked Sendable {
 
     // Messages to send later, kept here as Hearth would keep them.
     public func timeZone() async throws -> String { "" }
+    /// Lets a model test write on while Hearth is asked, and refuse.
+    var beforeLater: (@MainActor @Sendable () async throws -> Void)?
+
     public func schedule(roomId: Int64, text: String, atMs: Int64, thread: Int64) async throws -> LaterMessage {
+        try await beforeLater?()
         let l = lock.withLock { () -> LaterMessage in
             nextLater += 1
             let l = LaterMessage(id: nextLater, atMs: atMs, text: text, thread: thread)

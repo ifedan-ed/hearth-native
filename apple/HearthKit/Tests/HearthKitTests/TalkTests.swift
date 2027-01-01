@@ -1093,6 +1093,36 @@ struct DetailsTests {
         #expect(try! talk.messages(roomId: 5, beforeSeq: nil, limit: 100).contains { if case .text("Happy birthday, Ada!") = $0.body { true } else { false } })
     }
 
+    /// Words Hearth would not send later come back before what was written
+    /// meanwhile, and wait while another message is being edited.
+    @Test func refusedWordsOverwriteNothingNewer() async {
+        let talk = samples()
+        let chat = ChatModel(talk: talk, roomId: 5, time: talkTime, now: { talkNow })
+        talk.beforeLater = { [weak chat] in
+            chat?.draft = "Are you there?"
+            throw CoreError.Offline
+        }
+        chat.draft = "Happy birthday!"
+        await chat.schedule(at: Date.now.addingTimeInterval(3600))
+        #expect(chat.draft == "Happy birthday!\nAre you there?" && chat.error != nil)
+
+        let own = chat.items.compactMap { item -> ChatMessage? in
+            guard case .message(let m) = item, case .text = m.message.body, m.message.own, m.message.seq > 0 else { return nil }
+            return m.message
+        }.first
+        guard let own else { Issue.record("no message of one's own"); return }
+        talk.beforeLater = { [weak chat] in
+            chat?.edit(own)
+            throw CoreError.Offline
+        }
+        chat.draft = "Happy birthday!"
+        await chat.schedule(at: Date.now.addingTimeInterval(3600))
+        guard case .text(let was) = own.body else { return }
+        #expect(chat.draft == was && chat.editing?.key == own.key)
+        chat.cancelEdit()
+        #expect(chat.draft == "Happy birthday!")
+    }
+
     @Test func findingAndDrafting() async {
         let talk = samples()
         let chat = ChatModel(talk: talk, roomId: 5, time: talkTime, now: { talkNow })

@@ -354,20 +354,25 @@ class ChatModel(
         val text = s.draft.trim()
         if (text.isEmpty()) return
         val editing = s.editing
-        if (editing != null) {
-            if (text != (editing.body as? Body.Text)?.text) talk.edit(roomId, editing.key, text)
-        } else {
-            val card = s.linkPreview?.takeIf { text.contains(it.url) }
-            if (card != null) talk.sendText(roomId, text, s.replyTo?.key, card) else talk.sendText(roomId, text, s.replyTo?.key)
+        val sent = tried {
+            if (editing != null) {
+                if (text != (editing.body as? Body.Text)?.text) talk.edit(roomId, editing.key, text)
+            } else {
+                val card = s.linkPreview?.takeIf { text.contains(it.url) }
+                if (card != null) talk.sendText(roomId, text, s.replyTo?.key, card) else talk.sendText(roomId, text, s.replyTo?.key)
+            }
         }
+        // Not sent: the words stay in the field, to send again.
+        if (!sent) return
         previewing?.cancel()
-        state.update { it.copy(draft = "", replyTo = null, editing = null, linkPreview = null) }
+        val left = afterEdit()
+        state.update { it.copy(draft = left, replyTo = null, editing = null, linkPreview = null) }
         reload()
     }
 
     /** Has Hearth send the field's words at [atMs] (sealed now, by the
      *  core); the field empties at once, and takes the words back on a
-     *  refusal. */
+     *  refusal, before what was written meanwhile. */
     fun schedule(atMs: Long) {
         val text = state.value.draft.trim()
         if (text.isEmpty() || state.value.editing != null) return
@@ -375,9 +380,27 @@ class ChatModel(
         viewModelScope.launch {
             runCatching { talk.schedule(roomId, text, atMs) }
                 .onSuccess { l -> state.update { it.copy(laterNote = LaterNote.Scheduled(l.atMs)) } }
-                .onFailure { e -> state.update { it.copy(draft = text, laterNote = LaterNote.Failed(e.said())) } }
+                .onFailure { e ->
+                    handBack(text)
+                    state.update { it.copy(laterNote = LaterNote.Failed(e.said())) }
+                }
         }
     }
+
+    /** Words refused while another message was being edited: they wait for
+     *  the field. */
+    private var refused = ""
+
+    /** Refused words back in the field. */
+    private fun handBack(text: String) {
+        if (state.value.editing != null) refused = lines(refused, text)
+        else state.update { it.copy(draft = lines(text, it.draft)) }
+    }
+
+    private fun lines(first: String, then: String) = listOf(first, then).filter(String::isNotBlank).joinToString("\n")
+
+    /** What the field holds once an edit is over. */
+    private fun afterEdit(): String = refused.also { refused = "" }
 
     fun laterNoted() = state.update { it.copy(laterNote = null) }
 
@@ -388,7 +411,10 @@ class ChatModel(
         state.update { it.copy(editing = m, replyTo = null, draft = text) }
     }
 
-    fun cancelEdit() = state.update { it.copy(editing = null, draft = "") }
+    fun cancelEdit() {
+        val left = afterEdit()
+        state.update { it.copy(editing = null, draft = left) }
+    }
 
     /** Pins a message for everyone in the chat, or unpins it. */
     fun pin(m: Message, on: Boolean) {
@@ -428,7 +454,7 @@ class ChatModel(
     /** Deletes the chosen messages: for everyone where each may be (one's
      *  own), else for me. */
     fun deleteSelected(forEveryone: Boolean) {
-        for (m in selectedMessages()) talk.delete(roomId, m.key, forEveryone && m.canDeleteForEveryone)
+        tried { for (m in selectedMessages()) talk.delete(roomId, m.key, forEveryone && m.canDeleteForEveryone) }
         state.update { it.copy(selected = null) }
         reload()
     }
@@ -489,6 +515,15 @@ class ChatModel(
         }
     }
 
+    /** As [attempt], for what the store does at once; whether it was done. */
+    private fun tried(work: () -> Unit): Boolean = try {
+        work()
+        true
+    } catch (e: Exception) {
+        say(e.said())
+        false
+    }
+
     fun say(problem: String) = state.update { it.copy(problem = problem) }
 
     fun said() = state.update { it.copy(problem = null) }
@@ -501,15 +536,18 @@ class ChatModel(
         }
     }
 
-    fun replyTo(m: Message?) = state.update { if (it.editing != null && m != null) it.copy(replyTo = m, editing = null, draft = "") else it.copy(replyTo = m) }
+    fun replyTo(m: Message?) {
+        if (m != null && state.value.editing != null) cancelEdit()
+        state.update { it.copy(replyTo = m) }
+    }
 
     fun react(m: Message, emoji: String) {
-        talk.react(roomId, m.key, emoji)
+        tried { talk.react(roomId, m.key, emoji) }
         reload()
     }
 
     fun delete(m: Message, forEveryone: Boolean) {
-        talk.delete(roomId, m.key, forEveryone)
+        tried { talk.delete(roomId, m.key, forEveryone) }
         reload()
     }
 
@@ -517,7 +555,9 @@ class ChatModel(
         viewModelScope.launch { attempt { talk.forward(roomId, m.key, to) } }
     }
 
-    fun retry(m: Message) = talk.retry(roomId, m.key)
+    fun retry(m: Message) {
+        tried { talk.retry(roomId, m.key) }
+    }
 
     /** Opens a photo, sticker or GIF full screen; null closes it. */
     fun view(m: Message?) = state.update { it.copy(viewing = m) }
