@@ -358,9 +358,8 @@ fn two_computers_sign_in_sync_both_ways_and_survive_a_conflict_a_pause_and_a_los
             a.until_holds("shared.txt", &mine, SETTLE);
             b.until_holds("shared.txt", &mine, SETTLE);
             let deadline = Instant::now() + SETTLE;
-            let settled = |c: &Computer| {
-                c.named_like("shared").len() == 1 && c.report().is_some_and(|r| r.conflicts.is_empty())
-            };
+            let settled =
+                |c: &Computer| c.named_like("shared").len() == 1 && c.report().is_some_and(|r| r.conflicts.is_empty());
             while !(settled(&a) && settled(&b)) && Instant::now() < deadline {
                 std::thread::sleep(Duration::from_millis(300));
             }

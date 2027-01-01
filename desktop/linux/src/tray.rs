@@ -20,6 +20,7 @@ use hearth_core_desktop::tray::{TrayState, TrayView};
 use ksni::blocking::TrayMethods;
 use ksni::menu::StandardItem;
 
+use crate::autostart::in_flatpak;
 use crate::config::APP_ID;
 use crate::format::state_icon;
 
@@ -162,8 +163,9 @@ impl Tray {
             actions,
         };
         // A host that appears after the app (the panel starting late at
-        // login) still gets the item.
-        match item.assume_sni_available(true).spawn() {
+        // login) still gets the item. The Flatpak's sandbox lets an app own
+        // no name but its own: there the item goes by its connection.
+        match item.disable_dbus_name(in_flatpak()).assume_sni_available(true).spawn() {
             Ok(handle) => Some(Tray { handle }),
             Err(e) => {
                 eprintln!("hearth-desktop: no tray: {e}");

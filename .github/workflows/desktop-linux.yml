@@ -84,10 +84,31 @@ jobs:
           flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
           flatpak-builder --user --install-deps-from=flathub --force-clean --repo=.work/flatpak-repo \
             .work/flatpak-build desktop/linux/flatpak/com.danvics.hearth.desktop.yml
-          flatpak build-bundle .work/flatpak-repo hearth-desktop.flatpak com.danvics.hearth.desktop
+          flatpak build-bundle --runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo \
+            .work/flatpak-repo hearth-desktop.flatpak com.danvics.hearth.desktop
       - if: steps.pin.outputs.rev != ''
         uses: actions/upload-artifact@v4
         with:
           name: hearth-desktop-flatpak
           path: hearth-desktop.flatpak
+          retention-days: 14
+      # The bundle installed as a person installs it: both programs start in
+      # the sandbox, and the app is still running with its window drawn.
+      - if: steps.pin.outputs.rev != ''
+        name: Install and start
+        run: |
+          sudo apt-get install -y -q xvfb imagemagick dbus-daemon
+          flatpak install --user -y --noninteractive ./hearth-desktop.flatpak
+          flatpak run --command=hearth-sync com.danvics.hearth.desktop --version
+          xvfb-run -a -s "-screen 0 900x1000x24" dbus-run-session -- bash -ec '
+            flatpak run com.danvics.hearth.desktop & sleep 20
+            import -window root flatpak-window.png
+            flatpak ps --columns=application | grep -x com.danvics.hearth.desktop
+            flatpak kill com.danvics.hearth.desktop'
+      - if: always() && steps.pin.outputs.rev != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: flatpak-window
+          path: flatpak-window.png
+          if-no-files-found: ignore
           retention-days: 14
