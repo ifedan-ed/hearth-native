@@ -66,6 +66,12 @@ pub struct Notes {
     sending: tokio::sync::Mutex<()>,
     /// The queue's files being sent as they are added (pagefile.rs).
     pub(crate) adding: Mutex<crate::pagefile::Adding>,
+    /// Held during a pass over the queue ([`Notes::send_queue`]): two at
+    /// once would each send the same change (a notebook made twice).
+    queue: tokio::sync::Mutex<()>,
+    /// The placeholders Hearth made, with its ids: whoever made one learns
+    /// its id though another's pass sent it.
+    made: Mutex<HashMap<i64, i64>>,
     /// The client that reads links' pages for their title and picture
     /// (not Hearth's: any site), made at the first link.
     pub(crate) web: std::sync::OnceLock<reqwest::Client>,
@@ -88,19 +94,11 @@ pub(crate) struct Change {
 /// What one pass over the queue did.
 #[derive(Debug, Default)]
 pub(crate) struct Sent {
-    /// It stopped because Hearth could not be reached.
-    offline: bool,
+    /// It stopped because Hearth could not be reached, or could not
+    /// answer now: the rest waits.
+    waits: Option<ApiError>,
     /// Changes Hearth refused in this pass (their place in the queue).
     refused: Vec<(i64, ApiError)>,
-    /// Placeholders Hearth made, with its ids.
-    made: Vec<(i64, i64)>,
-}
-
-impl Sent {
-    /// A folder's id now: Hearth's when this pass made it.
-    fn id_of(&self, id: i64) -> i64 {
-        self.made.iter().find(|(from, _)| *from == id).map_or(id, |(_, to)| *to)
-    }
 }
 
 impl Notes {
@@ -114,6 +112,8 @@ impl Notes {
             open: Mutex::new(HashMap::new()),
             sending: tokio::sync::Mutex::new(()),
             adding: Mutex::default(),
+            queue: tokio::sync::Mutex::new(()),
+            made: Mutex::new(HashMap::new()),
             web: std::sync::OnceLock::new(),
         }
     }
@@ -318,6 +318,7 @@ impl Notes {
                 state: y.state(),
                 acked: Vec::new(),
                 dirty: true,
+                title_dirty: false,
             })?;
             self.store.set_note_words(&id, &held.title, &held.doc.plain_text())?;
         }
@@ -337,7 +338,7 @@ impl Notes {
 
     /// Sends the queued changes in order, until Hearth cannot be reached.
     pub async fn send_outbox(&self, api: &Client) -> Result<(), Error> {
-        if self.send_queue(api).await?.offline { Err(Error::Api(ApiError::Offline)) } else { Ok(()) }
+        self.send_queue(api).await?.waits.map_or(Ok(()), |e| Err(e.into()))
     }
 
     /// One pass over the queue, oldest first: each change sent, then gone
@@ -347,6 +348,7 @@ impl Notes {
     /// session; a change naming a folder Hearth would not make is refused
     /// unsent.
     pub(crate) async fn send_queue(&self, api: &Client) -> Result<Sent, Error> {
+        let _one = self.queue.lock().await;
         let mut sent = Sent::default();
         let mut done: HashSet<i64> = HashSet::new();
         loop {
@@ -371,7 +373,7 @@ impl Notes {
                 continue;
             }
             let r = if folders::is_folder(&o.kind) {
-                self.send_folder(api, &o, &mut sent).await
+                self.send_folder(api, &o).await
             } else {
                 self.send_page_change(api, &o).await
             };
@@ -382,8 +384,8 @@ impl Notes {
             };
             match e {
                 ApiError::Api { status: 404, .. } => self.store.remove_note_out(o.n)?,
-                ApiError::Offline => {
-                    sent.offline = true;
+                e if e.passing() => {
+                    sent.waits = Some(e);
                     break;
                 }
                 e @ (ApiError::SignedOut | ApiError::Wiped | ApiError::UpdateRequired) => return Err(e.into()),

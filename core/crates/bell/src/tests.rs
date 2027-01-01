@@ -275,3 +275,23 @@ fn one_dismissed_on_the_phone_before_the_app_listed_it_is_read_on_hearth() {
     store.put_bell_snapshot(&[row(9, false), row(1, false)], 2, ASKED + 1).unwrap();
     assert_eq!(b.page().unwrap(), Page { items: vec![row(9, true), row(1, false)], unread: 1 });
 }
+
+/// Hearth cannot take a change just now: it waits, as offline. It was
+/// dropped, and the notification came back unread.
+#[tokio::test]
+async fn a_change_waits_while_hearth_cannot_take_it() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/api/v1/notifications/read"))
+        .respond_with(
+            ResponseTemplate::new(500).set_body_json(json!({"status": 500, "code": "busy", "message": "Not now"})),
+        )
+        .mount(&server)
+        .await;
+    mount_list(&server, json!([hearths(3, false), hearths(2, false), hearths(1, false)]), 3).await;
+    let (b, store, _) = seeded();
+    b.mark_read(Some(3)).unwrap();
+    let _ = b.refresh(&api(&server.uri())).await;
+    assert_eq!(store.bell_outbox().unwrap().len(), 1);
+    assert_eq!(b.page().unwrap().unread, 2, "still read here");
+}

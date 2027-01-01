@@ -43,6 +43,7 @@ import com.danvics.hearth.talk.R
 import com.danvics.hearth.talk.model.Later
 import com.danvics.hearth.talk.model.TalkEvent
 import com.danvics.hearth.talk.model.TalkService
+import com.danvics.hearth.talk.model.said
 import com.danvics.hearth.talk.ui.talkColours
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -230,7 +231,7 @@ class LaterModel(private val talk: TalkService, val roomId: Long) : ViewModel() 
     }
 
     private suspend fun attempt(work: suspend () -> Unit) {
-        runCatching { work() }.onFailure { e -> state.update { it.copy(error = e.message, items = it.items ?: emptyList()) } }
+        runCatching { work() }.onFailure { e -> state.update { it.copy(error = e.said(), items = it.items ?: emptyList()) } }
     }
 }
 
@@ -244,7 +245,7 @@ fun ScheduledList(model: LaterModel, zone: ZoneId) {
     Column(Modifier.fillMaxWidth().padding(bottom = 16.dp).testTag("later-list-sheet")) {
         Text(stringResource(R.string.scheduled_messages), style = MaterialTheme.typography.titleMedium, color = c.text,
             modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
-        ui.error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 20.dp)) }
+        ui.error?.let { Text(it.ifEmpty { stringResource(com.danvics.hearth.shared.R.string.error_offline) }, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 20.dp)) }
         val items = ui.items
         when {
             items == null -> {}

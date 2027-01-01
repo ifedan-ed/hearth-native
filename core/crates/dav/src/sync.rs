@@ -257,9 +257,19 @@ impl Sync {
         // The error that stopped the run, and how many changes were done.
         let mut stopped: Option<(Error, usize)> = None;
         for (n, change) in local.into_iter().enumerate() {
-            if let Err(e) = self.push(col, want, change, &mut out, &mut settled).await {
-                stopped = Some((e, n));
-                break;
+            match self.push(col, want, change, &mut out, &mut settled).await {
+                Ok(()) => {}
+                // This one Hearth will not take: it stays for the next
+                // run, and the others go.
+                Err(Error::Status { status, .. })
+                    if (400..500).contains(&status) && !matches!(status, 408 | 423 | 429) =>
+                {
+                    out.failed.push(ids[n]);
+                }
+                Err(e) => {
+                    stopped = Some((e, n));
+                    break;
+                }
             }
         }
         let mut new_state = DavState { token: state.token.clone(), ctag: col.ctag.clone() };
@@ -534,4 +544,48 @@ pub(crate) fn new_uid() -> String {
     let b: [u8; 16] = rand::random();
     let h: String = b.iter().map(|x| format!("{x:02x}")).collect();
     format!("{}-{}-4{}-a{}-{}", &h[0..8], &h[8..12], &h[13..16], &h[17..20], &h[20..32])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::client::Credentials;
+    use wiremock::matchers::method;
+    use wiremock::{Mock, MockServer, Request, ResponseTemplate};
+
+    /// A contact Hearth will not take (too large, or a field it refuses)
+    /// stays for the next run; the changes after it go. It ended every
+    /// run at the same place, and nothing after it ever reached Hearth.
+    #[tokio::test]
+    async fn a_refused_contact_holds_up_no_other() {
+        let s = MockServer::start().await;
+        Mock::given(method("PUT"))
+            .respond_with(|r: &Request| match String::from_utf8_lossy(&r.body).contains("Refused") {
+                true => ResponseTemplate::new(400),
+                false => ResponseTemplate::new(201).insert_header("ETag", "\"e1\""),
+            })
+            .mount(&s)
+            .await;
+        let creds = Credentials { dav_url: format!("{}/dav/", s.uri()), username: "ada".into(), password: "p".into() };
+        let store = Arc::new(Store::in_memory().unwrap());
+        let sync = Sync::new(Client::new(&creds, "test").unwrap(), store);
+        let book = Collection {
+            href: "/dav/addressbooks/ada/contacts/".into(),
+            kind: Kind::AddressBook,
+            name: "Contacts".into(),
+            color: String::new(),
+            ctag: "c1".into(),
+            components: Vec::new(),
+            writable: true,
+        };
+        let change = |local_id: i64, name: &str| LocalChange {
+            local_id,
+            href: None,
+            etag: None,
+            item: Some(Item::Contact(crate::vcard::Contact { formatted_name: name.into(), ..Default::default() })),
+        };
+        let out = sync.run(&book, Want::Contacts, vec![change(1, "Refused"), change(2, "Grace")]).await.unwrap();
+        assert_eq!(out.uploaded.iter().map(|u| u.local_id).collect::<Vec<_>>(), [2]);
+        assert_eq!(out.failed, [1], "the refused one stays to be sent");
+    }
 }

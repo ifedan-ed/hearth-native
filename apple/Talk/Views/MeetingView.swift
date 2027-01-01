@@ -136,6 +136,9 @@ struct MeetingView: View {
                         }
                     }
                 }
+                if let error = model.error {
+                    Text(error).font(.footnote).foregroundStyle(.white).accessibilityIdentifier("meeting.error")
+                }
                 if let info = model.info, info.admits, !info.waiting.isEmpty { lobby(info) }
                 if let info = model.info, info.organising {
                     Toggle("Let people in directly", isOn: Binding(get: { info.door }, set: { on in Task { await model.setDoor(on) } }))

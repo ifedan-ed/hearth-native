@@ -237,6 +237,11 @@ async fn send_parts(api: &Client, dest: &str, id: &str, local: &Path, len: u64) 
 /// "image.png" never meet, and its own name made plain, as Hearth names
 /// the files it stores for a page.
 pub(crate) fn stored_name(name: &str) -> String {
+    format!("{:016x}-{}", rand::random::<u64>(), plain_name(name))
+}
+
+/// A file's own name without what a path or a shell would trip over.
+pub(crate) fn plain_name(name: &str) -> String {
     let plain: String = name
         .chars()
         .map(|c| if c.is_control() || "/\\:*?\"<>|".contains(c) { '_' } else { c })
@@ -247,7 +252,7 @@ pub(crate) fn stored_name(name: &str) -> String {
     let from = plain.chars().count().saturating_sub(80);
     let plain: String = plain.chars().skip(from).collect();
     let plain = plain.trim_start_matches('.');
-    format!("{:016x}-{}", rand::random::<u64>(), if plain.is_empty() { "file" } else { plain })
+    if plain.is_empty() { "file" } else { plain }.to_string()
 }
 
 #[cfg(test)]

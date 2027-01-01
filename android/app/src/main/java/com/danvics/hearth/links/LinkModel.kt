@@ -16,6 +16,10 @@ class LinkModel : ViewModel() {
     /** The route not yet followed. */
     val route: StateFlow<LinkRoute?> = pending.asStateFlow()
 
+    /** The activity is made again for the server just chosen, its link not
+     *  yet read. */
+    var beforeServer = false
+
     // A public link is handled before the signed-in shell. Defer at
     // the source so it cannot replace an editor before Back has saved.
     private val documents = mutableSetOf<Any>()

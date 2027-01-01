@@ -153,7 +153,12 @@ object OfficeDocs {
     suspend fun bring(context: Context, core: HearthInterface, uri: Uri, name: String, folder: String): FileEntry {
         val staged = withContext(Dispatchers.IO) {
             Uploads.stage(core, name).also { out ->
-                val input = context.contentResolver.openInputStream(uri) ?: throw java.io.IOException(name)
+                val input = try {
+                    context.contentResolver.openInputStream(uri)
+                } catch (e: SecurityException) {
+                    // The app that handed it over does not let Hearth read it.
+                    null
+                } ?: throw java.io.IOException("$name could not be read")
                 input.use { i -> out.outputStream().use { i.copyTo(it) } }
             }
         }

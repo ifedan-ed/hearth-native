@@ -137,7 +137,7 @@ impl Hearth {
         }
         let files = self.files()?;
         let notes = self.notes()?;
-        let api = self.session.api().clone();
+        let api = self.session.api();
         let rt = runtime().handle();
         let live = Live::start(api.clone(), rt, self.front.load(Ordering::SeqCst));
         let mut followers = Vec::new();

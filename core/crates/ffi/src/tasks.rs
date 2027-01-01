@@ -513,7 +513,7 @@ impl Hearth {
         utc_offset_min: i32,
     ) -> Result<QuickReading, CoreError> {
         let t = self.tasks()?;
-        let r = t.parse(self.session.api(), &text, list, &zone).await;
+        let r = t.parse(&self.session.api(), &text, list, &zone).await;
         let r = self.signed_out_check(r)?;
         let c = clock(now_ms, utc_offset_min);
         let due = r.due.as_ref().and_then(|d| {
@@ -603,7 +603,7 @@ impl Hearth {
     /// refresh); Offline when Hearth cannot be reached.
     pub async fn tasks_refresh(&self) -> Result<(), CoreError> {
         let t = self.tasks()?;
-        let r = t.refresh(self.session.api()).await;
+        let r = t.refresh(&self.session.api()).await;
         self.signed_out_check(r)
     }
 
@@ -612,7 +612,7 @@ impl Hearth {
     pub async fn tasks_run(&self) -> Result<(), CoreError> {
         let t = self.tasks()?;
         let live = self.live_subscribe()?;
-        let r = t.run(self.session.api().clone(), live).await;
+        let r = t.run(self.session.api(), live).await;
         self.signed_out_check(r)
     }
 

@@ -1479,3 +1479,139 @@ mod reading {
         assert!(opens(3, 0, &plain(3, 0, ME, kind::MESSAGE, 0, words).body), "a Standard room's");
     }
 }
+
+/// Sends written while Hearth had no time for them (so they wait), then
+/// the server emptied of its answers: what the test mounts next is all
+/// it has.
+fn waiting_sends(f: &mut Fixture, rooms: &[i64]) -> (wiremock::MockServer, Vec<String>) {
+    use wiremock::{Mock, MockServer, ResponseTemplate, matchers::any};
+    let server = f.rt.block_on(MockServer::start());
+    let app = hearth_core_api::AppId { platform: "android".into(), build: 1 };
+    Arc::get_mut(&mut f.talk).unwrap().api = hearth_core_api::Client::new(&server.uri(), &app).unwrap();
+    let busy = || {
+        let body = json!({"status": 429, "code": "busy", "message": "Later"});
+        Mock::given(any()).respond_with(ResponseTemplate::new(429).set_body_json(body))
+    };
+    f.rt.block_on(busy().mount(&server));
+    let mut keys = Vec::new();
+    for &room in rooms {
+        if f.store.talk_room(room).unwrap().is_none() {
+            f.room(room, "direct", "");
+        }
+        keys.push(f.talk.send_text(room, "On my way", None).unwrap().key);
+        // Each written at a time of its own: the outbox goes in order.
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    f.rt.block_on(async {
+        f.talk.flush().await;
+        server.reset().await;
+    });
+    (server, keys)
+}
+
+/// Hearth takes any message.
+fn takes_messages() -> wiremock::Mock {
+    let taken = json!({"seq": 4, "at": "2026-12-22T01:00:00Z", "again": false});
+    wiremock::Mock::given(wiremock::matchers::method("POST"))
+        .and(wiremock::matchers::path_regex("^/api/v1/talk/rooms/[0-9]+/messages$"))
+        .respond_with(wiremock::ResponseTemplate::new(200).set_body_json(taken))
+}
+
+/// A send whose file is no longer on the device cannot go: it is marked
+/// not sent, and the ones after it go. It held up every chat for good.
+#[test]
+fn a_send_whose_file_is_gone_holds_up_no_other() {
+    let mut f = Fixture::new();
+    let (server, keys) = waiting_sends(&mut f, &[1, 2]);
+    let mut lost = f.store.talk_outbox_one(&keys[0]).unwrap().unwrap();
+    lost.file = Some(f.dir.path().join("gone.bin").display().to_string());
+    f.store.put_talk_outbox(&lost).unwrap();
+    f.rt.block_on(async {
+        takes_messages().mount(&server).await;
+        f.talk.flush().await;
+    });
+    assert!(f.store.talk_outbox_one(&keys[1]).unwrap().is_none(), "the next chat's message went");
+    assert!(f.store.talk_outbox_one(&keys[0]).unwrap().unwrap().failed.is_some(), "the person sees it did not go");
+}
+
+/// A message deleted while its file is on its way up is not sent.
+#[test]
+fn a_send_deleted_during_its_upload_is_not_sent() {
+    use wiremock::matchers::{method, path};
+    use wiremock::{Mock, ResponseTemplate};
+    let mut f = Fixture::new();
+    let (server, keys) = waiting_sends(&mut f, &[1]);
+    let file = f.dir.path().join("sealed.bin");
+    std::fs::write(&file, b"sealed").unwrap();
+    let mut row = f.store.talk_outbox_one(&keys[0]).unwrap().unwrap();
+    row.file = Some(file.display().to_string());
+    f.store.put_talk_outbox(&row).unwrap();
+    let posts = f.rt.block_on(async {
+        Mock::given(method("POST"))
+            .and(path("/api/v1/talk/rooms/1/attachments"))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(json!({"id": 7})).set_delay(Duration::from_millis(600)),
+            )
+            .mount(&server)
+            .await;
+        takes_messages().mount(&server).await;
+        let talk = f.talk.clone();
+        let sending = tokio::spawn(async move { talk.flush().await });
+        tokio::time::sleep(Duration::from_millis(250)).await;
+        f.talk.delete(1, &keys[0], true).unwrap();
+        sending.await.unwrap();
+        server.received_requests().await.unwrap()
+    });
+    assert!(posts.iter().any(|r| r.url.path().ends_with("/attachments")), "its file was on its way");
+    assert!(!posts.iter().any(|r| r.url.path().ends_with("/messages")), "deleted, it was sent all the same");
+    assert!(f.store.talk_outbox(None).unwrap().is_empty(), "and it does not come back");
+}
+
+/// A message deleted while one before it is being sent is not sent.
+#[test]
+fn a_waiting_send_deleted_meanwhile_is_not_sent() {
+    use wiremock::matchers::{method, path};
+    use wiremock::{Mock, ResponseTemplate};
+    let mut f = Fixture::new();
+    let (server, keys) = waiting_sends(&mut f, &[1, 2]);
+    let posts = f.rt.block_on(async {
+        let taken = json!({"seq": 4, "at": "2026-12-22T01:00:00Z", "again": false});
+        Mock::given(method("POST"))
+            .and(path("/api/v1/talk/rooms/1/messages"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(taken).set_delay(Duration::from_millis(600)))
+            .mount(&server)
+            .await;
+        takes_messages().mount(&server).await;
+        let talk = f.talk.clone();
+        let sending = tokio::spawn(async move { talk.flush().await });
+        tokio::time::sleep(Duration::from_millis(250)).await;
+        f.talk.delete(2, &keys[1], true).unwrap();
+        sending.await.unwrap();
+        server.received_requests().await.unwrap()
+    });
+    assert!(!posts.iter().any(|r| r.url.path().contains("/rooms/2/messages")), "deleted, it was sent all the same");
+}
+
+/// Hearth cannot take one chat's message (it answers an error each time):
+/// the other chats' go. They all waited behind it.
+#[test]
+fn one_chat_hearth_fails_at_holds_up_no_other() {
+    use wiremock::matchers::{method, path};
+    use wiremock::{Mock, ResponseTemplate};
+    let mut f = Fixture::new();
+    let (server, keys) = waiting_sends(&mut f, &[1, 1, 2]);
+    f.rt.block_on(async {
+        let body = json!({"status": 500, "code": "internal", "message": "Something went wrong"});
+        Mock::given(method("POST"))
+            .and(path("/api/v1/talk/rooms/1/messages"))
+            .respond_with(ResponseTemplate::new(500).set_body_json(body))
+            .mount(&server)
+            .await;
+        takes_messages().mount(&server).await;
+        assert!(f.talk.flush().await, "the first chat's are tried again");
+    });
+    assert!(f.store.talk_outbox_one(&keys[2]).unwrap().is_none(), "the other chat's message went");
+    let waiting = f.store.talk_outbox(Some(1)).unwrap();
+    assert_eq!(waiting.len(), 2);
+    assert!(waiting.iter().all(|o| o.failed.is_none()));
+}

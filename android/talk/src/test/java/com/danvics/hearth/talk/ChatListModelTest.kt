@@ -40,9 +40,9 @@ class ChatListModelTest {
         val grace = m.ui.value.rows.first { it.room.name == "Grace Bello" }.room
         m.markRead(grace)
         assertEquals(0, m.ui.value.rows.first { it.room.id == grace.id }.room.unread)
-        m.toggleMute(grace)
+        m.toggleMute(grace) {}
         assertTrue(m.ui.value.rows.first { it.room.id == grace.id }.room.muted)
-        m.togglePin(grace)
+        m.togglePin(grace) {}
         assertTrue(m.ui.value.pinned.any { it.room.id == grace.id })
         assertFalse(m.ui.value.rows.any { it.room.id == grace.id })
     }

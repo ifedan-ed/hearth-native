@@ -40,7 +40,7 @@ class MainActivity : ComponentActivity() {
         // No server typed yet: the Server screen; the activity is made
         // again once one is kept.
         val origin = LaunchOrigin.of(this, intent) ?: run {
-            setContent { com.danvics.hearth.ui.ToolIds { com.danvics.hearth.signin.ServerScreen(com.danvics.hearth.ui.AppIconLayers(R.drawable.ic_launcher_background, R.drawable.ic_launcher_foreground), onKept = ::recreate) } }
+            setContent { com.danvics.hearth.ui.ToolIds { com.danvics.hearth.signin.ServerScreen(com.danvics.hearth.ui.AppIconLayers(R.drawable.ic_launcher_background, R.drawable.ic_launcher_foreground), onKept = { links.beforeServer = true; recreate() }) } }
             return
         }
         LaunchOrigin.remember(this, origin)
@@ -59,7 +59,9 @@ class MainActivity : ComponentActivity() {
         com.danvics.hearth.transfers.Work.catchUp(this)
         router = LinkRouter(origin)
         // A recreated activity (rotation) already took its link.
-        if (savedInstanceState == null) take(intent)
+        // One opened before the server was chosen is still to be taken.
+        if (savedInstanceState == null || links.beforeServer) take(intent)
+        links.beforeServer = false
         val passkeys = CredentialManagerPasskeys(this)
         setContent {
             val services by produceState(made) { if (value == null) value = making?.await() }
@@ -70,7 +72,8 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        take(intent)
+        // No server yet: taken once there is one.
+        if (::router.isInitialized) take(intent)
     }
 
     /** A quick action's route (the launcher's shortcuts, New task among

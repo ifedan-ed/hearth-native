@@ -131,6 +131,7 @@ impl PageSession {
         row: &NotePageRow,
     ) -> Result<Arc<PageSession>, Error> {
         let body = store.note_body(&row.id)?;
+        let title_dirty = body.as_ref().is_some_and(|b| b.title_dirty);
         let (y, base_doc, etag, path, can_edit, base_sv, seq, acked, dirty) = match body {
             Some(b) => {
                 let y = YPage::from_state(&b.state).map_err(|e| Error::Internal(e.to_string()))?;
@@ -158,7 +159,7 @@ impl PageSession {
             inner: Mutex::new(Inner {
                 id: row.id.clone(),
                 title: row.title.clone(),
-                title_dirty: false,
+                title_dirty,
                 can_edit,
                 path,
                 y,
@@ -511,6 +512,7 @@ impl PageSession {
             state: g.y.state(),
             acked: g.acked.clone(),
             dirty: g.dirty || g.unsent,
+            title_dirty: g.title_dirty,
         };
         let plain = g.doc.plain_text();
         let row = self.store.note_page(&g.id)?.map(|l| l.page);
@@ -579,7 +581,8 @@ impl PageSession {
                 Err(e) if passing(&e) => {
                     self.persist()?;
                     live.caught_up = false;
-                    if closing {
+                    // Signed out: nothing of it can be sent any more.
+                    if closing || api.is_over() {
                         return Err(e);
                     }
                     tokio::select! {
@@ -1053,16 +1056,27 @@ impl PageSession {
             (g.id.clone(), g.title.clone())
         };
         let title = if title.trim().is_empty() { first_line(&self.lock().doc) } else { title };
-        let p = api
-            .notes_page_change(&id, &types::NotePageChange { title: Some(title.clone()), ..Default::default() })
-            .await?;
-        let mut g = self.lock();
-        if g.title == title {
-            g.title_dirty = false;
+        let change = types::NotePageChange { title: Some(title.clone()), ..Default::default() };
+        let p = match api.notes_page_change(&id, &change).await {
+            Ok(p) => p,
+            Err(e) => {
+                // A title Hearth will not have is not asked for again: it
+                // would hold up the page's words, saved after it.
+                if matches!(e, ApiError::Api { status, .. } if !e.passing() && !matches!(status, 403 | 404 | 410)) {
+                    self.lock().title_dirty = false;
+                }
+                return Err(e.into());
+            }
+        };
+        {
+            let mut g = self.lock();
+            if g.title == title {
+                g.title_dirty = false;
+            }
+            g.path = p.path;
+            g.etag = p.etag;
         }
-        g.path = p.path;
-        g.etag = p.etag;
-        Ok(())
+        self.persist()
     }
 
     /// Fetches the relayed updates after the last one held.

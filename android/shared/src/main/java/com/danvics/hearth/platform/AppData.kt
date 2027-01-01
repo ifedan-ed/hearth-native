@@ -68,7 +68,15 @@ object AppData {
      *  where the app has one.) */
     fun wiped(context: Context, secrets: SealedSecretStore) {
         caches(context)
-        step("settings") { File(context.applicationInfo.dataDir, "shared_prefs").listFiles()?.forEach { it.delete() } }
+        step("settings") {
+            File(context.applicationInfo.dataDir, "shared_prefs").listFiles()?.filter { it.name.endsWith(".xml") }?.forEach {
+                val name = it.name.removeSuffix(".xml")
+                // Emptied first: Android keeps a file's values in memory
+                // and writes them all back at the next change.
+                context.getSharedPreferences(name, Context.MODE_PRIVATE).edit().clear().commit()
+                context.deleteSharedPreferences(name)
+            }
+        }
         step("secrets") { secrets.wipe() }
     }
 

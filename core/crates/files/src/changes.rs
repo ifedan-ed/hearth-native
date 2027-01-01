@@ -60,9 +60,18 @@ impl Files {
         let sent = self.send_or_queue(api, &op).await?;
         self.store.move_entry(&from, &to)?;
         if let Some(item) = sent {
-            self.store.put_entry(&entry(&item))?;
+            self.moved(&from, &to, &item)?;
         }
         Ok(())
+    }
+
+    /// Hearth moved `from` to `to`, now `item`: the uploads waiting to go
+    /// there follow it.
+    fn moved(&self, from: &str, to: &str, item: &types::FileItem) -> Result<(), Error> {
+        let e = entry(item);
+        let old = self.store.entry(to)?.map(|o| o.etag).unwrap_or_default();
+        self.store.moved_on_hearth(from, to, &old, &e.etag)?;
+        Ok(self.store.put_entry(&e)?)
     }
 
     /// Deletes `path` to Hearth's trash; its copies leave the device.
@@ -90,16 +99,32 @@ impl Files {
         while let Some(p) = self.store.next_pending()? {
             match send(api, &p.op).await {
                 Ok(item) => {
-                    if let Some(item) = item {
-                        self.store.put_entry(&entry(&item))?;
+                    match (&p.op, item) {
+                        (PendingOp::Move { from, to }, Some(item)) => self.moved(from, to, &item)?,
+                        (_, Some(item)) => self.store.put_entry(&entry(&item))?,
+                        (_, None) => {}
                     }
                     self.store.remove_pending(p.n)?;
                 }
-                Err(ApiError::Offline) => break,
+                // Not now: it waits, and what was done after it too.
+                Err(e) if e.passing() => break,
                 Err(e @ (ApiError::SignedOut | ApiError::Wiped | ApiError::UpdateRequired)) => return Err(e.into()),
                 // Deleting what is already gone is done.
                 Err(ApiError::Api { status: 404, .. }) if matches!(p.op, PendingOp::Delete { .. }) => {
                     self.store.remove_pending(p.n)?;
+                }
+                // Nothing at the old place: what has the new one is this
+                // move, made by an earlier try whose answer was lost.
+                Err(e @ ApiError::Api { status: 404, .. }) if matches!(p.op, PendingOp::Move { .. }) => {
+                    let PendingOp::Move { from, to } = &p.op else { unreachable!() };
+                    match api.files_stat(Some(to)).await {
+                        Ok(item) => {
+                            self.moved(from, to, &item)?;
+                            self.store.remove_pending(p.n)?;
+                        }
+                        Err(e) if e.passing() => break,
+                        Err(_) => self.store.refuse_pending(p.n, &words_of(&e))?,
+                    }
                 }
                 // Something has the folder's name on Hearth already: its
                 // folder is the one wanted, or a file has the name and the
@@ -111,7 +136,7 @@ impl Files {
                             self.store.remove_pending(p.n)?;
                             touched.push(parent_of(&at));
                         }
-                        Err(Error::Api(ApiError::Offline)) => break,
+                        Err(Error::Api(e)) if e.passing() => break,
                         Err(Error::Api(e))
                             if !matches!(e, ApiError::SignedOut | ApiError::Wiped | ApiError::UpdateRequired) =>
                         {

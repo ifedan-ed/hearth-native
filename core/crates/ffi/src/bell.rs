@@ -124,7 +124,7 @@ impl Hearth {
     /// Offline when Hearth cannot be reached.
     pub async fn bell_refresh(&self) -> Result<(), CoreError> {
         let b = self.the_bell()?;
-        let r = b.refresh(self.session.api()).await;
+        let r = b.refresh(&self.session.api()).await;
         self.signed_out_check(r)
     }
 
@@ -134,7 +134,7 @@ impl Hearth {
     pub async fn bell_run(&self) -> Result<(), CoreError> {
         let b = self.the_bell()?;
         let live = self.live_subscribe()?;
-        let r = b.run(self.session.api().clone(), live).await;
+        let r = b.run(self.session.api(), live).await;
         self.signed_out_check(r)
     }
 

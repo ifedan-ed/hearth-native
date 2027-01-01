@@ -513,8 +513,14 @@ impl Tasks {
     /// into the store.
     pub async fn refresh(&self, api: &Client) -> Result<(), Error> {
         let _one = self.busy.lock().await;
-        self.send_queued(api).await?;
-        self.fetch(api).await
+        let sent = self.send_queued(api).await;
+        // Hearth answered, though it could not take a change now: what it
+        // has shows all the same.
+        if !matches!(&sent, Ok(_) | Err(Error::Api(ApiError::Api { .. }))) {
+            return sent.map(|_| ());
+        }
+        self.fetch(api).await?;
+        sent.map(|_| ())
     }
 
     /// Sends what is queued; reads Hearth again when a change asks for it.
@@ -564,16 +570,17 @@ impl Tasks {
                     self.store.remove_task_out(o.n)?;
                     reread |= matches!(sent, Sent::Reread);
                 }
-                // Not now: the change waits (offline), or the session or
-                // the device's store is gone.
+                // Not now: the change waits, as offline.
+                Err(Error::Api(e)) if e.passing() => return Err(e.into()),
+                // The session or the device's store is gone.
                 Err(
-                    e @ (Error::Store(_)
-                    | Error::Api(
-                        ApiError::Offline | ApiError::SignedOut | ApiError::Wiped | ApiError::UpdateRequired,
-                    )),
+                    e
+                    @ (Error::Store(_) | Error::Api(ApiError::SignedOut | ApiError::Wiped | ApiError::UpdateRequired)),
                 ) => return Err(e),
                 // Gone on Hearth: nothing to change; its row goes at the read.
-                Err(Error::Api(ApiError::Api { status: 404, .. })) => {
+                Err(Error::Api(ApiError::Api { status: 404, .. }))
+                    if !matches!(o.kind.as_str(), "create" | "quick") =>
+                {
                     self.store.remove_task_out(o.n)?;
                     reread = true;
                 }
@@ -604,20 +611,29 @@ impl Tasks {
         match o.kind.as_str() {
             "create" => {
                 let a: arg::Create = serde_json::from_str(&o.arg).map_err(json_err)?;
-                let body = types::TaskCreateInputBody { list: (a.list != 0).then_some(a.list), task: a.task };
-                let t = api.task_create(&body).await?;
-                self.made(api, o, &t).await
+                let mut body = types::TaskCreateInputBody { list: (a.list != 0).then_some(a.list), task: a.task };
+                let mut t = api.task_create(&body).await;
+                if body.list.is_some() && matches!(t, Err(ApiError::Api { status: 404, .. })) {
+                    // Its list is gone: into the default one.
+                    body.list = None;
+                    t = api.task_create(&body).await;
+                }
+                self.made(api, o, &t?).await
             }
             "quick" => {
                 let a: arg::Quick = serde_json::from_str(&o.arg).map_err(json_err)?;
-                let body = types::QuickInputBody {
+                let mut body = types::QuickInputBody {
                     list: (a.list != 0).then_some(a.list),
                     task: Some(a.task),
                     text: a.text,
                     zone: a.zone,
                 };
-                let t = api.task_quick(&body).await?;
-                self.made(api, o, &t).await
+                let mut t = api.task_quick(&body).await;
+                if body.list.is_some() && matches!(t, Err(ApiError::Api { status: 404, .. })) {
+                    body.list = None;
+                    t = api.task_quick(&body).await;
+                }
+                self.made(api, o, &t?).await
             }
             "sections" => {
                 let a: arg::Sections = serde_json::from_str(&o.arg).map_err(json_err)?;
@@ -752,7 +768,7 @@ impl Tasks {
                     read = false;
                     retry = RETRY_FIRST;
                 }
-                Err(Error::Api(ApiError::Offline)) => {
+                Err(Error::Api(e)) if e.passing() => {
                     read = true;
                     tokio::select! {
                         _ = tokio::time::sleep(retry) => {}

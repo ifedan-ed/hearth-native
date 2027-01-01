@@ -118,6 +118,8 @@ pub struct NoteBody {
     pub acked: Vec<u8>,
     /// Edits not yet saved into the page's file.
     pub dirty: bool,
+    /// The title (its row's) was changed here and Hearth has not been told.
+    pub title_dirty: bool,
 }
 
 /// A change to a page waiting for Hearth.
@@ -410,7 +412,7 @@ impl Store {
         let conn = self.conn();
         Ok(conn
             .query_row(
-                "SELECT id, base_doc, etag, path, can_edit, base_sv, yseq, state, acked, dirty FROM note_bodies WHERE id = ?1",
+                "SELECT id, base_doc, etag, path, can_edit, base_sv, yseq, state, acked, dirty, title_dirty FROM note_bodies WHERE id = ?1",
                 params![id],
                 |r| {
                     Ok(NoteBody {
@@ -424,6 +426,7 @@ impl Store {
                         state: r.get(7)?,
                         acked: r.get(8)?,
                         dirty: r.get(9)?,
+                        title_dirty: r.get(10)?,
                     })
                 },
             )
@@ -433,9 +436,21 @@ impl Store {
     /// Keeps an opened page's body.
     pub fn put_note_body(&self, b: &NoteBody) -> Result<(), Error> {
         self.conn().execute(
-            "INSERT OR REPLACE INTO note_bodies (id, base_doc, etag, path, can_edit, base_sv, yseq, state, acked, dirty)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
-            params![b.id, b.base_doc, b.etag, b.path, b.can_edit, b.base_sv, b.yseq, b.state, b.acked, b.dirty],
+            "INSERT OR REPLACE INTO note_bodies (id, base_doc, etag, path, can_edit, base_sv, yseq, state, acked, dirty, title_dirty)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+            params![
+                b.id,
+                b.base_doc,
+                b.etag,
+                b.path,
+                b.can_edit,
+                b.base_sv,
+                b.yseq,
+                b.state,
+                b.acked,
+                b.dirty,
+                b.title_dirty
+            ],
         )?;
         Ok(())
     }
@@ -454,10 +469,11 @@ impl Store {
         Ok(())
     }
 
-    /// Pages with edits Hearth has not saved.
+    /// Pages with edits (or a title) Hearth has not saved.
     pub fn dirty_note_pages(&self) -> Result<Vec<String>, Error> {
         let conn = self.conn();
-        let mut st = conn.prepare_cached("SELECT id FROM note_bodies WHERE dirty = 1 ORDER BY id")?;
+        let mut st =
+            conn.prepare_cached("SELECT id FROM note_bodies WHERE dirty = 1 OR title_dirty = 1 ORDER BY id")?;
         let rows = st.query_map([], |r| r.get(0))?;
         Ok(rows.collect::<Result<_, _>>()?)
     }

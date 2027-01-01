@@ -1007,7 +1007,7 @@ impl Hearth {
         let account = self.session.account().ok_or(CoreError::SignedOut)?;
         let store = self.account_store(account.user_id)?;
         let inner = Arc::new(core_copilot::Copilot::new(store, self.account_dir(account.user_id)));
-        Ok(Arc::new(Copilot { inner, api: self.session.api().clone(), hearth: Arc::downgrade(&self) }))
+        Ok(Arc::new(Copilot { inner, api: self.session.api(), hearth: Arc::downgrade(&self) }))
     }
 }
 

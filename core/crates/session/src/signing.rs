@@ -136,7 +136,7 @@ pub struct Signed {
 impl Session {
     /// The person's saved signatures and initials.
     pub async fn signing_marks(&self) -> Result<Vec<SignatureMark>, Error> {
-        let r = self.api.signing_marks().await;
+        let r = self.api().signing_marks().await;
         let out = self.guard(r)?;
         Ok(out
             .marks
@@ -158,14 +158,14 @@ impl Session {
             source: source.api().into(),
             png: base64::engine::general_purpose::STANDARD.encode(png),
         };
-        let r = self.api.signing_mark_add(&body).await;
+        let r = self.api().signing_mark_add(&body).await;
         Ok(self.guard(r)?.id)
     }
 
     /// Fetches a saved signature's picture into `dest`.
     pub async fn signing_mark_png(&self, id: i64, dest: &Path) -> Result<(), Error> {
-        let req = self.api.signing_mark_png_request(id);
-        let r = self.api.fetch_to(&req, dest).await;
+        let req = self.api().signing_mark_png_request(id);
+        let r = self.api().fetch_to(&req, dest).await;
         let answer = self.guard(r)?;
         match answer.refusal() {
             Some(e) => self.guard(Err(e)),
@@ -175,7 +175,7 @@ impl Session {
 
     /// The certificates the person can sign with.
     pub async fn signing_certificates(&self) -> Result<SigningCertificates, Error> {
-        let r = self.api.signing_certificates().await;
+        let r = self.api().signing_certificates().await;
         let out = self.guard(r)?;
         Ok(SigningCertificates { hearth: out.hearth.is_some(), own: out.own.is_some() })
     }
@@ -195,7 +195,7 @@ impl Session {
             }],
             break_signatures: None,
         };
-        let r = self.api.pdf_edit(file_id, &body).await;
+        let r = self.api().pdf_edit(file_id, &body).await;
         self.guard(r).map(|_| ())
     }
 
@@ -236,7 +236,7 @@ impl Session {
             // by its box.
             field: None,
         };
-        let r = self.api.signing_sign(&body).await;
+        let r = self.api().signing_sign(&body).await;
         let out = self.guard(r)?;
         Ok(Signed { file_id: out.file_id, path: out.path, level: out.level })
     }

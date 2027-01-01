@@ -83,7 +83,9 @@ enum Startup {
                 } else {
                     FilesDomain.signedOut()
                     DeviceWipe.forgetFilesRequests()
+                    DeviceWipe.forgetShown()
                     runner.stop()
+                    AppDataWipe.caches()
                     search.clear()
                     #if os(iOS)
                     menu.clear()

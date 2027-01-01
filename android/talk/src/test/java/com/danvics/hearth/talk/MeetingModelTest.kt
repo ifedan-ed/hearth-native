@@ -2,6 +2,7 @@ package com.danvics.hearth.talk
 
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import com.danvics.hearth.core.CoreException
 import com.danvics.hearth.core.MeetingCallState
 import com.danvics.hearth.core.MeetingInfo
 import com.danvics.hearth.core.MeetingWaiter
@@ -45,20 +46,24 @@ class MeetingModelTest {
         var mayEndCall = true
         val callsEnded = ArrayList<Long>()
         override fun guestToken(): String? = null
-        override suspend fun info() = info
+        /** What fails, when the test says so. */
+        var infoFails: CoreException? = null
+        var endFails: CoreException? = null
+        override suspend fun info() = infoFails?.let { throw it } ?: info
         override suspend fun joinAsGuest(name: String) = info.copy(me = name).also { info = it }
         override suspend fun call(video: Boolean): MeetingCallState { knocks++; return answers.removeFirst() }
         override suspend fun leave(callId: Long) { left = callId }
         override suspend fun decide(who: List<Long>, admit: Boolean): MeetingInfo { decided = who to admit; return info.copy(waiting = emptyList()) }
         override suspend fun setDoor(open: Boolean) = info.copy(door = open)
-        override suspend fun end() { ended = true }
-        override suspend fun endCall(callId: Long): Boolean { if (mayEndCall) callsEnded += callId; return mayEndCall }
+        override suspend fun end() { endFails?.let { throw it }; ended = true }
+        override suspend fun endCall(callId: Long): Boolean { endFails?.let { throw it }; if (mayEndCall) callsEnded += callId; return mayEndCall }
     }
 
     private class Media : MeetingMedia {
         var connected: String? = null
         var leaves = 0
-        override suspend fun connect(url: String, token: String, video: Boolean): MeetingDevices { connected = token; return MeetingDevices(true, video) }
+        var connectFails: Exception? = null
+        override suspend fun connect(url: String, token: String, video: Boolean): MeetingDevices { connectFails?.let { throw it }; connected = token; return MeetingDevices(true, video) }
         override suspend fun setMicrophone(on: Boolean) = on
         override suspend fun setCamera(on: Boolean) = on
         override suspend fun leave() { leaves++ }
@@ -179,5 +184,34 @@ class MeetingModelTest {
         stays.leave(endForEveryone = true)
         assertEquals(MeetingStage.InCall(901), stays.ui.value.stage)
         assertTrue(stays.ui.value.endRefused)
+    }
+
+    /** Hearth out of reach, or a fault of its own, is no ended meeting. */
+    @Test fun a_meeting_that_cannot_be_read_has_not_ended() {
+        for ((fault, said) in listOf(CoreException.Offline() to "", CoreException.Refused(503u, "unavailable", "Try again later.") to "Try again later.")) {
+            val m = MeetingModel(Meeting(info(), ArrayDeque()).apply { infoFails = fault }, Media())
+            assertEquals(MeetingStage.Gone(ended = false), m.ui.value.stage)
+            assertEquals(said, m.ui.value.error)
+        }
+    }
+
+    /** End for everyone that did not reach Hearth: still in the call, and
+     *  told, for the organiser and for the event's other people. */
+    @Test fun an_end_that_failed_is_not_shown_as_ended() {
+        for (organising in listOf(true, false)) {
+            val meeting = Meeting(info(me = "Demo Person", lobby = "", admits = true, organising = organising), ArrayDeque(listOf(MeetingCallState.Joined(900, "wss://lk", "t-1"))))
+            meeting.endFails = CoreException.Offline()
+            val media = Media()
+            val m = MeetingModel(meeting, media)
+            m.join(video = false)
+            m.leave(endForEveryone = true)
+            assertEquals(MeetingStage.InCall(900), m.ui.value.stage)
+            assertEquals("", m.ui.value.error)
+            assertEquals(0, media.leaves)
+            assertFalse("may be tried again", m.ui.value.endRefused)
+            meeting.endFails = null
+            m.leave(endForEveryone = true)
+            assertEquals(MeetingStage.Left, m.ui.value.stage)
+        }
     }
 }

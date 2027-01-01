@@ -177,6 +177,7 @@ fun HearthRoot(services: CoreServices, passkeys: PasskeyPrompt, links: LinkModel
                     withContext(Dispatchers.IO) {
                         com.danvics.hearth.platform.AppData.webSession()
                         com.danvics.hearth.platform.AppData.sessionEnded(app)
+                        com.danvics.hearth.platform.SessionEnd.run(app)
                         // Signed out (by the person, or by Hearth): Hearth's
                         // contacts and calendars leave the device too. Off
                         // the main thread: a removal may wait for a sync
@@ -518,6 +519,10 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
                 // from Hearth, so the PDF opens on the native screen.
                 if (runCatching { services.hearth.fileEntry(path) }.getOrNull() == null) {
                     runCatching { withContext(Dispatchers.IO) { services.hearth.refreshFolder(path.substringBeforeLast('/').ifEmpty { "/" }) } }
+                }
+                if (runCatching { services.hearth.fileEntry(path) }.getOrNull() == null) {
+                    snackbar.showSnackbar(cannotOpenBook)
+                    return@launch
                 }
                 // To read, as the web's Library opens it.
                 pdf.open(id, path, title)
