@@ -97,7 +97,7 @@ internal static class AttentionPage
         Grid.SetColumn(answers, 2);
         head.Children.Add(answers);
         column.Children.Add(head);
-        var examples = new StackPanel { Margin = new Thickness(36, 8, 0, 0), Spacing = 2 };
+        var examples = new StackPanel { Margin = new Thickness(16 + 20 * Kit.TextGrowth(0.5), 8, 0, 0), Spacing = 2 };
         foreach (var e in m.Examples)
         {
             examples.Children.Add(Kit.Caption(e));
@@ -179,7 +179,7 @@ internal static class ConflictsPage
         column.Children.Add(head);
         if (item.CanKeep)
         {
-            var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Margin = new Thickness(36, 0, 0, 0) };
+            var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Margin = new Thickness(16 + 20 * Kit.TextGrowth(0.5), 0, 0, 0) };
             var keep = Kit.Button("Keep this copy", () => _ = vm.KeepThisAsync(item));
             keep.Visibility = item.HasOriginal ? Visibility.Visible : Visibility.Collapsed;
             var both = Kit.Button("Keep both", () => _ = vm.KeepBothAsync(item));

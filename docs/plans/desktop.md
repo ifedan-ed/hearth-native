@@ -98,7 +98,8 @@ control only; no sentences telling the person what to do.
 
 1. Sign in: Server (empty, typed by the person, checked to be a Hearth,
    then kept and offered again), the folder (default `Hearth` in the
-   home folder, Change...), Continue. Then the grant: Hearth's page opens
+   home folder, Change...; under it: "The folder must not be inside iCloud,
+   OneDrive or Dropbox."), Continue. Then the grant: Hearth's page opens
    in the system browser (passwords, second factors and passkeys stay
    there, as on the phones); for a code grant only, the window shows the
    page's QR code for a phone that is signed in and the code (a browser
