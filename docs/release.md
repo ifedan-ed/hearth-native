@@ -32,6 +32,22 @@ Release builds run on GitHub's runners with fastlane
   kept out of it. The results leave the runner only encrypted with
   [age](https://age-encryption.org) to the publishing server's key.
 
+Hearth Desktop for the Mac is downloaded, not sold in the App Store, so it
+is signed with a Developer ID and notarised by Apple:
+
+- The Mac run (`.github/workflows/desktop-mac.yml` with `live`) builds,
+  tests and leaves `Hearth-Desktop.dmg`, which no Developer ID signed.
+- `release/mac-sign.sh` does the rest on Linux, on the machine that holds
+  the key: it signs the app, the LaunchAgent's program and the sync service
+  with the hardened runtime and without entitlements, has the app notarised
+  and staples its ticket, and does the same with a new disk image.
+- It needs the Developer ID Application certificate with its key, and a team
+  key of App Store Connect; Apple's notary service takes no individual key.
+  Without the team key it makes a trial image and never contacts Apple.
+- `.github/workflows/desktop-mac-check.yml`, started by hand with the
+  image's address and checksum, asks a Mac's Gatekeeper about the result
+  and opens the app.
+
 For changes to the PDF tools, the device checks in `PdfFlowTest` and
 `testPdf` cover signing from a form and reading the signed copy in place.
 Also try closing a signed form while its last field needs permission

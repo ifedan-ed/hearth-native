@@ -1,0 +1,63 @@
+# The finished disk image of Hearth Desktop (release/mac-sign.sh), asked of a
+# Mac as a person's Mac would: downloaded, with the mark a browser gives it,
+# Gatekeeper's word on the image and on the app, both tickets, and the app
+# opened from Applications. By hand only.
+name: desktop-mac-check
+
+on:
+  workflow_dispatch:
+    inputs:
+      url:
+        description: The disk image's address
+        required: true
+      sha256:
+        description: Its SHA-256
+        required: true
+
+permissions: {}
+
+jobs:
+  gatekeeper:
+    runs-on: macos-26
+    timeout-minutes: 15
+    steps:
+      - name: The image
+        env:
+          URL: ${{ inputs.url }}
+          SHA256: ${{ inputs.sha256 }}
+        run: |
+          curl -fsSL --proto '=https' "$URL" -o Hearth-Desktop.dmg
+          echo "$SHA256  Hearth-Desktop.dmg" | shasum -a 256 -c -
+          xattr -w com.apple.quarantine "0083;$(printf %x "$(date +%s)");Safari;" Hearth-Desktop.dmg
+          hdiutil verify Hearth-Desktop.dmg
+          codesign --verify --strict --verbose=2 Hearth-Desktop.dmg
+          xcrun stapler validate Hearth-Desktop.dmg
+          spctl --assess --type open --context context:primary-signature --verbose=2 Hearth-Desktop.dmg
+      - name: The app
+        run: |
+          hdiutil attach -nobrowse -readonly -mountpoint "$PWD/image" Hearth-Desktop.dmg
+          ls -la image
+          [ "$(readlink image/Applications)" = /Applications ]
+          app="/Applications/Hearth Desktop.app"
+          ditto "image/Hearth Desktop.app" "$app"
+          hdiutil detach image
+          xattr -w com.apple.quarantine "0083;$(printf %x "$(date +%s)");Safari;" "$app"
+          codesign --verify --deep --strict --verbose=2 "$app"
+          for program in "Hearth Desktop" hearth-sync-agent hearth-sync; do
+            codesign --display --verbose=2 --entitlements - "$app/Contents/MacOS/$program"
+          done
+          xcrun stapler validate "$app"
+          spctl --assess --type execute --verbose=2 "$app"
+      - name: The app opens
+        run: |
+          open "/Applications/Hearth Desktop.app"
+          sleep 15
+          screencapture -x opened.png
+          pgrep -fl "/Applications/Hearth Desktop.app/Contents/MacOS/Hearth Desktop"
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: desktop-mac-check
+          path: opened.png
+          if-no-files-found: ignore
+          retention-days: 14
