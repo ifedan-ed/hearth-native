@@ -9,6 +9,7 @@
 import HearthKit
 import os
 import PhotosUI
+import ShareKit
 import SwiftUI
 import UniformTypeIdentifiers
 

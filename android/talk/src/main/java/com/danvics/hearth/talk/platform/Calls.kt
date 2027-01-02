@@ -72,6 +72,7 @@ object Calls {
     private const val CHANNEL_ONGOING = "ongoing"
     private const val RING_ID = 41
     const val ONGOING_ID = 42
+    const val SHARING_ID = 43
 
     /** What Telecom carries about a call to the connection service. */
     const val EXTRA_ROOM = "talk.call.room"
@@ -82,11 +83,6 @@ object Calls {
     /** Which of this process's calls an outgoing connection is for
      *  ([OnCall]): one ended before the system made its connection gets none. */
     const val EXTRA_SERIAL = "talk.call.serial"
-
-    /** The ring's own tap (and full-screen intent): the ringing call's id,
-     *  whose Answer and Decline then show in the app. Any app could send
-     *  it; it only shows what rings already. */
-    const val EXTRA_RING = "talk.call.ring"
 
     /**
      * The one extra of the activity's intent that answers a call: the
@@ -104,9 +100,6 @@ object Calls {
 
     /** Where the call's sound goes, as the system says; null before it did. */
     private val routes = MutableStateFlow<CallAudio?>(null)
-
-    /** The ringing call whose screen the person opened (its notification's tap). */
-    val ringShown = MutableStateFlow<Long?>(null)
 
     /** The latest calls that rang here or were refused: a late or second
      *  word of one (the push after the live stream's) never rings again. */
@@ -226,6 +219,11 @@ object Calls {
             else MissedCalls.show(context, invite.roomId, invite.callerName, invite.video)
             return
         }
+        give(context, invite)
+    }
+
+    /** Gives [invite] to the system, which makes its connection or refuses it. */
+    private fun give(context: Context, invite: CallInvite) {
         val telecom = context.getSystemService(TelecomManager::class.java) ?: return
         val extras = Bundle().apply {
             putParcelable(TelecomManager.EXTRA_PHONE_ACCOUNT_HANDLE, handle(context))
@@ -251,6 +249,34 @@ object Calls {
      *  stop heard meanwhile clears it, and the connection is refused. */
     private var waiting: CallInvite? = null
     private var waitingSince = 0L
+
+    /** The call the system refused once already ([refused]). */
+    private var triedAgain = 0L
+
+    /**
+     * The system refused to ring [callId]. It hears of a ring's end and of
+     * the next call on two ways, and the next call can be there first (30 ms
+     * in a run of 2027-01-01: someone who hung up and called again at once):
+     * it then counts two ringing calls and refuses the new one. So it is
+     * given once more a moment later; refused again, or with another call
+     * here by then, it is a missed call.
+     */
+    internal fun refused(context: Context, callId: Long) {
+        val invite = waiting?.takeIf { it.callId == callId } ?: return
+        val missed = {
+            waiting = null
+            MissedCalls.show(context, invite.roomId, invite.callerName, invite.video)
+        }
+        if (triedAgain == callId) return missed()
+        triedAgain = callId
+        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+            // Stopped meanwhile: ringStopped has said what there is to say.
+            if (waiting !== invite) return@postDelayed
+            if (current.value != null || OnCall.room != null) missed() else give(context, invite)
+        }, TRY_AGAIN_MS)
+    }
+
+    private const val TRY_AGAIN_MS = 500L
 
     /** The system makes [callId]'s connection now; false when its ring was
      *  stopped in the meantime. */
@@ -392,7 +418,7 @@ object Calls {
         val open = { answer: Boolean, code: Int ->
             val intent = Intent(context, TalkActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
                 .putExtra(ChatNotifications.EXTRA_ROOM, c.roomId)
-            if (answer) intent.putExtra(EXTRA_ANSWER, c.answerToken) else intent.putExtra(EXTRA_RING, c.callId)
+            if (answer) intent.putExtra(EXTRA_ANSWER, c.answerToken)
             PendingIntent.getActivity(context, code, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         }
         val decline = PendingIntent.getService(
@@ -423,8 +449,8 @@ object Calls {
 
     /** Whether a ring's notification can show at all: not where the person
      *  turned Talk's notifications, or its calls, off in the settings (from
-     *  Android 13 calls show all the same). The app in front then shows the
-     *  ringing call itself. */
+     *  Android 13 calls show all the same). In front, Talk shows the ringing
+     *  call itself whatever this says: do not disturb hides the notification. */
     fun ringsVisibly(context: Context): Boolean {
         val nm = context.getSystemService(NotificationManager::class.java) ?: return false
         if (nm.getNotificationChannel(CHANNEL_RING)?.importance == NotificationManager.IMPORTANCE_NONE) return false
@@ -461,6 +487,32 @@ object Calls {
             .setOngoing(true)
             .setCategory(NotificationCompat.CATEGORY_CALL)
             .setStyle(NotificationCompat.CallStyle.forOngoingCall(person, hangUp))
+            .build()
+    }
+
+    /** What stands in the notifications while this phone's screen is shared,
+     *  over any app, with Stop sharing (LiveKit's capture service shows it). */
+    internal fun sharing(context: Context): Notification {
+        val open = PendingIntent.getActivity(
+            context, 9, Intent(context, TalkActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            PendingIntent.FLAG_IMMUTABLE,
+        )
+        val stop = PendingIntent.getService(
+            context, 10, Intent(context, CallService::class.java).setAction(CallService.STOP_SHARING), PendingIntent.FLAG_IMMUTABLE,
+        )
+        return NotificationCompat.Builder(context, ongoingChannel(context))
+            .setSmallIcon(R.drawable.ic_share_screen)
+            // While the screen is shared Android 15 hides what private
+            // notifications say, and it folds an app's silent ones together:
+            // this one stays by itself and readable, with its Stop.
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setGroup("sharing")
+            .setContentTitle(context.getString(R.string.sharing_screen))
+            .setContentText(OnCall.name)
+            .setContentIntent(open)
+            .setOngoing(true)
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
+            .addAction(0, context.getString(R.string.stop_sharing), stop)
             .build()
     }
 
@@ -623,10 +675,8 @@ class TalkConnectionService : ConnectionService() {
 
     override fun onCreateIncomingConnectionFailed(account: PhoneAccountHandle?, request: ConnectionRequest?) {
         Log.w("talk.calls", "the system refused the incoming call")
-        // It never rang (the phone is in another call): a missed call.
         val x = request?.extras?.getBundle(TelecomManager.EXTRA_INCOMING_CALL_EXTRAS) ?: request?.extras ?: return
-        if (!Calls.takeWaiting(x.getLong(Calls.EXTRA_CALL))) return
-        MissedCalls.show(applicationContext, x.getLong(Calls.EXTRA_ROOM), x.getString(Calls.EXTRA_NAME).orEmpty(), x.getBoolean(Calls.EXTRA_VIDEO))
+        Calls.refused(applicationContext, x.getLong(Calls.EXTRA_CALL))
     }
 }
 
@@ -653,6 +703,7 @@ class CallService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             HANG_UP -> Calls.hangUp(this)
+            STOP_SHARING -> OnCall.stopSharing()
             DECLINE -> Calls.ringing()?.onReject()
             TELL_DECLINED -> OnCall.decline(this, intent.getLongExtra(Calls.EXTRA_ROOM, 0), intent.getLongExtra(Calls.EXTRA_CALL, 0), ::rest)
             else -> show()
@@ -702,6 +753,7 @@ class CallService : Service() {
 
     companion object {
         const val HANG_UP = "talk.call.hangup"
+        const val STOP_SHARING = "talk.call.stopSharing"
         const val DECLINE = "talk.call.decline"
         private const val TELL_DECLINED = "talk.call.declined"
 

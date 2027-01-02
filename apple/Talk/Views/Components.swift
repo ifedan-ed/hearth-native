@@ -119,6 +119,47 @@ struct FileImage: View {
     }
 }
 
+/// A picture of a chat (a photo, a sticker, a GIF, a link card's), fetched
+/// by the core and kept on the device: its ground until it is here, asked
+/// for again while it is on the screen (PictureLoad).
+struct FetchedImage: View {
+    /// What it is the picture of.
+    let item: String
+    /// Its message is on Hearth (one's own, only once it is sent).
+    var sent = true
+    /// Told when the file is no picture this device can draw.
+    var undrawn: () -> Void = {}
+    /// Fill the frame (cropped) rather than fit inside it.
+    var fill = false
+    /// How strong the grey is where the picture will be.
+    var ground = 0.12
+    let fetch: @MainActor (any TalkService) async throws -> URL
+    @Environment(TalkAppModel.self) private var app
+    @State private var load = PictureLoad()
+
+    /// What starts the asking anew: another picture, its message sent, the
+    /// connection back.
+    private struct Asking: Hashable {
+        let item: String
+        let sent: Bool
+        let streams: Int
+    }
+
+    var body: some View {
+        Group {
+            if let file = load.file(of: item) {
+                FileImage(url: file, undrawn: undrawn, fill: fill)
+            } else {
+                Color.secondary.opacity(ground)
+            }
+        }
+        .task(id: Asking(item: item, sent: sent, streams: app.streams)) {
+            guard let talk = app.talk else { return }
+            await load.run(item, sent: sent) { try await fetch(talk) }
+        }
+    }
+}
+
 /// The messages whose picture this device could not draw, by key: each is
 /// shown as a file from then on, wherever it stands.
 @MainActor
@@ -296,6 +337,21 @@ struct EncryptedMark: View {
             .frame(width: size, height: size)
             .foregroundStyle(.secondary)
             .accessibilityLabel("Encrypted")
+    }
+}
+
+/// The mark of a chat's kind where chats are listed: a Standard room's
+/// always; an Encrypted one's when the person also has a Standard chat with
+/// one (two rows of one name, told apart as on the web).
+struct KindMark: View {
+    let chat: Chat
+
+    var body: some View {
+        if chat.standard {
+            StandardMark()
+        } else if chat.twin {
+            EncryptedMark()
+        }
     }
 }
 

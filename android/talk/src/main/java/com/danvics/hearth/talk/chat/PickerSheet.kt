@@ -48,6 +48,7 @@ import com.danvics.hearth.talk.model.Comic
 import com.danvics.hearth.talk.model.GifItem
 import com.danvics.hearth.talk.model.PickerSticker
 import com.danvics.hearth.talk.ui.MovingPicture
+import com.danvics.hearth.talk.ui.rememberFront
 import com.danvics.hearth.talk.ui.talkColours
 import kotlinx.coroutines.launch
 
@@ -160,7 +161,8 @@ private fun LazyGridScope.section(res: Int?, title: String?) {
 /** A sticker's picture in the picker (moving ones play). */
 @Composable
 private fun StickerTile(s: PickerSticker, model: PickerModel, still: Boolean = !s.animated) {
-    MovingPicture("sticker-${s.id}-$still", Modifier.size(76.dp), { model.picture(s, still) })
+    val front = rememberFront()
+    MovingPicture("sticker-${s.id}-$still", Modifier.size(76.dp), { model.picture(s, still, front) })
 }
 
 @Composable
@@ -175,13 +177,14 @@ private fun Gifs(ui: PickerUi, model: PickerModel, send: (suspend () -> Boolean)
             )
         }
     }
+    val front = rememberFront()
     val gifs = ui.gifs ?: return Box(Modifier.fillMaxWidth().padding(30.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
     LazyVerticalGrid(GridCells.Adaptive(110.dp), verticalArrangement = Arrangement.spacedBy(6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         items(gifs, key = { it.id }) { g: GifItem ->
             Box(
                 Modifier.height(96.dp).clip(RoundedCornerShape(8.dp)).clickable(enabled = !ui.busy) { send { model.send(g) } }
                     .semantics { contentDescription = g.title.ifEmpty { "GIF" } }.testTag("picker-gif:${g.id}"),
-            ) { MovingPicture("gif-${g.id}", Modifier.fillMaxWidth().height(96.dp), { model.gifPicture(g.preview) }, fill = true) }
+            ) { MovingPicture("gif-${g.id}", Modifier.fillMaxWidth().height(96.dp), { model.gifPicture(g.preview, front) }, fill = true) }
         }
         item(span = { GridItemSpan(maxLineSpan) }) {
             Text(stringResource(R.string.powered_by_giphy), fontSize = 11.sp, color = c.muted, modifier = Modifier.padding(8.dp))

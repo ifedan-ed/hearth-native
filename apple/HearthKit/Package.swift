@@ -29,6 +29,7 @@ let package = Package(
         .library(name: "HearthCore", targets: ["HearthCore"]),
         .library(name: "HearthDesign", targets: ["HearthDesign"]),
         .library(name: "HearthGlance", targets: ["HearthGlance"]),
+        .library(name: "ShareKit", targets: ["ShareKit"]),
         .library(name: "TalkKit", targets: ["TalkKit"]),
     ],
     targets: [
@@ -39,13 +40,16 @@ let package = Package(
         // What the app leaves for its widget, and the files' marks: apart
         // from HearthKit, as the widget has no core.
         .target(name: "HearthGlance"),
-        .target(name: "HearthKit", dependencies: ["HearthCore", "HearthDesign", "HearthGlance"]),
+        // What the share sheets take in, and the shares waiting for a chat
+        // of Hearth Talk: apart too, as Talk's share extension has no core.
+        .target(name: "ShareKit"),
+        .target(name: "HearthKit", dependencies: ["HearthCore", "HearthDesign", "HearthGlance", "ShareKit"]),
         // TalkKit's tests are here too, over the same core in memory.
-        .testTarget(name: "HearthKitTests", dependencies: ["HearthKit", "HearthCore", "HearthGlance", "TalkKit"]),
+        .testTarget(name: "HearthKitTests", dependencies: ["HearthKit", "HearthCore", "HearthGlance", "ShareKit", "TalkKit"]),
         // Hearth Talk's logic below its views (the chat list, a chat, a
         // call, the attach sheet, the app's state) over TalkService, with
         // the sample chats (FakeTalk) its tests and screenshots use.
-        .target(name: "TalkKit", dependencies: ["HearthKit", "HearthCore"]),
+        .target(name: "TalkKit", dependencies: ["HearthKit", "HearthCore", "ShareKit"]),
         // The File Provider extension's memory budget (plan 5.4: 15 MB),
         // measured in a process of its own that does what the extension
         // does: the core made, a folder listed and 1,000 items read

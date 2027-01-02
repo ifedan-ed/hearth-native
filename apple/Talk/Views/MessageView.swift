@@ -165,7 +165,7 @@ struct MessageView: View {
             bubble {
                 words(item.blocks, italic: message.refused)
                 if let card = message.preview {
-                    LinkCardView(card: card, roomId: roomId, key: message.key, own: own).fillsColumn()
+                    LinkCardView(card: card, roomId: roomId, key: message.key, sent: message.seq > 0, own: own).fillsColumn()
                 }
             }
         default:
@@ -243,7 +243,7 @@ struct MessageView: View {
 
     private var photo: some View {
         Button { openMedia(message) } label: {
-            AttachmentImage(roomId: roomId, key: message.key, fill: true)
+            AttachmentImage(roomId: roomId, message: message, fill: true)
                 .frame(width: photoSide, height: photoSide)
                 .clipShape(RoundedRectangle(cornerRadius: BubbleShape.radius, style: .continuous))
                 .overlay(alignment: .bottomTrailing) {
@@ -260,11 +260,12 @@ struct MessageView: View {
         .buttonStyle(.plain)
         .padding(own ? .trailing : .leading, BubbleShape.tailWidth)
         .accessibilityLabel("Photo")
+        .accessibilityIdentifier("photo.\(message.key)")
     }
 
     private var sticker: some View {
         Button { openMedia(message) } label: {
-            AttachmentImage(roomId: roomId, key: message.key, fill: false)
+            AttachmentImage(roomId: roomId, message: message, fill: false)
                 .frame(width: stickerSide, height: stickerSide)
         }
         .buttonStyle(.plain)
@@ -329,20 +330,16 @@ extension View {
 /// kept on the device.
 struct AttachmentImage: View {
     let roomId: Int64
-    let key: String
+    let message: ChatMessage
     let fill: Bool
-    @Environment(TalkAppModel.self) private var app
-    @State private var url: URL?
 
     var body: some View {
-        Group {
-            if let url {
-                FileImage(url: url, undrawn: { UndrawnPictures.shared.keys.insert(key) }, fill: fill)
-            } else {
-                Color.secondary.opacity(0.12)
-            }
+        // One's own just sent is read from Hearth, which has it only once
+        // it is sent: asked for again then.
+        FetchedImage(item: message.key, sent: message.seq > 0,
+                     undrawn: { UndrawnPictures.shared.keys.insert(message.key) }, fill: fill) { talk in
+            try await talk.attachment(roomId: roomId, key: message.key)
         }
-        .task(id: key) { url = try? await app.talk?.attachment(roomId: roomId, key: key) }
     }
 }
 
@@ -367,7 +364,7 @@ struct QuoteView: View {
             }
             if let quoted, case .photo = quoted.body, !UndrawnPictures.shared.opensAsFile(quoted) {
                 Spacer(minLength: 0)
-                AttachmentImage(roomId: roomId, key: quoted.key, fill: true)
+                AttachmentImage(roomId: roomId, message: quoted, fill: true)
                     .frame(width: 36, height: 36)
                     .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
             }
@@ -598,11 +595,11 @@ struct LinkCardView: View {
     let card: LinkCard
     let roomId: Int64
     let key: String
+    /// Its message is on Hearth, and the picture with it.
+    let sent: Bool
     let own: Bool
-    @Environment(TalkAppModel.self) private var app
     @Environment(\.colours) private var colours
     @Environment(\.openURL) private var openURL
-    @State private var picture: URL?
 
     var body: some View {
         Button { if let u = URL(string: card.url) { openURL(u) } } label: {
@@ -615,8 +612,8 @@ struct LinkCardView: View {
                     if !card.title.isEmpty { Text(card.title).font(.subheadline.weight(.semibold)).lineLimit(2) }
                     if !card.text.isEmpty { Text(card.text).font(.subheadline).lineLimit(3) }
                     if card.hasPicture {
-                        Group {
-                            if let picture { FileImage(url: picture, fill: true) } else { Color.secondary.opacity(0.12) }
+                        FetchedImage(item: key, sent: sent, fill: true) { talk in
+                            try await talk.previewPicture(roomId: roomId, key: key)
                         }
                         .frame(height: 130)
                         .frame(maxWidth: .infinity)
@@ -634,9 +631,5 @@ struct LinkCardView: View {
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("linkcard.\(key)")
-        .task(id: key) {
-            guard card.hasPicture else { return }
-            picture = try? await app.talk?.previewPicture(roomId: roomId, key: key)
-        }
     }
 }

@@ -424,7 +424,7 @@ async fn a_captured_picture_is_added_once_when_the_network_goes_midway() {
             let call = got.lines().next().unwrap_or_default();
             let (status, body) = if call.starts_with("GET /api/v1/notes/pages/p-1 ") {
                 ("200 OK", &page)
-            } else if call.starts_with("POST /api/v1/files/mkdir") {
+            } else if call.starts_with("POST /api/v1/files/folder") {
                 ("409 Conflict", &there)
             } else if call.starts_with("PUT /api/v1/files/content") {
                 names.lock().unwrap().push(call.to_string());

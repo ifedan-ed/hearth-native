@@ -1,12 +1,13 @@
 // Making Hearth Talk's core and app model once per process, over the
-// settings Hearth's app uses (Shared/LaunchSettings.swift: the same server,
-// Keychain group and App Group; a data folder of Talk's own, "Talk").
+// settings Hearth's app reads too (Shared/LaunchSettings.swift), with
+// Talk's own server, Keychain group and data folder ("Talk").
 // Test builds may ask for the sample chats instead of the core's Talk
 // (HEARTH_TEST_TALK=samples): the screenshots and flows of TalkUITests.
 
 import Foundation
 import HearthCore
 import HearthKit
+import ShareKit
 import SwiftUI
 import TalkKit
 import UIKit
@@ -38,7 +39,12 @@ enum TalkStartup {
             let events = CoreEvents()
             let core = try settings.makeCore(observer: events)
             let samples = Samples.asked
-            let app = TalkAppModel(core: core, coreEvents: events.stream) { _ in
+            let box = ShareBox.ofThisApp
+            #if HEARTH_TEST_SEAMS
+            if let box { TestShares.prepare(box) }
+            #endif
+            let shares = SharesModel(box: box) { PickedFile.measure($0) }
+            let app = TalkAppModel(core: core, coreEvents: events.stream, shares: shares) { _ in
                 if samples {
                     let talk = FakeTalk(long: Samples.long, sample: Samples.url)
                     talk.breakoutRoom = Samples.breakoutRoom
@@ -56,6 +62,7 @@ enum TalkStartup {
             // one, and is told though nothing changes.
             if !samples { Badge.set(app.unread) }
             if !samples { ChatPushes.app = app }
+            ScreenShare.setUp()
             // The newest chats in the Home Screen's menu; told also when
             // there are none (a session that ended leaves none there).
             app.onNewestChats = NewestChatsMenu.set
@@ -85,6 +92,10 @@ enum TalkStartup {
             }
             if !samples { Badge.ask() }
             guard let origin = URL(string: settings.origin) else { throw LaunchSettings.Failure.badOrigin(settings.origin) }
+            var photos: any PhotoSource = samples ? SamplePhotos() : LibraryPhotos()
+            #if HEARTH_TEST_SEAMS
+            if TestShares.givesPhoto { photos = TestPhoto() }
+            #endif
             let push = samples ? nil : VoipPush(app: app, calls: calls)
             #if HEARTH_TEST_SEAMS
             // The simulator gets no VoIP token: a test gives one to register.
@@ -96,7 +107,7 @@ enum TalkStartup {
                 Task { push.handle(payload: payload) }
             }
             #endif
-            return .ready(Ready(app: app, core: core, origin: origin, calls: calls, photos: samples ? SamplePhotos() : LibraryPhotos(),
+            return .ready(Ready(app: app, core: core, origin: origin, calls: calls, photos: photos,
                                 push: push))
         } catch LaunchSettings.Failure.noServer {
             return .server

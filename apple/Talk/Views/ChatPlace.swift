@@ -63,6 +63,20 @@ final class ChatPlace {
             showingDetails || browsing != nil || picking != nil
     }
 
+    /// Closes what lies over the messages.
+    func closeAll() {
+        attaching = false
+        camera = false
+        shown = nil
+        opened = nil
+        forwarding = nil
+        forwardingSelected = false
+        listAfterDetails = false
+        showingDetails = false
+        browsing = nil
+        picking = nil
+    }
+
     /// The person went from the chat: what was being recorded is dropped.
     func left() {
         if recorder.recording { _ = recorder.stop(discard: true) }

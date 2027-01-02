@@ -222,17 +222,11 @@ struct ChatRowView: View {
         .contentShape(Rectangle())
     }
 
-    /// The name, and the kind's mark after it: a Standard room's always;
-    /// an Encrypted one's when the person also has a Standard chat with
-    /// one (two rows of one name, told apart as on the web).
+    /// The name, and the kind's mark after it.
     private var name: some View {
         HStack(spacing: 5) {
             Text(row.chat.name).font(.body.weight(.semibold))
-            if row.chat.standard {
-                StandardMark()
-            } else if row.chat.twin {
-                EncryptedMark()
-            }
+            KindMark(chat: row.chat)
         }
     }
 

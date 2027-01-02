@@ -84,6 +84,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import com.danvics.hearth.talk.R
 import com.danvics.hearth.talk.list.Pictures
+import com.danvics.hearth.talk.list.RoomChoice
 import com.danvics.hearth.talk.list.pictureKey
 import com.danvics.hearth.talk.model.Body
 import com.danvics.hearth.talk.model.Link
@@ -97,6 +98,7 @@ import com.danvics.hearth.talk.platform.Links
 import com.danvics.hearth.talk.platform.VoiceRecorder
 import com.danvics.hearth.talk.ui.Avatar
 import com.danvics.hearth.talk.ui.FilePicture
+import com.danvics.hearth.talk.ui.rememberFront
 import com.danvics.hearth.talk.ui.dayText
 import com.danvics.hearth.talk.ui.talkColours
 import kotlinx.coroutines.launch
@@ -161,7 +163,8 @@ fun ChatScreen(
 
     var forwardingSelected by remember { mutableStateOf(false) }
     val origin = com.danvics.hearth.talk.platform.LocalHearthOrigin.current
-    val actions = remember(model, origin) {
+    val front = rememberFront()
+    val actions = remember(model, origin, front) {
         BubbleActions(
             onLongPress = { acting = it },
             onReply = model::replyTo,
@@ -170,12 +173,12 @@ fun ChatScreen(
             onPlay = { m -> voiceRun.tap(m) },
             onRetry = model::retry,
             onReact = model::react,
-            picture = { m -> runCatching { model.attachment(m) }.getOrNull() },
+            picture = { m -> model.picture(m, front) },
             onThread = model::openThread,
             onToggle = model::toggleSelect,
             onLink = { link -> Links.open(context, link, origin) },
             onTranscribe = model::transcribeLater,
-            previewPicture = { m -> runCatching { model.previewPicture(m) }.getOrNull() },
+            previewPicture = { m -> model.previewPicture(m, front) },
         )
     }
     val list = rememberLazyListState()
@@ -283,7 +286,7 @@ fun ChatScreen(
             ui.replyTo?.let { ReplyBar(it) { model.replyTo(null) } }
             ComposerBar(
                 ui.draft, model::setDraft, model::format, model::send, onAttach, onCamera,
-                onPick = { tab, q -> picking = PickerModel(model.talkService, model.roomId, scope, tab, q) },
+                onPick = { tab, q -> picking = PickerModel(model.talkService, model.roomId, scope, tab, q, reconnects = model.reconnects) },
                 recorder = recorder,
                 onVoice = { n -> model.sendVoice(n.file.path, n.durationMs, n.waveform) },
                 preview = ui.linkPreview, onDismissPreview = model::dismissPreview,
@@ -755,14 +758,7 @@ private fun ForwardSheet(rooms: List<Room>, pictures: Pictures, onPick: (Room) -
     LazyColumn(Modifier.fillMaxWidth().testTag("forward")) {
         item { Text(stringResource(R.string.forward), style = MaterialTheme.typography.titleMedium, color = c.text, modifier = Modifier.padding(16.dp)) }
         items(rooms, key = { it.id }) { r ->
-            Row(
-                Modifier.fillMaxWidth().clickable { onPick(r) }.padding(horizontal = 16.dp, vertical = 8.dp).testTag("forward:${r.name}"),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Avatar(r.name, 40.dp, pictureKey(r), { pictures.of(r) })
-                Spacer(Modifier.width(16.dp))
-                Text(r.name, style = MaterialTheme.typography.bodyLarge, color = c.text)
-            }
+            RoomChoice(r, pictures, "forward") { onPick(r) }
         }
     }
 }

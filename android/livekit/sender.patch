@@ -1,0 +1,97 @@
+LiveKit's change 1046 ("Expose participantIdentity on
+RoomEvent.DataReceived", github.com/livekit/client-sdk-android, commit
+fedd6c6de470f31504d51e760b0d430d6420b653, Apache-2.0), its library part,
+put on version 2.29.2 (commit 2e501e84389cc58b783408ad40d7ad45c45b95f0).
+Hearth Talk's own changes: none.
+
+--- a/io/livekit/android/events/RoomEvent.kt
++++ b/io/livekit/android/events/RoomEvent.kt
+@@ -247,6 +247,19 @@
+     /**
+      * Received data published by another participant
+      *
++     * [participant] is null when the sender is not in the room, such as data published through
++     * the Server API or by a participant that has already left. Use [participantIdentity] to
++     * attribute the data in that case.
++     *
++     * ```
++     * room.events.collect { event ->
++     *     if (event is RoomEvent.DataReceived) {
++     *         val sender = event.participant?.identity?.value ?: event.participantIdentity
++     *         println("$sender sent ${event.data.size} bytes")
++     *     }
++     * }
++     * ```
++     *
+      * @param data the published data
+      * @param participant the participant if available
+      */
+@@ -256,8 +269,27 @@
+         val participant: RemoteParticipant?,
+         val topic: String?,
+         val encryptionType: LivekitModels.Encryption.Type,
++        /**
++         * Identity of the sender. Reported even when [participant] is null because the
++         * sender is not (or is no longer) a participant in this room.
++         */
++        val participantIdentity: String = "",
+     ) :
+-        RoomEvent(room)
++        RoomEvent(room) {
++        /**
++         * Retains the pre-[participantIdentity] JVM constructor signature, so modules compiled
++         * against an earlier SDK keep linking. A Kotlin default argument alone would not: it
++         * emits the full-arity constructor plus a synthetic one, and the old five-argument
++         * signature would disappear.
++         */
++        constructor(
++            room: Room,
++            data: ByteArray,
++            participant: RemoteParticipant?,
++            topic: String?,
++            encryptionType: LivekitModels.Encryption.Type,
++        ) : this(room, data, participant, topic, encryptionType, "")
++    }
+ 
+     /**
+      * The connection quality for a participant has changed.
+--- a/io/livekit/android/room/RTCEngine.kt
++++ b/io/livekit/android/room/RTCEngine.kt
+@@ -1186,7 +1186,7 @@
+         fun onRoomUpdate(update: LivekitModels.Room)
+         fun onConnectionQuality(updates: List<LivekitRtc.ConnectionQualityInfo>)
+         fun onSpeakersChanged(speakers: List<LivekitModels.SpeakerInfo>)
+-        fun onUserPacket(packet: LivekitModels.UserPacket, kind: LivekitModels.DataPacket.Kind, encryptionType: LivekitModels.Encryption.Type)
++        fun onUserPacket(packet: LivekitModels.UserPacket, kind: LivekitModels.DataPacket.Kind, encryptionType: LivekitModels.Encryption.Type, participantIdentity: String)
+         fun onStreamStateUpdate(streamStates: List<LivekitRtc.StreamStateInfo>)
+         fun onSubscribedQualityUpdate(subscribedQualityUpdate: LivekitRtc.SubscribedQualityUpdate)
+         fun onRequestSubscribedCodecRefresh() {}
+@@ -1550,7 +1550,7 @@
+             }
+ 
+             LivekitModels.DataPacket.ValueCase.USER -> {
+-                listener?.onUserPacket(dp.user, dp.kind, encryptionType)
++                listener?.onUserPacket(dp.user, dp.kind, encryptionType, dp.participantIdentity)
+             }
+ 
+             LivekitModels.DataPacket.ValueCase.SIP_DTMF -> {
+--- a/io/livekit/android/room/Room.kt
++++ b/io/livekit/android/room/Room.kt
+@@ -1391,7 +1391,7 @@
+     /**
+      * @suppress
+      */
+-    override fun onUserPacket(packet: LivekitModels.UserPacket, kind: LivekitModels.DataPacket.Kind, encryptionType: LivekitModels.Encryption.Type) {
++    override fun onUserPacket(packet: LivekitModels.UserPacket, kind: LivekitModels.DataPacket.Kind, encryptionType: LivekitModels.Encryption.Type, participantIdentity: String) {
+         val participant = getParticipantBySid(packet.participantSid) as? RemoteParticipant
+         val data = packet.payload.toByteArray()
+         val topic = if (packet.hasTopic()) {
+@@ -1400,7 +1400,7 @@
+             null
+         }
+ 
+-        val event = RoomEvent.DataReceived(this, data, participant, topic, encryptionType)
++        val event = RoomEvent.DataReceived(this, data, participant, topic, encryptionType, participantIdentity)
+         eventBus.postEvent(event, coroutineScope)
+         participant?.onDataReceived(event)
+     }

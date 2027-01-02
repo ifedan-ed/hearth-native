@@ -90,7 +90,8 @@ class CallPermissionsTest {
     }
 
     /** Someone calls a phone that never allowed Talk its notifications: the
-     *  ring shows all the same, and answering asks for the microphone. */
+     *  ring shows all the same, in Talk as in its notification, and
+     *  answering asks for the microphone. */
     @Test
     fun aRingShowsAndAnsweringAsks() {
         none()
@@ -101,7 +102,6 @@ class CallPermissionsTest {
             val nm = checkNotNull(ctx.getSystemService(android.app.NotificationManager::class.java))
             compose.waitUntil(10_000) { nm.activeNotifications.any { it.notification.channelId == Calls.CHANNEL_RING } }
             Shots.shot("ask-ring")
-            nm.activeNotifications.first { it.notification.channelId == Calls.CHANNEL_RING }.notification.contentIntent.send()
             compose.until("ring-answer")
             compose.onNodeWithTag("ring-answer").performClick()
             drawn()

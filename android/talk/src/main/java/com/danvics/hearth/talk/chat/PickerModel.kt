@@ -62,6 +62,8 @@ class PickerModel(
     tab: PickerTab = PickerTab.Stickers,
     query: String = "",
     private val pauseMs: Long = 300,
+    /** The chat's [ChatModel.reconnects]. */
+    private val reconnects: StateFlow<Long> = MutableStateFlow(0L),
 ) {
     private val state = MutableStateFlow(PickerUi(tab = tab, query = query))
     val ui: StateFlow<PickerUi> = state.asStateFlow()
@@ -124,11 +126,14 @@ class PickerModel(
         }
     }
 
-    /** A sticker's picture as a file (the picker's still, or its moving one). */
-    suspend fun picture(s: PickerSticker, still: Boolean): String? = runCatching { talk.stickerPicture(s, still) }.getOrNull()
+    /** A sticker's picture as a file (the picker's still, or its moving
+     *  one), asked for until it is here ([PictureRetry.file]). */
+    suspend fun picture(s: PickerSticker, still: Boolean, shown: suspend () -> Unit = {}): String? =
+        PictureRetry.file(reconnects, shown) { talk.stickerPicture(s, still) }
 
-    /** A GIF of GIPHY's as a file. */
-    suspend fun gifPicture(url: String): String? = runCatching { talk.gifPicture(url) }.getOrNull()
+    /** A GIF of GIPHY's as a file, asked for the same way. */
+    suspend fun gifPicture(url: String, shown: suspend () -> Unit = {}): String? =
+        PictureRetry.file(reconnects, shown) { talk.gifPicture(url) }
 
     /** Sends; true when it went (the sheet closes). */
     suspend fun send(sticker: PickerSticker) = sending { talk.sendSticker(roomId, sticker) }

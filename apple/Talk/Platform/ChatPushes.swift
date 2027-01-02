@@ -7,9 +7,11 @@
 // VoIP token of calls), a tap opens the chat, the chat on the screen gets
 // no banner, and a chat read anywhere loses its notifications (Hearth's
 // background push of the reading, the chat opened here, or its unread
-// gone while Talk runs).
+// gone while Talk runs). The share extension's notification that a share
+// waits for its chat comes here too.
 
 import HearthCore
+import ShareKit
 import TalkKit
 import UIKit
 import UserNotifications
@@ -86,6 +88,16 @@ final class ChatPushes: NSObject, UIApplicationDelegate, UNUserNotificationCente
         if !ids.isEmpty { centre.removeDeliveredNotifications(withIdentifiers: ids) }
     }
 
+    /// Takes away the notifications of shares waiting for a chat (Talk is in
+    /// front, where Send to asks for it).
+    static func clearShares() {
+        let centre = UNUserNotificationCenter.current()
+        Task {
+            let ids = await centre.deliveredNotifications().filter { $0.request.content.threadIdentifier == ShareBox.thread }.map(\.request.identifier)
+            if !ids.isEmpty { centre.removeDeliveredNotifications(withIdentifiers: ids) }
+        }
+    }
+
     /// Takes away the notifications of chats with nothing unread (read on
     /// another device while Talk runs, or here).
     static func tidy() {
@@ -106,8 +118,13 @@ final class ChatPushes: NSObject, UIApplicationDelegate, UNUserNotificationCente
     }
 
     /// In front: a chat's banner shows unless that chat is on the screen,
-    /// or the push is another account's.
+    /// or the push is another account's; a share's never, as Send to opens
+    /// instead.
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
+        if notification.request.content.threadIdentifier == ShareBox.thread {
+            await MainActor.run { Self.app?.shares.look() }
+            return []
+        }
         let info = notification.request.content.userInfo
         guard !PushAccount.isAnothers(info) else { return [] }
         guard let push = Self.read(info) else { return [.banner, .list, .sound] }
@@ -115,7 +132,8 @@ final class ChatPushes: NSObject, UIApplicationDelegate, UNUserNotificationCente
         return onScreen ? [] : [.banner, .list, .sound]
     }
 
-    /// A tap: its chat opens.
+    /// A tap: its chat opens. (A share's has none: Talk looks for shares
+    /// whenever it comes to the front.)
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
         let info = response.notification.request.content.userInfo
         guard let room = (info[Self.missedRoom] as? NSNumber)?.int64Value ?? Self.read(info)?.roomId else { return }

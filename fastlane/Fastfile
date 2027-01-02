@@ -46,7 +46,8 @@ APPS = {
   "talk" => {
     gradle: File.join(ROOT, "android/talk/build.gradle.kts"), prefix: "talk", module: "talk", package: "com.danvics.hearth.talk",
     scheme: "Talk",
-    targets: { "Talk" => "com.danvics.hearth.talk" }
+    targets: { "Talk" => "com.danvics.hearth.talk", "TalkShare" => "com.danvics.hearth.talk.share",
+               "TalkBroadcast" => "com.danvics.hearth.talk.broadcast" }
   }
 }.freeze
 APPLE_TARGETS = APPS.fetch("hearth").fetch(:targets)

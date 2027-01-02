@@ -25,8 +25,10 @@ jna = "5.18.1"
 graphicsCore = "1.0.4"
 motionprediction = "1.0.1"
 # Hearth Talk's calls (talk/): LiveKit's Android SDK, end-to-end
-# encrypted frames with the call's key from the core.
-livekit = "2.29.2"
+# encrypted frames with the call's key from the core. LiveKit's 2.29.2
+# with two faults of its own mended (android/livekit: why, and when to drop
+# it), built by ci/lanes/android.sh (livekit_fork). Strictly this version.
+livekit = { strictly = "2.29.2-hearth.2" }
 # Push (Hearth's notifications, Hearth Talk's calls ringing a closed
 # app): Firebase Cloud Messaging's client alone, set up from the build's
 # own values (platform/Push.kt), with no Google services Gradle plugin

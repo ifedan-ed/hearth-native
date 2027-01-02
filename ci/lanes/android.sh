@@ -2,7 +2,7 @@
 # image: native
 # kvm: yes
 #
-# ci/lanes/android.sh [build|test|emulator|attached|maestro|release|play|play-start|live|store|walk|readium|talk-scroll|all] - the Android apps
+# ci/lanes/android.sh [build|test|emulator|attached|maestro|release|play|play-start|live|store|walk|readium|livekit|talk-scroll|all] - the Android apps
 # (Hearth, android/app; Hearth Talk, android/talk; both over android/shared):
 #   build     the debug, benchmark and test APKs of both apps for the
 #             emulator (x86_64), and lint
@@ -97,8 +97,9 @@ talk_apks=android/talk/build/outputs/apk
 # disagrees (docs/decisions.md, "The speed lane's switch").
 gradle_() {
   local abis=$1; shift
-  # No app build without the pinned Readium in place.
+  # No app build without the pinned Readium and the mended LiveKit in place.
   readium_fork || return 1
+  livekit_fork || return 1
   (cd android && gradle --no-daemon --console=plain --stacktrace -Phearth.abis="$abis" -Phearth.speedLane=on -Phearth.push="${HN_PUSH:-off}" "$@")
 }
 
@@ -106,8 +107,9 @@ gradle_() {
 # as a release ships.
 gradle_release() {
   local abis=$1; shift
-  # No app build without the pinned Readium in place.
+  # No app build without the pinned Readium and the mended LiveKit in place.
   readium_fork || return 1
+  livekit_fork || return 1
   (cd android && gradle --no-daemon --console=plain --stacktrace -Phearth.abis="$abis" -Phearth.speedLane=off -Phearth.push="${HN_PUSH:-off}" "$@")
 }
 
@@ -214,6 +216,28 @@ readium_fork() {
     :readium:readium-streamer:publishToMavenLocal \
     :readium:readium-navigator:publishToMavenLocal) || return 1
   readium_present "$repo" "$version" || { echo "readium: missing published AAR or POM for $version" >&2; return 1; }
+  echo "$rev" > "$m2/.hearth-rev"
+}
+
+# LiveKit's SDK (Hearth Talk's calls) with two faults mended: android/livekit
+# says what and why, and when to drop it. Everything comes from Maven
+# Central, checked against the sums there. Published to the local Maven
+# repository at the version android/gradle/libs.versions.toml names, and
+# again whenever a file of android/livekit changes.
+livekit_fork() {
+  local version rev m2 f
+  version=$(sed -n 's/^livekit = { strictly = "\(.*\)" }$/\1/p' android/gradle/libs.versions.toml)
+  [ -n "$version" ] || { echo "livekit: no 'livekit = { strictly = \"...\" }' in android/gradle/libs.versions.toml" >&2; return 1; }
+  rev=$(cat android/livekit/{LICENSE,offer.patch,sender.patch,build.gradle.kts,settings.gradle.kts} android/livekit/stubs/android/net/*.java | sha256sum | cut -d' ' -f1)
+  m2=${HOME}/.m2/repository/io/livekit/livekit-android/$version
+  f=$m2/livekit-android-$version
+  if [ "$(cat "$m2/.hearth-rev" 2>/dev/null)" = "$rev" ] && [ -s "$f.aar" ] && [ -s "$f.pom" ]; then
+    return 0
+  fi
+  step "livekit $version"
+  rm -rf "$m2"
+  (cd android/livekit && gradle --no-daemon --console=plain -Phearth.livekit="$version" publishLocal) || return 1
+  [ -s "$f.aar" ] && [ -s "$f.pom" ] || { echo "livekit: missing AAR or POM for $version" >&2; return 1; }
   echo "$rev" > "$m2/.hearth-rev"
 }
 
@@ -497,11 +521,42 @@ device_ready() {
   echo "the device was not booted 120 s after it came back to adb" >&2
 }
 
-# tunnel: the stand-in reachable from the device at $origin (adb reverse),
-# made again when missing, and checked from the device's side.
+# tunnel: the stand-in reachable from the device at $origin, made again when
+# missing: through adb (adb reverse), or with way=net past it (net_tunnel).
 tunnel() {
+  if [ "${way:-}" = net ]; then net_tunnel && return 0; fi
   adb reverse --list 2>/dev/null | grep -q 'tcp:18990 tcp:18990' || adb reverse tcp:18990 tcp:18990 >/dev/null || true
   adb reverse --list 2>/dev/null | grep -q 'tcp:18990 tcp:18990' || echo "the stand-in's tunnel could not be made again" >&2
+}
+
+# net_tunnel: the device's own port handed on to the host over the
+# emulator's network (10.0.2.2), past adb. A photo of megabytes sent
+# through adb's reverse tunnel broke adb's connection on GitHub, four times
+# of four in ShareFlowTest's photosAndAFileSharedWithTalkOpen (runs
+# 53185211317 and 53199215149, phone). Airplane mode cuts this way, so the
+# runs that use it keep adb's. Fails when the device's nc cannot do it.
+net_tunnel() {
+  net_answers && return 0
+  adb reverse --remove tcp:18990 >/dev/null 2>&1 || true
+  adb shell 'setsid toybox nc -s 127.0.0.1 -p 18990 -L toybox nc 10.0.2.2 18990 >/dev/null 2>&1 </dev/null &' || true
+  local i
+  for i in 1 2 3 4 5; do net_answers && return 0; sleep 1; done
+  echo "no way to the stand-in past adb; through adb then" >&2
+  net_end
+  return 1
+}
+
+# net_answers: whether the stand-in answers on the device, and not through adb.
+net_answers() {
+  ! adb reverse --list 2>/dev/null | grep -q 'tcp:18990 tcp:18990' &&
+    adb shell 'printf "GET / HTTP/1.0\r\n\r\n" | timeout 5 toybox nc 127.0.0.1 18990' 2>/dev/null | grep -aq '^HTTP/1'
+}
+
+# net_end: back to adb's tunnel (the listening nc ended, its port free).
+net_end() {
+  way=
+  adb shell 'pkill -f "[n]c -s 127.0.0.1 -p 18990"' >/dev/null 2>&1 || true
+  tunnel
 }
 
 # instrument PREFIX ARGS...: one am instrument run (its log
@@ -543,6 +598,8 @@ instrument_once() {
   if ! adb shell am instrument -w -e hearthOrigin "$origin" -e shots "$prefix" "$@" "${use_runner:-$runner}" | tr -d '\r' | tee "$log"; then
     echo "UI tests $prefix: adb lost the device; the run again" | tee -a "$log" >&2
     device_ready
+    # What the run needs in place and has used up by now.
+    if [ -n "${before_again:-}" ]; then $before_again; fi
     if ! adb shell am instrument -w -e hearthOrigin "$origin" -e shots "$prefix" "$@" "${use_runner:-$runner}" | tr -d '\r' | tee -a "$log"; then
       echo "UI tests $prefix: adb lost the device again" | tee -a "$log" >&2
       device_ready
@@ -596,6 +653,45 @@ talk_permissions() {
   for perm in RECORD_AUDIO CAMERA POST_NOTIFICATIONS; do adb shell pm grant $talk_pkg android.permission.$perm 2>/dev/null || true; done
 }
 
+# talk_share NAME: this phone's screen shared with someone else in a call
+# (ShareScreenTest), over a LiveKit server of the run's own: the release
+# Hearth runs, in the lane's container. Signalling comes through adb's tunnel,
+# media to the host as the emulator sees it (10.0.2.2).
+# LiveKit 2.29.2 now and then loses an offer on a slow device, and then
+# nothing new is published in that call (its issue 1088, mended after 2.32.0):
+# a run that failed is made once more, both kept and said. To go with the
+# LiveKit that has it mended.
+livekit_version=1.14.1
+livekit_sha256=29343c0fec9fd0ef87e68fd339eb7aae4b8c9c22217db7b5695bb0290f91eb54
+talk_share() {
+  local name=$1 dir=$target/livekit-$livekit_version lk secret
+  secret=$(od -An -N24 -tx1 /dev/urandom | tr -d ' \n')
+  if [ ! -x "$dir/livekit-server" ]; then
+    mkdir -p "$dir"
+    curl -fsSL -o "$dir/livekit.tar.gz" "https://github.com/livekit/livekit/releases/download/v$livekit_version/livekit_${livekit_version}_linux_amd64.tar.gz"
+    echo "$livekit_sha256  $dir/livekit.tar.gz" | sha256sum -c - >/dev/null
+    tar -xzf "$dir/livekit.tar.gz" -C "$dir" livekit-server
+  fi
+  "$dir/livekit-server" --config-body "$(printf '%s\n' 'port: 7880' 'rtc:' '  tcp_port: 7881' '  udp_port: 7882' '  use_external_ip: false' \
+    '  node_ip: 10.0.2.2' '  enable_loopback_candidate: true' 'keys:' "  test: $secret")" > "$out/livekit-$name.log" 2>&1 &
+  lk=$!
+  adb reverse tcp:7880 tcp:7880 >/dev/null
+  local before=${#failed[@]} share=(-e timeout_msec 300000 -e livekitSecret "$secret" -e class com.danvics.hearth.talk.ShareScreenTest)
+  use_runner=$talk_runner instrument "talk-$name-share" "${share[@]}"
+  if [ -z "${HN_UI_REPEAT:-}" ] && [ "${#failed[@]}" -gt "$before" ]; then
+    unset 'failed[-1]'
+    echo "talk-$name-share failed once; the run again" | tee -a "$out/ui-repeat.txt"
+    use_runner=$talk_runner instrument "talk-$name-share-again" "${share[@]}"
+  fi
+  kill "$lk" 2>/dev/null || true
+  wait "$lk" 2>/dev/null || true
+}
+
+# Hearth signed in on the device, for Talk's handoff flow (see talk_tests).
+hearth_signed_in() {
+  adb shell am instrument -w -e hearthOrigin "$origin" -e class com.danvics.hearth.HandoffSide#signIn "$runner" || true
+}
+
 # talk_tests NAME: Hearth Talk's UI tests on the device adb sees, in light,
 # dark and at the largest text, screenshots talk-NAME-<mode>-*.png.
 talk_tests() {
@@ -604,17 +700,23 @@ talk_tests() {
   adb install -r -t "$talk_apks/androidTest/debug/talk-debug-androidTest.apk" >/dev/null
   # The permissions its flows use, granted as a person would.
   for perm in RECORD_AUDIO CAMERA POST_NOTIFICATIONS; do adb shell pm grant $talk_pkg android.permission.$perm 2>/dev/null || true; done
+  # Talk's photos go past adb, which they broke (net_tunnel).
+  way=net
+  tunnel
   # Hearth too, for the handoff flow (signed in before each round).
   # HN_TALK_CLASS: only these Talk tests (Class or Class#test, a run each), light (a
   # quick look at one while fixing it, as HN_CLASS for Hearth's);
-  # `permissions` is the runs with nothing allowed beforehand.
+  # `permissions` is the runs with nothing allowed beforehand, `share` the
+  # shared screen over a LiveKit server.
   if [ -n "${HN_TALK_CLASS:-}" ]; then
     mode light
     local c
     for c in $HN_TALK_CLASS; do
       if [ "$c" = permissions ]; then talk_permissions "$name"
+      elif [ "$c" = share ]; then talk_share "$name"
       else use_runner=$talk_runner instrument "talk-$name-${c##*[.#]}" -e class "$c"; fi
     done
+    net_end
     return 0
   fi
   adb install -r -t "$apks/debug/app-debug.apk" >/dev/null
@@ -622,12 +724,16 @@ talk_tests() {
   for m in light dark large; do
     mode $m
     instrument "handoff-$name-$m" -e class com.danvics.hearth.HandoffSide#signIn
+    # The handoff flow ends with Hearth signed out: a run made again after a
+    # lost device needs it signed in again.
     # LiveTalkPresence and LiveTalkMatrix run against live Hearth only (live, HN_ONLY=talk-presence, talk-call).
-    use_runner=$talk_runner instrument "talk-$name-$m" -e notClass com.danvics.hearth.talk.LiveTalkPresence,com.danvics.hearth.talk.LiveTalkMatrix,com.danvics.hearth.talk.LiveCallPair,com.danvics.hearth.talk.LiveTyping,com.danvics.hearth.talk.CallPermissionsTest
+    before_again=hearth_signed_in use_runner=$talk_runner instrument "talk-$name-$m" -e notClass com.danvics.hearth.talk.LiveTalkPresence,com.danvics.hearth.talk.LiveTalkMatrix,com.danvics.hearth.talk.LiveCallPair,com.danvics.hearth.talk.LiveTyping,com.danvics.hearth.talk.CallPermissionsTest,com.danvics.hearth.talk.ShareScreenTest
   done
   mode light
   talk_permissions "$name"
+  talk_share "$name"
   talk_scroll "$name"
+  net_end
 }
 
 # talk_scroll NAME: how a chat of 5,000 messages scrolls (the samples'
@@ -2773,12 +2879,14 @@ case "${1:-all}" in
   walk) walk ;;
   release) release ;;
   play) play ;;
-  # Hearth's Readium in the local Maven repository alone, for a build that
-  # does not go through this lane (the release workflow's fastlane).
+  # Hearth's Readium, or the mended LiveKit, in the local Maven repository
+  # alone, for a build that does not go through this lane (the release
+  # workflow's fastlane).
   readium) readium_fork ;;
+  livekit) livekit_fork ;;
   play-start) play_start ;;
   all) build; unit; emulator_; release ;;
   # The build and the long chat's scrolling alone (HN_ONLY=talk-scroll).
   talk-scroll) build; HN_ONLY=talk-scroll emulator_ ;;
-  *) echo "usage: ci/lanes/android.sh [build|test|emulator|attached|release|play|play-start|live|store|walk|readium|talk-scroll|all]" >&2; exit 2 ;;
+  *) echo "usage: ci/lanes/android.sh [build|test|emulator|attached|release|play|play-start|live|store|walk|readium|livekit|talk-scroll|all]" >&2; exit 2 ;;
 esac

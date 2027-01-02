@@ -1,6 +1,7 @@
 package com.danvics.hearth
 
 import android.Manifest
+import android.content.ClipData
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Color
@@ -464,7 +465,10 @@ class CaptureFlowTest {
             compose.until("home")
         }
         val refused = Uri.parse("content://call_log/calls/Letter.docx")
-        ActivityScenario.launch<CaptureActivity>(shareIntent(arrayListOf(refused))).use {
+        // Clip data of its own: else Android asks the provider for the
+        // permission itself, and refuses the share before Hearth has it.
+        val share = shareIntent(arrayListOf(refused)).apply { clipData = ClipData.newPlainText("", "") }
+        ActivityScenario.launch<CaptureActivity>(share).use {
             compose.until("share-save")
             compose.onNodeWithTag("share-save").performClick()
             Thread.sleep(2_000)
