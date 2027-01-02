@@ -69,11 +69,27 @@ final class StandInMedia: MeetingMedia {
     var lost: (@MainActor () async -> Void)?
     var chat: [MeetChatLine] = []
     var unread = 0
-    func connect(url: String, token: String, video: Bool) async throws { connected = token }
+    /// What happens while the call is still being joined.
+    var connecting: (@MainActor () async -> Void)?
+    /// What the others hear and see, turned on as the call is joined.
+    private(set) var heard = false
+    private(set) var seen = false
+    func connect(url: String, token: String, video: Bool) async throws {
+        connected = token
+        await connecting?()
+        heard = true
+        seen = video
+    }
     /// False: the microphone and the camera stay on whatever they are asked.
     var turnsOff = true
-    func setMicrophone(_ on: Bool) async -> Bool { on || !turnsOff }
-    func setCamera(_ on: Bool) async -> Bool { on || !turnsOff }
+    func setMicrophone(_ on: Bool) async -> Bool {
+        heard = on || !turnsOff
+        return heard
+    }
+    func setCamera(_ on: Bool) async -> Bool {
+        seen = on || !turnsOff
+        return seen
+    }
     func leave() async { leaves += 1 }
     func say(_ text: String) async -> Bool { true }
     func chatSeen(_ open: Bool) {}
@@ -212,6 +228,22 @@ struct MeetingModelTests {
         media.turnsOff = true
         await m.toggleMicrophone()
         #expect(!m.microphone && m.error == nil)
+    }
+
+    /// Muted and the camera off while still coming in: neither is heard or
+    /// seen after, as the screen shows.
+    @Test func whatIsTurnedOffWhileComingInStaysOff() async {
+        let media = StandInMedia()
+        let m = MeetingModel(meeting: StandInMeeting(meetingInfo(me: "Bo", lobby: ""),
+                                                     answers: [.joined(callId: 900, url: "wss://lk", token: "t-1")]), media: media)
+        media.connecting = { [weak m] in
+            await m?.toggleMicrophone()
+            await m?.toggleCamera()
+        }
+        await m.load()
+        await m.join(video: true)
+        #expect(!m.microphone && !media.heard)
+        #expect(!m.camera && !media.seen)
     }
 
     /// The same for the camera.

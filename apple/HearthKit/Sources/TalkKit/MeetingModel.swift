@@ -177,6 +177,10 @@ public final class MeetingModel {
         stage = .inCall(callId: callId)
         do {
             try await media.connect(url: url, token: token, video: video)
+            // Coming in turns both on: what was turned off meanwhile goes
+            // off again, so that none is heard or seen while shown off.
+            if !microphone { microphone = await media.setMicrophone(false) }
+            if video && !camera { camera = await media.setCamera(false) }
         } catch {
             self.error = CoreErrors.message(error)
         }
