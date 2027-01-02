@@ -12,8 +12,10 @@ use crate::payload::Payload;
 use crate::{Error, Result, Talk, b64, unb64};
 use hearth_core_api::{Error as ApiError, types};
 use hearth_crypt::talk::kind;
-use std::collections::HashMap;
-use std::sync::MutexGuard;
+use std::time::Duration;
+
+/// How long after a try Hearth did not answer the same message goes again.
+const AGAIN: Duration = if cfg!(test) { Duration::from_millis(20) } else { Duration::from_secs(1) };
 
 /// One of the person's messages to send later, opened.
 #[derive(Debug, Clone, PartialEq)]
@@ -37,10 +39,6 @@ struct Held {
     payload: Option<Payload>,
 }
 
-/// The words and client id of messages whose scheduling failed, by where
-/// they were written: (room, thread).
-pub(crate) type Unscheduled = HashMap<(i64, i64), (String, [u8; 16])>;
-
 /// An instant as Hearth's JSON carries it (RFC 3339).
 fn rfc3339(ms: i64) -> Result<String> {
     time::OffsetDateTime::from_unix_timestamp_nanos(ms as i128 * 1_000_000)
@@ -53,26 +51,25 @@ impl Talk {
     /// Seals `text` now and has Hearth send it at `at_ms`; `thread`: the
     /// thread it replies in (0 for the chat).
     ///
-    /// When it fails, the app puts the words back in the field, though
-    /// Hearth may have taken them and only its answer was lost. So the
-    /// message keeps its client id here, and the same words sent again in
-    /// the same place are that message: Hearth keeps one of it.
+    /// Each call is a message of its own, with a client id of its own, the
+    /// same words as one that failed too: the person sent them again. Only
+    /// the one try made here by itself, when Hearth did not answer, has the
+    /// id of the first: Hearth may have taken that one and its answer was
+    /// lost, and then keeps one of it.
     pub async fn schedule(&self, room: i64, text: &str, at_ms: i64, thread: i64) -> Result<Later> {
-        let failed = self.lock_unscheduled().remove(&(room, thread)).filter(|(words, _)| words == text);
-        let again = failed.is_some();
-        let client = failed.map_or_else(rand::random, |(_, client)| client);
-        let r = self.schedule_as(room, text, at_ms, thread, client, again).await;
-        if r.is_err() {
-            self.lock_unscheduled().insert((room, thread), (text.to_string(), client));
-        }
-        r
+        let client: [u8; 16] = rand::random();
+        let got = match self.schedule_as(room, text, at_ms, thread, client).await {
+            Err(Error::Api(e)) if e.passing() => {
+                tokio::time::sleep(AGAIN).await;
+                self.schedule_as(room, text, at_ms, thread, client).await?
+            }
+            r => r?,
+        };
+        self.schedule_changed(room, 1);
+        Ok(Later { id: got.id, at_ms: crate::ms(&got.at), stale: false, text: text.to_string(), thread })
     }
 
-    fn lock_unscheduled(&self) -> MutexGuard<'_, Unscheduled> {
-        self.unscheduled.lock().unwrap_or_else(|e| e.into_inner())
-    }
-
-    /// [`Talk::schedule`] under `client`; `again`: tried before.
+    /// One try of [`Talk::schedule`], under `client`.
     async fn schedule_as(
         &self,
         room: i64,
@@ -80,8 +77,7 @@ impl Talk {
         at_ms: i64,
         thread: i64,
         client: [u8; 16],
-        again: bool,
-    ) -> Result<Later> {
+    ) -> Result<types::TalkScheduled> {
         let payload = Payload { v: Some(1), text: Some(text.to_string()), ..Default::default() };
         let at = rfc3339(at_ms)?;
         let at = &at;
@@ -91,15 +87,7 @@ impl Talk {
                 Ok((self.api.talk_schedule(room, &input).await?, true))
             })
             .await?;
-        let mut kept_ms = crate::ms(&got.at);
-        if again && kept_ms != at_ms && at_ms > hearth_core_store::now_ms() {
-            // Hearth had it from the earlier try, with that one's time.
-            let to = types::TalkScheduleEditInputBody { at: Some(at.clone()), body: None, generation: None };
-            self.api.talk_schedule_edit(room, got.id, &to).await?;
-            kept_ms = at_ms;
-        }
-        self.schedule_changed(room, 1);
-        Ok(Later { id: got.id, at_ms: kept_ms, stale: false, text: text.to_string(), thread })
+        Ok(got)
     }
 
     /// The person's time zone as Hearth's Settings keep it (an IANA name;

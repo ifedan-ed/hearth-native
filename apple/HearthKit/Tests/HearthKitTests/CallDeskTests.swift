@@ -217,14 +217,27 @@ struct CallDeskTests {
         let payload = { (account: String) in
             #"{"aps":{},\#(account)"call":{"room":5,"call":40,"caller":"Ada","video":false,"state":"ring"}}"#
         }
-        #expect(CoreTalk.pushedCall(payload: payload(#""account":8,"#), me: 7) == nil)
-        #expect(CoreTalk.pushedCall(payload: payload(#""account":7,"#), me: nil) == nil)
-        #expect(CoreTalk.pushedCall(payload: payload(#""account":7,"#), me: 7)?.callId == 40)
+        #expect(CoreTalk.pushedCall(payload: payload(#""account":8,"#), kept: Self.seven) == nil)
+        #expect(CoreTalk.pushedCall(payload: payload(#""account":7,"#), kept: .nobody) == nil)
+        #expect(CoreTalk.pushedCall(payload: payload(#""account":7,"#), kept: Self.seven)?.callId == 40)
         // A Hearth from before pushes named their account.
-        #expect(CoreTalk.pushedCall(payload: payload(""), me: 7)?.callId == 40)
+        #expect(CoreTalk.pushedCall(payload: payload(""), kept: Self.seven)?.callId == 40)
         let phone = Phone()
-        phone.desk.pushed(CoreTalk.pushedCall(payload: payload(#""account":8,"#), me: 7))
+        phone.desk.pushed(CoreTalk.pushedCall(payload: payload(#""account":8,"#), kept: Self.seven))
         #expect(phone.kit.shown.count == 1 && phone.kit.has.isEmpty && phone.app.incoming == nil)
+    }
+
+    /// The account with the id 7, as the secret store keeps it.
+    private static let seven = KeptAccount.kept(
+        account: ##"{"user_id":7,"username":"ada","display_name":"Ada","apps":[],"instance_name":"Hearth","primary":"#0066cc"}"##)
+
+    /// An iPhone started again and not unlocked yet cannot read who is
+    /// signed in: a call rings, as the phone is its owner's.
+    @Test func aCallRingsWhileTheAccountCannotBeRead() async throws {
+        let payload = #"{"aps":{},"account":7,"call":{"room":5,"call":40,"caller":"Ada","video":false,"state":"ring"}}"#
+        let phone = Phone()
+        phone.desk.pushed(CoreTalk.pushedCall(payload: payload, kept: .unreadable))
+        #expect(phone.kit.has.count == 1 && phone.kit.ended.isEmpty && phone.app.incoming?.callId == 40)
     }
 
     /// What the Phone app's Recents keeps: a group by the chat's name,

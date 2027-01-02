@@ -32,7 +32,7 @@ mod web;
 pub use accounts::{DavAccount, DavAccountState, DavProfile, ProfileMailbox};
 pub use email::{LinkOutcome, SignInLink, parse_link};
 pub use grant::{DeviceGrant, GrantState};
-pub use phone::{kept_account_id, phone_key, push_is_anothers};
+pub use phone::{KeptAccount, phone_key, push_is_anothers};
 pub use signing::{MarkRole, MarkSource, SignBox, SignWith, SignatureMark, Signed, SigningCertificates};
 pub use web::{NativeInfo, ProblemReport, WebTicket};
 

@@ -28,23 +28,35 @@ pub fn phone_key(secrets: &dyn Secrets) -> Option<String> {
     secrets.get(keys::PHONE).filter(|kept| *kept == key)
 }
 
-/// Whether a push is for another account than the one signed in, `me`
-/// (None: nobody). `payload`: the push as JSON, its `account` a number from
-/// APNs and a string from FCM. A Hearth from before pushes named their
-/// account: false, as such pushes were always taken.
-pub fn push_is_anothers(payload: &str, me: Option<i64>) -> bool {
+/// What the app's secret store answers when asked for the account
+/// ([`keys::ACCOUNT`]), for a push that reaches a closed app before any
+/// core is made.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum KeptAccount {
+    /// None is kept: nobody is signed in.
+    Nobody,
+    /// It cannot be read now: an iPhone started again and not unlocked yet.
+    Unreadable,
+    /// The account as the store keeps it.
+    Kept(String),
+}
+
+/// Whether a push is for another account than the one signed in, `kept`.
+/// `payload`: the push as JSON, its `account` a number from APNs and a
+/// string from FCM. False for a push that names none (a Hearth from before
+/// they did), as such were always taken, and while the account cannot be
+/// read: a call for the person whose phone it is must ring.
+pub fn push_is_anothers(payload: &str, kept: &KeptAccount) -> bool {
     let push: serde_json::Value = serde_json::from_str(payload).unwrap_or_default();
-    let account = match &push["account"] {
+    let account: Option<i64> = match &push["account"] {
         serde_json::Value::Number(n) => n.as_i64(),
         serde_json::Value::String(s) => s.parse().ok(),
         _ => None,
     };
-    account.is_some_and(|a| me != Some(a))
-}
-
-/// The user id in the account as the secret store keeps it
-/// ([`keys::ACCOUNT`]): for a push that reaches a closed app, before any
-/// core is made.
-pub fn kept_account_id(json: &str) -> Option<i64> {
-    serde_json::from_str::<Account>(json).ok().map(|a| a.user_id)
+    let Some(account) = account else { return false };
+    match kept {
+        KeptAccount::Nobody => true,
+        KeptAccount::Unreadable => false,
+        KeptAccount::Kept(json) => serde_json::from_str::<Account>(json).is_ok_and(|a| a.user_id != account),
+    }
 }

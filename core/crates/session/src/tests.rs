@@ -392,7 +392,9 @@ async fn every_push_registration_carries_the_phones_key() {
     let (sess, mem) = session(&s.uri());
     for _ in 0..2 {
         sess.sign_in("ada", "pw").await.unwrap();
-        assert_eq!(kept_account_id(&mem.get(keys::ACCOUNT).unwrap()), Some(5), "whose pushes are taken");
+        let kept = KeptAccount::Kept(mem.get(keys::ACCOUNT).unwrap());
+        assert!(!push_is_anothers(r#"{"account": 5}"#, &kept), "the pushes of whoever is signed in are taken");
+        assert!(push_is_anothers(r#"{"account": 6}"#, &kept));
         sess.register_push("android", "token", None).await.unwrap();
         sess.sign_out().await;
     }
@@ -426,7 +428,10 @@ fn a_phone_key_that_cannot_be_kept_is_not_used() {
 /// signed in, whichever way the platform writes the number.
 #[test]
 fn a_push_names_whose_it_is() {
-    let me = Some(7);
+    let me = KeptAccount::Kept(
+        r##"{"user_id": 7, "username": "ada", "display_name": "Ada", "apps": [], "instance_name": "Hearth", "primary": "#0066cc"}"##
+            .into(),
+    );
     for (payload, anothers) in [
         (r#"{"aps": {}, "account": 7, "call": {}}"#, false),
         (r#"{"account": "7", "kind": "chat"}"#, false),
@@ -436,8 +441,21 @@ fn a_push_names_whose_it_is() {
         (r#"{"aps": {}, "call": {}}"#, false),
         ("nothing", false),
     ] {
-        assert_eq!(push_is_anothers(payload, me), anothers, "{payload}");
+        assert_eq!(push_is_anothers(payload, &me), anothers, "{payload}");
     }
-    assert!(push_is_anothers(r#"{"account": 7}"#, None), "nobody is signed in");
-    assert!(!push_is_anothers(r#"{"kind": "chat"}"#, None));
+    assert!(push_is_anothers(r#"{"account": 7}"#, &KeptAccount::Nobody), "nobody is signed in");
+    assert!(!push_is_anothers(r#"{"kind": "chat"}"#, &KeptAccount::Nobody));
+}
+
+/// An iPhone started again and not unlocked yet cannot say who is signed
+/// in: a call rings as it always did. So it does with an account kept in a
+/// shape this build does not read.
+#[test]
+fn a_push_is_taken_while_the_account_cannot_be_read() {
+    for kept in [KeptAccount::Unreadable, KeptAccount::Kept("not an account".into())] {
+        for account in ["7", r#""7""#] {
+            let payload = format!(r#"{{"account": {account}, "call": {{}}}}"#);
+            assert!(!push_is_anothers(&payload, &kept), "{payload} {kept:?}");
+        }
+    }
 }

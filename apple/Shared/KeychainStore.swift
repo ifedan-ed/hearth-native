@@ -20,7 +20,11 @@ final class KeychainStore: SecretStore {
         self.group = group
     }
 
-    func get(key: String) -> String? {
+    func get(key: String) -> String? { read(key).value }
+
+    /// An item's value, or the Keychain's reason for none: not there is
+    /// told from not readable now (before the first unlock after a start).
+    func read(_ key: String) -> (value: String?, status: OSStatus) {
         var query = base(key)
         query[kSecReturnData as String] = true
         query[kSecMatchLimit as String] = kSecMatchLimitOne
@@ -28,9 +32,9 @@ final class KeychainStore: SecretStore {
         let status = SecItemCopyMatching(query as CFDictionary, &item)
         guard status == errSecSuccess, let data = item as? Data else {
             if status != errSecItemNotFound { Self.log.error("read \(key, privacy: .public): \(status)") }
-            return nil
+            return (nil, status)
         }
-        return String(decoding: data, as: UTF8.self)
+        return (String(decoding: data, as: UTF8.self), status)
     }
 
     func set(key: String, value: String) {
@@ -81,11 +85,13 @@ final class KeychainStore: SecretStore {
 /// Whose pushes this device takes, by the Keychain alone (a push may
 /// start the app).
 enum PushAccount {
-    /// The user id of whoever is signed in; nil with nobody.
-    static var signedIn: Int64? {
-        guard let group = try? LaunchSettings.value("HearthKeychainGroup"),
-              let account = KeychainStore(group: group).get(key: "account") else { return nil }
-        return keptAccountId(account: account)
+    /// The account kept. Nobody only when the Keychain says that none is
+    /// there: after a start it gives nothing out until the first unlock.
+    static var kept: KeptAccount {
+        guard let group = try? LaunchSettings.value("HearthKeychainGroup") else { return .unreadable }
+        let (account, status) = KeychainStore(group: group).read("account")
+        if let account { return .kept(account: account) }
+        return status == errSecItemNotFound ? .nobody : .unreadable
     }
 
     /// Whether a push is for another account than the one signed in: of
@@ -93,7 +99,7 @@ enum PushAccount {
     /// on there. Nothing is done with such a push.
     static func isAnothers(_ userInfo: [AnyHashable: Any]) -> Bool {
         guard let data = try? JSONSerialization.data(withJSONObject: userInfo) else { return false }
-        return pushIsAnothers(payload: String(decoding: data, as: UTF8.self), me: signedIn)
+        return pushIsAnothers(payload: String(decoding: data, as: UTF8.self), kept: kept)
     }
 }
 

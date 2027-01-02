@@ -347,8 +347,13 @@ async fn talk_end_to_end() {
     let payload = pushes[0]["payload"].as_str().unwrap().to_string();
     assert!(!payload.contains("key"));
     // Whose it is: demo's (1), nobody else's on this phone.
-    assert!(!push_is_anothers(payload.clone(), Some(1)));
-    assert!(push_is_anothers(payload.clone(), Some(2)) && push_is_anothers(payload.clone(), None));
+    let kept = |id: i64| KeptAccount::Kept {
+        account: format!(
+            r##"{{"user_id":{id},"username":"u","display_name":"U","apps":[],"instance_name":"H","primary":"#0066cc"}}"##
+        ),
+    };
+    assert!(!push_is_anothers(payload.clone(), kept(1)));
+    assert!(push_is_anothers(payload.clone(), kept(2)) && push_is_anothers(payload.clone(), KeptAccount::Nobody));
     let pushed = call_push(payload).unwrap();
     assert_eq!((pushed.call_id, pushed.room_id, pushed.state), (invite.call_id, room, CallPushState::Ring));
     assert_eq!(pushed.caller_name, "Ben Okafor");
@@ -1331,11 +1336,11 @@ async fn a_calls_whiteboard_is_kept_in_its_chat() {
     assert!(talk.save_board(1, board, dir.path().join("none").display().to_string(), None).await.is_err());
 }
 
-/// A message to send later whose answer was lost, sent again by the person
-/// at another time: it waits once, for the time they chose last. The same
-/// words written anew are another message.
+/// A message to send later whose answer was lost waits once: it goes again
+/// by itself. The same words sent again on purpose are another message,
+/// also when Hearth had taken the first and its answers never came.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_message_sent_later_twice_waits_once() {
+async fn a_message_to_send_later_waits_once_for_each_time_it_is_sent() {
     let s = standin();
     let dir = tempfile::tempdir().unwrap();
     let h = hearth(&s.1, dir.path(), Arc::new(Mem::default()));
@@ -1346,14 +1351,24 @@ async fn a_message_sent_later_twice_waits_once() {
     let hour = 3_600_000;
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as i64;
 
-    post(&s.1, "/standin/lose", &format!(r#"{{"call":"POST /api/v1/talk/rooms/{ben}/scheduled"}}"#));
-    talk.schedule(ben, "See you at six".into(), now + hour, 0).await.unwrap_err();
-    let kept = talk.schedule(ben, "See you at six".into(), now + 2 * hour, 0).await.unwrap();
-    let list = talk.scheduled(ben).await.unwrap();
-    assert_eq!(list.iter().map(|l| (l.id, l.at_ms)).collect::<Vec<_>>(), [(kept.id, now + 2 * hour)]);
+    let words = || "See you at six".to_string();
+    let lose = |times: u32| {
+        let call = format!("POST /api/v1/talk/rooms/{ben}/scheduled");
+        post(&s.1, "/standin/lose", &serde_json::json!({"call": call, "times": times}).to_string());
+    };
 
-    talk.schedule(ben, "See you at six".into(), now + 3 * hour, 0).await.unwrap();
-    assert_eq!(talk.scheduled(ben).await.unwrap().len(), 2);
+    lose(1);
+    let first = talk.schedule(ben, words(), now + hour, 0).await.unwrap();
+    let list = talk.scheduled(ben).await.unwrap();
+    assert_eq!(list.iter().map(|l| (l.id, l.at_ms)).collect::<Vec<_>>(), [(first.id, now + hour)]);
+
+    lose(2);
+    talk.schedule(ben, words(), now + 2 * hour, 0).await.unwrap_err();
+    assert_eq!(talk.scheduled(ben).await.unwrap().len(), 2, "Hearth took it once, unheard");
+    let again = talk.schedule(ben, words(), now + 3 * hour, 0).await.unwrap();
+    let list = talk.scheduled(ben).await.unwrap();
+    assert_eq!(list.len(), 3);
+    assert!(list.iter().any(|l| (l.id, l.at_ms) == (again.id, now + 3 * hour)), "the one sent on purpose waits");
 }
 
 /// Somebody signs out with Hearth out of reach, so their session goes on

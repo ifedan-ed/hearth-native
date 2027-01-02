@@ -911,20 +911,35 @@ pub fn chat_push(payload: String) -> Option<ChatPush> {
     })
 }
 
-/// Whether a push (APNs' JSON, or FCM's data map as JSON) is for another
-/// account than `me`, the one signed in (None: nobody): to be dropped. Works
-/// without a core object (a closed app woken by the push). A push that names
-/// no account, as an older Hearth's, is never another's.
-#[uniffi::export]
-pub fn push_is_anothers(payload: String, me: Option<i64>) -> bool {
-    hearth_core_session::push_is_anothers(&payload, me)
+/// What the app's secret store answers for its `account`
+/// ([`push_is_anothers`]).
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
+pub enum KeptAccount {
+    /// None is kept: nobody is signed in.
+    Nobody,
+    /// It cannot be read now (an iPhone started again, not unlocked yet).
+    Unreadable,
+    /// The account as the store keeps it.
+    Kept {
+        /// The store's value.
+        account: String,
+    },
 }
 
-/// The user id in the account as the app's secret store keeps it (its
-/// `account`), for [`push_is_anothers`] where no core object is made.
+/// Whether a push (APNs' JSON, or FCM's data map as JSON) is for another
+/// account than the one signed in, `kept`: to be dropped. Works without a
+/// core object (a closed app woken by the push). Never so for a push that
+/// names no account, as an older Hearth's, nor while the account cannot be
+/// read.
 #[uniffi::export]
-pub fn kept_account_id(account: String) -> Option<i64> {
-    hearth_core_session::kept_account_id(&account)
+pub fn push_is_anothers(payload: String, kept: KeptAccount) -> bool {
+    use hearth_core_session::KeptAccount as Kept;
+    let kept = match kept {
+        KeptAccount::Nobody => Kept::Nobody,
+        KeptAccount::Unreadable => Kept::Unreadable,
+        KeptAccount::Kept { account } => Kept::Kept(account),
+    };
+    hearth_core_session::push_is_anothers(&payload, &kept)
 }
 
 /// Match a list the app holds already, in the same order. Only the names

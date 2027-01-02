@@ -61,8 +61,9 @@
 //!     `{"method": "PUT"}` the next DAV request of that method is done
 //!     and its answer never arrives; after `POST /standin/lose` with
 //!     `{"call": "POST /api/v1/tasks"}` the same for the next call of
-//!     Hearth's API so made. A page or task asked for again with its
-//!     Idempotency-Key is the one made before, as on Hearth;
+//!     Hearth's API so made (`"times": 2` for the next two). A page or
+//!     task asked for again with its Idempotency-Key is the one made
+//!     before, as on Hearth;
 //!   - sharing's rules: `POST /standin/sharing` with `{"noLinks",
 //!     "linkPassword", "viewOnly"}` sets the organisation's rules for
 //!     links and a folder one may only view (gone with a reset);
@@ -494,8 +495,8 @@ struct State {
     /// network that goes between a write and its answer).
     lose: Option<String>,
     /// `POST /standin/lose` `{"call": "POST /api/v1/tasks"}`: the same for
-    /// the next such call of Hearth's API.
-    lose_call: Option<String>,
+    /// the next such call of Hearth's API, or the next `times` of them.
+    lose_call: Option<(String, u64)>,
     /// The answer being made now is not sent (see `lose`, `lose_call`).
     lost: bool,
     /// The last mailed-code start's state.
@@ -609,12 +610,15 @@ impl State {
         }
         if *m == Method::Post && url.path() == "/standin/lose" {
             let v: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
-            self.lose_call = v["call"].as_str().map(str::to_string);
+            self.lose_call = v["call"].as_str().map(|c| (c.to_string(), v["times"].as_u64().unwrap_or(1)));
             return json_answer(204, &Value::Null);
         }
-        if self.lose_call.as_ref().is_some_and(|c| *c == format!("{m} {}", url.path())) {
-            self.lose_call = None;
+        if let Some((_, left)) = self.lose_call.as_mut().filter(|(c, _)| *c == format!("{m} {}", url.path())) {
+            *left -= 1;
             self.lost = true;
+            if *left == 0 {
+                self.lose_call = None;
+            }
         }
         if let Some(res) = self.dav.route(m, url.path(), headers, &text) {
             if self.lose.as_deref() == Some(m.as_str()) {

@@ -8,7 +8,7 @@
 use crate::keys::KeptIdentity;
 use crate::payload::Body;
 use crate::view::Status;
-use crate::{KeyState, Observer, Talk, b64};
+use crate::{KeyState, Observer, Talk, b64, unb64};
 use hearth_core_session::Secrets;
 use hearth_core_store::{Store, TalkMemberRow, TalkMessageRow, TalkPersonRow, TalkRoomRow};
 use hearth_crypt::identity::Identity;
@@ -1032,6 +1032,44 @@ fn a_send_that_did_not_get_through_is_tried_again() {
         assert_eq!(page.last().map(|m| (m.seq, m.status.clone())), Some((4, Status::Sent)));
         server.verify().await;
     });
+}
+
+/// A message to send later that Hearth does not answer goes once more by
+/// itself, as the same message. The same words the person sends again
+/// after both failed are another: under the first one's id Hearth would
+/// have dropped them for it.
+#[test]
+fn a_message_to_send_later_sent_again_is_another() {
+    use wiremock::matchers::{method, path};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    let mut f = Fixture::new();
+    let server = f.rt.block_on(MockServer::start());
+    let app = hearth_core_api::AppId { platform: "android".into(), build: 1 };
+    Arc::get_mut(&mut f.talk).unwrap().api = hearth_core_api::Client::new(&server.uri(), &app).unwrap();
+    f.room(1, "direct", "");
+    let clients = f.rt.block_on(async {
+        let busy = json!({"status": 503, "code": "busy", "message": "Try again"});
+        Mock::given(method("POST"))
+            .and(path("/api/v1/talk/rooms/1/scheduled"))
+            .respond_with(ResponseTemplate::new(503).set_body_json(busy))
+            .mount(&server)
+            .await;
+        for _ in 0..2 {
+            f.talk.schedule(1, "See you at six", 1_900_000_000_000, 0).await.unwrap_err();
+        }
+        let sent = server.received_requests().await.unwrap();
+        (sent.iter())
+            .map(|r| {
+                let body: Value = serde_json::from_slice(&r.body).unwrap();
+                talk::parse_message(&unb64(body["body"].as_str().unwrap()).unwrap()).unwrap().0.client
+            })
+            .collect::<Vec<_>>()
+    });
+    assert_eq!(clients.len(), 4, "each tried twice");
+    assert_eq!(clients[0], clients[1], "the try made by itself is the same message");
+    assert_eq!(clients[2], clients[3]);
+    assert_ne!(clients[0], clients[2], "sent again by the person, it is another");
 }
 
 /// "Typing" is said at most every three seconds in each room, again for

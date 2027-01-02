@@ -203,8 +203,6 @@ pub struct Talk {
     /// One pass of sealing again the messages to send later whose keys
     /// moved on (scheduled.rs) at a time.
     pub(crate) resealing: tokio::sync::Mutex<()>,
-    /// Messages to send later whose scheduling failed, for the next try.
-    pub(crate) unscheduled: Mutex<scheduled::Unscheduled>,
     /// Messages read for a list but kept out of the store (a media page's):
     /// by (room, client), so their files open.
     pub(crate) held: Mutex<HashMap<(i64, String), hearth_core_store::TalkMessageRow>>,
@@ -250,7 +248,6 @@ impl Talk {
             resending: std::sync::atomic::AtomicBool::new(false),
             listing: tokio::sync::Mutex::new(()),
             resealing: tokio::sync::Mutex::new(()),
-            unscheduled: Mutex::new(HashMap::new()),
             held: Mutex::new(HashMap::new()),
             giphy: Mutex::new(None),
         });
