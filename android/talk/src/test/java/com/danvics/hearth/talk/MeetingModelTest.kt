@@ -13,6 +13,7 @@ import com.danvics.hearth.talk.meet.MeetingMedia
 import com.danvics.hearth.talk.meet.MeetingModel
 import com.danvics.hearth.talk.meet.MeetingStage
 import com.danvics.hearth.talk.meet.MeetingUse
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -64,11 +65,23 @@ class MeetingModelTest {
         var connected: String? = null
         var leaves = 0
         var connectFails: Exception? = null
-        override suspend fun connect(url: String, token: String, video: Boolean): MeetingDevices { connectFails?.let { throw it }; connected = token; return MeetingDevices(true, video) }
+        /** Holds the joining until the test lets it go on. */
+        var connecting: CompletableDeferred<Unit>? = null
+        /** What the others hear and see, turned on as the call is joined. */
+        var heard = false
+        var seen = false
+        override suspend fun connect(url: String, token: String, video: Boolean): MeetingDevices {
+            connectFails?.let { throw it }
+            connected = token
+            connecting?.await()
+            heard = true
+            if (video) seen = true
+            return MeetingDevices(true, video)
+        }
         /** False: the microphone and the camera stay on whatever they are asked. */
         var turnsOff = true
-        override suspend fun setMicrophone(on: Boolean) = on || !turnsOff
-        override suspend fun setCamera(on: Boolean) = on || !turnsOff
+        override suspend fun setMicrophone(on: Boolean) = (on || !turnsOff).also { heard = it }
+        override suspend fun setCamera(on: Boolean) = (on || !turnsOff).also { seen = it }
         override suspend fun leave() { leaves++ }
         override val lost = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
         override val chat: StateFlow<List<ChatLine>> = MutableStateFlow(emptyList())
@@ -224,6 +237,33 @@ class MeetingModelTest {
         m.toggleMic()
         assertFalse(m.ui.value.mic)
         assertEquals(null, m.ui.value.error)
+    }
+
+    /** Muted and the camera off while still coming in: neither is heard or
+     *  seen after, as the screen shows. */
+    @Test fun what_is_turned_off_while_coming_in_stays_off() {
+        val media = Media().apply { connecting = CompletableDeferred() }
+        val m = MeetingModel(Meeting(info(me = "Bo", lobby = ""), ArrayDeque(listOf(MeetingCallState.Joined(900, "wss://lk", "t-1")))), media)
+        m.join(video = true)
+        m.toggleMic()
+        m.toggleCamera()
+        media.connecting!!.complete(Unit)
+        assertFalse(m.ui.value.mic)
+        assertFalse(media.heard)
+        assertFalse(m.ui.value.camera)
+        assertFalse(media.seen)
+    }
+
+    /** Joined with audio only, the camera turned on while still coming in
+     *  is shown on. */
+    @Test fun a_camera_turned_on_while_coming_in_is_shown() {
+        val media = Media().apply { connecting = CompletableDeferred() }
+        val m = MeetingModel(Meeting(info(me = "Bo", lobby = ""), ArrayDeque(listOf(MeetingCallState.Joined(900, "wss://lk", "t-1")))), media)
+        m.join(video = false)
+        m.toggleCamera()
+        media.connecting!!.complete(Unit)
+        assertTrue(m.ui.value.camera)
+        assertTrue(media.seen)
     }
 
     /** The same for the camera, also to what keeps the meeting going. */
