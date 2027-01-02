@@ -244,8 +244,11 @@ livekit_fork() {
 build() {
   step build
   local rc=0
+  # Lint in a run of its own: beside Kotlin's compiler, which keeps its
+  # memory until Gradle ends, the two were ended by the machine.
   # --continue: every module's lint report is written, failing or not.
-  gradle_ x86_64 --continue assembleDebug assembleBenchmark assembleDebugAndroidTest lintDebug || rc=$?
+  gradle_ x86_64 --continue assembleDebug assembleBenchmark assembleDebugAndroidTest || rc=$?
+  gradle_ x86_64 --continue lintDebug || rc=$?
   rm -rf "$out/apks" && mkdir -p "$out/apks"
   for m in app talk shared; do
     cp "android/$m/build/reports/lint-results-debug.html" "$out/apks/$m-lint-results-debug.html" 2>/dev/null || true
@@ -704,17 +707,20 @@ talk_tests() {
   way=net
   tunnel
   # Hearth too, for the handoff flow (signed in before each round).
-  # HN_TALK_CLASS: only these Talk tests (Class or Class#test, a run each), light (a
+  # HN_TALK_CLASS: only these Talk tests (Class or Class#test, a run each), light
+  # unless HN_CLASS_MODES names others (a
   # quick look at one while fixing it, as HN_CLASS for Hearth's);
   # `permissions` is the runs with nothing allowed beforehand, `share` the
   # shared screen over a LiveKit server.
   if [ -n "${HN_TALK_CLASS:-}" ]; then
-    mode light
     local c
-    for c in $HN_TALK_CLASS; do
-      if [ "$c" = permissions ]; then talk_permissions "$name"
-      elif [ "$c" = share ]; then talk_share "$name"
-      else use_runner=$talk_runner instrument "talk-$name-${c##*[.#]}" -e class "$c"; fi
+    for m in ${HN_CLASS_MODES:-light}; do
+      mode $m
+      for c in $HN_TALK_CLASS; do
+        if [ "$c" = permissions ]; then talk_permissions "$name"
+        elif [ "$c" = share ]; then talk_share "$name"
+        else use_runner=$talk_runner instrument "talk-$name-${c##*[.#]}-$m" -e class "$c"; fi
+      done
     done
     net_end
     return 0
