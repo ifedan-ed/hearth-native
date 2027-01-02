@@ -203,6 +203,24 @@ struct NotesListTests {
         #expect(!NoteCapture.isAddress("see https://example.org"))
     }
 
+    /// The share sheet's Note shown again after Files: its words and the
+    /// pictures still on the device, those picked in it too.
+    @Test func aNotesDraftIsKeptWhileFilesShows() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let (shared, taken, picked) = (dir.appendingPathComponent("1.jpg"), dir.appendingPathComponent("2.jpg"), dir.appendingPathComponent("3.jpg"))
+        for file in [shared, taken, picked] { try Data("picture".utf8).write(to: file) }
+        let held = CaptureDraft(NoteCapture(pictures: [shared, taken]), unread: 1)
+        held.note.text = "Echo"
+        held.add(picked)
+        held.add(nil)
+        try FileManager.default.removeItem(at: taken)
+        held.dropMissing()
+        #expect(held.note == NoteCapture(text: "Echo", pictures: [shared, picked]))
+        #expect(held.unread == 2)
+    }
+
     @Test func groupHeadingsAndTimesAreWritten() {
         let format = NoteFormat(locale: Locale(identifier: "en_US"), timeZone: TimeZone(identifier: "UTC")!)
         #expect(format.title(.month(month: 2)) == "February")
