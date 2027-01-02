@@ -18,11 +18,10 @@ class TalkPushService : FirebaseMessagingService() {
         CallPush.tokenChanged(this, token)
     }
 
-    /** Nobody signed in: a push still on its way when the session ended, or
-     *  of a session that ended with Hearth out of reach. It is for whoever
-     *  was signed in: nothing shows or rings. */
+    /** Nobody signed in, or a push that names another account: it is for
+     *  somebody whose session ended here. Nothing shows or rings. */
     override fun onMessageReceived(message: RemoteMessage) {
-        if (!(applicationContext as TalkApplication).hasKeptSession()) return
+        if (!(applicationContext as TalkApplication).takesPush(message.data)) return
         val payload = JSONObject(message.data as Map<*, *>).toString()
         if (!ChatNotifications.received(this, payload)) CallPush.received(this, payload)
     }

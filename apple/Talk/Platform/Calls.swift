@@ -270,9 +270,10 @@ final class VoipPush: NSObject, PKPushRegistryDelegate {
         Bundle.main.object(forInfoDictionaryKey: "HearthApnsEnvironment") as? String ?? ""
     }
 
-    /// A call push's payload (JSON).
+    /// A call push's payload (JSON). Another account's call is reported and
+    /// ended at once, as any push that is no call of this phone's.
     func handle(payload: String) {
-        calls.pushed(CoreTalk.pushedCall(payload: payload))
+        calls.pushed(CoreTalk.pushedCall(payload: payload, kept: PushAccount.kept))
     }
 
     nonisolated func pushRegistry(_ registry: PKPushRegistry, didUpdate credentials: PKPushCredentials, for type: PKPushType) {

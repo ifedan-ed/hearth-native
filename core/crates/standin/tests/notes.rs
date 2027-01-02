@@ -1453,3 +1453,64 @@ async fn a_title_changed_offline_reaches_hearth() {
     other.notes_refresh().await.unwrap();
     assert_eq!(other.notes_row("p-books".into(), now(), 0).unwrap().unwrap().title, "Books for the summer");
 }
+
+/// Hearth makes a page and its answer never arrives: sent again it is
+/// there once, with what was written, named and moved on the device since,
+/// and with what somebody wrote in it on the web meanwhile.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_page_whose_answer_was_lost_is_made_once_and_loses_nothing() {
+    let s = standin();
+    let dir = tempfile::tempdir().unwrap();
+    let (h, _) = device(&s.1, dir.path(), false).await;
+    post(&s.1, "/standin/network", r#"{"up":false}"#).await;
+    let id = h.notes_new(Some(4102), false).await.unwrap();
+    let (e, run) = open(&h, &id);
+    e.set_title("Packing".into());
+    e.edit(0, 1, vec![para("Passport")]).unwrap();
+    e.close();
+    finish(run).await;
+    post(&s.1, "/standin/network", r#"{"up":true}"#).await;
+    post(&s.1, "/standin/lose", r#"{"call":"POST /api/v1/notes/sections/4102/pages"}"#).await;
+    let _ = h.notes_refresh().await;
+    assert!(h.notes_row(id.clone(), now(), 0).unwrap().is_some(), "still the device's own page");
+
+    // The web has it, and writes in it.
+    let (web, _) = device(&s.1, tempfile::tempdir().unwrap().path(), false).await;
+    let made = |h: &Hearth| -> Vec<NoteRow> {
+        let all = h.notes_list(NoteScopeArg::All, 100, 0, now(), 0).unwrap();
+        all.into_iter().filter(|r| r.title.starts_with("Packing")).collect()
+    };
+    let (ew, run) = open(&web, &made(&web)[0].id);
+    until("the page on the web", || plain(&ew.lines()) == ["Passport"]).await;
+    ew.edit(1, 0, vec![para("Tickets")]).unwrap();
+    ew.close();
+    finish(run).await;
+
+    // The device goes on with its own page, offline.
+    post(&s.1, "/standin/network", r#"{"up":false}"#).await;
+    let (e, run) = open(&h, &id);
+    e.set_title("Packing for Kyoto".into());
+    e.edit(0, 0, vec![para("Socks")]).unwrap();
+    e.close();
+    finish(run).await;
+    h.notes_move(id.clone(), 4101).await.unwrap();
+    post(&s.1, "/standin/network", r#"{"up":true}"#).await;
+    for _ in 0..2 {
+        h.notes_refresh().await.unwrap();
+    }
+
+    web.notes_refresh().await.unwrap();
+    let rows = made(&web);
+    assert_eq!(rows.iter().map(|r| r.title.as_str()).collect::<Vec<_>>(), ["Packing for Kyoto"], "one page");
+    let here = web.notes_list(NoteScopeArg::Section { id: 4101 }, 100, 0, now(), 0).unwrap();
+    assert!(here.iter().any(|r| r.id == rows[0].id), "in the section it was moved to");
+    let (ew, run) = open(&web, &rows[0].id);
+    until("every line", || {
+        let mut lines = plain(&ew.lines());
+        lines.sort();
+        lines == ["Passport", "Socks", "Tickets"]
+    })
+    .await;
+    ew.close();
+    finish(run).await;
+}

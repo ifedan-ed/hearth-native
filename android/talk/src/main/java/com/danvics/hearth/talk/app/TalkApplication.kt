@@ -10,6 +10,7 @@ import com.danvics.hearth.core.HearthInterface
 import com.danvics.hearth.platform.CoreEvents
 import com.danvics.hearth.platform.KeystoreSealer
 import com.danvics.hearth.platform.SealedSecretStore
+import com.danvics.hearth.platform.pushIsForHere
 import com.danvics.hearth.signin.ServerChoice
 import com.danvics.hearth.talk.BuildConfig
 import com.danvics.hearth.talk.model.CoreTalk
@@ -41,8 +42,8 @@ class TalkApplication : Application() {
     /** The secret store: the session's token and the kept account. */
     private val secrets by lazy { SealedSecretStore(File(noBackupFilesDir, "secrets.bin"), KeystoreSealer()) }
 
-    /** Somebody is signed in, as kept on the device. */
-    fun hasKeptSession(): Boolean = secrets.get("session") != null
+    /** A push's [data] is for whoever is signed in ([pushIsForHere]). */
+    fun takesPush(data: Map<String, String>): Boolean = pushIsForHere(secrets, data)
 
     /** The core for [origin], made on first use; made again for another server. */
     @Synchronized

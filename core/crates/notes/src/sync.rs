@@ -18,7 +18,7 @@ use crate::diary::split_day;
 use crate::doc::Node;
 use crate::ink::{self, Ink};
 use crate::session::PageSession;
-use crate::{Error, NotesSink, from_api_doc, millis, snippet_of, to_api_doc};
+use crate::{Error, NotesSink, from_api_doc, millis, snippet_of};
 use hearth_core_api::{Client, Error as ApiError, Heard, Subscription, types};
 use hearth_core_store::{NoteBook, NoteListed, NotePageRow, NoteScope, NoteSection, Store};
 use std::collections::{HashMap, HashSet};
@@ -319,6 +319,7 @@ impl Notes {
                 acked: Vec::new(),
                 dirty: true,
                 title_dirty: false,
+                ask: String::new(),
             })?;
             self.store.set_note_words(&id, &held.title, &held.doc.plain_text())?;
         }
@@ -673,24 +674,6 @@ impl Notes {
     /// preview.
     pub async fn fetch_doc(&self, api: &Client, id: &str) -> Result<Node, Error> {
         Ok(from_api_doc(&api.notes_page(id).await?.doc))
-    }
-
-    /// Writes a whole document as a new page in `section` (a Quick Note
-    /// from the share sheet, made with its content at once).
-    pub async fn create_with(&self, api: &Client, section: i64, title: &str, doc: &Node) -> Result<String, Error> {
-        let p = api
-            .notes_page_create(section, &types::NewNotePage { title: title.into(), doc: Some(to_api_doc(doc)) })
-            .await?;
-        self.refresh_section(api, section).await?;
-        Ok(p.id)
-    }
-
-    /// One section's pages again.
-    pub async fn refresh_section(&self, api: &Client, section: i64) -> Result<(), Error> {
-        let rows = self.pages_from(api, section).await?;
-        self.store.put_note_pages(section, &rows)?;
-        self.sink.list_changed();
-        Ok(())
     }
 }
 

@@ -197,9 +197,10 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
     }
 
     /// One of Hearth's was dismissed (read on Hearth) or tapped (its place
-    /// opens).
+    /// opens). One of another account's is nothing to this one.
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
         let info = response.notification.request.content.userInfo
+        guard !PushAccount.isAnothers(info) else { return }
         switch response.actionIdentifier {
         case UNNotificationDismissActionIdentifier:
             guard let id = (info["id"] as? NSNumber)?.int64Value else { return }

@@ -19,6 +19,7 @@
 use super::{Answer, json_answer};
 use hearth_core_tasks::dates::{day_of_ms, key_of_day};
 use serde_json::{Value, json};
+use std::collections::HashMap;
 use std::sync::mpsc::Sender;
 use tiny_http::Method;
 
@@ -46,6 +47,8 @@ pub(crate) struct Tasks {
     next: i64,
     /// Demo's open event streams.
     streams: Vec<Sender<String>>,
+    /// The uid of the task each Idempotency-Key made.
+    asked: HashMap<String, String>,
 }
 
 impl Default for Tasks {
@@ -83,6 +86,7 @@ impl Tasks {
             tasks: Vec::new(),
             next: 0,
             streams: Vec::new(),
+            asked: HashMap::new(),
         };
         let seeds: [(&str, i64, &str, Value); 9] = [
             ("pay-rent", INBOX, "Pay rent", json!({"due": day(-1), "priority": 1})),
@@ -150,7 +154,7 @@ impl Tasks {
     }
 
     /// Tasks' answers (demo's), or None for any other path.
-    pub(crate) fn route(&mut self, m: &Method, url: &url::Url, body: &Value) -> Option<Answer> {
+    pub(crate) fn route(&mut self, m: &Method, url: &url::Url, key: Option<&str>, body: &Value) -> Option<Answer> {
         let path = url.path();
         if *m == Method::Post && path == "/standin/tasks/web-add" {
             let list = body["list"].as_i64().unwrap_or(INBOX);
@@ -167,6 +171,12 @@ impl Tasks {
         }
         let rest = path.strip_prefix("/api/v1/tasks")?;
         let parts: Vec<&str> = rest.split('/').filter(|p| !p.is_empty()).collect();
+        let makes = matches!((m, parts.as_slice()), (Method::Post, [] | ["quick"]));
+        if let Some(uid) = key.filter(|_| makes).and_then(|k| self.asked.get(k))
+            && let Some(t) = self.tasks.iter().find(|t| t["uid"] == uid.as_str())
+        {
+            return Some(json_answer(201, t));
+        }
         let (status, v) = match (m, parts.as_slice()) {
             (Method::Get, []) => (200, json!({"tasks": self.tasks})),
             (Method::Get, ["lists"]) => {
@@ -244,6 +254,9 @@ impl Tasks {
             }
             _ => return None,
         };
+        if let Some(k) = key.filter(|_| makes) {
+            self.asked.insert(k.to_string(), v["uid"].as_str().unwrap_or("").to_string());
+        }
         Some(json_answer(status, &v))
     }
 

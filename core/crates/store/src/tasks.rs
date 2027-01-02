@@ -105,6 +105,9 @@ pub struct TaskOut {
     pub kind: String,
     /// What it needs, as the core's JSON.
     pub arg: String,
+    /// The same on every try (Hearth's Idempotency-Key, for one that makes
+    /// a task).
+    pub key: String,
 }
 
 const TASK_COLS: &str = "id, list, srv_list, uri, etag, uid, parent, summary, description, due, start, rrule, \
@@ -309,16 +312,20 @@ impl Store {
     /// Queues a change; answers its place.
     pub fn push_task_out(&self, task: &str, kind: &str, arg: &str) -> Result<i64, Error> {
         let conn = self.conn();
-        conn.execute("INSERT INTO task_outbox (task, kind, arg) VALUES (?1, ?2, ?3)", params![task, kind, arg])?;
+        conn.execute(
+            "INSERT INTO task_outbox (task, kind, arg, key) VALUES (?1, ?2, ?3, lower(hex(randomblob(16))))",
+            params![task, kind, arg],
+        )?;
         Ok(conn.last_insert_rowid())
     }
 
     /// The changes waiting, in order.
     pub fn task_outbox(&self) -> Result<Vec<TaskOut>, Error> {
         let conn = self.conn();
-        let mut st = conn.prepare_cached("SELECT n, task, kind, arg FROM task_outbox ORDER BY n")?;
-        let rows =
-            st.query_map([], |r| Ok(TaskOut { n: r.get(0)?, task: r.get(1)?, kind: r.get(2)?, arg: r.get(3)? }))?;
+        let mut st = conn.prepare_cached("SELECT n, task, kind, arg, key FROM task_outbox ORDER BY n")?;
+        let rows = st.query_map([], |r| {
+            Ok(TaskOut { n: r.get(0)?, task: r.get(1)?, kind: r.get(2)?, arg: r.get(3)?, key: r.get(4)? })
+        })?;
         Ok(rows.collect::<Result<_, _>>()?)
     }
 

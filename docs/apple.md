@@ -145,7 +145,7 @@ there, where the tests run on Linux.
 | The share sheet | `CaptureExtension/ShareViewController.swift`, `TalkShare/`, what both take in: `HearthKit/Sources/ShareKit` |
 | Office documents, shown in a web page kept loaded | `Hearth/Views/KeptOffice.swift` |
 | Signing Talk in through Hearth | `Shared/HandoffBox.swift` |
-| Push | `Hearth/Platform/HearthPush.swift`, `Talk/Platform/ChatPushes.swift` |
+| Push | `Hearth/Platform/HearthPush.swift`, `Talk/Platform/ChatPushes.swift`, whose push it is: `PushAccount` in `Shared/KeychainStore.swift` |
 | Talk's calls and CallKit | `HearthKit/Sources/TalkKit/CallDesk.swift` |
 | A call's shared screen | `Talk/Platform/ScreenShare.swift`, `TalkBroadcast/` |
 | A call's sound | `HearthKit/Sources/TalkKit/CallSound.swift`, `Talk/Platform/CallAudio.swift` |

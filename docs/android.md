@@ -166,7 +166,7 @@ server answers; a server needs HTTPS.
 | Contacts, calendars and tasks in other apps | `accounts/SystemAccount.kt` |
 | Office documents, shown in a web page kept loaded | `links/KeptOffice.kt` |
 | Signing Talk in through Hearth | `shared/`: `signin/Handoff.kt` |
-| Push | `shared/`: `platform/Push.kt` |
+| Push | `shared/`: `platform/Push.kt`, whose push it is: `platform/PushAccount.kt` |
 | Talk's calls | `talk/`: `app/OnCall.kt` holds the call, `platform/Calls.kt` the phone's own call handling |
 | A call's shared screen | `talk/`: `call/ScreenShare.kt` |
 | Talk in the share sheet | `talk/`: `platform/Shares.kt` |

@@ -283,3 +283,22 @@ async fn budgets() {
     }
     check("quick add to its row", worst, Duration::from_millis(16));
 }
+
+/// Hearth makes a task and its answer never arrives: sent again, it is
+/// there once.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_task_whose_answer_was_lost_is_made_once() {
+    let s = standin();
+    let dir = tempfile::tempdir().unwrap();
+    let (h, _) = device(&s.1, dir.path()).await;
+    post(&s.1, "/standin/lose", r#"{"call":"POST /api/v1/tasks/quick"}"#).await;
+    h.tasks_quick_add("Ring Ada".into(), TaskViewArg::All, String::new(), ZONE.into(), None, now(), 0).unwrap();
+    let _ = h.tasks_refresh().await;
+    for _ in 0..3 {
+        let _ = h.tasks_refresh().await;
+    }
+    assert_eq!(h.tasks_waiting().unwrap(), 0);
+    let made: Vec<TaskRow> = rows(&h, TaskViewArg::All).into_iter().filter(|r| r.summary == "Ring Ada").collect();
+    assert_eq!(made.len(), 1, "{:?}", made.iter().map(|r| &r.id).collect::<Vec<_>>());
+    assert!(made[0].on_hearth);
+}

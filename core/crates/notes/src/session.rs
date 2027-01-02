@@ -48,6 +48,22 @@ pub(crate) struct Held {
     pub(crate) changed: bool,
 }
 
+/// The request that makes a page made on the device on Hearth, as it was
+/// first sent. Every try sends this one, under its key, and what was typed
+/// or moved since follows as changes of the page: an answer that was lost
+/// may have been to the first try, and the page then holds what that one
+/// said.
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
+struct Ask {
+    /// Hearth's Idempotency-Key: 16 random bytes in hex.
+    key: String,
+    section: i64,
+    /// The title as typed (empty: `title` is the first line).
+    typed: String,
+    title: String,
+    doc: Node,
+}
+
 /// What a run holds of Hearth's live side between its turns.
 struct Live {
     /// The account's live connection (none for a closed page's run, which
@@ -120,6 +136,8 @@ struct Inner {
     live: bool,
     /// The page has been brought up to date with Hearth in this session.
     synced: bool,
+    /// The request that makes the page, once sent and not yet answered.
+    ask: Option<Ask>,
 }
 
 impl PageSession {
@@ -132,6 +150,7 @@ impl PageSession {
     ) -> Result<Arc<PageSession>, Error> {
         let body = store.note_body(&row.id)?;
         let title_dirty = body.as_ref().is_some_and(|b| b.title_dirty);
+        let ask = body.as_ref().and_then(|b| serde_json::from_str(&b.ask).ok());
         let (y, base_doc, etag, path, can_edit, base_sv, seq, acked, dirty) = match body {
             Some(b) => {
                 let y = YPage::from_state(&b.state).map_err(|e| Error::Internal(e.to_string()))?;
@@ -179,6 +198,7 @@ impl PageSession {
                 last_edit: Instant::now(),
                 live: false,
                 synced: false,
+                ask,
             }),
             edited: Notify::new(),
             closed: AtomicBool::new(false),
@@ -513,6 +533,7 @@ impl PageSession {
             acked: g.acked.clone(),
             dirty: g.dirty || g.unsent,
             title_dirty: g.title_dirty,
+            ask: g.ask.as_ref().map(|a| serde_json::to_string(a).unwrap_or_default()).unwrap_or_default(),
         };
         let plain = g.doc.plain_text();
         let row = self.store.note_page(&g.id)?.map(|l| l.page);
@@ -742,12 +763,13 @@ impl PageSession {
     /// in the section its row is in now (it may have been moved since it
     /// was opened). A section made on the device that Hearth has not made
     /// yet holds it back, as if Hearth could not be reached: the queued
-    /// changes make the section first.
+    /// changes make the section first. A request whose answer never came is
+    /// sent again as it was ([`Ask`]).
     async fn create(&self, api: &Client) -> Result<(), Error> {
-        let (local, title, typed, doc) = {
+        let (local, title, typed, doc, asked) = {
             let g = self.lock();
             let title = if g.title.trim().is_empty() { first_line(&g.doc) } else { g.title.clone() };
-            (g.id.clone(), title, g.title.clone(), g.doc.clone())
+            (g.id.clone(), title, g.title.clone(), g.doc.clone(), g.ask.clone())
         };
         // The section the row is in now (it may have been moved since the
         // page was opened). A page waiting for the inbox: Hearth makes the
@@ -760,6 +782,13 @@ impl PageSession {
         } else if section < 0 {
             return Err(Error::Api(ApiError::Offline));
         }
+        if let Some(ask) = asked {
+            match self.send_ask(api, &local, ask, true).await {
+                // Refused as it was: asked anew with what the page is now.
+                Err(Error::Api(e @ ApiError::Api { .. })) if !e.passing() => {}
+                r => return r,
+            }
+        }
         // A diary's day is asked for by its day: Hearth answers the page
         // another device made for it meanwhile, or makes it.
         if let Some(d) = split_day(&title).filter(|d| d.rest.is_empty())
@@ -768,27 +797,61 @@ impl PageSession {
             let made = api.notes_day(section, d.day).await?;
             return self.become_day(&local, &made.id);
         }
-        let p = api
-            .notes_page_create(section, &types::NewNotePage { title: title.clone(), doc: Some(to_api_doc(&doc)) })
-            .await?;
-        self.store.rename_note_page(&local, &p.id)?;
+        let key = format!("{:032x}", rand::random::<u128>());
+        let ask = Ask { key, section, typed, title, doc };
+        self.lock().ask = Some(ask.clone());
+        // On the device first: sent again under its key after a restart too.
+        self.persist()?;
+        self.send_ask(api, &local, ask, false).await
+    }
+
+    /// Sends the request that makes the page `local`, `again` when an
+    /// earlier try of it was not answered, and takes Hearth's page in. A
+    /// refusal ends the request.
+    async fn send_ask(&self, api: &Client, local: &str, ask: Ask, again: bool) -> Result<(), Error> {
+        let body = types::NewNotePage { title: ask.title, doc: Some(to_api_doc(&ask.doc)) };
+        let p = match api.notes_page_create(ask.section, Some(&ask.key), &body).await {
+            Ok(p) => p,
+            Err(e) => {
+                if matches!(e, ApiError::Api { .. }) && !e.passing() {
+                    self.lock().ask = None;
+                    self.persist()?;
+                }
+                return Err(e.into());
+            }
+        };
+        // Moved on the device since it was asked for: Hearth is told next.
+        let section = self.store.note_page(local)?.map_or(ask.section, |l| l.page.section);
+        self.store.rename_note_page(local, &p.id)?;
+        if section != ask.section {
+            let change = crate::sync::Change { section: Some(section), ..Default::default() };
+            self.store.push_note_out(&p.id, "change", &serde_json::to_string(&change).unwrap_or_default())?;
+        }
         {
             let mut g = self.lock();
             g.id = p.id.clone();
+            g.ask = None;
             // Hearth's title (it may have made the name unique), unless
             // the person changed it while the page was on its way.
-            if g.title == typed {
+            if g.title == ask.typed {
                 g.title = p.title.clone();
                 g.title_dirty = false;
             }
             g.path = p.path.clone();
-            g.etag = p.etag.clone();
             g.can_edit = p.can_edit;
-            g.base_doc = from_api_doc(&p.doc);
             // The file holds the document as sent. Edits made while it was
             // on its way are still to save (sync seeds Hearth's state from
             // the file and puts them on top).
-            let moved = g.doc != doc;
+            let moved = g.doc != ask.doc;
+            if again && moved {
+                // Made by an earlier try, the page may have been edited on
+                // the web since: sync merges, from what was sent.
+                g.base_doc = ask.doc.clone();
+                g.etag = String::new();
+            } else {
+                g.base_doc = from_api_doc(&p.doc);
+                g.etag = p.etag.clone();
+            }
             g.dirty = moved;
             g.unsent = moved;
             g.synced = false;
@@ -797,14 +860,14 @@ impl PageSession {
             id: p.id.clone(),
             section,
             title: p.title,
-            snippet: snippet_of(&doc.plain_text()),
+            snippet: snippet_of(&ask.doc.plain_text()),
             created: millis(&p.created),
             updated: millis(&p.updated),
             level: 0,
             placed: false,
             day: String::new(),
         })?;
-        self.sink.page_renamed(&local, &p.id);
+        self.sink.page_renamed(local, &p.id);
         self.persist()?;
         Ok(())
     }

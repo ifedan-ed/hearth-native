@@ -346,6 +346,14 @@ async fn talk_end_to_end() {
     let pushes = post(&s.1, "/standin/talk/push", "{}")["pushes"].clone();
     let payload = pushes[0]["payload"].as_str().unwrap().to_string();
     assert!(!payload.contains("key"));
+    // Whose it is: demo's (1), nobody else's on this phone.
+    let kept = |id: i64| KeptAccount::Kept {
+        account: format!(
+            r##"{{"user_id":{id},"username":"u","display_name":"U","apps":[],"instance_name":"H","primary":"#0066cc"}}"##
+        ),
+    };
+    assert!(!push_is_anothers(payload.clone(), kept(1)));
+    assert!(push_is_anothers(payload.clone(), kept(2)) && push_is_anothers(payload.clone(), KeptAccount::Nobody));
     let pushed = call_push(payload).unwrap();
     assert_eq!((pushed.call_id, pushed.room_id, pushed.state), (invite.call_id, room, CallPushState::Ring));
     assert_eq!(pushed.caller_name, "Ben Okafor");
@@ -1326,4 +1334,75 @@ async fn a_calls_whiteboard_is_kept_in_its_chat() {
         until("two cards", || page().iter().filter(|m| m.own && m.seq > 0).count() == 2).await;
     }
     assert!(talk.save_board(1, board, dir.path().join("none").display().to_string(), None).await.is_err());
+}
+
+/// A message to send later whose answer was lost waits once: it goes again
+/// by itself. The same words sent again on purpose are another message,
+/// also when Hearth had taken the first and its answers never came.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_message_to_send_later_waits_once_for_each_time_it_is_sent() {
+    let s = standin();
+    let dir = tempfile::tempdir().unwrap();
+    let h = hearth(&s.1, dir.path(), Arc::new(Mem::default()));
+    let SignInStep::SignedIn { .. } = h.sign_in("demo".into(), "demo".into()).await.unwrap() else { panic!() };
+    let talk = h.clone().talk(Arc::new(Told::default())).unwrap();
+    assert_eq!(talk.open().await.unwrap(), TalkKeyState::Ready);
+    let ben = talk.rooms().unwrap().into_iter().find(|r| r.name == "Ben Okafor").unwrap().id;
+    let hour = 3_600_000;
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as i64;
+
+    let words = || "See you at six".to_string();
+    let lose = |times: u32| {
+        let call = format!("POST /api/v1/talk/rooms/{ben}/scheduled");
+        post(&s.1, "/standin/lose", &serde_json::json!({"call": call, "times": times}).to_string());
+    };
+
+    lose(1);
+    let first = talk.schedule(ben, words(), now + hour, 0).await.unwrap();
+    let list = talk.scheduled(ben).await.unwrap();
+    assert_eq!(list.iter().map(|l| (l.id, l.at_ms)).collect::<Vec<_>>(), [(first.id, now + hour)]);
+
+    lose(2);
+    talk.schedule(ben, words(), now + 2 * hour, 0).await.unwrap_err();
+    assert_eq!(talk.scheduled(ben).await.unwrap().len(), 2, "Hearth took it once, unheard");
+    let again = talk.schedule(ben, words(), now + 3 * hour, 0).await.unwrap();
+    let list = talk.scheduled(ben).await.unwrap();
+    assert_eq!(list.len(), 3);
+    assert!(list.iter().any(|l| (l.id, l.at_ms) == (again.id, now + 3 * hour)), "the one sent on purpose waits");
+}
+
+/// Somebody signs out with Hearth out of reach, so their session goes on
+/// there. The next person on the phone takes its push tokens over, the
+/// calls' and the messages' too; another phone cannot.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_next_person_takes_the_phones_push_tokens_over() {
+    let s = standin();
+    let dir = tempfile::tempdir().unwrap();
+    let phone = Arc::new(Mem::default());
+    let h = hearth(&s.1, dir.path(), phone.clone());
+    let SignInStep::SignedIn { .. } = h.sign_in("demo".into(), "demo".into()).await.unwrap() else { panic!() };
+    let alert = "fcm-alert-token-0123456789".to_string();
+    let voip = "fcm-voip-token-0123456789".to_string();
+    h.register_push(alert.clone(), None).await.unwrap();
+    h.clone().talk(Arc::new(Told::default())).unwrap().register_push(voip.clone(), None).await.unwrap();
+    post(&s.1, "/standin/network", r#"{"up":false}"#);
+    h.sign_out().await;
+    post(&s.1, "/standin/network", r#"{"up":true}"#);
+
+    async fn next(h: &Hearth) {
+        let SignInStep::SecondFactor { .. } = h.sign_in("twofa".into(), "twofa".into()).await.unwrap() else {
+            panic!()
+        };
+        h.second_factor(CodeMethod::Totp, "123456".into()).await.unwrap();
+    }
+    let other = tempfile::tempdir().unwrap();
+    let elsewhere = hearth(&s.1, other.path(), Arc::new(Mem::default()));
+    next(&elsewhere).await;
+    let taken = elsewhere.register_push(alert.clone(), None).await.unwrap_err();
+    assert!(matches!(taken, CoreError::Refused { status: 409, .. }), "{taken:?}");
+
+    next(&h).await;
+    h.register_push(alert, None).await.unwrap();
+    h.clone().talk(Arc::new(Told::default())).unwrap().register_push(voip, None).await.unwrap();
+    assert_eq!(post(&s.1, "/standin/talk/push", "{}")["tokens"], serde_json::json!([]), "none of demo's is left");
 }

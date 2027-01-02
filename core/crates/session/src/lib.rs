@@ -25,12 +25,14 @@
 mod accounts;
 mod email;
 mod grant;
+mod phone;
 mod signing;
 mod web;
 
 pub use accounts::{DavAccount, DavAccountState, DavProfile, ProfileMailbox};
 pub use email::{LinkOutcome, SignInLink, parse_link};
 pub use grant::{DeviceGrant, GrantState};
+pub use phone::{KeptAccount, phone_key, push_is_anothers};
 pub use signing::{MarkRole, MarkSource, SignBox, SignWith, SignatureMark, Signed, SigningCertificates};
 pub use web::{NativeInfo, ProblemReport, WebTicket};
 
@@ -62,6 +64,9 @@ pub mod keys {
     pub const SYNC_TOKEN: &str = "sync-token";
     /// The sync device's id (`d_...`).
     pub const SYNC_DEVICE: &str = "sync-device";
+    /// The phone's key for push ([`super::phone_key`]): the install's, not
+    /// a person's, so it stays at every sign-out.
+    pub const PHONE: &str = "phone-key";
 }
 
 /// The signed-in person and what the apps need to draw their frame.

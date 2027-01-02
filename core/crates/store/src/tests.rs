@@ -501,3 +501,25 @@ fn keeps_wait_while_held() {
     assert_eq!(s.cancel_queued_downloads("keep").unwrap(), 1);
     assert_eq!(due(false), ["/opened", "/edit"]);
 }
+
+/// Changes an older version queued get their keys with the update, each
+/// its own, and are still there to send.
+#[test]
+fn task_changes_an_older_version_queued_get_a_key() {
+    let old = Connection::open_in_memory().unwrap();
+    for sql in &MIGRATIONS[..22] {
+        old.execute_batch(sql).unwrap();
+    }
+    old.pragma_update(None, "user_version", 22).unwrap();
+    for task in ["local-a", "local-b"] {
+        old.execute("INSERT INTO task_outbox (task, kind, arg) VALUES (?1, 'quick', '{}')", [task]).unwrap();
+    }
+    let store = Store::setup(old).unwrap();
+    store.push_task_out("local-c", "create", "{}").unwrap();
+    let out = store.task_outbox().unwrap();
+    assert_eq!(out.iter().map(|o| o.task.as_str()).collect::<Vec<_>>(), ["local-a", "local-b", "local-c"]);
+    let keys: std::collections::HashSet<&str> = out.iter().map(|o| o.key.as_str()).collect();
+    assert_eq!(keys.len(), 3, "each its own");
+    assert!(keys.iter().all(|k| k.len() == 32 && k.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))));
+    assert_eq!(store.task_outbox().unwrap(), out, "the same on every try");
+}

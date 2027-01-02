@@ -184,6 +184,7 @@ fn random_edits_stay_exact() {
             acked: Vec::new(),
             dirty: false,
             title_dirty: false,
+            ask: String::new(),
         };
         store.put_note_body(&body).unwrap();
         let s = PageSession::open(store, Arc::new(NoSink), &row).unwrap();

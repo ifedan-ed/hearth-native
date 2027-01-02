@@ -123,7 +123,8 @@ class WipeTest {
         assertFalse("a wiped setting came back", prefs("signing").contains("of-the-last"))
     }
 
-    /** A push that arrives after the session ended is nobody's here. */
+    /** A push that arrives after the session ended is nobody's here, nor
+     *  one that names another account. */
     @Test
     fun aPushWithNobodySignedInIsNotShown() {
         val ctx = InstrumentationRegistry.getInstrumentation().targetContext
@@ -134,7 +135,8 @@ class WipeTest {
         val service = PushService()
         android.content.ContextWrapper::class.java.getDeclaredMethod("attachBaseContext", android.content.Context::class.java)
             .apply { isAccessible = true }.invoke(service, ctx.applicationContext)
-        fun push(id: Int) = service.onMessageReceived(RemoteMessage(android.os.Bundle().apply {
+        fun push(id: Int, account: Int? = null) = service.onMessageReceived(RemoteMessage(android.os.Bundle().apply {
+            account?.let { putString("account", "$it") }
             putString("google.message_id", "m$id")
             putString("id", "$id")
             putString("title", "Ada shared a file")
@@ -144,6 +146,12 @@ class WipeTest {
         Device.signedInDemo()
         push(3)
         compose.waitUntil(10_000) { "n3" in shown() }
+        // Nor is one of another account (demo is 1), whose session goes on
+        // on Hearth after a sign-out made offline; one's own is.
+        push(4, account = 2)
+        push(5, account = 1)
+        compose.waitUntil(10_000) { "n5" in shown() }
+        assertFalse("another account's shown", "n4" in shown())
         manager.cancelAll()
         Device.signedOut()
         push(1)
