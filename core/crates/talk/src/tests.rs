@@ -1616,6 +1616,53 @@ fn one_chat_hearth_fails_at_holds_up_no_other() {
     assert!(waiting.iter().all(|o| o.failed.is_none()));
 }
 
+/// A pin Hearth refuses, or never heard of, is not shown as pinned, not
+/// even while it is asked; nor is one it kept shown as taken away. It was
+/// drawn first, and with no connection it stayed.
+#[test]
+fn a_pin_shows_only_once_hearth_took_it() {
+    use wiremock::matchers::{method, path};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+    let mut f = Fixture::new();
+    f.room(1, "direct", "");
+    let row = f.message(1, 3, BEN, kind::MESSAGE, 0, json!({"v": 1, "text": "Saturday at noon"}));
+    f.store.put_talk_messages(std::slice::from_ref(&row)).unwrap();
+    let pinned = |f: &Fixture| f.store.talk_pins(1).unwrap().iter().map(|p| p.message.seq).collect::<Vec<_>>();
+
+    // No connection: the list cannot be read back either.
+    assert!(f.rt.block_on(f.talk.set_message_pinned(1, &row.client, true)).is_err());
+    assert!(pinned(&f).is_empty(), "shown as pinned with no connection");
+
+    let server = f.rt.block_on(MockServer::start());
+    let app = hearth_core_api::AppId { platform: "android".into(), build: 1 };
+    Arc::get_mut(&mut f.talk).unwrap().api = hearth_core_api::Client::new(&server.uri(), &app).unwrap();
+    let pin = |verb: &str| Mock::given(method(verb)).and(path("/api/v1/talk/rooms/1/pins/3"));
+    let refusal = || {
+        let body = json!({"status": 403, "code": "forbidden", "message": "Only members pin"});
+        ResponseTemplate::new(403).set_body_json(body)
+    };
+    // Refused, a moment later: not shown meanwhile, nor after.
+    f.rt.block_on(pin("PUT").respond_with(refusal().set_delay(Duration::from_millis(400))).mount(&server));
+    let (talk, key) = (f.talk.clone(), row.client.clone());
+    let asking = f.rt.spawn(async move { talk.set_message_pinned(1, &key, true).await });
+    std::thread::sleep(Duration::from_millis(200));
+    assert!(pinned(&f).is_empty(), "shown before Hearth answered");
+    assert!(f.rt.block_on(asking).unwrap().is_err());
+    assert!(pinned(&f).is_empty(), "shown though refused");
+
+    // Taken: shown, though the list could not be read after it.
+    f.rt.block_on(async {
+        server.reset().await;
+        pin("PUT").respond_with(ResponseTemplate::new(204)).mount(&server).await;
+        pin("DELETE").respond_with(refusal()).mount(&server).await;
+    });
+    f.rt.block_on(f.talk.set_message_pinned(1, &row.client, true)).unwrap();
+    assert_eq!(pinned(&f), [3]);
+    // Taking it away is refused: still pinned.
+    assert!(f.rt.block_on(f.talk.set_message_pinned(1, &row.client, false)).is_err());
+    assert_eq!(pinned(&f), [3], "gone though Hearth kept it");
+}
+
 /// Hearth handing out sealed files at the test's own pace, which the mock
 /// server cannot (it answers whole): each request of a file is given to
 /// `answer` with its place among all (from 0) and the file's id. Returns

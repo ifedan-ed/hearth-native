@@ -1,5 +1,6 @@
 package com.danvics.hearth.talk
 
+import com.danvics.hearth.core.CoreException
 import com.danvics.hearth.talk.call.CallAudio
 import com.danvics.hearth.talk.call.CallAudioSwitch
 import com.danvics.hearth.core.BoardPoint
@@ -37,6 +38,8 @@ class CallModelTest {
         private val connecting: CompletableDeferred<Unit>? = null,
         /** What the microphone and the camera answer when asked for. */
         var works: Boolean = true,
+        /** False: the microphone and the camera stay on whatever they are asked. */
+        var turnsOff: Boolean = true,
     ) : CallEngine, CallAudioSwitch {
         val asked = ArrayList<String>()
         var joined: CallJoin? = null
@@ -56,8 +59,8 @@ class CallModelTest {
             asked += "connect video=$video"
             connecting?.await()
         }
-        override suspend fun setMicrophone(on: Boolean): Boolean { asked += "mic $on"; return on && works }
-        override suspend fun setCamera(on: Boolean): Boolean { asked += "camera $on"; return on && works }
+        override suspend fun setMicrophone(on: Boolean): Boolean { asked += "mic $on"; return if (turnsOff) on && works else true }
+        override suspend fun setCamera(on: Boolean): Boolean { asked += "camera $on"; return if (turnsOff) on && works else true }
         override fun flipCamera() { asked += "flip" }
         /** LiveKit's word on the shared screen; [works] says if it starts. */
         override val sharing = MutableStateFlow(false)
@@ -532,6 +535,58 @@ class CallModelTest {
         assertFalse(refused.ui.value.mayEndForEveryone)
         assertEquals(CallPhase.Calling, refused.ui.value.phase)
         refused.hangUp()
+    }
+
+    /** Not ended for want of Hearth: the call goes on, said, and the button
+     *  stays for another try. */
+    @Test fun an_end_for_everyone_that_failed_is_said() {
+        val talk = Samples.talk()
+        val failing = object : TalkService by talk {
+            var fault: CoreException? = CoreException.Offline()
+            override suspend fun endCall(roomId: Long, callId: Long): Boolean = fault?.let { throw it } ?: talk.endCall(roomId, callId)
+        }
+        val m = CallModel(failing, Recorder(), 1, "Family", video = false, callId = null)
+        m.endForEveryone()
+        assertEquals("", m.ui.value.problem)
+        assertEquals(CallPhase.Calling, m.ui.value.phase)
+        assertTrue(m.ui.value.mayEndForEveryone)
+        m.problemSaid()
+        failing.fault = CoreException.Refused(503u, "unavailable", "Try again later.")
+        m.endForEveryone()
+        assertEquals("Try again later.", m.ui.value.problem)
+        failing.fault = null
+        m.endForEveryone()
+        assertEquals(CallPhase.Ended(null), m.ui.value.phase)
+    }
+
+    /** A microphone that could not be turned off is shown on, and said. */
+    @Test fun a_mute_that_failed_is_not_shown_as_muted() {
+        val engine = Recorder(turnsOff = false)
+        val m = CallModel(Samples.talk(), engine, 2, "Ada Okafor", video = false, callId = null)
+        m.toggleMicrophone()
+        assertTrue(m.ui.value.microphone)
+        assertEquals("Could not mute", m.ui.value.problem)
+        m.problemSaid()
+        engine.turnsOff = true
+        m.toggleMicrophone()
+        assertFalse(m.ui.value.microphone)
+        assertEquals(null, m.ui.value.problem)
+        m.hangUp()
+    }
+
+    /** The same for the camera. */
+    @Test fun a_camera_that_did_not_turn_off_is_not_shown_as_off() {
+        val engine = Recorder(turnsOff = false)
+        val m = CallModel(Samples.talk(), engine, 2, "Ada Okafor", video = true, callId = null)
+        m.toggleCamera()
+        assertTrue(m.ui.value.camera)
+        assertEquals("Could not turn the camera off", m.ui.value.problem)
+        m.problemSaid()
+        engine.turnsOff = true
+        m.toggleCamera()
+        assertFalse(m.ui.value.camera)
+        assertEquals(null, m.ui.value.problem)
+        m.hangUp()
     }
 
     /** Ended by someone else, the screen says so before it closes; the

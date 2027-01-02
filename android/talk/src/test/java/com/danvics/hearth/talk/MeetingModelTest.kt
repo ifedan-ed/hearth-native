@@ -49,12 +49,13 @@ class MeetingModelTest {
         /** What fails, when the test says so. */
         var infoFails: CoreException? = null
         var endFails: CoreException? = null
+        var decideFails: CoreException? = null
         override suspend fun info() = infoFails?.let { throw it } ?: info
         override suspend fun joinAsGuest(name: String) = info.copy(me = name).also { info = it }
         override suspend fun call(video: Boolean): MeetingCallState { knocks++; return answers.removeFirst() }
         override suspend fun leave(callId: Long) { left = callId }
-        override suspend fun decide(who: List<Long>, admit: Boolean): MeetingInfo { decided = who to admit; return info.copy(waiting = emptyList()) }
-        override suspend fun setDoor(open: Boolean) = info.copy(door = open)
+        override suspend fun decide(who: List<Long>, admit: Boolean): MeetingInfo { decideFails?.let { throw it }; decided = who to admit; return info.copy(waiting = emptyList()) }
+        override suspend fun setDoor(open: Boolean) = decideFails?.let { throw it } ?: info.copy(door = open)
         override suspend fun end() { endFails?.let { throw it }; ended = true }
         override suspend fun endCall(callId: Long): Boolean { endFails?.let { throw it }; if (mayEndCall) callsEnded += callId; return mayEndCall }
     }
@@ -64,8 +65,10 @@ class MeetingModelTest {
         var leaves = 0
         var connectFails: Exception? = null
         override suspend fun connect(url: String, token: String, video: Boolean): MeetingDevices { connectFails?.let { throw it }; connected = token; return MeetingDevices(true, video) }
-        override suspend fun setMicrophone(on: Boolean) = on
-        override suspend fun setCamera(on: Boolean) = on
+        /** False: the microphone and the camera stay on whatever they are asked. */
+        var turnsOff = true
+        override suspend fun setMicrophone(on: Boolean) = on || !turnsOff
+        override suspend fun setCamera(on: Boolean) = on || !turnsOff
         override suspend fun leave() { leaves++ }
         override val lost = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
         override val chat: StateFlow<List<ChatLine>> = MutableStateFlow(emptyList())
@@ -184,6 +187,59 @@ class MeetingModelTest {
         stays.leave(endForEveryone = true)
         assertEquals(MeetingStage.InCall(901), stays.ui.value.stage)
         assertTrue(stays.ui.value.endRefused)
+    }
+
+    /** Admit, Deny and the door that Hearth did not do are said; who waits
+     *  and the switch stay as they were, for another try. */
+    @Test fun what_hearth_did_not_do_at_the_door_is_said() {
+        val waiting = listOf(MeetingWaiter(-1, "Ada Visitor"))
+        val meeting = Meeting(info(me = "Demo Person", lobby = "", admits = true, waiting = waiting, organising = true), ArrayDeque(listOf(MeetingCallState.Joined(900, "wss://lk", "t-demo"))))
+        val m = MeetingModel(meeting, Media())
+        m.join(video = false)
+        meeting.decideFails = CoreException.Refused(503u, "unavailable", "Try again later.")
+        for (press in listOf({ m.admit(listOf(-1L), true) }, { m.admit(listOf(-1L), false) })) {
+            press()
+            assertEquals("Try again later.", m.ui.value.error)
+            assertEquals(listOf("Ada Visitor"), m.ui.value.info?.waiting?.map { it.name })
+        }
+        meeting.decideFails = CoreException.Offline()
+        m.setDoor(true)
+        assertEquals("", m.ui.value.error)
+        assertEquals(false, m.ui.value.info?.door)
+        meeting.decideFails = null
+        m.setDoor(true)
+        assertEquals(null, m.ui.value.error)
+        assertEquals(true, m.ui.value.info?.door)
+    }
+
+    /** A microphone that could not be turned off is shown on, and said. */
+    @Test fun a_mute_that_failed_is_not_shown_as_muted() {
+        val media = Media().apply { turnsOff = false }
+        val m = MeetingModel(Meeting(info(me = "Bo", lobby = ""), ArrayDeque(listOf(MeetingCallState.Joined(900, "wss://lk", "t-1")))), media)
+        m.join(video = false)
+        m.toggleMic()
+        assertTrue(m.ui.value.mic)
+        assertEquals("Could not mute", m.ui.value.error)
+        media.turnsOff = true
+        m.toggleMic()
+        assertFalse(m.ui.value.mic)
+        assertEquals(null, m.ui.value.error)
+    }
+
+    /** The same for the camera, also to what keeps the meeting going. */
+    @Test fun a_camera_that_did_not_turn_off_is_not_shown_as_off() {
+        val media = Media().apply { turnsOff = false }
+        val held = ArrayList<MeetingUse?>()
+        val m = MeetingModel(Meeting(info(me = "Bo", lobby = ""), ArrayDeque(listOf(MeetingCallState.Joined(900, "wss://lk", "t-1")))), media, hold = { held += it })
+        m.join(video = true)
+        m.toggleCamera()
+        assertTrue(m.ui.value.camera)
+        assertEquals("Could not turn the camera off", m.ui.value.error)
+        assertEquals(true, held.last()?.camera)
+        media.turnsOff = true
+        m.toggleCamera()
+        assertFalse(m.ui.value.camera)
+        assertEquals(null, m.ui.value.error)
     }
 
     /** Hearth out of reach, or a fault of its own, is no ended meeting. */

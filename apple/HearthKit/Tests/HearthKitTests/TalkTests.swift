@@ -409,12 +409,16 @@ final class FakeMedia: CallMedia {
     }
     func setMicrophone(_ on: Bool) async {
         log.append("mic \(on)")
+        if !on && !turnsOff { changed?(.muteFailed) }
         if on && microphone != .allowed { changed?(.notAllowed(.microphone)) }
     }
     func setCamera(_ on: Bool) async {
         log.append("cam \(on)")
+        if !on && !turnsOff { changed?(.cameraOffFailed) }
         if on && cameraAccess != .allowed { changed?(.notAllowed(.camera)) }
     }
+    /// False: the microphone and the camera stay on whatever they are asked.
+    var turnsOff = true
     var microphone = CallAccess.allowed
     var cameraAccess = CallAccess.allowed
     func access(_ device: CallDevice) -> CallAccess { device == .microphone ? microphone : cameraAccess }
@@ -883,6 +887,49 @@ struct CallModelTests {
         #expect(!refused.mayEndForEveryone && refused.phase != .ended)
     }
 
+    /// Not ended for want of Hearth: the call goes on, said, and the button
+    /// stays for another try.
+    @Test func anEndForEveryoneThatFailedIsSaid() async {
+        let talk = samples()
+        let call = CallModel(talk: talk, media: FakeMedia(), roomId: 1, title: "Family", video: false)
+        await call.start()
+        talk.endFails = CoreError.Offline
+        await call.endForEveryone()
+        #expect(call.problem != nil && call.phase != .ended && call.mayEndForEveryone)
+        call.problemSaid()
+        talk.endFails = nil
+        await call.endForEveryone()
+        #expect(call.problem == nil && call.phase == .ended)
+    }
+
+    /// A microphone that could not be turned off is shown on, and said.
+    @Test func aMuteThatFailedIsNotShownAsMuted() async {
+        let media = FakeMedia()
+        let call = CallModel(talk: samples(), media: media, roomId: 2, title: "Ada", video: false)
+        await call.start()
+        media.turnsOff = false
+        await call.toggleMuted()
+        #expect(!call.muted && call.problem == "Could not mute")
+        call.problemSaid()
+        media.turnsOff = true
+        await call.toggleMuted()
+        #expect(call.muted && call.problem == nil)
+    }
+
+    /// The same for the camera.
+    @Test func aCameraThatDidNotTurnOffIsNotShownAsOff() async {
+        let media = FakeMedia()
+        let call = CallModel(talk: samples(), media: media, roomId: 2, title: "Ada", video: true)
+        await call.start()
+        media.turnsOff = false
+        await call.toggleCamera()
+        #expect(call.camera && call.problem == "Could not turn the camera off")
+        call.problemSaid()
+        media.turnsOff = true
+        await call.toggleCamera()
+        #expect(!call.camera && call.problem == nil)
+    }
+
     /// Ended from elsewhere (Hearth's word, a lost connection), the screen
     /// says so before it closes; the person's own hang-up closes at once.
     @Test func anEndFromElsewhereIsNotThePersonsOwn() async {
@@ -1313,6 +1360,36 @@ struct DetailsTests {
         await list.sendNow(l.id)
         #expect(list.items?.isEmpty == true)
         #expect(try! talk.messages(roomId: 5, beforeSeq: nil, limit: 100).contains { if case .text("Happy birthday, Ada!") = $0.body { true } else { false } })
+    }
+
+    /// Words Hearth would not send later come back before what was written
+    /// meanwhile, and wait while another message is being edited.
+    @Test func refusedWordsOverwriteNothingNewer() async {
+        let talk = samples()
+        let chat = ChatModel(talk: talk, roomId: 5, time: talkTime, now: { talkNow })
+        talk.beforeLater = { [weak chat] in
+            chat?.draft = "Are you there?"
+            throw CoreError.Offline
+        }
+        chat.draft = "Happy birthday!"
+        await chat.schedule(at: Date.now.addingTimeInterval(3600))
+        #expect(chat.draft == "Happy birthday!\nAre you there?" && chat.error != nil)
+
+        let own = chat.items.compactMap { item -> ChatMessage? in
+            guard case .message(let m) = item, case .text = m.message.body, m.message.own, m.message.seq > 0 else { return nil }
+            return m.message
+        }.first
+        guard let own else { Issue.record("no message of one's own"); return }
+        talk.beforeLater = { [weak chat] in
+            chat?.edit(own)
+            throw CoreError.Offline
+        }
+        chat.draft = "Happy birthday!"
+        await chat.schedule(at: Date.now.addingTimeInterval(3600))
+        guard case .text(let was) = own.body else { return }
+        #expect(chat.draft == was && chat.editing?.key == own.key)
+        chat.cancelEdit()
+        #expect(chat.draft == "Happy birthday!")
     }
 
     @Test func findingAndDrafting() async {

@@ -327,12 +327,13 @@ class LiveKitEngine(context: Context) : CallEngine, CallVideo {
     /** The camera on or off, and whether it is on then. One that cannot
      *  start never fails the call: before, a video call failed at once
      *  where another app held the camera; now the call goes on with the
-     *  camera shown off. A later choice made meanwhile stands. */
+     *  camera shown off. One that did not turn off is on, by LiveKit's own
+     *  word. A later choice made meanwhile stands. */
     private suspend fun camera(on: Boolean): Boolean {
         val done = runCatching { room.localParticipant.setCameraEnabled(on) }.getOrDefault(false)
         currentCoroutineContext().ensureActive()
         if (!ready || cameraOn != on) return cameraOn
-        cameraOn = on && done
+        cameraOn = if (done) on else room.localParticipant.isCameraEnabled
         showLocal(cameraOn)
         return cameraOn
     }
@@ -344,7 +345,8 @@ class LiveKitEngine(context: Context) : CallEngine, CallVideo {
     private suspend fun microphone(on: Boolean): Boolean {
         val done = runCatching { room.localParticipant.setMicrophoneEnabled(on) }.getOrDefault(false)
         currentCoroutineContext().ensureActive()
-        return on && done
+        // LiveKit's own word when the change failed: not turned off, it is on.
+        return if (done) on else room.localParticipant.isMicrophoneEnabled
     }
 
     override suspend fun setMicrophone(on: Boolean): Boolean {

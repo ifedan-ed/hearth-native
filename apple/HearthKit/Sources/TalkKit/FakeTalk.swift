@@ -295,7 +295,11 @@ public final class FakeTalk: TalkService, @unchecked Sendable {
 
     // Messages to send later, kept here as Hearth would keep them.
     public func timeZone() async throws -> String { "" }
+    /// Lets a model test write on while Hearth is asked, and refuse.
+    var beforeLater: (@MainActor @Sendable () async throws -> Void)?
+
     public func schedule(roomId: Int64, text: String, atMs: Int64, thread: Int64) async throws -> LaterMessage {
+        try await beforeLater?()
         let l = lock.withLock { () -> LaterMessage in
             nextLater += 1
             let l = LaterMessage(id: nextLater, atMs: atMs, text: text, thread: thread)
@@ -489,7 +493,11 @@ public final class FakeTalk: TalkService, @unchecked Sendable {
             : CallBreakouts(open: true, room: breakoutRoom, endsAt: Date().addingTimeInterval(300), host: mayEndCalls)
     }
 
+    /// What End for everyone fails with (the tests).
+    var endFails: (any Error)?
+
     public func endCall(roomId: Int64, callId: Int64) async throws -> Bool {
+        if let endFails { throw endFails }
         guard mayEndCalls else { return false }
         endedForAll.append(callId)
         return true

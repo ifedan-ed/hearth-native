@@ -21,6 +21,8 @@ final class StandInMeeting: TalkMeetingProtocol, @unchecked Sendable {
     var callsEnded: [Int64] = []
     /// What ending it fails with, when the test says so.
     var endFails: CoreError?
+    /// What Admit, Deny and the door fail with.
+    var decideFails: CoreError?
 
     init(_ info: MeetingInfo, answers: [MeetingCallState]) {
         current = info
@@ -39,11 +41,13 @@ final class StandInMeeting: TalkMeetingProtocol, @unchecked Sendable {
     }
     func leave(callId: Int64) async throws { left = callId }
     func decide(who: [Int64], admit: Bool) async throws -> MeetingInfo {
+        if let decideFails { throw decideFails }
         decided = (who, admit)
         current.waiting = []
         return current
     }
     func setDoor(open: Bool) async throws -> MeetingInfo {
+        if let decideFails { throw decideFails }
         current.door = open
         return current
     }
@@ -65,9 +69,27 @@ final class StandInMedia: MeetingMedia {
     var lost: (@MainActor () async -> Void)?
     var chat: [MeetChatLine] = []
     var unread = 0
-    func connect(url: String, token: String, video: Bool) async throws { connected = token }
-    func setMicrophone(_ on: Bool) async {}
-    func setCamera(_ on: Bool) async {}
+    /// What happens while the call is still being joined.
+    var connecting: (@MainActor () async -> Void)?
+    /// What the others hear and see, turned on as the call is joined.
+    private(set) var heard = false
+    private(set) var seen = false
+    func connect(url: String, token: String, video: Bool) async throws {
+        connected = token
+        await connecting?()
+        heard = true
+        seen = video
+    }
+    /// False: the microphone and the camera stay on whatever they are asked.
+    var turnsOff = true
+    func setMicrophone(_ on: Bool) async -> Bool {
+        heard = on || !turnsOff
+        return heard
+    }
+    func setCamera(_ on: Bool) async -> Bool {
+        seen = on || !turnsOff
+        return seen
+    }
     func leave() async { leaves += 1 }
     func say(_ text: String) async -> Bool { true }
     func chatSeen(_ open: Bool) {}
@@ -168,6 +190,75 @@ struct MeetingModelTests {
         await stays.join(video: false)
         await stays.leave(endForEveryone: true)
         #expect(stays.stage == .inCall(callId: 901) && stays.endRefused)
+    }
+
+    /// Admit, Deny and the door that Hearth did not do are said; who waits
+    /// and the switch stay as they were, for another try.
+    @Test func whatHearthDidNotDoAtTheDoorIsSaid() async {
+        let meeting = StandInMeeting(meetingInfo(me: "Demo Person", lobby: "", admits: true,
+                                                 waiting: [MeetingWaiter(who: -1, name: "Ada Visitor")], organising: true),
+                                     answers: [.joined(callId: 900, url: "wss://lk", token: "t-demo")])
+        let m = MeetingModel(meeting: meeting, media: StandInMedia(), every: .seconds(60))
+        await m.load()
+        await m.join(video: false)
+        for admit in [true, false] {
+            meeting.decideFails = .Offline
+            await m.admit([-1], admit)
+            #expect(m.error != nil && m.info?.waiting.map(\.name) == ["Ada Visitor"])
+            await m.setDoor(true)
+            #expect(m.error != nil && m.info?.door == false)
+            meeting.decideFails = nil
+            await m.setDoor(false)
+            #expect(m.error == nil)
+        }
+        await m.setDoor(true)
+        #expect(m.error == nil && m.info?.door == true)
+    }
+
+    /// A microphone that could not be turned off is shown on, and said.
+    @Test func aMuteThatFailedIsNotShownAsMuted() async {
+        let media = StandInMedia()
+        media.turnsOff = false
+        let m = MeetingModel(meeting: StandInMeeting(meetingInfo(me: "Bo", lobby: ""),
+                                                     answers: [.joined(callId: 900, url: "wss://lk", token: "t-1")]), media: media)
+        await m.load()
+        await m.join(video: false)
+        await m.toggleMicrophone()
+        #expect(m.microphone && m.error == "Could not mute")
+        media.turnsOff = true
+        await m.toggleMicrophone()
+        #expect(!m.microphone && m.error == nil)
+    }
+
+    /// Muted and the camera off while still coming in: neither is heard or
+    /// seen after, as the screen shows.
+    @Test func whatIsTurnedOffWhileComingInStaysOff() async {
+        let media = StandInMedia()
+        let m = MeetingModel(meeting: StandInMeeting(meetingInfo(me: "Bo", lobby: ""),
+                                                     answers: [.joined(callId: 900, url: "wss://lk", token: "t-1")]), media: media)
+        media.connecting = { [weak m] in
+            await m?.toggleMicrophone()
+            await m?.toggleCamera()
+        }
+        await m.load()
+        await m.join(video: true)
+        #expect(!m.microphone && !media.heard)
+        #expect(!m.camera && !media.seen)
+    }
+
+    /// The same for the camera.
+    @Test func aCameraThatDidNotTurnOffIsNotShownAsOff() async {
+        let media = StandInMedia()
+        media.turnsOff = false
+        let m = MeetingModel(meeting: StandInMeeting(meetingInfo(me: "Bo", lobby: ""),
+                                                     answers: [.joined(callId: 900, url: "wss://lk", token: "t-1")]), media: media)
+        await m.load()
+        await m.join(video: true)
+        await m.toggleCamera()
+        #expect(m.camera && m.error == "Could not turn the camera off")
+        media.turnsOff = true
+        await m.toggleCamera()
+        #expect(!m.camera && m.error == nil)
     }
 
     /// End for everyone that did not reach Hearth: still in the call, and

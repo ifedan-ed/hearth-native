@@ -36,6 +36,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -51,6 +52,7 @@ import com.danvics.hearth.talk.model.Message
 import com.danvics.hearth.talk.model.TalkEvent
 import com.danvics.hearth.talk.model.TalkService
 import com.danvics.hearth.talk.model.Times
+import com.danvics.hearth.talk.model.said
 import com.danvics.hearth.talk.ui.talkColours
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -59,8 +61,9 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 /** A thread's state: its root first, then the replies, and the field.
- *  [gone]: its own message was deleted, and the thread with it. */
-data class ThreadUi(val items: List<ChatItem> = emptyList(), val draft: String = "", val gone: Boolean = false)
+ *  [gone]: its own message was deleted, and the thread with it. [problem]:
+ *  why a reply was not sent, said once ("": no reason known). */
+data class ThreadUi(val items: List<ChatItem> = emptyList(), val draft: String = "", val gone: Boolean = false, val problem: String? = null)
 
 /**
  * One message's thread (the web's thread panel): its root and replies from
@@ -98,10 +101,18 @@ class ThreadModel(
     fun send() {
         val text = state.value.draft.trim()
         if (text.isEmpty()) return
-        talk.sendThreadReply(roomId, rootKey, text)
+        try {
+            talk.sendThreadReply(roomId, rootKey, text)
+        } catch (e: Exception) {
+            // The words stay in the field, to send again.
+            state.update { it.copy(problem = e.said()) }
+            return
+        }
         state.update { it.copy(draft = "") }
         reload()
     }
+
+    fun said() = state.update { it.copy(problem = null) }
 
     private fun reload() {
         val messages = talk.thread(roomId, rootKey)
@@ -125,6 +136,13 @@ fun ThreadScreen(
     val list = rememberLazyListState()
     BackHandler(onBack = onClose)
     LaunchedEffect(ui.gone) { if (ui.gone) onClose() }
+    val context = LocalContext.current
+    val notSent = stringResource(R.string.not_sent)
+    LaunchedEffect(ui.problem) {
+        val said = ui.problem ?: return@LaunchedEffect
+        android.widget.Toast.makeText(context, said.ifEmpty { notSent }, android.widget.Toast.LENGTH_LONG).show()
+        model.said()
+    }
     LaunchedEffect(ui.items.size) { if (ui.items.isNotEmpty()) list.scrollToItem(ui.items.size - 1) }
     Column(Modifier.fillMaxSize().background(c.ground).statusBarsPadding().navigationBarsPadding().imePadding().testTag("thread")) {
         Row(Modifier.fillMaxWidth().height(64.dp).background(c.header).padding(start = 4.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {

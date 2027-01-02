@@ -73,12 +73,26 @@ final class LiveKitMeeting: MeetingMedia, CallStage {
         localTrack = nil
     }
 
-    func setMicrophone(_ on: Bool) async {
-        _ = try? await room?.localParticipant.setMicrophone(enabled: on)
+    func setMicrophone(_ on: Bool) async -> Bool {
+        guard let mine = room?.localParticipant else { return false }
+        do {
+            try await mine.setMicrophone(enabled: on)
+            return on
+        } catch {
+            // LiveKit's own word: one that did not turn off is on.
+            return mine.isMicrophoneEnabled()
+        }
     }
 
-    func setCamera(_ on: Bool) async {
-        try? await setCameraOn(on)
+    func setCamera(_ on: Bool) async -> Bool {
+        guard let mine = room?.localParticipant else { return false }
+        do {
+            try await setCameraOn(on)
+            return on
+        } catch {
+            // As the microphone: one that did not turn off is on.
+            return mine.isCameraEnabled()
+        }
     }
 
     private func setCameraOn(_ on: Bool) async throws {

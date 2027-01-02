@@ -100,6 +100,10 @@ public enum CallMediaChange: Sendable, Equatable {
     case cameraFailed
     /// The microphone could not start: the call goes on, shown muted.
     case microphoneFailed
+    /// The microphone could not be turned off: it is still heard.
+    case muteFailed
+    /// The camera could not be turned off: it is still seen.
+    case cameraOffFailed
     /// The person has not allowed it: the same.
     case notAllowed(CallDevice)
     /// This phone's screen is shared, or no longer: by the person here or
@@ -152,6 +156,11 @@ public final class CallModel {
     /// An ordinary phone call has the phone: nothing is heard or said.
     public private(set) var onHold = false
     static let couldNotConnect = "The call could not connect"
+    static let notMuted = "Could not mute"
+    static let cameraStillOn = "Could not turn the camera off"
+    /// What Hearth or the phone did not do (End for everyone, a mute, the
+    /// camera off), until ``problemSaid()``.
+    public private(set) var problem: String?
     /// Hearth's id of the call, once started or joined.
     public private(set) var callId: Int64?
     /// The call this one was to get into, for another try.
@@ -269,9 +278,17 @@ public final class CallModel {
 
     /// A host's End for everyone (Hearth's talk-call-end): the call is
     /// over for all in it, every breakout room too, and Hearth tells them.
-    /// A refusal (403) takes the button away; a failure leaves the call on.
+    /// A refusal (403) takes the button away; a failure leaves the call on
+    /// and is said.
     public func endForEveryone() async {
-        guard let callId, phase != .ended, let ended = try? await talk.endCall(roomId: roomId, callId: callId) else { return }
+        guard let callId, phase != .ended else { return }
+        let ended: Bool
+        do {
+            ended = try await talk.endCall(roomId: roomId, callId: callId)
+        } catch {
+            problem = CoreErrors.message(error)
+            return
+        }
         guard ended else {
             endRefused = true
             mayEndForEveryone = false
@@ -282,6 +299,10 @@ public final class CallModel {
         stopWatching()
         await media.leave()
         talk.leftCall(callId: callId)
+    }
+
+    public func problemSaid() {
+        problem = nil
     }
 
     /// The call ended for everyone (Hearth said so): out of it here, with
@@ -530,6 +551,12 @@ public final class CallModel {
             muted = true
             microphoneLost = true
             trouble = .noSound
+        case .muteFailed:
+            muted = false
+            problem = Self.notMuted
+        case .cameraOffFailed:
+            camera = true
+            problem = Self.cameraStillOn
         case .notAllowed(.camera):
             camera = false
             // No microphone matters more, and is said first.

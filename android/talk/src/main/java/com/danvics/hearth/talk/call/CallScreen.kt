@@ -36,6 +36,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -48,6 +49,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.danvics.hearth.talk.R
+import com.danvics.hearth.talk.model.sayNotDone
 import com.danvics.hearth.talk.ui.Avatar
 
 /**
@@ -87,6 +89,11 @@ fun CallScreen(model: CallModel, video: CallVideo, devices: CallDevices, picture
     // stream, the system's own supervisory tone).
     val ringback = remember { Ringback() }
     LaunchedEffect(ui.ringing) { ringback.set(ui.ringing) }
+    val context = LocalContext.current
+    LaunchedEffect(ui.problem) {
+        sayNotDone(context, ui.problem ?: return@LaunchedEffect)
+        model.problemSaid()
+    }
     androidx.compose.runtime.DisposableEffect(Unit) { onDispose { ringback.set(false) } }
     if (board.open && ui.phase !is CallPhase.Ended) {
         BoardScreen(model, ui, devices.microphone)
