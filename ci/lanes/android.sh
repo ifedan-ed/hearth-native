@@ -2478,6 +2478,8 @@ release_walk() {
   adb logcat -v epoch -s hearth.web:W > "$out/web-console.txt" 2>/dev/null &
   local console=$!
   adb shell am force-stop $pkg
+  # Allowed beforehand: Android's question lay over Home and took the taps.
+  adb shell pm grant $pkg android.permission.POST_NOTIFICATIONS 2>/dev/null || true
   adb shell am start -W -n $pkg/.app.MainActivity >/dev/null
   sleep 4
   # The Server screen first (a fresh install assumes no server): the
