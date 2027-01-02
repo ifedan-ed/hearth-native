@@ -469,8 +469,10 @@ private fun Shell(s: SessionState.SignedIn, services: CoreServices, session: Ses
             n.newNote()
         }
     }
-    // Quick capture's sheet (New's and Notes' Quick capture).
-    var capturing by remember { mutableStateOf(false) }
+    // Quick capture's sheet (New's and Notes' Quick capture). Kept with
+    // its words (CaptureSheet) while the activity is made anew (dark mode
+    // coming on): closed then, it gave them back at its next opening.
+    var capturing by rememberSaveable(s.epoch) { mutableStateOf(false) }
     val newActions = rememberNewActions(
         files,
         // In Files' own folder when it shows one (and may add there), else the top.

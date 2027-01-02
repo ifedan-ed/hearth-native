@@ -483,6 +483,26 @@ class CaptureFlowTest {
         }
     }
 
+    /** Quick capture open while the app's activity is made anew (dark mode
+     *  coming on): it stays with its words, and the next one is empty. */
+    @Test
+    fun quickCaptureStaysWithItsWords() {
+        Device.launch().use { app ->
+            compose.until("login")
+            compose.password("demo", "demo")
+            compose.until("home")
+            compose.openCapture()
+            compose.onNodeWithTag("capture-text").performTextInput("Echo")
+            app.recreate()
+            compose.until("capture-sheet")
+            compose.onNodeWithTag("capture-text").assertTextEquals("Echo")
+            compose.onNodeWithTag("capture-cancel").performClick()
+            compose.waitUntil(WAIT) { compose.onAllNodes(hasTestTag("capture-sheet")).fetchSemanticsNodes().isEmpty() }
+            compose.openCapture()
+            compose.onNodeWithTag("capture-text").assertTextEquals("")
+        }
+    }
+
     /** The folder chosen and a Note's words each stay while the other side
      *  shows; the folder too when the phone is turned. */
     @Test
