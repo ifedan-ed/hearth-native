@@ -2792,8 +2792,9 @@ final class HearthUITests: XCTestCase {
         signIn("demo", "demo")
         files()
         app.terminate()
-        // Hearth not answering, as in testOffline.
-        launch(reset: false, origin: "http://127.0.0.1:9", link: "hearth:///s/abc123", dataOf: env["HN_STANDIN_ORIGIN"])
+        // A port nobody listens on (not testOffline's 9, which a web view
+        // refuses by itself, with an error of another kind).
+        launch(reset: false, origin: "http://127.0.0.1:18999", link: "hearth:///s/abc123", dataOf: env["HN_STANDIN_ORIGIN"])
         wait("web.retry", timeout: 60)
         shot("links", "08-unreachable")
         tap("web.retry")

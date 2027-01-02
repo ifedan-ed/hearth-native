@@ -222,15 +222,14 @@ final class WebPlace: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDe
 
     private func failed(_ error: Error) {
         loading = false
-        if !painted, let failure = error as? URLError {
-            switch failure.code {
-            case .notConnectedToInternet, .networkConnectionLost, .cannotConnectToHost, .cannotFindHost, .timedOut, .dnsLookupFailed:
-                unreachable = true
-                // Its first page is still to come: Retry, or the next
-                // visit, asks for it again.
-                started = false
-            default: break
-            }
+        // Whatever kept the first page from coming (no network, a network's
+        // own sign-in page in the way of the secure connection), an empty
+        // screen says nothing. Cancelled is another page asked for.
+        if !painted, let failure = error as? URLError, failure.code != .cancelled {
+            unreachable = true
+            // Its first page is still to come: Retry, or the next visit,
+            // asks for it again.
+            started = false
         }
         finished?(false)
         finished = nil
