@@ -20,9 +20,9 @@
 
 import HearthCore
 import HearthKit
+import ShareKit
 import SwiftUI
 import UIKit
-import UniformTypeIdentifiers
 
 final class ShareViewController: UIViewController {
     private var core: Hearth?
@@ -41,8 +41,10 @@ final class ShareViewController: UIViewController {
         let root: AnyView
         if let core, let account = core.account() {
             let typed = items.compactMap { $0.attributedContentText?.string }
-            let shared = await SharedItems.read(typed: typed, providers: Providers(items.flatMap { $0.attachments ?? [] }),
-                                                staging: (try? core.stagingDir()).map { URL(fileURLWithPath: $0) })
+            let staging = (try? core.stagingDir()).map { URL(fileURLWithPath: $0) }
+            var shared = await SharedItems.read(typed: typed, providers: Providers(items.flatMap { $0.attachments ?? [] }), staging: staging)
+            // Words and links alone are one text file too, for Files.
+            if shared.files.isEmpty, let staging, let text = shared.asText(at: Date(), into: staging) { shared.files.append(text) }
             let files = ShareToFiles(items: shared.files, core: core, store: GroupSettings(), userId: account.userId)
             root = AnyView(ShareSheet(shared: shared, files: files, core: core,
                                       finish: { [weak self] in self?.extensionContext?.completeRequest(returningItems: nil) },
@@ -66,107 +68,12 @@ final class ShareViewController: UIViewController {
     }
 }
 
-/// What was shared, read once: the files staged (each in a folder of its
-/// own in the core's staging folder, under the name it keeps), the words
-/// and the links.
-struct SharedItems: Sendable {
-    var files: [StagedShare] = []
-    var words: [String] = []
-    var links: [String] = []
-    /// What the sharing app could not hand over (a picture of a web page
-    /// or a file in a cloud whose connection was lost): said on the sheet.
-    var unread: [SharedKind] = []
-
+/// What Hearth's sheet makes of the items (SharedItems, ShareReading).
+extension SharedItems {
     /// The kinds shared, for the choice the sheet starts on (a text file
     /// made of the words is not a file shared).
     var kinds: [SharedKind] {
         files.map(\.kind).filter { $0 != .text } + unread + links.map { _ in .link } + words.map { _ in .text }
-    }
-
-    /// The items' providers read in order: a picture, a film or any
-    /// other file as its file (the providing app's own format and name),
-    /// an address as a link, words as words. Words and links alone are
-    /// also staged as one text file, for Files.
-    static func read(typed: [String], providers: Providers, staging: URL?) async -> SharedItems {
-        var shared = SharedItems(words: typed)
-        let now = Date()
-        for p in providers.all {
-            guard let found = classify(p) else { continue }
-            let (kind, type) = found
-            switch kind {
-            case .link:
-                if let url = try? await p.loadItem(forTypeIdentifier: UTType.url.identifier) as? URL {
-                    shared.links.append(url.absoluteString)
-                } else {
-                    shared.unread.append(kind)
-                }
-            case .text:
-                if let text = try? await p.loadItem(forTypeIdentifier: UTType.plainText.identifier) as? String {
-                    shared.words.append(text)
-                } else {
-                    shared.unread.append(kind)
-                }
-            case .picture, .movie, .file:
-                guard let staging else { shared.unread.append(kind); continue }
-                let extensions = [type.preferredFilenameExtension].compactMap { $0 } + (type.tags[.filenameExtension] ?? [])
-                if let staged = await stage(p, type: type, kind: kind, extensions: extensions, into: staging, at: now) {
-                    shared.files.append(staged)
-                } else {
-                    shared.unread.append(kind)
-                }
-            }
-        }
-        if shared.files.isEmpty, let staging, let text = shared.asText(at: now, into: staging) {
-            shared.files.append(text)
-        }
-        return shared
-    }
-
-    /// The item's kind and the type it is read as: the first type it
-    /// offers that is a film or a picture (Photos offers the original's,
-    /// HEIC or JPEG as the camera kept it, before any converted one), else
-    /// a web address, else words, else the first type that is a file.
-    static func classify(_ p: NSItemProvider) -> (SharedKind, UTType)? {
-        let types = p.registeredTypeIdentifiers.compactMap { UTType($0) }
-        if let t = types.first(where: { $0.conforms(to: .movie) }) { return (.movie, t) }
-        if let t = types.first(where: { $0.conforms(to: .image) }) { return (.picture, t) }
-        let fileURL = types.contains { $0.conforms(to: .fileURL) }
-        if !fileURL, types.contains(where: { $0.conforms(to: .url) }) { return (.link, .url) }
-        if !fileURL, types.contains(where: { $0.conforms(to: .plainText) }) { return (.text, .plainText) }
-        if let t = types.first(where: { ($0.conforms(to: .data) || $0.conforms(to: .content)) && !$0.conforms(to: .url) }) {
-            return (.file, t)
-        }
-        return nil
-    }
-
-    /// The provider's file moved (a rename on the same volume: no copy,
-    /// however large; a copy streamed from disk otherwise) into a new
-    /// folder in staging, under its name.
-    static func stage(_ p: NSItemProvider, type: UTType, kind: SharedKind, extensions: [String],
-                      into staging: URL, at date: Date) async -> StagedShare? {
-        let suggested = p.suggestedName
-        return await withCheckedContinuation { done in
-            p.loadFileRepresentation(forTypeIdentifier: type.identifier) { url, _ in
-                // The file is the provider's until this returns.
-                guard let url else { done.resume(returning: nil); return }
-                let name = ShareNames.name(suggested: suggested, extensions: extensions, fileName: url.lastPathComponent,
-                                           kind: kind, at: date)
-                let folder = staging.appendingPathComponent(UUID().uuidString, isDirectory: true)
-                let staged = folder.appendingPathComponent(FilesModel.stagedName(name))
-                do {
-                    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-                    do {
-                        try FileManager.default.moveItem(at: url, to: staged)
-                    } catch {
-                        try FileManager.default.copyItem(at: url, to: staged)
-                    }
-                    done.resume(returning: StagedShare(file: staged, name: name, kind: kind))
-                } catch {
-                    try? FileManager.default.removeItem(at: folder)
-                    done.resume(returning: nil)
-                }
-            }
-        }
     }
 
     /// Words and links as one text file, for Files.
@@ -447,18 +354,6 @@ struct ShareThumb: View {
                 .background(Color.secondary.opacity(0.12), in: RoundedRectangle(cornerRadius: 6))
         }
     }
-}
-
-/// The items' providers, handed from the main actor to the reading.
-/// NSItemProvider is not marked Sendable in the SDK, but Apple's
-/// documentation of its loading methods (loadItem(forTypeIdentifier:),
-/// loadFileRepresentation(forTypeIdentifier:)) says their completion
-/// handlers run on a background queue the system picks: the provider is
-/// made to be used off the main thread. The list is a `let`, never
-/// changed after it is made.
-struct Providers: @unchecked Sendable {
-    let all: [NSItemProvider]
-    init(_ all: [NSItemProvider]) { self.all = all }
 }
 
 /// The extension needs nothing from the core's observer.

@@ -1,0 +1,184 @@
+# Hearth Desktop for Linux (desktop/linux): the lane the test machine runs
+# (ci/lanes/desktop-linux.sh: formatting, clippy, the tests, every screen
+# in light, dark and the largest text rendered under Xvfb, the budgets), in
+# the same image (ci/images/desktop-linux.Dockerfile, built here), with the
+# pictures uploaded as an artifact to look at.
+name: desktop-linux
+
+on:
+  push:
+    paths:
+      - desktop/linux/**
+      - core/crates/desktop/**
+      - core/crates/desktop-standin/**
+      - ci/lanes/desktop-linux.sh
+      - ci/lanes/desktop-e2e-build.sh
+      - ci/desktop-e2e/**
+      - .github/actions/hearth-server/**
+      - ci/images/desktop-linux.Dockerfile
+      - design/icons.json
+      - .github/workflows/desktop-linux.yml
+      - desktop/HEARTH_SYNC_REV
+      - desktop/HEARTH_SYNC_PUBLIC_REV
+  workflow_dispatch:
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/pdf-engine
+      - uses: actions/cache@v4
+        with:
+          path: |
+            .work/cargo-registry
+            .work/target
+          key: desktop-linux-${{ hashFiles('desktop/linux/Cargo.lock', 'core/Cargo.lock', 'ci/images/desktop-linux.Dockerfile') }}
+          restore-keys: desktop-linux-
+      - name: Image
+        run: docker build -q -t desktop-linux -f ci/images/desktop-linux.Dockerfile ci/images
+      - name: Lane
+        run: |
+          mkdir -p .work/cargo-registry .work/target .work/out .work/home
+          # The runner's users and groups go in read-only: the tests'
+          # session bus (dbus-daemon) looks its user up.
+          docker run --rm --init --user "$(id -u):$(id -g)" --ulimit core=0 \
+            -v /etc/passwd:/etc/passwd:ro -v /etc/group:/etc/group:ro \
+            -v "$PWD:/src" -w /src \
+            -v "$PWD/.work/cargo-registry:/usr/local/cargo/registry" \
+            -e HOME=/src/.work/home -e CARGO_TARGET_DIR=/src/.work/target -e HN_OUT=/src/.work/out \
+            -e CARGO_TERM_COLOR=never -e CARGO_INCREMENTAL=0 \
+            desktop-linux bash ci/lanes/desktop-linux.sh
+      # The programs of the end-to-end run (ci/desktop-e2e/run.sh), for a
+      # machine with a throwaway Hearth.
+      - name: End-to-end programs
+        run: |
+          docker run --rm --init --user "$(id -u):$(id -g)" --ulimit core=0 \
+            -v /etc/passwd:/etc/passwd:ro -v /etc/group:/etc/group:ro \
+            -v "$PWD:/src" -w /src \
+            -v "$PWD/.work/cargo-registry:/usr/local/cargo/registry" \
+            -e HOME=/src/.work/home -e CARGO_TARGET_DIR=/src/.work/target -e HN_OUT=/src/.work/out \
+            -e CARGO_TERM_COLOR=never -e CARGO_INCREMENTAL=0 \
+            desktop-linux bash ci/lanes/desktop-e2e-build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-e2e
+          path: .work/out/e2e
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: desktop-linux-shots
+          path: .work/out/shots
+          retention-days: 14
+
+  # The end-to-end run (ci/desktop-e2e/run.sh): two computers through the
+  # shared code on the real sync service and a throwaway Hearth, and the
+  # app's own buttons pressed on it.
+  live:
+    needs: linux
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - id: pin
+        run: echo "rev=$(tr -d '[:space:]' < desktop/HEARTH_SYNC_PUBLIC_REV)" >> "$GITHUB_OUTPUT"
+      - id: built
+        uses: actions/cache@v4
+        with:
+          path: engine
+          key: desktop-linux-engine-${{ steps.pin.outputs.rev }}
+      - if: steps.built.outputs.cache-hit != 'true'
+        uses: actions/checkout@v4
+        with:
+          repository: ifedan-ed/hearth-sync
+          ref: ${{ steps.pin.outputs.rev }}
+          path: hearth-sync
+      - if: steps.built.outputs.cache-hit != 'true'
+        name: The sync service
+        working-directory: hearth-sync
+        run: |
+          cargo build --release -p hearth-sync-cli --locked
+          mkdir -p ../engine && cp target/release/hearth-sync ../engine/
+      - uses: ./.github/actions/hearth-server
+      - uses: actions/download-artifact@v4
+        with:
+          name: desktop-e2e
+          path: .work/e2e
+      - name: Image
+        run: docker build -q -t desktop-linux -f ci/images/desktop-linux.Dockerfile ci/images
+      - name: The run
+        env:
+          HEARTH_DESKTOP_IMAGE: desktop-linux
+        run: |
+          chmod +x .work/e2e/live .work/e2e/hearth-desktop
+          export HEARTH_DESKTOP_E2E_SHOTS=$PWD/ci/desktop-e2e/shots.sh HEARTH_DESKTOP_APP=$PWD/.work/e2e/hearth-desktop
+          # A short folder: the service's socket is in it.
+          ci/desktop-e2e/run.sh "$PWD/out/hearth" "$PWD/hearth/deploy/postgres/postgresql.conf" "$PWD/engine/hearth-sync" \
+            "$PWD/.work/e2e/live" /tmp/e2e .work/live
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: linux-live
+          path: .work/live
+          retention-days: 14
+
+  # The Flatpak (desktop/linux/flatpak), a test build kept as an artifact:
+  # the app and the sync service at the pinned commit of hearth-sync's
+  # public mirror (desktop/HEARTH_SYNC_PUBLIC_REV). Until that commit is
+  # published the file is empty, and the job says so and builds nothing.
+  flatpak:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - id: pin
+        run: |
+          rev=$(tr -d '[:space:]' < desktop/HEARTH_SYNC_PUBLIC_REV)
+          echo "rev=$rev" >> "$GITHUB_OUTPUT"
+          [ -n "$rev" ] || echo "::notice::hearth-sync's desktop host is not on its public mirror yet (desktop/HEARTH_SYNC_PUBLIC_REV is empty): no Flatpak"
+      - if: steps.pin.outputs.rev != ''
+        uses: actions/checkout@v4
+        with:
+          repository: ifedan-ed/hearth-sync
+          ref: ${{ steps.pin.outputs.rev }}
+          path: hearth-sync
+      - if: steps.pin.outputs.rev != ''
+        uses: ./.github/actions/pdf-engine
+      # flatpak-builder on the runner itself, for the person running it
+      # (--user): the action's container failed to update its GNOME SDK
+      # ("Invalid cross-device link" on its overlay).
+      - if: steps.pin.outputs.rev != ''
+        name: Build
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q flatpak flatpak-builder
+          flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+          flatpak-builder --user --install-deps-from=flathub --force-clean --repo=.work/flatpak-repo \
+            .work/flatpak-build desktop/linux/flatpak/com.danvics.hearth.desktop.yml
+          flatpak build-bundle --runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo \
+            .work/flatpak-repo hearth-desktop.flatpak com.danvics.hearth.desktop
+      - if: steps.pin.outputs.rev != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: hearth-desktop-flatpak
+          path: hearth-desktop.flatpak
+          retention-days: 14
+      # The bundle installed as a person installs it: both programs start in
+      # the sandbox, and the app is still running with its window drawn.
+      - if: steps.pin.outputs.rev != ''
+        name: Install and start
+        run: |
+          sudo apt-get install -y -q xvfb imagemagick dbus-daemon
+          flatpak install --user -y --noninteractive ./hearth-desktop.flatpak
+          flatpak run --command=hearth-sync com.danvics.hearth.desktop --version
+          xvfb-run -a -s "-screen 0 900x1000x24" dbus-run-session -- bash -ec '
+            flatpak run com.danvics.hearth.desktop & sleep 20
+            import -window root flatpak-window.png
+            flatpak ps --columns=application | grep -x com.danvics.hearth.desktop
+            flatpak kill com.danvics.hearth.desktop'
+      - if: always() && steps.pin.outputs.rev != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: flatpak-window
+          path: flatpak-window.png
+          if-no-files-found: ignore
+          retention-days: 14

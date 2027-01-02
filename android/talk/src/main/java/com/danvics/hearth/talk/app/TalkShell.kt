@@ -44,6 +44,8 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.danvics.hearth.platform.rememberCameraShot
 import com.danvics.hearth.talk.R
@@ -56,6 +58,7 @@ import com.danvics.hearth.talk.chat.ChatScreen
 import com.danvics.hearth.talk.list.CallsScreen
 import com.danvics.hearth.talk.list.ChatListModel
 import com.danvics.hearth.talk.list.ChatListScreen
+import com.danvics.hearth.talk.list.ChooseChatScreen
 import com.danvics.hearth.talk.list.NewChatScreen
 import com.danvics.hearth.talk.list.Pictures
 import com.danvics.hearth.talk.list.pictureKey
@@ -66,6 +69,7 @@ import com.danvics.hearth.talk.platform.Calls
 import com.danvics.hearth.talk.platform.LockScreen
 import com.danvics.hearth.talk.platform.LockedBlank
 import com.danvics.hearth.talk.platform.Media
+import com.danvics.hearth.talk.platform.Shares
 import com.danvics.hearth.talk.settings.SettingsScreen
 import com.danvics.hearth.talk.ui.rememberAsk
 import com.danvics.hearth.talk.ui.talkColours
@@ -174,20 +178,37 @@ private fun Shell(parts: TalkParts, server: String, locked: Boolean, onSignOut: 
     // nothing of the account.
     val system by Calls.connection.collectAsState()
     val ringing = system?.takeIf { it.state == android.telecom.Connection.STATE_RINGING }
-    // Not locked: the ring's own tap shows it here, and so does a phone
-    // whose notifications cannot.
-    val ringShown by Calls.ringShown.collectAsState()
-    val here = ringing != null && (ringShown == ringing.callId || !Calls.ringsVisibly(context))
-    when (LockScreen.view(locked, onCall = false, ringing = ringing != null, shown = here)) {
-        LockScreen.View.Ringing -> {
-            ringing?.let { c -> RingingScreen(c.name, c.video, onAnswer = { Calls.answer(context, c) }, onDecline = c::onReject) }
-            return
+    when (LockScreen.view(locked, onCall = false, ringing = ringing != null)) {
+        LockScreen.View.Ringing -> ringing?.let { c ->
+            val ring = @Composable { RingingScreen(c.name, c.video, onAnswer = { Calls.answer(context, c) }, onDecline = c::onReject) }
+            if (locked) {
+                ring()
+                return
+            }
+            // Not locked: over whatever is open, its sheets and the keyboard
+            // too, which is all there again after a call not taken.
+            Dialog(onDismissRequest = {}, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) { ring() }
         }
         LockScreen.View.Nothing -> {
             LockedBlank()
             return
         }
         LockScreen.View.App, LockScreen.View.Call -> Unit
+    }
+    // Shared from another app: its chat is chosen first, then ChatHost
+    // takes it.
+    val shares: Shares = viewModel()
+    val shared by shares.waiting.collectAsState()
+    shared?.takeIf { it.to == null }?.let { s ->
+        val drop = { shares.waiting.value = null }
+        BackHandler(onBack = drop)
+        ChooseChatScreen(s, list, pictures, onBack = drop) { room ->
+            shares.waiting.value = s.copy(to = room.id)
+            open = room.id
+            place = Place.Chats
+            newChat = false
+        }
+        return
     }
     if (newChat) {
         BackHandler { newChat = false }
@@ -216,7 +237,7 @@ private fun Shell(parts: TalkParts, server: String, locked: Boolean, onSignOut: 
                 }
             }
             BackHandler(enabled = showBack) { open = null }
-            ChatHost(model, times, pictures, list, showBack, mayDial, onBack = { open = null }) { video ->
+            ChatHost(model, times, pictures, list, shares, showBack, mayDial, onBack = { open = null }) { video ->
                 model.ui.value.room?.let { startCall(it.id, it.name, video) }
             }
         }
@@ -302,10 +323,12 @@ private fun NavBar(place: Place, list: ChatListModel, modifier: Modifier, onPlac
 /**
  * The chat with its attach sheet, camera, photo picker and file picker.
  * Photos come only through the system's photo picker (no permission).
+ * What another app shared to this chat ([shares]) goes the same way: its
+ * files as picked ones do, its words into the field.
  */
 @Composable
 private fun ChatHost(
-    model: ChatModel, times: Times, pictures: Pictures, list: ChatListModel,
+    model: ChatModel, times: Times, pictures: Pictures, list: ChatListModel, shares: Shares,
     showBack: Boolean, mayDial: Boolean, onBack: () -> Unit, onCall: (Boolean) -> Unit,
 ) {
     val context = LocalContext.current
@@ -316,7 +339,15 @@ private fun ChatHost(
         shot = null
     }
     val app = context.applicationContext
-    fun send(uris: List<Uri>) = model.sendFiles { uris.mapNotNull { Media.copy(app, it) } }
+    // One that cannot be read is said (no reason known); the others go.
+    fun send(uris: List<Uri>) = model.sendFiles { uris.mapNotNull { uri -> Media.copy(app, uri).also { if (it == null) model.say("") } } }
+    val shared by shares.waiting.collectAsState()
+    LaunchedEffect(shared, model) {
+        val s = shared?.takeIf { it.to == model.roomId } ?: return@LaunchedEffect
+        shares.waiting.value = null
+        model.shared(s.text)
+        if (s.files.isNotEmpty()) send(s.files)
+    }
     val library = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia()) { send(it) }
     val files = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { send(it) }
     // The camera app itself needs no permission, but Android refuses it to

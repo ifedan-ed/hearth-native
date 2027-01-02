@@ -44,6 +44,9 @@ pub const API_VERSION: u32 = 1;
 /// sent on every sync call but the hello).
 pub const SYNC_API_VERSION: &str = "1";
 
+/// The longest a file's transfer may take as a whole.
+const BULK_LIMIT: Duration = Duration::from_secs(3600);
+
 /// What went wrong with a call, in the terms the apps act on.
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]
 pub enum Error {
@@ -477,7 +480,15 @@ impl Client {
         dest: &Path,
         progress: &(dyn Fn(u64) + Send + Sync),
     ) -> Result<RawAnswer, Error> {
-        self.fetch_built(self.bulk_builder(req)?, dest, progress).await
+        self.fetch_built(self.bulk_builder(req)?, dest, BULK_LIMIT, progress).await
+    }
+
+    /// [`Client::fetch_to`] for a file somebody waits for on the screen:
+    /// once Hearth is silent for `quiet`, before its answer or within it,
+    /// the fetch ends as [`Error::Offline`], to be asked for again. On a
+    /// connection that died without a word it would wait for an hour.
+    pub async fn fetch_to_within(&self, req: &RawRequest, dest: &Path, quiet: Duration) -> Result<RawAnswer, Error> {
+        self.fetch_built(self.bulk_builder(req)?, dest, quiet, &|_| {}).await
     }
 
     /// Sends a raw request with `body` as its JSON body and writes a 2xx
@@ -490,7 +501,7 @@ impl Client {
         dest: &Path,
     ) -> Result<RawAnswer, Error> {
         let b = self.bulk_builder(req)?.json(body);
-        self.fetch_built(b, dest, &|_| {}).await
+        self.fetch_built(b, dest, BULK_LIMIT, &|_| {}).await
     }
 
     /// A GET of a third party's address (Talk's GIFs: GIPHY's search and
@@ -514,14 +525,17 @@ impl Client {
     }
 
     /// Sends a built request and writes a 2xx answer's body to `dest`
-    /// (appending a 206), streamed, telling `progress` the bytes written.
+    /// (appending a 206), streamed, telling `progress` the bytes written;
+    /// given up when nothing comes for `quiet`.
     async fn fetch_built(
         &self,
         b: reqwest::RequestBuilder,
         dest: &Path,
+        quiet: Duration,
         progress: &(dyn Fn(u64) + Send + Sync),
     ) -> Result<RawAnswer, Error> {
-        let mut res = b.timeout(Duration::from_secs(3600)).send().await.map_err(|_| Error::Offline)?;
+        let sent = tokio::time::timeout(quiet, b.timeout(BULK_LIMIT).send()).await;
+        let mut res = sent.map_err(|_| Error::Offline)?.map_err(|_| Error::Offline)?;
         self.going()?;
         self.note_api(res.headers());
         let status = res.status().as_u16();
@@ -551,7 +565,9 @@ impl Client {
             // (each write of tokio's file is a trip to its blocking pool).
             let mut out = tokio::io::BufWriter::with_capacity(1 << 20, out);
             let (mut written, mut told) = (0u64, 0u64);
-            while let Some(chunk) = res.chunk().await.map_err(|_| Error::Offline)? {
+            loop {
+                let read = tokio::time::timeout(quiet, res.chunk()).await.map_err(|_| Error::Offline)?;
+                let Some(chunk) = read.map_err(|_| Error::Offline)? else { break };
                 out.write_all(&chunk).await.map_err(|e| Error::Local(e.to_string()))?;
                 written += chunk.len() as u64;
                 if written - told >= 1 << 20 {

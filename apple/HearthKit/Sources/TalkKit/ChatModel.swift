@@ -266,6 +266,20 @@ public final class ChatModel {
         if !text.isEmpty { talk.typing(roomId: roomId) }
     }
 
+    /// Another app shared `text` ("": files alone) to this chat: the words go
+    /// into the field, after any there, for the person to send. What was
+    /// open over the chat closes, an edit under way too.
+    public func shared(_ text: String) {
+        if editing != nil { cancelEdit() }
+        selected = nil
+        finding = nil
+        thread = nil
+        laterSheet = nil
+        guard !text.isEmpty else { return }
+        let before = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        draft = before.isEmpty ? text : "\(before)\n\(text)"
+    }
+
     /// Sends the draft (as a reply when one is being written). The bubble
     /// shows at once (optimistic); its ticks follow.
     public func send() {
@@ -472,6 +486,11 @@ public final class ChatModel {
                                   caption: caption, replyTo: reply)
             replyingTo = nil
         }
+    }
+
+    /// A picked file that could not be read: said, as its picker is gone.
+    public func notRead() {
+        error = "Not sent"
     }
 
     /// Sends a voice note recorded (AAC in audio/mp4).

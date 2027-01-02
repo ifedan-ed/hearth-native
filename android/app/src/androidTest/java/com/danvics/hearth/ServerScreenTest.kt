@@ -1,6 +1,7 @@
 package com.danvics.hearth
 
 import com.danvics.hearth.shared.R as SharedR
+import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -21,6 +22,8 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
+import androidx.test.runner.lifecycle.Stage
 import com.danvics.hearth.Flows.password
 import com.danvics.hearth.Flows.until
 import com.danvics.hearth.app.MainActivity
@@ -110,16 +113,28 @@ class ServerScreenTest {
         ctx.getSharedPreferences("server", Context.MODE_PRIVATE).edit().clear().commit()
         ctx.getSharedPreferences("hearth-test-origin", Context.MODE_PRIVATE).edit().clear().commit()
         val link = { token: String -> Intent(ctx, MainActivity::class.java).setAction(Intent.ACTION_VIEW).setData(android.net.Uri.parse(Device.origin + "/s/" + token)) }
-        val first = link("AbC123")
-        ActivityScenario.launch<MainActivity>(first).use { scenario ->
+        val scenario = ActivityScenario.launch<MainActivity>(link("AbC123"))
+        try {
             compose.until("server-continue")
             scenario.onActivity { instrumentation.callActivityOnNewIntent(it, link("DeF456")) }
             compose.onNodeWithTag("server").performTextInput(Device.origin)
             continueAboveKeyboard(scenario)
             compose.until("share-page")
-            // The scenario knows its activity by the intent it began with,
-            // and could not close it under the second link's.
-            scenario.onActivity { it.intent = first }
+        } finally {
+            // Closed here: the scenario knows its activity by the intent it
+            // began with, so the one made again under the second link's is a
+            // stranger to it, and its own close waits for it in vain.
+            val stages = ActivityLifecycleMonitorRegistry.getInstance()
+            val open = mutableListOf<Activity>()
+            instrumentation.runOnMainSync {
+                open += stages.getActivitiesInStage(Stage.RESUMED).filterIsInstance<MainActivity>()
+                open.forEach { it.finish() }
+            }
+            compose.waitUntil(Flows.WAIT) {
+                var closed = false
+                instrumentation.runOnMainSync { closed = open.all { stages.getLifecycleStageOf(it) == Stage.DESTROYED } }
+                closed
+            }
         }
     }
 }

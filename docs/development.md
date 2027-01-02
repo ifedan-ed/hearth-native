@@ -1,7 +1,8 @@
 # Development
 
 The repository's layout, the shared core, the design tokens, building
-and testing, and the live walk. The working rules are in AGENTS.md.
+and testing, and the live walk. The apps have pages of their own:
+[Android](android.md) and [Apple](apple.md).
 
 ## Layout
 
@@ -9,9 +10,15 @@ and testing, and the live walk. The working rules are in AGENTS.md.
     apple/      the Apple app (iPhone, iPad, Mac)
     android/    the Android apps: Hearth (app/), Hearth Talk (talk/) and
                 the library both use (shared/: the core, sign-in, theme)
+    desktop/    Hearth Desktop: linux/ (GTK 4 and libadwaita, with its
+                Flatpak in linux/flatpak), windows/ (WinUI 3, MSIX);
+                the Mac's is in apple/ (Desktop, DesktopKit). HEARTH_SYNC_REV
+                pins the sync service (hearth-sync) the apps run
     ci/         the scripts every build machine runs
     fastlane/   the release lanes (fastlane)
     flows/      UI flows shared by the phone apps (Maestro)
+    design/     the colours and sizes, icons and Talk's sample pictures
+    tools/      scripts that make icons and test data
     docs/       design notes and decisions
 
 ## Checking a build copy
@@ -43,7 +50,7 @@ these rules against small temporary repositories.
 | hearth-core-bell | Hearth's notifications on the device (the web's bell): Hearth's list kept in the store and replaced whole at every read, so what was read or deleted on the web or another device changes here and nothing stays because the device once had it; read one or all, delete one, clear all (up to the newest one listed, so one that arrives meanwhile is not deleted unseen) applied at once and sent in order through an outbox that survives the app stopping, a list read while changes wait having them applied over it (nothing deleted here comes back); Hearth's live events (`notification`, `notifications`) brought in while the app is in front; the unread count with the ones the list is too short to hold; which of the notifications the phone still shows are read or gone and should be taken off it; one dismissed on the phone read, also when the list does not hold it yet |
 | hearth-core-reader | The Library and the reader on the device: the shelf (Continue reading, the person's shelves) and each opened book's state kept in the store and drawn from it first, then brought up to date; an EPUB chapter's text counted as the web counts it (UTF-16 offsets into the text of Hearth's clean HTML), so places and highlights are the same on the web and the apps; quotes (the words with what is around them) that carry a place between that text and the page Readium draws; places saved on the device at once and sent when Hearth answers; read aloud's pieces (the web's sentences, cut by Unicode's sentence rules) run chapter after chapter |
 | hearth-crypt | Hearth's own crypto crate (Talk's and end-to-end folders' formats), kept as an unchanged copy of Hearth's `crypt/core` at the commit in `core/crates/crypt/HEARTH_REV`: refreshed only with `tools/crypt/sync.sh`, checked with `ci/crypt-check.sh` |
-| hearth-core-talk | Hearth Talk on the device: the person's keys opened as the web opens them (a passkey's PRF output, or Hearth's sealed copy, or new keys) and kept in the platform's secret store; rooms, members, messages, reactions, read marks, typing and presence kept in the store with messages sealed as Hearth sends them (never their clear text) and room keys sealed under a device key; the chat list and pages opened and folded on reading; sends shown at once through an outbox that survives the app stopping and the network going, each sealed in the room's key generation (a new one made when due); files, photos, voice notes and comics sealed into the chat and opened from it (the web's older WebM voice notes repackaged as CAF for Apple's players, no decoding); Hearth's live event stream into the store; calls' keys sealed into the room and LiveKit's token from Hearth; Standard rooms (Hearth can read them): their messages (magic HRTC, byte for byte as Hearth writes them) read and sent unsealed with no keys, bots', the Copilot's and guests' messages shown under their names, polls with their votes counted from reactions; messages pinned for everyone in a chat (Hearth's list kept, each pinned message opened from it); threads (a root's count kept from pages and the stream, its replies read and sent under it); leaving a group; a chat's details (members, adding and taking out people, name, picture, its media from Hearth), mute kept by Hearth per person, finding words among the messages held, the Copilot's draft of a reply; a message's Markdown read into blocks both apps draw natively (CommonMark with tables, strikethrough and task lists as Hearth's docs/talk-markdown.md sets it for a chat: a typed line break is one, no raw HTML, no pictures, no Setext headings or link definitions; held to `crates/talk/testdata/markdown.json`) and its plain one-line version for the chat list, quotes and the pinned bar (held to the cases the web and the server share, `testdata/plaintext.json`); the links in a message's text (web, `www.`, mail and telephone addresses found by one set of rules for both apps, a long address drawn shortened in its middle, no mark read inside an address, nothing fetched); meetings by their link (the token read from it, the meeting, a guest's name, the lobby's knock, Admit, Deny, the door, End) |
+| hearth-core-talk | Hearth Talk on the device: the person's keys opened as the web opens them (a passkey's PRF output, or Hearth's sealed copy, or new keys) and kept in the platform's secret store; rooms, members, messages, reactions, read marks, typing and presence kept in the store with messages sealed as Hearth sends them (never their clear text) and room keys sealed under a device key; the chat list and pages opened and folded on reading; sends shown at once through an outbox that survives the app stopping and the network going, each sealed in the room's key generation (a new one made when due); files, photos, voice notes and comics sealed into the chat and opened from it (the web's older WebM voice notes repackaged as CAF for Apple's players, no decoding); Hearth's live event stream into the store; calls' keys sealed into the room and LiveKit's token from Hearth; Standard rooms (Hearth can read them): their messages (magic HRTC, byte for byte as Hearth writes them) read and sent unsealed with no keys, bots', the Copilot's and guests' messages shown under their names, polls with their votes counted from reactions; messages pinned for everyone in a chat (Hearth's list kept, each pinned message opened from it); threads (a root's count kept from pages and the stream, its replies read and sent under it); leaving a group; a chat's details (members, adding and taking out people, name, picture, its media from Hearth), mute kept by Hearth per person, finding words among the messages held, the Copilot's draft of a reply; a message's Markdown read into blocks both apps draw natively (CommonMark with tables, strikethrough and task lists as Hearth's docs/talk-markdown.md sets it for a chat: a typed line break is one, no raw HTML, no pictures, no Setext headings or link definitions; held to `crates/talk/testdata/markdown.json`) and its plain one-line version for the chat list, quotes and the pinned bar (held to the cases the web and the server share, `testdata/plaintext.json`); the links in a message's text (web, `www.`, mail and telephone addresses found by one set of rules for both apps, a long address drawn shortened in its middle, no mark read inside an address, nothing fetched); a call's whiteboard as the web's (Excalidraw's elements made, erased and merged by its rules in `board/draw.rs`, kept in the chat as a whiteboard document in `board/save.rs`); meetings by their link (the token read from it, the meeting, a guest's name, the lobby's knock, Admit, Deny, the door, End) |
 | hearth-core-theme | The accent colours of an instance's primary colour, derived as the web derives them |
 | hearth-core-pdf | PDFs with Hearth's PDF engine (projects/hearth-pdfcraft at `core/crates/pdf/ENGINE_REV`, the commit Hearth's server and web run): page sizes, each page's text with its glyphs' boxes, selection, search over every page with hits handed out in page order as they are found, comments (highlight, underline, ink, note, shapes, text boxes) and form fields read, added, deleted or filled as the server's edits make them, undo and redo until a save, the outline with its places, saved as an incremental update; what the PDF's security settings allow (filling and signing, comments, content changes), its empty signature fields and the one a press means, and why a signature placed there is refused, before anything is sent. The apps draw the pages with the platform's renderer |
 | hearth-core-ffi | The UniFFI interface the apps call (Swift, Kotlin; C# through uniffi-bindgen-cs) |
@@ -121,6 +128,40 @@ generates `Tokens.swift` and `Tokens.kt` from it and checks they are
 current (`design/tokens.py check [hearth checkout]`). Accents follow the
 instance's colour and come from the core's `palette_of`.
 
+## Pinned sources
+
+Two parts come from repositories of their own, each at one commit: the PDF
+engine, and Readium, the library that shows books. The builds read them
+from `.engine/`, which is not in Git. In a clone of the public repository
+they are tags, so fetch all tags and unpack what you need:
+
+    git fetch --tags
+    unpack() {   # unpack TAG-PREFIX FILE-WITH-THE-COMMIT FOLDER
+      rev=$(cat "$2") && rm -rf ".engine/$3" && mkdir -p ".engine/$3" &&
+      git archive "$1/$rev" | tar -x -C ".engine/$3" &&
+      echo "$rev" > ".engine/$3/.engine-rev"
+    }
+    unpack pdf-engine      core/crates/pdf/ENGINE_REV  pdfcraft          # every build
+    unpack readium-kotlin  android/READIUM_REV         readium-kotlin    # Android
+    unpack readium-swift   apple/READIUM_REV           readium-swift     # iPhone and iPad
+
+Unpack again when one of the three files changes. GitHub's jobs do the
+same (`.github/actions`). `ci/pdf-engine.sh unpack` and
+`ci/readium.sh unpack` are for a machine with checkouts of the three
+repositories beside this one.
+
+## Containers
+
+Each lane is written for an image in `ci/images/`, which its first lines
+name (`# image: native`). The lane runs inside the image and does not
+start it:
+
+    docker build -t hearth-native -f ci/images/native.Dockerfile ci/images
+    docker run --rm -it -v "$PWD:/src" -w /src hearth-native ci/lanes/core.sh
+
+For the Android emulator add `--device /dev/kvm`. A lane also runs without
+a container on a machine with the same tools.
+
 ## Building and testing
 
 The compiler is pinned in `core/rust-toolchain.toml` (Rust 1.100.0).
@@ -148,25 +189,23 @@ For Files, `EntryTextTest` and `FilesModelTests` check the initial
 selection in Rename. The device tests type a new name immediately and
 check the resulting row with its original extension.
 
-The PDF engine is read from `.engine/pdfcraft` at the commit in
-`core/crates/pdf/ENGINE_REV`: `ci/pdf-engine.sh unpack` puts it there
-from the engine's checkout next to this one (or `PDF_ENGINE_CHECKOUT`);
-GitHub's jobs check out the copy's `pdf-engine/<commit>` tag
-(`.github/actions/pdf-engine`).
+With the PDF engine in place ([Pinned sources](#pinned-sources)):
 
-    ci/pdf-engine.sh unpack
     cd core
     cargo test --workspace
     cargo clippy --workspace --all-targets -- -D warnings
     cargo test --manifest-path pdf-parity/Cargo.toml       # PDF edits = the server's, byte for byte
     cargo test --profile budget -p hearth-core-pdf --features corpus --test budgets
 
-The lanes in `ci/lanes/` run the same steps in a pinned container
-(`ci/images/`):
+The lanes, the scripts in `ci/lanes/`, run the same steps with pinned
+tools ([Containers](#containers)):
 
-    ci/lanes/core.sh          formatting, lints, tests, PDF parity and budgets, bindings, size budget
-    ci/lanes/android.sh       the Android app: build, JVM tests, emulator, release
-    ci/lanes/swift.sh         HearthKit (the Apple app's logic) on Linux
+    ci/lanes/core.sh              formatting, lints, tests, PDF parity and budgets, bindings, size budget
+    ci/lanes/android.sh           the Android apps (android.md, Testing)
+    ci/lanes/swift.sh             HearthKit, the Apple apps' logic, on Linux
+    ci/lanes/desktop-linux.sh     Hearth Desktop for Linux
+    ci/lanes/desktop-swift.sh     Hearth Desktop for the Mac, below its views
+    ci/lanes/desktop-e2e-build.sh the programs of the desktop's end-to-end test
 
 Bindings, from a built library:
 
@@ -211,7 +250,7 @@ with `--release` its transfer budgets fail under their floor.
 
 Transfer speed, measured:
 
-    HN_TRANSFER_MEASURE=1 x86run native <checkout> core quick
+    HN_TRANSFER_MEASURE=1 ci/lanes/core.sh quick
 
 times four chunks up, four ranges down and one stream down at 20 and
 150 ms round trips (a local server behind a proxy that delays every
@@ -222,6 +261,32 @@ rig), the core's own sender up and down, once per transport:
     HN_BENCH_ORIGIN=https://host:port HN_BENCH_USER=... HN_BENCH_PASSWORD=... \
       HN_BENCH_CA=root.crt HN_BENCH_MB=300 HN_BENCH_TRANSPORTS="h1 h2-default h2-big" \
       cargo test -p hearth-core-transfers --release -- --ignored --nocapture measure_against_a_real_hearth
+
+## Hearth Desktop end to end
+
+The desktop apps' shared crate against the real sync service and a
+throwaway Hearth (core/crates/desktop/tests/live.rs): two computers sign
+in through the browser grant (one refused first), sync both ways, keep
+both versions of a conflict, pause and resume, lose their line to Hearth
+and get it back, and sign out. A lane's container has no Docker, so the
+programs are built by a lane and run on a machine that has it:
+
+    ci/lanes/desktop-e2e-build.sh     # e2e/live, e2e/hearth-desktop
+    # beside them: Hearth's server built from its main (go build ./cmd/hearth)
+    # and hearth-sync at desktop/HEARTH_SYNC_REV (cargo build --release -p hearth-sync-cli)
+    ci/desktop-e2e/run.sh HEARTH POSTGRES_CONF HEARTH_SYNC LIVE WORK OUT
+
+run.sh starts Postgres and Valkey containers, the server behind the
+test's relay (its PUBLIC_URL), one temporary account, and removes all of
+it after; OUT gets the service's own lines (service-lines.jsonl) and each
+device's service log.
+
+On the Mac the app itself is run, by hand and on GitHub's runners (the
+workflow desktop-mac): ci/apple/desktop-live.sh signs it in through its
+window, with hearth-sync as the other device, and goes through files both
+ways, a pause, a conflict, Quit, Sign Out, and the disk image installed
+and deleted again. Its pictures: ci/apple-shots.sh RUN. Without a Mac,
+`ci/lanes/desktop-swift.sh` tests what lies below the views.
 
 ## The live walk
 
@@ -329,7 +394,7 @@ preview and the browser displays it.
     ci/talk-live/plan.py all $t0 > plan.json
     # Android: HN_LIVE_ORIGIN, HN_LIVE_USER, HN_LIVE_PASSWORD, HN_ONLY=talk-call,
     #   HN_TALK_PLAN="$(cat plan.json)", HN_PUSH (google-services.json), then
-    testrun native <checkout> android live
+    ci/lanes/android.sh live
     # iPhone: repository secrets HN_LIVE_ORIGIN, HN_TALKQ_USER, HN_TALKQ_PASSWORD
     #   set for the run and deleted after, then
     gh workflow run apple.yml -R ifedan-ed/hearth-native --ref <branch> -f talk_plan="$(cat plan.json)"

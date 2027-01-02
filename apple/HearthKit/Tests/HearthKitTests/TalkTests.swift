@@ -420,17 +420,93 @@ final class FakeMedia: CallMedia {
     func access(_ device: CallDevice) -> CallAccess { device == .microphone ? microphone : cameraAccess }
     func setSpeaker(_ on: Bool) { log.append("speaker \(on)") }
     func switchCamera() async { log.append("switch") }
+    /// The screen: what the person answers on the system's sheet, and
+    /// whether it is shared.
+    var agrees = true
+    private(set) var shares = false
+    func shareScreen() {
+        log.append("share")
+        if agrees { shared(true) }
+    }
+    func stopSharing() {
+        guard shares else { return }
+        log.append("stop sharing")
+        shared(false)
+    }
+    /// The system's own word, as its control gives it.
+    func shared(_ on: Bool) {
+        shares = on
+        changed?(.sharing(on))
+    }
     func setKey(_ key: [UInt8], index: UInt32) { log.append("key \(index)") }
     /// What the next sample of received bytes says.
     var bytes: UInt64? = 0
     func receivedBytes() async -> UInt64? { bytes }
-    var received: (@MainActor (String, [UInt8], Bool) -> Void)?
+    var received: (@MainActor (String, [UInt8], String?) -> Void)?
     func move(url: String, token: String) async throws { log.append("move \(url)") }
-    func send(_ data: [UInt8], topic: String) async { log.append("send \(topic) \(String(decoding: data, as: UTF8.self))") }
+    func send(_ data: [UInt8], topic: String, to: String?) async {
+        log.append("send \(topic) \(String(decoding: data, as: UTF8.self))" + (to.map { " to \($0)" } ?? ""))
+    }
+    var isFirst = true
+    func isFirst(besides asker: String) -> Bool { isFirst }
 }
 
 @MainActor
 struct CallModelTests {
+    /// Shared on the system's yes alone; stopped here or on the system's
+    /// own control, and the call goes on.
+    @Test func aScreenIsSharedAndStopped() async {
+        let media = FakeMedia()
+        let call = CallModel(talk: samples(), media: media, roomId: 5, title: "Ada", video: false)
+        call.toggleSharing()
+        #expect(!call.mayShare && media.log.isEmpty)
+        await call.start()
+        #expect(call.mayShare)
+        media.agrees = false
+        call.toggleSharing()
+        #expect(!call.sharing && call.trouble == nil && media.log.last == "share")
+        media.agrees = true
+        call.toggleSharing()
+        #expect(call.sharing && !call.muted)
+        call.toggleSharing()
+        #expect(!call.sharing && media.log.last == "stop sharing")
+        call.toggleSharing()
+        media.shared(false)
+        #expect(!call.sharing && call.phase == .calling && call.trouble == nil)
+        media.changed?(.sharingFailed)
+        #expect(!call.sharing && call.trouble == .screenNotShared)
+        call.toggleSharing()
+        #expect(call.sharing && call.trouble == nil)
+        await call.hangUp()
+    }
+
+    /// However the call ends, and on hold, the screen is shared no more.
+    @Test func aSharedScreenEndsWithTheCallAndOnHold() async {
+        let media = FakeMedia()
+        let call = CallModel(talk: samples(), media: media, roomId: 5, title: "Ada", video: false)
+        await call.start()
+        call.toggleSharing()
+        await call.hold(true)
+        #expect(!call.sharing && !media.shares && !call.mayShare)
+        call.toggleSharing()
+        #expect(!call.sharing)
+        await call.hold(false)
+        #expect(!call.sharing)
+        call.toggleSharing()
+        #expect(call.sharing)
+        await call.hangUp()
+        #expect(!call.sharing && media.log.suffix(2) == ["stop sharing", "leave"])
+        call.toggleSharing()
+        #expect(!media.shares)
+
+        let lost = FakeMedia()
+        let other = CallModel(talk: samples(), media: lost, roomId: 5, title: "Ada", video: false)
+        await other.start()
+        other.toggleSharing()
+        lost.changed?(.disconnected)
+        #expect(other.phase == .ended && !other.sharing && !lost.shares)
+    }
+
     /// The call ticket can arrive after Hang up, for the caller or for
     /// the person answering. No microphone, camera, clock or second leave.
     @Test func aLateTicketCannotReopenAnEndedCall() async {
@@ -530,16 +606,162 @@ struct CallModelTests {
         #expect(call.breakoutRoom == 2 && call.breakoutEnds != nil)
         #expect(media.log.suffix(2) == ["move sample://call-r2", #"send hearth.board {"t":"q"}"#])
         let rect = ##"{"t":"e","els":[{"id":"a","type":"rectangle","version":1,"versionNonce":3,"x":0,"y":0,"width":40,"height":20,"strokeColor":"#1e1e1e","index":"a0"}]}"##
-        media.received?(CallTopic.board, Array(rect.utf8), true)
-        #expect(call.board?.shapes.map(\.kind) == ["rectangle"] && call.board?.shown == true)
-        media.received?(CallTopic.say, Array(#"{"text":"Two minutes"}"#.utf8), true)
+        media.received?(CallTopic.board, Array(rect.utf8), "web-4")
+        #expect(call.board.scene?.shapes.map(\.kind) == ["rectangle"] && call.board.isOpen)
+        media.received?(CallTopic.say, Array(#"{"text":"Two minutes"}"#.utf8), "web-4")
         #expect(call.said.isEmpty)
-        media.received?(CallTopic.say, Array(#"{"text":"Two minutes"}"#.utf8), false)
+        media.received?(CallTopic.say, Array(#"{"text":"Two minutes"}"#.utf8), nil)
         #expect(call.said == ["Two minutes"])
         talk.breakoutRoom = 0
         await call.followBreakouts()
-        #expect(call.breakoutRoom == 0 && call.board == nil && call.breakoutEnds == nil)
+        #expect(call.breakoutRoom == 0 && call.board.scene == nil && !call.board.isOpen && call.breakoutEnds == nil)
         #expect(media.log.suffix(2) == ["move sample://call-r0", #"send hearth.board {"t":"q"}"#])
+    }
+
+    /// The whiteboard drawn on here: it opens for everyone, and by itself
+    /// when someone else opens it, but not again once left; a line goes to
+    /// the room and its erasing after it; who came in first hands the board
+    /// to one who asks; a failed Save says so, and a second goes over the
+    /// first.
+    @Test func theBoardIsDrawnOnAndKept() async throws {
+        let media = FakeMedia()
+        let talk = samples()
+        let call = CallModel(talk: talk, media: media, roomId: 17, title: "Workshop", video: false)
+        await call.start()
+        let board = call.board
+        func sent() -> [String] { Array(media.log.filter { $0.hasPrefix("send hearth.board") }.dropFirst()) }
+        func until(_ what: String, _ done: () -> Bool) async throws {
+            for _ in 0..<500 where !done() { try await Task.sleep(for: .milliseconds(10)) }
+            #expect(done(), "\(what)")
+        }
+        board.open()
+        #expect(board.isOpen)
+        try await until("opened for everyone") { sent() == [#"send hearth.board {"t":"o"}"#] }
+        board.down(BoardPoint(x: 0, y: 0))
+        board.move([BoardPoint(x: 20, y: 0), BoardPoint(x: 60, y: 0)], reach: 5)
+        #expect(board.drawing?.points.count == 3)
+        board.up()
+        #expect(board.drawing == nil && board.scene?.shapes.map(\.kind) == ["freedraw"])
+        try await until("the line is sent") { sent().last.map { $0.contains(#""freedraw""#) && $0.contains(#""isDeleted":false"#) } ?? false }
+
+        media.received?(CallTopic.board, Array(#"{"t":"q"}"#.utf8), "web-4")
+        try await until("the board is handed over, and that it is open") {
+            sent().last == #"send hearth.board {"t":"o"} to web-4"# && sent().dropLast().last.map { $0.contains(#"{"t":"s""#) && $0.hasSuffix(" to web-4") } ?? false
+        }
+        media.isFirst = false
+        let before = sent().count
+        media.received?(CallTopic.board, Array(#"{"t":"q"}"#.utf8), "web-4")
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(sent().count == before)
+
+        board.tool = .eraser
+        board.down(BoardPoint(x: 30, y: -20))
+        board.move([BoardPoint(x: 30, y: 20)], reach: 5)
+        board.up()
+        #expect(board.scene?.shapes.isEmpty == true)
+        try await until("the erasing is sent") { sent().last?.contains(#""isDeleted":true"#) ?? false }
+
+        board.tool = .text
+        board.down(BoardPoint(x: 5, y: 5))
+        board.up()
+        #expect(board.writing == BoardPoint(x: 5, y: 5))
+        board.write("Ideas")
+        #expect(board.scene?.shapes.map(\.text) == ["Ideas"])
+
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        await board.save { _ in file }
+        #expect(board.said == "The whiteboard could not be saved")
+        for _ in 0..<2 {
+            await board.save { _ in
+                try Data("png".utf8).write(to: file)
+                return file
+            }
+        }
+        #expect(talk.boardsSaved == [nil, "/Talk/Whiteboard.excalidraw.png"])
+        #expect(board.said == "Whiteboard saved" && !FileManager.default.fileExists(atPath: file.path))
+        await call.hangUp()
+    }
+
+    /// Who opened the board last closes it for everyone; anyone else only
+    /// leaves it. Closed, a stroke still under way is taken in and brings
+    /// nothing back, only opening it does. The call's end tells nobody.
+    @Test func theBoardClosesForEveryoneWithWhoOpenedIt() async throws {
+        let media = FakeMedia()
+        let call = CallModel(talk: samples(), media: media, roomId: 17, title: "Workshop", video: false)
+        await call.start()
+        let board = call.board
+        let o = #"{"t":"o"}"#, c = #"{"t":"c"}"#
+        func comes(_ packet: String) { media.received?(CallTopic.board, Array(packet.utf8), "web-4") }
+        func box(_ id: String) -> String {
+            ##"{"t":"e","els":[{"id":"\##(id)","type":"rectangle","version":1,"versionNonce":3,"x":0,"y":0,"width":40,"height":20,"strokeColor":"#1e1e1e","index":"a0"}]}"##
+        }
+        func sent() -> [String] {
+            media.log.filter { $0.hasPrefix("send hearth.board ") }.dropFirst().map { String($0.dropFirst("send hearth.board ".count)) }
+        }
+        /// What was sent once it is as much as `want`, and a little after.
+        func settled(_ want: [String]) async throws {
+            for _ in 0..<500 where sent().count < want.count { try await Task.sleep(for: .milliseconds(10)) }
+            try await Task.sleep(for: .milliseconds(50))
+            #expect(sent() == want)
+        }
+
+        board.open()
+        try await settled([o])
+        board.close()
+        #expect(!board.isOpen)
+        try await settled([o, c])
+        comes(box("a"))
+        #expect(!board.isOpen, "a stroke under way does not reopen it")
+        board.open()
+        try await settled([o, c, o])
+        #expect(board.scene?.shapes.count == 1, "the drawing stayed")
+
+        // Closed and opened by somebody else: it is theirs to close.
+        comes(c)
+        comes(o)
+        board.close()
+        try await settled([o, c, o])
+        comes(box("b"))
+        #expect(!board.isOpen, "it stays away once left")
+        comes(c)
+        comes(o)
+        #expect(board.isOpen, "opened again for everyone")
+        board.tool = .text
+        board.down(BoardPoint(x: 5, y: 5))
+        comes(c)
+        #expect(!board.isOpen && board.writing == nil && board.scene?.shapes.count == 2)
+
+        board.open()
+        try await settled([o, c, o, o])
+        await call.hangUp()
+        try await settled([o, c, o, o])
+    }
+
+    /// A screen someone else starts to share takes the board's place, on
+    /// this device alone; one already shared does not keep the board away,
+    /// nor does the same one told again or after a reconnect.
+    @Test func aSharedScreenTakesTheBoardsPlaceOnce() async throws {
+        let media = FakeMedia()
+        let call = CallModel(talk: samples(), media: media, roomId: 17, title: "Workshop", video: false)
+        await call.start()
+        let board = call.board
+        func closings() -> Int { media.log.filter { $0.contains(#"{"t":"c"}"#) }.count }
+        board.open()
+        media.changed?(.shares(["TR_1"]))
+        #expect(!board.isOpen)
+        board.open()
+        #expect(board.isOpen, "its button brings it back")
+        media.changed?(.shares(["TR_1"]))
+        media.changed?(.shares([]))
+        media.changed?(.shares(["TR_1"]))
+        #expect(board.isOpen, "the same share after a reconnect")
+        media.changed?(.shares(["TR_1", "TR_2"]))
+        #expect(!board.isOpen, "another person's share")
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(closings() == 0, "nobody is told")
+        for packet in [#"{"t":"c"}"#, #"{"t":"o"}"#] { media.received?(CallTopic.board, Array(packet.utf8), "web-4") }
+        #expect(board.isOpen, "the newest: the board opened after the share")
+        await call.hangUp()
     }
 
     @Test func aVideoCallJoinsWithTheCameraAndCountsFromTheOtherSide() async {

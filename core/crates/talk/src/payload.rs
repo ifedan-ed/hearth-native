@@ -91,17 +91,21 @@ pub struct Payload {
     /// The preview of the words' first link, made by the sender's device
     /// (preview.rs; docs/talk-format.md, "A link's preview"). One that
     /// cannot be read is left out, never the words it came with.
-    #[serde(default, deserialize_with = "preview_or_none", skip_serializing_if = "Option::is_none")]
+    #[serde(default, deserialize_with = "read_or_none", skip_serializing_if = "Option::is_none")]
     pub preview: Option<Preview>,
     /// Forwarded: whose message it was (docs/talk-format.md, "Forwarded").
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fwd: Option<Forwarded>,
 }
 
-/// A preview as read, or None when it is not one (a picture's width that
-/// is no whole number, a title that is no text): the card goes and the
-/// message stays readable.
-fn preview_or_none<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Preview>, D::Error> {
+/// A part of a message as read, or None when it is not one (a preview
+/// whose picture's width is no whole number, a title that is no text): that
+/// part goes and the message stays readable.
+fn read_or_none<'de, D, T>(d: D) -> Result<Option<T>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: serde::de::DeserializeOwned,
+{
     let v = serde_json::Value::deserialize(d)?;
     Ok(serde_json::from_value(v).ok())
 }
@@ -361,6 +365,23 @@ pub struct Card {
     /// Where it opens (a path of Hearth's).
     #[serde(default)]
     pub url: String,
+    /// A file's card: its id, its type, its place in its owner's Files and
+    /// who that is (the web opens it by them).
+    #[serde(default, deserialize_with = "read_or_none", skip_serializing_if = "Option::is_none")]
+    pub file: Option<i64>,
+    /// See `file`.
+    #[serde(default, deserialize_with = "read_or_none", skip_serializing_if = "Option::is_none")]
+    pub mime: Option<String>,
+    /// See `file`.
+    #[serde(default, deserialize_with = "read_or_none", skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+    /// See `file`.
+    #[serde(default, deserialize_with = "read_or_none", skip_serializing_if = "Option::is_none")]
+    pub by: Option<i64>,
+    /// In a chat with people of other servers, the share each of them was
+    /// given, by address.
+    #[serde(default, deserialize_with = "read_or_none", skip_serializing_if = "Option::is_none")]
+    pub shares: Option<std::collections::BTreeMap<String, String>>,
 }
 
 /// What a line of the chat is, for the list's one line and the bubble's
@@ -715,6 +736,9 @@ impl Body {
         if let Some(f) = &p.file {
             let mime = crate::kind::type_of(&f.name, &f.mime, None);
             return if mime.starts_with("image/") || mime.starts_with("video/") { "media" } else { "file" };
+        }
+        if p.card.as_ref().is_some_and(|c| matches!(c.kind.as_str(), "file" | "document" | "sketch")) {
+            return "file";
         }
         ""
     }

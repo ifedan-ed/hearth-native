@@ -610,6 +610,26 @@ final class TalkUITests: XCTestCase {
         XCTAssertTrue(element("call.end").waitForNonExistence(timeout: 5), "the call screen closes")
     }
 
+    /// Share screen in a sample call: said while it is on, with Stop
+    /// sharing, and the call goes on after it. A simulator has no broadcast,
+    /// so the system's sheet and the screen itself are tried on a phone.
+    func testShareScreen() throws {
+        openAda()
+        tap("chat.call")
+        wait("call.share")
+        for id in ["call.mute", "call.speaker", "call.video", "call.share", "call.end"] {
+            XCTAssertTrue(element(id).isHittable, "\(id) fits")
+        }
+        tap("call.share")
+        wait("call.sharing")
+        Thread.sleep(forTimeInterval: 0.8)
+        shot("call", "07-sharing")
+        tap("call.stopSharing")
+        XCTAssertTrue(element("call.sharing").waitForNonExistence(timeout: 5), "no longer shared")
+        XCTAssertTrue(element("call.end").isHittable, "the call goes on")
+        tap("call.end")
+    }
+
     /// The composer's picker: the sticker button opens the sheet (packs,
     /// a moving sticker, the search by a word), a sticker sent; GIFs, one
     /// sent and drawn large with its GIF mark; xkcd by number, one sent;
@@ -1022,9 +1042,14 @@ final class TalkUITests: XCTestCase {
         XCTAssertTrue(ring.waitForExistence(timeout: 10))
         XCTAssertTrue(eventually(timeout: 4) { ring.label == "playing" }, "the ringback while it rings: \(ring.label)")
         shot("call", "05-calling")
+        // The helper stands in the call screen's corner: a screen grown
+        // wider than the phone had it, and half of End, past the edge.
+        for id in ["call.mute", "call.end", "test.ringback"] {
+            XCTAssertTrue(app.frame.insetBy(dx: -1, dy: -1).contains(element(id).frame), "\(id) is on the screen: \(element(id).frame)")
+        }
         // The peer used to answer after five seconds, sometimes before
         // the simulator had queried the caller's first frame.
-        ring.tap()
+        finger(ring)
         XCTAssertTrue(eventually(timeout: 15) {
             ring.label == "stopped" && (ring.value as? String) == "answered"
         }, "the peer has joined, the clock is running and the ringback has stopped")
@@ -1059,8 +1084,8 @@ final class TalkUITests: XCTestCase {
     /// A group call the host split into breakout rooms on the web: the app
     /// moves into the room Hearth places it in (Room 2, with the time
     /// left), shows the host's broadcast and the room's whiteboard as the
-    /// web drew it (a box, a stroke, a word), and hides the board on
-    /// its button. The sample call's media hands over the web's packets.
+    /// web drew it (a box, a stroke, a word), which takes the screen as it
+    /// comes, and goes back to the call. The sample call's media hands over the web's packets.
     func testBreakoutAndBoard() throws {
         launch(reset: true, breakout: 2)
         wait("signin.login")
@@ -1070,19 +1095,79 @@ final class TalkUITests: XCTestCase {
         tap("pinned.Family")
         wait("composer.field")
         tap("chat.call")
-        wait("call.end")
-        let room = element("call.room")
-        XCTAssertTrue(room.waitForExistence(timeout: 15), "the breakout room's line")
-        XCTAssertTrue(room.label.hasPrefix("Room 2"), "the room: \(room.label)")
         let board = element("call.board")
         XCTAssertTrue(board.waitForExistence(timeout: 15), "the room's whiteboard")
         XCTAssertEqual(board.value as? String, "3 shapes")
         XCTAssertTrue(labelled("Five minutes left").waitForExistence(timeout: 10), "the host's broadcast")
         shot("call", "03-breakout-board")
-        tap("call.boardToggle")
-        XCTAssertTrue(board.waitForNonExistence(timeout: 5), "the board hides")
+        tap("board.back")
+        XCTAssertTrue(board.waitForNonExistence(timeout: 5), "the board goes")
+        let room = element("call.room")
+        XCTAssertTrue(room.waitForExistence(timeout: 15), "the breakout room's line")
+        XCTAssertTrue(room.label.hasPrefix("Room 2"), "the room: \(room.label)")
         tap("call.end")
         XCTAssertTrue(element("call.end").waitForNonExistence(timeout: 5), "the call screen closes")
+    }
+
+    /// Drawing on a call's whiteboard: opened from the phone, the other side
+    /// draws a circle on it (SampleMedia), the person a line, which the
+    /// other side has too, and erases it on both; an arrow and words; two
+    /// fingers move the board and draw nothing; Save puts a card in the
+    /// chat; back to the call.
+    func testDrawOnTheBoard() throws {
+        openAda()
+        tap("chat.video")
+        tap("call.boardToggle")
+        let board = wait("call.board")
+        func shapes(_ n: Int, _ why: String, line: UInt = #line) {
+            let here = NSPredicate(format: "value == %@", n == 1 ? "1 shape" : "\(n) shapes")
+            let there = NSPredicate(format: "label == %@", "\(n)")
+            let both = [XCTNSPredicateExpectation(predicate: here, object: board),
+                        XCTNSPredicateExpectation(predicate: there, object: element("test.otherBoard"))]
+            let met = XCTWaiter().wait(for: both, timeout: 10) == .completed
+            XCTAssertTrue(met, "\(why): \(String(describing: board.value)), the other side \(element("test.otherBoard").label)", line: line)
+        }
+        func drag(_ x: CGFloat, _ y: CGFloat, to x2: CGFloat, _ y2: CGFloat) {
+            board.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y))
+                .press(forDuration: 0.05, thenDragTo: board.coordinate(withNormalizedOffset: CGVector(dx: x2, dy: y2)))
+        }
+        shapes(1, "the other side's circle")
+        XCTAssertFalse(element("call.self").exists, "no video with the board")
+        drag(0.2, 0.6, to: 0.8, 0.7)
+        shapes(2, "the line")
+        shot("board", "01-line")
+        tap("board.eraser")
+        // From below the other side's circle, across the line.
+        drag(0.5, 0.8, to: 0.5, 0.6)
+        shapes(1, "the line erased")
+
+        tap("board.shapes")
+        app.buttons["Arrow"].firstMatch.tap()
+        drag(0.3, 0.6, to: 0.7, 0.5)
+        shapes(2, "the arrow")
+        tap("board.text")
+        board.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.8)).tap()
+        let field = app.alerts.textFields.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 5), "the words' field")
+        field.typeText("Ideas")
+        app.alerts.buttons["Done"].tap()
+        shapes(3, "the words")
+        tap("board.pen")
+        board.pinch(withScale: 1.5, velocity: 1)
+        shapes(3, "two fingers draw nothing")
+        shot("board", "02-drawn")
+
+        tap("board.mute")
+        XCTAssertTrue(element("board.mute").isSelected, "muted")
+        tap("board.save")
+        let saved = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "Whiteboard saved to the chat"), object: element("board.status"))
+        XCTAssertEqual(XCTWaiter().wait(for: [saved], timeout: 10), .completed, "saved")
+        tap("board.back")
+        XCTAssertTrue(board.waitForNonExistence(timeout: 5), "the board goes")
+        wait("call.self")
+        tap("call.end")
+        XCTAssertTrue(element("call.end").waitForNonExistence(timeout: 5), "the call screen closes")
+        XCTAssertTrue(labelled("Whiteboard").waitForExistence(timeout: 10), "its card in the chat")
     }
 
     /// A call started here never rings here: Hearth tells the call's start
@@ -1374,21 +1459,8 @@ final class TalkUITests: XCTestCase {
     /// chat. Through the core, on the stand-in; reset after (the other
     /// tests start from one chat with Ben).
     func testTwoDirectChatsWithOnePerson() async throws {
-        // A previous test interrupted while creating a group can leave
-        // an extra row. Start and finish with the same two seeded chats.
-        // Capture just the address, keeping the test out of its teardown.
-        let reset = URL(string: env["HN_STANDIN_ORIGIN"]! + "/standin/reset")!
-        let resetChats: @Sendable () async throws -> Void = {
-            var r = URLRequest(url: reset)
-            r.httpMethod = "POST"
-            r.httpBody = Data("{}".utf8)
-            r.setValue("application/json", forHTTPHeaderField: "Content-Type")
-            let (_, response) = try await URLSession.shared.data(for: r)
-            XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 204, "the stand-in reset its chats")
-        }
         launch(reset: true, samples: false)
-        try await resetChats()
-        addTeardownBlock(resetChats)
+        try await seededChatsOnly()
         wait("signin.login")
         type("signin.login", "demo")
         type("signin.password", "demo")
@@ -1439,6 +1511,202 @@ final class TalkUITests: XCTestCase {
         XCTAssertTrue(title.label.contains("Ben Okafor"), "the header shows the selected person")
         XCTAssertFalse(title.label.contains("Standard"), "the Encrypted row opens the Encrypted chat: \(title.label)")
         shot("twins", "03-encrypted-chat")
+    }
+
+    /// A photo sent from the attach sheet is drawn in its chat once Hearth
+    /// has it (AttachmentImage asks again then: read only once, before, it
+    /// stayed an empty box). Megabytes, so that sending takes its time;
+    /// told by the picture's own colour. Through the core, on the stand-in.
+    func testSentPhotoIsDrawn() async throws {
+        launch(reset: true, samples: false, extra: ["HEARTH_TEST_PHOTO": "1"])
+        try await seededChatsOnly()
+        signIn()
+        wait("chat.Ben Okafor", timeout: 30)
+        tap("chat.Ben Okafor")
+        wait("composer.field")
+        press("composer.attach")
+        tap("attach.recent.orange")
+        tap("attach.send")
+        XCTAssertTrue(element("attach.send").waitForNonExistence(timeout: 30), "the sheet closes")
+        assertPhotoDrawn("sent-photo")
+    }
+
+    /// A link shared while signed out waits through the sign-in: Send to
+    /// lists the chats with their search, the one chosen has the link in
+    /// its field, nothing is sent, and it is asked about once.
+    func testSharedLinkSignedOut() async throws {
+        launch(reset: true, samples: false, extra: ["HEARTH_TEST_SHARE": "link"])
+        try await seededChatsOnly()
+        signIn()
+        wait("sendto.Ben Okafor", timeout: 30)
+        shot("share", "01-send-to")
+        let search = app.searchFields.firstMatch
+        XCTAssertTrue(search.waitForExistence(timeout: 10), "Send to's search")
+        search.tap()
+        search.typeText("ben")
+        tap("sendto.Ben Okafor")
+        wait("composer.field")
+        XCTAssertTrue(eventually(timeout: 10) { (self.element("composer.field").value as? String) == "https://example.com/bread" },
+                      "the link is in the field: \(String(describing: element("composer.field").value))")
+        shot("share", "02-in-the-field")
+        launch(reset: false, samples: false)
+        wait("chat.Ben Okafor", timeout: 30)
+        XCTAssertFalse(element("sendto.cancel").exists, "chosen once, it is not asked about again")
+    }
+
+    /// Files shared: one question before they go; its Cancel is back at
+    /// Send to with the share kept; Send sends both, the photo is drawn and
+    /// the words wait in the field. Then a share cancelled at Send to is
+    /// gone.
+    func testSharedFiles() async throws {
+        launch(reset: true, samples: false, extra: ["HEARTH_TEST_SHARE": "files"])
+        try await seededChatsOnly()
+        signIn()
+        let ben = wait("sendto.Ben Okafor", timeout: 30)
+        let question = app.alerts["Send 2 files to Ben Okafor?"]
+        ben.tap()
+        XCTAssertTrue(question.waitForExistence(timeout: 10), "files are asked about")
+        shot("share", "03-asks")
+        question.buttons["Cancel"].tap()
+        XCTAssertTrue(question.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(ben.exists, "Cancel is back at Send to")
+        ben.tap()
+        XCTAssertTrue(question.waitForExistence(timeout: 10))
+        question.buttons["Send"].tap()
+        wait("composer.field")
+        XCTAssertTrue(labelled("Plan.txt").waitForExistence(timeout: 60), "the file is in the chat")
+        XCTAssertEqual(element("composer.field").value as? String, "For Saturday")
+        assertPhotoDrawn("shared-photo")
+
+        launch(reset: false, samples: false, extra: ["HEARTH_TEST_SHARE": "files"])
+        wait("sendto.Ben Okafor", timeout: 30)
+        tap("sendto.cancel")
+        XCTAssertTrue(element("sendto.cancel").waitForNonExistence(timeout: 10))
+        launch(reset: false, samples: false)
+        wait("chat.Ben Okafor", timeout: 30)
+        XCTAssertFalse(element("sendto.cancel").exists, "a cancelled share is gone")
+    }
+
+    /// Hearth Talk in the system's share sheet, from Safari: the extension
+    /// takes the page's address, and Talk, opened, asks for its chat.
+    func testShareSheet() async throws {
+        launch(reset: true, samples: false)
+        try await seededChatsOnly()
+        signIn()
+        wait("chat.Ben Okafor", timeout: 30)
+        app.terminate()
+        let safari = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari")
+        safari.launch()
+        // Asked again when a Safari still starting lost the address and
+        // stayed on its start page (run 52634482467): "A walk" is the page's text.
+        let page = safari.webViews.staticTexts["A walk"]
+        for _ in 0..<3 where !page.exists {
+            safari.open(URL(string: env["HN_STANDIN_ORIGIN"]! + "/standin/link")!)
+            _ = page.waitForExistence(timeout: 20)
+        }
+        XCTAssertTrue(page.exists, "Safari did not open the page")
+        try openShareSheet(in: safari)
+        let talk = try XCTUnwrap(shareTarget(in: safari), "the share sheet offers no Hearth Talk")
+        talk.tap()
+        // It closes by itself when a notification leads to Talk; else it
+        // says where the share is until Done.
+        // (The sheet is in the tree of the app that shared, or its own.)
+        let sheets = [safari, XCUIApplication(bundleIdentifier: "com.danvics.hearth.talk.share")]
+        _ = eventually(timeout: 10) { sheets.contains { $0.buttons["share.done"].exists } }
+        shot("share", "04-extension")
+        sheets.map { $0.buttons["share.done"] }.first(where: \.exists)?.tap()
+        launch(reset: false, samples: false)
+        wait("sendto.Ben Okafor", timeout: 30)
+        tap("sendto.Ben Okafor")
+        wait("composer.field")
+        XCTAssertTrue(eventually(timeout: 10) { (self.element("composer.field").value as? String)?.hasSuffix("/standin/link") == true },
+                      "the page's address is in the field: \(String(describing: element("composer.field").value))")
+    }
+
+    /// Opens the page's share sheet: Share on the bar, or in the page's
+    /// menu. Safari's first-run tips can take a tap, so up to three tries.
+    private func openShareSheet(in safari: XCUIApplication) throws {
+        let row = safari.descendants(matching: .any)
+            .matching(NSPredicate(format: "label IN {'Messages', 'Mail', 'Notes', 'Reminders', 'Freeform'}")).firstMatch
+        for _ in 0..<3 where !row.exists {
+            for close in ["Continue", "Close", "Dismiss"] where device != "ipad" || close == "Continue" {
+                let button = safari.buttons[close].firstMatch
+                if button.exists && button.isHittable { button.tap() }
+            }
+            let share = safari.buttons["Share"].firstMatch
+            if !(share.waitForExistence(timeout: 5) && share.isHittable) {
+                for menu in ["More", "Page Menu"] {
+                    let button = safari.buttons[menu].firstMatch
+                    if button.exists && button.isHittable { button.tap(); break }
+                }
+            }
+            if share.waitForExistence(timeout: 5) { finger(share) }
+            _ = row.waitForExistence(timeout: 5)
+        }
+        if !row.exists { shot("failed", "share-sheet") }
+        XCTAssertTrue(row.exists, "Safari's share sheet did not open")
+    }
+
+    /// Hearth Talk in the share sheet's row of apps (swiped along), else in
+    /// More's list.
+    private func shareTarget(in host: XCUIApplication) -> XCUIElement? {
+        let talk = host.descendants(matching: .any).matching(NSPredicate(format: "label == 'Hearth Talk'")).firstMatch
+        let row = host.descendants(matching: .any)
+            .matching(NSPredicate(format: "label IN {'Messages', 'Mail', 'Notes', 'Reminders', 'Freeform'}")).firstMatch
+        for _ in 0..<4 where !(talk.exists && talk.isHittable) && row.exists { row.swipeLeft() }
+        if !(talk.exists && talk.isHittable) {
+            let more = host.descendants(matching: .any).matching(NSPredicate(format: "label == 'More'")).firstMatch
+            if more.exists { more.tap() }
+        }
+        if talk.waitForExistence(timeout: 10) { return talk }
+        shot("failed", "share-target")
+        return nil
+    }
+
+    /// Waits until the chat's one photo is drawn: the test photo's orange
+    /// (TestShares) at its middle, not the plain box there until then.
+    private func assertPhotoDrawn(_ step: String, file: StaticString = #filePath, line: UInt = #line) {
+        let photo = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'photo.'")).firstMatch
+        XCTAssertTrue(photo.waitForExistence(timeout: 30), "the photo's bubble", file: file, line: line)
+        reveal(photo, down: true, file: file, line: line)
+        var seen: [Int] = []
+        let drawn = eventually(timeout: 60) {
+            guard photo.exists else { return false }
+            seen = Self.middle(of: photo.screenshot().image)
+            return zip(seen, [210, 110, 40]).allSatisfy { abs($0 - $1) < 24 }
+        }
+        shot("photo", step)
+        XCTAssertTrue(drawn, "the photo is not drawn: its middle is \(seen)", file: file, line: line)
+    }
+
+    /// The red, green and blue (sRGB) at a picture's middle.
+    private static func middle(of image: UIImage) -> [Int] {
+        guard let whole = image.cgImage,
+              let one = whole.cropping(to: CGRect(x: whole.width / 2, y: whole.height / 2, width: 1, height: 1)) else { return [0, 0, 0] }
+        var pixel = [UInt8](repeating: 0, count: 4)
+        pixel.withUnsafeMutableBytes { bytes in
+            let context = CGContext(data: bytes.baseAddress, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+                                    space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)
+            context?.draw(one, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+        }
+        return pixel.prefix(3).map(Int.init)
+    }
+
+    /// The stand-in's two seeded chats and no others, now and after the
+    /// test: an earlier test, interrupted, can leave an extra row.
+    private func seededChatsOnly() async throws {
+        // Just the address, keeping the test out of its teardown.
+        let reset = URL(string: env["HN_STANDIN_ORIGIN"]! + "/standin/reset")!
+        let resetChats: @Sendable () async throws -> Void = {
+            var r = URLRequest(url: reset)
+            r.httpMethod = "POST"
+            r.httpBody = Data("{}".utf8)
+            r.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            let (_, response) = try await URLSession.shared.data(for: r)
+            XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 204, "the stand-in reset its chats")
+        }
+        try await resetChats()
+        addTeardownBlock(resetChats)
     }
 
     /// One sign-in for both apps (the app handoff): Hearth signed in, Talk
@@ -1577,6 +1845,14 @@ final class TalkUITests: XCTestCase {
 
     // MARK: Helpers
 
+    /// The stand-in's demo account typed into the sign-in.
+    private func signIn() {
+        wait("signin.login")
+        type("signin.login", "demo")
+        type("signin.password", "demo")
+        tap("signin.submit")
+    }
+
     /// Signed in (the stand-in's demo) on the sample chats, Ada's chat open.
     private func openAda(trouble: String? = nil, turns: Bool = false) {
         launch(reset: true, trouble: trouble, turns: turns)
@@ -1590,10 +1866,11 @@ final class TalkUITests: XCTestCase {
     }
 
     /// Starts the app on the stand-in; `samples`: the mockups' chats
-    /// instead of the core's Talk.
+    /// instead of the core's Talk; `extra`: more of the app's test settings.
     private func launch(reset: Bool, samples: Bool = true, breakout: Int = 0, manualAnswer: Bool = false, trouble: String? = nil,
-                        turns: Bool = false) {
+                        turns: Bool = false, extra: [String: String] = [:]) {
         app = XCUIApplication()
+        app.launchEnvironment.merge(extra) { $1 }
         app.launchEnvironment["HEARTH_TEST_ORIGIN"] = env["HN_STANDIN_ORIGIN"]
         if samples { app.launchEnvironment["HEARTH_TEST_TALK"] = "samples" }
         if breakout > 0 { app.launchEnvironment["HEARTH_TEST_BREAKOUT"] = String(breakout) }

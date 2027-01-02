@@ -362,18 +362,7 @@ impl Talk {
         } else {
             (format!("sticker-{}-thumb.webp", s.id), self.api.talk_set_sticker_thumb_request(s.id))
         };
-        let plain = self.dir.join("cache").join(name);
-        if plain.exists() {
-            return Ok(plain.to_string_lossy().into_owned());
-        }
-        let part = plain.with_extension("part");
-        let ans = self.api.fetch_to(&req, &part).await?;
-        if let Some(e) = ans.refusal() {
-            let _ = std::fs::remove_file(&part);
-            return Err(e.into());
-        }
-        std::fs::rename(&part, &plain).map_err(|e| Error::Local(e.to_string()))?;
-        Ok(plain.to_string_lossy().into_owned())
+        self.fetch_once(&self.dir.join("cache").join(name), &req).await
     }
 
     /// Sends a sticker from the picker. A Telegram pack's goes by
@@ -458,16 +447,19 @@ impl Talk {
         }
         let digest = Sha256::digest(url.as_bytes());
         let plain = self.dir.join("cache").join(format!("gif-{}.webp", crate::hex(&digest[..16])));
-        if plain.exists() {
-            return Ok(plain.to_string_lossy().into_owned());
+        let _turn = self.alone(&plain).await;
+        if !plain.exists() {
+            // What kept it from coming is told as it was (no connection, a
+            // refusal's status), for the app to know whether to ask again.
+            let ans = self.api.third_party_get(url, GIPHY_MAX).await?;
+            if ans.status != 200 {
+                let message = "GIPHY did not answer".into();
+                return Err(hearth_core_api::Error::Api { status: ans.status, code: "giphy".into(), message }.into());
+            }
+            let part = plain.with_extension("part");
+            std::fs::write(&part, &ans.body).map_err(|e| Error::Local(e.to_string()))?;
+            crate::media::move_whole(&part, &plain)?;
         }
-        let ans = self.api.third_party_get(url, GIPHY_MAX).await.map_err(giphy_down)?;
-        if ans.status != 200 {
-            return Err(Error::Local("GIPHY did not answer".into()));
-        }
-        let part = plain.with_extension("part");
-        std::fs::write(&part, &ans.body).map_err(|e| Error::Local(e.to_string()))?;
-        std::fs::rename(&part, &plain).map_err(|e| Error::Local(e.to_string()))?;
         Ok(plain.to_string_lossy().into_owned())
     }
 

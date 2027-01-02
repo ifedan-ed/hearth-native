@@ -87,6 +87,10 @@ class TalkSignInTest {
             compose.waitUntil(20_000) { Calls.connection.value?.state == android.telecom.Connection.STATE_RINGING }
             Shots.shot("push-ring")
             Calls.connection.value?.onReject()
+            // The ring over Talk goes and the keyboard it covered comes back
+            // (a tap meant for Sign out met the bar below it on a tablet).
+            compose.waitUntilDoesNotExist(androidx.compose.ui.test.hasTestTag("ring"), 5_000)
+            runCatching { compose.waitUntil(5_000) { Shots.keyboardShown() } }
             // The keyboard from the send down and the bar at rest first.
             Shots.keyboardDown(compose, it, "field")
             if (!Shots.wide) {

@@ -114,6 +114,7 @@ struct ChatView: View {
                 onScreen = true
                 place.screen = screen
             }
+            .onChange(of: app.shares.waiting?.id) { if app.shares.waiting != nil { closeAll() } }
             .onDisappear {
                 onScreen = false
                 // Looked at once the change on the screen is done: the
@@ -176,11 +177,23 @@ struct ChatView: View {
         Task { place.opened = try? await app.talk?.attachment(roomId: chat.roomId, key: message.key) }
     }
 
+    /// What is open over the chat closes: something shared from another app
+    /// waits for its chat (SendToView). What the chat's model holds open
+    /// closes when the share comes to this chat (ChatModel.shared), but a
+    /// sheet of it would stand over Send to, so it goes now.
+    private func closeAll() {
+        place.closeAll()
+        deleting = nil
+        deletingSelected = false
+        chat.thread = nil
+        chat.laterSheet = nil
+    }
+
     // MARK: The column
 
     private var reading: Bool {
         onScreen && phase == .active && !place.covered && deleting == nil && !deletingSelected &&
-        chat.thread == nil && chat.finding == nil && chat.laterSheet == nil
+        chat.thread == nil && chat.finding == nil && chat.laterSheet == nil && app.shares.waiting == nil
     }
 
     /// The messages, lazily: only the rows on screen exist (MessageColumn
@@ -477,7 +490,7 @@ struct MediaViewer: View {
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
-            AttachmentImage(roomId: roomId, key: message.key, fill: false)
+            AttachmentImage(roomId: roomId, message: message, fill: false)
                 .padding(message.body.standsAlone ? 48 : 0)
         }
         .contentShape(Rectangle())

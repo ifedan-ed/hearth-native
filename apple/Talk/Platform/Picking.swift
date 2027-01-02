@@ -7,6 +7,7 @@ import ImageIO
 import Photos
 import PhotosUI
 import SwiftUI
+import TalkKit
 import UniformTypeIdentifiers
 
 /// A file ready to send: copied into the app's temporary folder.
@@ -49,6 +50,12 @@ struct PickedFile {
     /// The type from the name's extension; a picture's size read from its
     /// header (the core sends it with the photo).
     private static func make(_ url: URL, name: String) -> PickedFile {
+        let m = measure(url)
+        return PickedFile(path: url.path, mime: m.mime, name: name, width: m.width, height: m.height)
+    }
+
+    /// The same of a file shared from another app, which stays where it is.
+    static func measure(_ url: URL) -> SharesModel.Measure {
         let type = UTType(filenameExtension: url.pathExtension) ?? .data
         var w: UInt32 = 0, h: UInt32 = 0
         if type.conforms(to: .image), let src = CGImageSourceCreateWithURL(url as CFURL, nil),
@@ -56,7 +63,7 @@ struct PickedFile {
             w = (props[kCGImagePropertyPixelWidth] as? UInt32) ?? 0
             h = (props[kCGImagePropertyPixelHeight] as? UInt32) ?? 0
         }
-        return PickedFile(path: url.path, mime: type.preferredMIMEType ?? "application/octet-stream", name: name, width: w, height: h)
+        return SharesModel.Measure(mime: type.preferredMIMEType ?? "application/octet-stream", width: w, height: h)
     }
 }
 

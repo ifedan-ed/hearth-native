@@ -42,6 +42,17 @@ object Shots {
         )
     }
 
+    /** The phone is in its dark look. */
+    val isNight: Boolean
+        get() = instrumentation.targetContext.getSystemService(android.app.UiModeManager::class.java).nightMode == android.app.UiModeManager.MODE_NIGHT_YES
+
+    /** The phone's dark look on or off, as the person would switch it. */
+    fun night(on: Boolean) {
+        val fd = instrumentation.uiAutomation.executeShellCommand("cmd uimode night ${if (on) "yes" else "no"}")
+        android.os.ParcelFileDescriptor.AutoCloseInputStream(fd).use { it.readBytes() }
+        instrumentation.waitForIdleSync()
+    }
+
     /** The whole screen, system bars and all, as files/shots/<prefix>-<name>.png. */
     fun shot(name: String) {
         instrumentation.waitForIdleSync()
@@ -179,11 +190,17 @@ object Shots {
 fun ComposeTestRule.until(tag: String) = waitUntilAtLeastOneExists(hasTestTag(tag), 20_000)
 
 /** As [until], just after another app's screen was over Talk's: until Talk
- *  is in front again there is no composition to ask, which throws. */
+ *  is in front again there is no composition to ask, which throws. Asked
+ *  through to the end, since that screen (Android's question about a
+ *  permission refused for good comes and goes by itself) may come only
+ *  after the first look. */
 fun ComposeTestRule.untilBack(tag: String) {
-    val end = android.os.SystemClock.uptimeMillis() + 10_000
-    while (runCatching { onAllNodes(hasTestTag(tag)).fetchSemanticsNodes() }.isFailure && android.os.SystemClock.uptimeMillis() < end) Thread.sleep(100)
-    until(tag)
+    val end = android.os.SystemClock.uptimeMillis() + 30_000
+    fun there() = runCatching { onAllNodes(hasTestTag(tag)).fetchSemanticsNodes().isNotEmpty() }.getOrDefault(false)
+    while (!there()) {
+        if (android.os.SystemClock.uptimeMillis() > end) return until(tag)
+        Thread.sleep(100)
+    }
 }
 
 /**

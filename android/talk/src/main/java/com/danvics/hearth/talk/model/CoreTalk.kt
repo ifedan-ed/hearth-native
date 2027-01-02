@@ -173,6 +173,8 @@ class CoreTalk private constructor(private val talk: TalkInterface, private val 
     override suspend fun endCall(roomId: Long, callId: Long) = talk.endCall(roomId, callId)
     override suspend fun breakoutJoin(roomId: Long, callId: Long, room: Int) =
         talk.breakoutJoin(roomId, callId, room.toUInt()).let { it.url to it.token }
+    override suspend fun saveBoard(roomId: Long, board: com.danvics.hearth.core.CallBoard, picture: String, saved: String?) =
+        talk.saveBoard(roomId, board, picture, saved)
     // Android passes no APNs environment.
     override suspend fun registerPush(token: String) = talk.registerPush(token, null)
 

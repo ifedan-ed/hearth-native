@@ -7,7 +7,9 @@
 //! (so the upload survives the app stopping) and the send waits in the
 //! outbox until the upload is done. Opening: the sealed bytes are fetched
 //! to the cache, opened chunk by chunk to a plain file beside them, and
-//! the sealed copy removed; later opens read the plain file.
+//! the sealed copy removed; later opens read the plain file. A file is
+//! fetched once however many ask for it ([`Talk::alone`]) and stands under
+//! its own name only when it is whole.
 
 use crate::kind;
 use crate::payload::{FileRef, Payload, Voice, Xkcd};
@@ -18,13 +20,18 @@ use hearth_crypt::stream::{Header, StreamKey, plain_size};
 use hearth_crypt::talk::kind::MESSAGE;
 use std::io::{Read, Write};
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
+use std::time::Duration;
 
 /// The chunk size's exponent: 64 KiB, as the web's.
 const CHUNK_EXP: u8 = 16;
 /// The largest file sealed into a chat (Hearth keeps 26 MiB sealed;
 /// larger ones go through Files, as on the web).
 pub const MAX_FILE: u64 = 25 << 20;
+
+/// How long Hearth may be silent within a file's fetch: then it is given
+/// up, so that a dead connection does not hold up the next to ask for it.
+const QUIET: Duration = Duration::from_secs(30);
 
 /// A comic Hearth's index found.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -174,69 +181,99 @@ impl Talk {
         self.open_media(room, &media).await
     }
 
+    /// The turn to make the cache's file `place`. One caller at a time has
+    /// it: a picture is asked for by several views at once (a message, the
+    /// quote of it, the same message drawn again), and two that fetched it
+    /// beside each other wrote over and removed each other's half, so that
+    /// neither had a picture. Who waited finds the finished file. Other
+    /// files have turns of their own; a turn ends with its guard, so also
+    /// when the one fetching stops half-way.
+    pub(crate) async fn alone(&self, place: &Path) -> tokio::sync::OwnedMutexGuard<()> {
+        let turn = {
+            let mut all = self.fetching.lock().unwrap_or_else(|e| e.into_inner());
+            all.retain(|_, t| t.strong_count() > 0);
+            match all.get(place).and_then(Weak::upgrade) {
+                Some(turn) => turn,
+                None => {
+                    let turn = Arc::new(tokio::sync::Mutex::new(()));
+                    all.insert(place.to_path_buf(), Arc::downgrade(&turn));
+                    turn
+                }
+            }
+        };
+        turn.lock_owned().await
+    }
+
+    /// The cache's file `place`, fetched as Hearth answers `req` when it is
+    /// not there: written beside its place and moved there whole, so a
+    /// stopped fetch never leaves half a picture that would be taken as kept.
+    pub(crate) async fn fetch_once(&self, place: &Path, req: &RawRequest) -> Result<String> {
+        let _turn = self.alone(place).await;
+        if !place.exists() {
+            let part = place.with_extension("part");
+            let ans = self.api.fetch_to_within(req, &part, QUIET).await?;
+            if let Some(e) = ans.refusal() {
+                return Err(e.into());
+            }
+            move_whole(&part, place)?;
+        }
+        Ok(place.to_string_lossy().into_owned())
+    }
+
     /// A sealed attachment of the room opened to a plain file in the
     /// cache (fetched and opened once; later from the cache).
     pub(crate) async fn open_media(&self, room: i64, media: &crate::payload::Media) -> Result<String> {
         let base = format!("{room}-{}", media.id);
         let cache = self.dir.join("cache");
-        let plain = cache.join(format!("{base}{}", extension(&media.mime, &media.name)));
+        let _turn = self.alone(&cache.join(&base)).await;
+        let mut place = cache.join(format!("{base}{}", extension(&media.mime, &media.name)));
         // Whether only the bytes can say what it is; such a file is kept
         // under the ending they gave when it was first opened.
         let unnamed = kind::type_of(&media.name, &media.mime, None).is_empty() && !kind::is_page(&media.name, "");
         if unnamed && let Some(kept) = kept_by_bytes(&cache, &base) {
             return Ok(kept);
         }
-        if plain.exists() {
-            let caf = plain.with_extension("caf");
-            if caf.exists() && !self.plays_webm {
-                return Ok(caf.to_string_lossy().into_owned());
+        if !place.exists() {
+            let file_key: [u8; 32] = unb64(&media.key)?.try_into().map_err(|_| Error::Crypto)?;
+            let sealed = cache.join(format!("{base}.sealed"));
+            let req = self.api.talk_attachment_request(room, media.id);
+            let ans = self.api.fetch_to_within(&req, &sealed, QUIET).await?;
+            if let Some(e) = ans.refusal() {
+                return Err(e.into());
             }
-            return Ok(plain.to_string_lossy().into_owned());
-        }
-        let sealed = plain.with_extension("sealed");
-        let ans = self.api.fetch_to(&self.api.talk_attachment_request(room, media.id), &sealed).await?;
-        if let Some(e) = ans.refusal() {
-            return Err(e.into());
-        }
-        let file_key: [u8; 32] = unb64(&media.key)?.try_into().map_err(|_| Error::Crypto)?;
-        let opened = open_file(&sealed, &plain, &file_key);
-        let _ = std::fs::remove_file(&sealed);
-        if opened.is_err() {
-            let _ = std::fs::remove_file(&plain);
-        }
-        opened?;
-        if unnamed {
-            let ending = sniffed_ending(&head(&plain));
-            if !ending.is_empty() {
-                let named = cache.join(format!("{base}{ending}"));
-                std::fs::rename(&plain, &named).map_err(|e| Error::Local(e.to_string()))?;
-                return Ok(named.to_string_lossy().into_owned());
+            // Opened beside its place: under its own name half a file
+            // would be taken for the whole, for good if the app stops now.
+            let part = cache.join(format!("{base}.part"));
+            let opened = open_file(&sealed, &part, &file_key);
+            let _ = std::fs::remove_file(&sealed);
+            if opened.is_err() {
+                let _ = std::fs::remove_file(&part);
             }
+            opened?;
+            if unnamed {
+                let ending = sniffed_ending(&head(&part));
+                if !ending.is_empty() {
+                    place = cache.join(format!("{base}{ending}"));
+                }
+            }
+            move_whole(&part, &place)?;
         }
         if media.mime.starts_with("audio/webm") && !self.plays_webm {
-            return voice_playable(&plain.to_string_lossy());
+            let caf = place.with_extension("caf");
+            if !caf.exists() {
+                return voice_playable(&place.to_string_lossy());
+            }
+            return Ok(caf.to_string_lossy().into_owned());
         }
-        Ok(plain.to_string_lossy().into_owned())
+        Ok(place.to_string_lossy().into_owned())
     }
 
     /// A pack's sticker as a plain WebP file: the server keeps the
     /// pack's pictures once for everybody, so it is fetched as it is (no
     /// file key) and kept once per sticker, whichever chat shows it.
     pub(crate) async fn pack_sticker(&self, sticker: i64) -> Result<String> {
-        let plain = self.dir.join("cache").join(format!("sticker-{sticker}.webp"));
-        if plain.exists() {
-            return Ok(plain.to_string_lossy().into_owned());
-        }
-        // Fetched beside its place and moved there whole, so a stopped
-        // fetch never leaves half a picture that would be taken as kept.
-        let part = plain.with_extension("part");
-        let ans = self.api.fetch_to(&self.api.talk_set_sticker_request(sticker), &part).await?;
-        if let Some(e) = ans.refusal() {
-            let _ = std::fs::remove_file(&part);
-            return Err(e.into());
-        }
-        std::fs::rename(&part, &plain).map_err(|e| Error::Local(e.to_string()))?;
-        Ok(plain.to_string_lossy().into_owned())
+        let place = self.dir.join("cache").join(format!("sticker-{sticker}.webp"));
+        self.fetch_once(&place, &self.api.talk_set_sticker_request(sticker)).await
     }
 
     /// A room's picture as a plain file (cached per version), or None.
@@ -246,17 +283,13 @@ impl Talk {
             return Ok(None);
         }
         let path = self.dir.join("cache").join(format!("picture-{room}-{}", r.picture));
-        if !path.exists() {
-            let part = path.with_extension("part");
-            let ans = self.api.fetch_to(&self.api.talk_picture_request(room, None, Some(r.picture)), &part).await?;
-            if let Some(e) = ans.refusal() {
-                let _ = std::fs::remove_file(&part);
-                return Err(e.into());
-            }
-            std::fs::rename(&part, &path).map_err(|e| Error::Local(e.to_string()))?;
-        }
-        Ok(Some(path.to_string_lossy().into_owned()))
+        self.fetch_once(&path, &self.api.talk_picture_request(room, None, Some(r.picture))).await.map(Some)
     }
+}
+
+/// A file written beside its place moved there, whole.
+pub(crate) fn move_whole(part: &Path, place: &Path) -> Result<()> {
+    std::fs::rename(part, place).map_err(|e| Error::Local(e.to_string()))
 }
 
 /// A WebM voice message repackaged as CAF beside it (voice.rs), for a
@@ -266,7 +299,9 @@ pub fn voice_playable(webm_path: &str) -> Result<String> {
     let webm = Path::new(webm_path);
     let caf = webm.with_extension("caf");
     let bytes = std::fs::read(webm).map_err(|e| Error::Local(e.to_string()))?;
-    std::fs::write(&caf, crate::voice::webm_to_caf(&bytes)?).map_err(|e| Error::Local(e.to_string()))?;
+    let part = webm.with_extension("caf.part");
+    std::fs::write(&part, crate::voice::webm_to_caf(&bytes)?).map_err(|e| Error::Local(e.to_string()))?;
+    move_whole(&part, &caf)?;
     Ok(caf.to_string_lossy().into_owned())
 }
 

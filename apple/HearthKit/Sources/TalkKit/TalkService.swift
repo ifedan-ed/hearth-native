@@ -4,6 +4,7 @@
 // (test builds and the models' tests).
 
 import Foundation
+import HearthCore
 
 /// Talk for the signed-in account. Reads are synchronous, from the
 /// device's store (the screens draw from them in their first frame);
@@ -184,6 +185,9 @@ public protocol TalkService: AnyObject, Sendable {
     /// LiveKit's address and a token into room `room` of the call (0: the
     /// main room); the key stays the call's.
     func breakoutJoin(roomId: Int64, callId: Int64, room: UInt32) async throws -> (url: String, token: String)
+    /// Keeps the call's whiteboard in the chat with its `picture` (a PNG
+    /// file), over the last one `saved` of this board; where it is now.
+    func saveBoard(roomId: Int64, board: CallBoard, picture: String, saved: String?) async throws -> String?
     /// This device is out of a call the person did not hang up (it ended,
     /// or its connection was lost): the core stops turning its key.
     func leftCall(callId: Int64)

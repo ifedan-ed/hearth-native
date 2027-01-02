@@ -3,6 +3,7 @@
 
 import Foundation
 import HearthCore
+import ShareKit
 import Testing
 @testable import HearthKit
 

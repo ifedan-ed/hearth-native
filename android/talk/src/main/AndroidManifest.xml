@@ -19,6 +19,10 @@
     <!-- The microphone and the camera of a call behind other apps. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CAMERA" />
+    <!-- This phone's screen shared with a call, over any app, once the
+         person agreed to the system's question. LiveKit's library names it
+         too, with the service (ScreenCaptureService, type mediaProjection). -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
     <!-- The screen off at the ear. -->
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- The ring's vibration. -->
@@ -67,6 +71,15 @@
                 <action android:name="com.danvics.hearth.talk.NEW_CHAT" />
                 <action android:name="com.danvics.hearth.talk.OPEN_CHAT" />
                 <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <!-- Talk in the share sheet (platform/Shares.kt): words, links,
+                 photos and files from any app, for a chat chosen here. -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+                <data android:mimeType="*/*" />
             </intent-filter>
             <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
         </activity>

@@ -19,11 +19,19 @@ core.[0-9]*
 # Written by ci/apple/build-core.sh and ci/lanes/swift.sh from the core.
 /apple/HearthKit/Sources/HearthCore/
 /apple/HearthKit/Frameworks/
+# Hearth Desktop for the Mac: its project, and what ci/apple/build-desktop.sh
+# and ci/lanes/desktop-swift.sh write from the desktop's shared code.
+/apple/Desktop/HearthDesktop.xcodeproj/
+/apple/DesktopKit/.build/
+/apple/DesktopKit/Frameworks/
+/apple/DesktopKit/Sources/HearthDesktop/
+/apple/DesktopKit/Sources/HearthDesktopFFI/
 release-live.apk
 fastlane/README.md
 fastlane/report.xml
 core/crates/notes/tests/fixtures/core-yjs/
 # Hearth's PDF engine, unpacked by ci/pdf-engine.sh at core/crates/pdf/ENGINE_REV.
 /.engine/
+/desktop/linux/target/
 # Python run on this machine (the live walk's seed.py).
 __pycache__/

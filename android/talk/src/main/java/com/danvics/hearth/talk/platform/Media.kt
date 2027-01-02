@@ -12,7 +12,8 @@ import java.io.File
  * The attach sheet's items as the core sends them: a camera shot's
  * target, and a photo or file the system's pickers handed over (the
  * photo picker, PickVisualMedia, needs no photo permission, so Talk holds
- * none and never lists the device's photos) copied into the app's cache
+ * none and never lists the device's photos) or another app shared
+ * (Shares) copied into the app's cache
  * and measured, which is what the core seals and sends.
  */
 object Media {
@@ -28,9 +29,10 @@ object Media {
 
     /**
      * [uri] (a picked photo or file) copied into the cache and measured;
-     * null when it cannot be read.
+     * null when it cannot be read (the app that gave it may refuse, or fail,
+     * at any of the questions).
      */
-    fun copy(context: Context, uri: Uri): PickedFile? {
+    fun copy(context: Context, uri: Uri): PickedFile? = runCatching {
         val resolver = context.contentResolver
         val mime = resolver.getType(uri) ?: "application/octet-stream"
         val name = resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
@@ -38,8 +40,9 @@ object Media {
         } ?: uri.lastPathSegment ?: "file"
         val out = File(context.cacheDir, "outgoing/${System.nanoTime()}-${name.replace('/', '_')}").also { it.parentFile?.mkdirs() }
         val ok = runCatching { resolver.openInputStream(uri)?.use { i -> out.outputStream().use { i.copyTo(it) } } }.getOrNull() != null
-        return if (ok) measured(out.path, mime, name) else null
-    }
+        if (!ok) out.delete()
+        if (ok) measured(out.path, mime, name) else null
+    }.getOrNull()
 
     /** A picture's width and height, read from its header (0 for other files). */
     private fun measured(path: String, mime: String, name: String): PickedFile {
