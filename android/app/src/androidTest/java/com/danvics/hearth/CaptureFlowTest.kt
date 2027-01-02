@@ -498,7 +498,9 @@ class CaptureFlowTest {
             compose.onNodeWithTag("capture-text").assertTextEquals("Echo")
             compose.onNodeWithTag("capture-cancel").performClick()
             compose.waitUntil(WAIT) { compose.onAllNodes(hasTestTag("capture-sheet")).fetchSemanticsNodes().isEmpty() }
-            compose.openCapture()
+            // Notes still shows the list the first was opened from.
+            compose.onNodeWithTag("notes-capture").performClick()
+            compose.until("capture-sheet")
             compose.onNodeWithTag("capture-text").assertTextEquals("")
         }
     }

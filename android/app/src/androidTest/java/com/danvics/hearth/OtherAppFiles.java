@@ -13,6 +13,7 @@ import android.system.Os;
 import android.system.OsConstants;
 import android.webkit.MimeTypeMap;
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileNotFoundException;
 import java.io.FileOutputStream;
 import java.io.IOException;
@@ -61,7 +62,18 @@ public class OtherAppFiles extends ContentProvider {
 
     @Override
     public ParcelFileDescriptor openFile(Uri uri, String mode) throws FileNotFoundException {
-        return ParcelFileDescriptor.open(at(uri.getPath()), ParcelFileDescriptor.MODE_READ_ONLY);
+        File file = at(uri.getPath());
+        if (file.isFile()) return ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY);
+        // Android hands no named pipe to another app: its bytes go on
+        // through a pipe without a name, once "fill" writes them.
+        return openPipeHelper(uri, getType(uri), null, file, (out, from, type, options, slow) -> {
+            try (FileInputStream in = new FileInputStream(slow); FileOutputStream to = new FileOutputStream(out.getFileDescriptor())) {
+                byte[] some = new byte[8192];
+                for (int n = in.read(some); n > 0; n = in.read(some)) to.write(some, 0, n);
+            } catch (IOException e) {
+                throw new IllegalStateException(e.toString());
+            }
+        });
     }
 
     @Override
