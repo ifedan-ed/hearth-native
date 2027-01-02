@@ -276,6 +276,9 @@ public final class CoreTalk: TalkService, @unchecked Sendable {
         let t = try await talk.breakoutJoin(roomId: roomId, callId: callId, room: room)
         return (t.url, t.token)
     }
+    public func saveBoard(roomId: Int64, board: CallBoard, picture: String, saved: String?) async throws -> String? {
+        try await talk.saveBoard(roomId: roomId, board: board, picture: picture, saved: saved)
+    }
 
     // MARK: Push
 

@@ -7,7 +7,7 @@
 //! generation, which the one taken out cannot open).
 //!
 //! The apps give LiveKit's frame encryption the key's raw bytes as its
-//! shared key (the web's LiveKit derives from the same bytes with HKDF).
+//! shared key (the web's LiveKit derives from the same bytes with PBKDF2).
 
 use crate::payload::Payload;
 use crate::{Error, Result, Talk, b64, unb64};

@@ -2,6 +2,7 @@ package com.danvics.hearth.talk.app
 
 import android.content.Context
 import android.content.Intent
+import com.danvics.hearth.talk.call.LiveKitEngine
 import com.danvics.hearth.talk.model.RoomKind
 import com.danvics.hearth.talk.samples.SampleCall
 import com.danvics.hearth.talk.samples.SampleTalk
@@ -30,6 +31,10 @@ internal object Samples {
     /** A sample direct call is answered after this many ms (a Long extra;
      *  TalkFlowTest's ringback flow); 0: at once. */
     const val ANSWER_AFTER = "hearth.talk.samples.answerAfter"
+    /** The sample calls over a real LiveKit, at this address with this
+     *  token (ShareScreenTest), and not [SampleCall]'s stills. */
+    const val CALL_URL = "hearth.talk.samples.callUrl"
+    const val CALL_TOKEN = "hearth.talk.samples.callToken"
     private val TONES = mapOf("Sam Adeyemi" to 0, "Chidi Obi" to 1, "Design team" to 2, "Bisi Lawal" to 3)
 
     /** The samples, when this launch asks for them. */
@@ -38,10 +43,16 @@ internal object Samples {
         val talk = SampleTalk({ name -> file(context, name) }, ZoneId.systemDefault(), long = intent.getIntExtra(EXTRA_LONG, 0))
         val breakout = intent.getIntExtra(BREAKOUT, 0)
         talk.breakoutRoom = breakout
+        val callUrl = intent.getStringExtra(CALL_URL)
+        if (callUrl != null) {
+            talk.callUrl = callUrl
+            talk.callToken = intent.getStringExtra(CALL_TOKEN).orEmpty()
+        }
         return TalkParts(
             talk, talk.me.name, { file(context, "person_me") },
             newCall = {
-                SampleCall(context, breakout, { id -> talk.room(id)?.kind == RoomKind.Group }, intent.getLongExtra(ANSWER_AFTER, 0))
+                if (callUrl != null) LiveKitEngine(context).let { it to it }
+                else SampleCall(context, breakout, { id -> talk.room(id)?.kind == RoomKind.Group }, intent.getLongExtra(ANSWER_AFTER, 0))
                     .let { it to it }
             },
             // The mockups' own tones (data.mjs): SA 0, CO 1, DT 2, BL 3.

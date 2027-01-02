@@ -212,27 +212,19 @@ struct PickerSheet: View {
 struct StickerImage: View {
     let sticker: PickerSticker
     let still: Bool
-    @Environment(TalkAppModel.self) private var app
-    @State private var url: URL?
 
     var body: some View {
-        Group {
-            if let url { FileImage(url: url) } else { Color.secondary.opacity(0.08) }
+        FetchedImage(item: sticker.id, ground: 0.08) { talk in
+            try await talk.stickerPicture(sticker, still: still)
         }
-        .task(id: sticker.id) { url = try? await app.talk?.stickerPicture(sticker, still: still) }
     }
 }
 
 /// A GIF of GIPHY's (fetched by this device, from GIPHY).
 struct GiphyImage: View {
     let url: String
-    @Environment(TalkAppModel.self) private var app
-    @State private var file: URL?
 
     var body: some View {
-        Group {
-            if let file { FileImage(url: file, fill: true) } else { Color.secondary.opacity(0.08) }
-        }
-        .task(id: url) { file = try? await app.talk?.gifPicture(url: url) }
+        FetchedImage(item: url, fill: true, ground: 0.08) { talk in try await talk.gifPicture(url: url) }
     }
 }

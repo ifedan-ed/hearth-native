@@ -1,8 +1,5 @@
 package com.danvics.hearth.talk.call
 
-import com.danvics.hearth.core.BoardScene
-import com.danvics.hearth.core.CallBoard
-import com.danvics.hearth.core.boardAsk
 import com.danvics.hearth.core.breakoutSaid
 import com.danvics.hearth.talk.model.CallJoin
 import com.danvics.hearth.talk.model.TalkEvent
@@ -42,6 +39,14 @@ interface CallEngine {
      *  it, or the person not allow it, or it may not turn off. */
     suspend fun setCamera(on: Boolean): Boolean
     fun flipCamera()
+    /** Shares this phone's screen; whether it is shared then. */
+    suspend fun shareScreen(consent: ScreenConsent): Boolean
+    /** At once: nothing of the screen is sent after it. */
+    fun stopSharing()
+    /** The screen is being shared; the system can end that by itself. */
+    val sharing: StateFlow<Boolean>
+    /** The screens others in the room share, by LiveKit's track ids. */
+    val shares: StateFlow<Set<String>>
     /** On hold: nothing is heard or sent, whatever the switches say; off
      *  hold, as they say. */
     fun setHeld(held: Boolean)
@@ -68,8 +73,11 @@ interface CallEngine {
      *  back to the main room): a new connection with the same key, the
      *  microphone and camera as they are. */
     suspend fun move(url: String, token: String)
-    /** Sends a packet to the room on a data channel topic. */
-    suspend fun send(data: ByteArray, topic: String)
+    /** Sends a packet to the room on a data channel topic, or to one in it. */
+    suspend fun send(data: ByteArray, topic: String, to: String? = null)
+    /** Of those in the room but [asker], this phone came in first, so it
+     *  hands over what the room shares (the web's call/board.ts, keeper). */
+    fun first(asker: String): Boolean
     /** The room's data packets, as they come. */
     val received: Flow<CallPacket>
 }
@@ -90,9 +98,11 @@ interface CallAudioSwitch {
     fun preferSpeaker()
 }
 
-/** A data packet from the room: [fromSomeone] is false for Hearth's own
- *  and a host's hidden broadcast relay. */
-class CallPacket(val topic: String, val data: ByteArray, val fromSomeone: Boolean)
+/** A data packet from the room. [from] is its sender's identity as LiveKit's
+ *  server writes it on every packet of someone in the call, whatever their
+ *  device says. Null for those the server names nobody on: Hearth's own, and
+ *  a host's hidden broadcast relay (Hearth gives only hosts a hidden place). */
+class CallPacket(val topic: String, val data: ByteArray, val from: String? = null)
 
 /** The data channel topics of a call (Hearth's call/breakouts.ts, board.ts). */
 object CallTopic {
@@ -128,6 +138,11 @@ data class CallUi(
     /** On hold for an ordinary phone call. */
     val held: Boolean = false,
     val frontCamera: Boolean = true,
+    /** This phone's screen is shared with the call. */
+    val sharing: Boolean = false,
+    /** The screen could not be shared, though the person agreed; until the
+     *  next try. */
+    val shareFailed: Boolean = false,
     val elapsedS: Long = 0,
     /** Said in place of the time: LiveKit mending the connection, or
      *  nothing received for a few seconds ([StallWatch]). */
@@ -140,8 +155,6 @@ data class CallUi(
     val breakoutEndsMs: Long? = null,
     /** The host's latest broadcast, until dismissed. */
     val said: String? = null,
-    /** The room's whiteboard, once someone opened or drew on it. */
-    val board: BoardScene? = null,
     /** The caller's ringback plays: started here, nobody in yet, not rung out. */
     val ringing: Boolean = false,
     /** End for everyone is offered: this person hosts a group's call
@@ -199,8 +212,14 @@ class CallModel(
     private var join: CallJoin? = null
     private val stall = StallWatch()
     private var stalled = false
-    /** The room's board as its packets come (the core settles it). */
-    private var boardModel = CallBoard()
+    /** The room's whiteboard. */
+    val board = BoardModel(
+        active, send = { data, to -> engine.send(data, CallTopic.BOARD, to) }, keeps = engine::first,
+        keep = { board, picture, saved -> talk.saveBoard(roomId, board, picture, saved) },
+    )
+    /** The others' shared screens already known: a track is new once, also
+     *  after a reconnect. */
+    private val knownShares = HashSet<String>()
     private var following: Job? = null
     private var timer: Job? = null
     /** Asking Hearth for the call. */
@@ -228,6 +247,10 @@ class CallModel(
             }
         }
         active.launch { engine.reconnecting.collect { say() } }
+        active.launch { engine.sharing.collect { on -> state.update { it.copy(sharing = on) } } }
+        // The newest shows: a screen someone starts to share takes the
+        // board's place here.
+        active.launch { engine.shares.collect { now -> if (knownShares.addAll(now)) board.hide() } }
         active.launch {
             talk.events.collect { e ->
                 when (e) {
@@ -245,9 +268,9 @@ class CallModel(
     private fun received(p: CallPacket) {
         when (p.topic) {
             CallTopic.BREAKOUTS -> refollow()
-            CallTopic.BOARD -> if (boardModel.take(p.data)) state.update { it.copy(board = boardModel.scene()) }
+            CallTopic.BOARD -> board.received(p.data, p.from)
             // Only a host's relay (never someone in the room) broadcasts.
-            CallTopic.SAY -> if (!p.fromSomeone) breakoutSaid(p.data)?.let { t -> state.update { it.copy(said = t) } }
+            CallTopic.SAY -> if (p.from == null) breakoutSaid(p.data)?.let { t -> state.update { it.copy(said = t) } }
         }
     }
 
@@ -286,9 +309,8 @@ class CallModel(
         if (state.value.phase is CallPhase.Ended) return
         if (runCatching { engine.move(url, token) }.isFailure) return
         if (state.value.phase is CallPhase.Ended) return
-        boardModel = CallBoard()
-        state.update { it.copy(breakoutRoom = target, board = null) }
-        engine.send(boardAsk(), CallTopic.BOARD)
+        state.update { it.copy(breakoutRoom = target) }
+        board.enter(anew = true)
     }
 
     fun problemSaid() = state.update { it.copy(problem = null) }
@@ -328,7 +350,7 @@ class CallModel(
                 state.update { it.copy(phase = CallPhase.Calling, ringing = outgoing) }
                 if (outgoing) ringOut()
             }
-            engine.send(boardAsk(), CallTopic.BOARD)
+            board.enter(anew = false)
             if (state.value.phase is CallPhase.Ended) return
             refollow()
             active.launch {
@@ -419,9 +441,21 @@ class CallModel(
         audio.select(route)
     }
 
-    /** On hold while an ordinary phone call is on, and off it again. */
+    /** The person agreed to the system's question ([ScreenConsent]). */
+    fun shareScreen(consent: ScreenConsent) {
+        if (state.value.phase is CallPhase.Ended || state.value.held || join == null) return
+        state.update { it.copy(shareFailed = false) }
+        active.launch { engine.shareScreen(consent).let { now -> state.update { it.copy(shareFailed = !now) } } }
+    }
+
+    fun stopSharing() = engine.stopSharing()
+
+    /** On hold while an ordinary phone call is on, and off it again. A
+     *  shared screen is not taken up again by itself: it would show the
+     *  other call. */
     fun hold(on: Boolean) {
         if (state.value.phase is CallPhase.Ended || state.value.held == on) return
+        if (on) engine.stopSharing()
         engine.setHeld(on)
         state.update { it.copy(held = on) }
     }
@@ -468,8 +502,10 @@ class CallModel(
     private suspend fun end(problem: String?, hungUp: Boolean = false, endedHere: Boolean = false) {
         if (state.value.phase is CallPhase.Ended) return
         state.update {
-            it.copy(phase = CallPhase.Ended(problem), reconnecting = false, ringing = false, endedHere = hungUp || endedHere)
+            it.copy(phase = CallPhase.Ended(problem), reconnecting = false, ringing = false, endedHere = hungUp || endedHere, sharing = false)
         }
+        // Before Hearth is told, which may take two seconds.
+        engine.stopSharing()
         onOver(state.value.endedHere && problem.isNullOrEmpty())
         active.cancel()
         engine.onLost = {}

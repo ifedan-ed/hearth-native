@@ -39,6 +39,13 @@ dependencyResolutionManagement {
             forRepository { mavenLocal() }
             filter { includeGroup("org.readium.kotlin-toolkit") }
         }
+        // LiveKit's SDK with its offer mended (livekit/build.gradle.kts;
+        // ci/lanes/android.sh, livekit_fork), in the same way. What it is
+        // built on comes from Maven Central as before.
+        exclusiveContent {
+            forRepository { mavenLocal() }
+            filter { includeModule("io.livekit", "livekit-android") }
+        }
     }
 }
 rootProject.name = "hearth-android"

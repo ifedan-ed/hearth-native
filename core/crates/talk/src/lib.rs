@@ -48,7 +48,7 @@ use hearth_core_session::Secrets;
 use hearth_core_store::Store;
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, Weak};
 
 pub mod board;
 pub mod breakouts;
@@ -186,6 +186,9 @@ pub struct Talk {
     pub(crate) flushing: tokio::sync::Mutex<()>,
     /// One sealing and posting at a time in a room ([`Talk::post_sealed`]).
     pub(crate) turns: Mutex<HashMap<i64, Arc<tokio::sync::Mutex<()>>>>,
+    /// One fetch at a time of a file of the cache, by its place there
+    /// ([`Talk::alone`]); a turn nobody holds or waits for is forgotten.
+    pub(crate) fetching: Mutex<HashMap<PathBuf, Weak<tokio::sync::Mutex<()>>>>,
     /// The ring a room's next key generation is made in, while Hearth has
     /// yet to take it: it becomes the room's key only once taken.
     pub(crate) making: Mutex<HashMap<i64, hearth_crypt::talk::Keyring>>,
@@ -240,6 +243,7 @@ impl Talk {
             live: Mutex::new(events::Live::default()),
             flushing: tokio::sync::Mutex::new(()),
             turns: Mutex::new(HashMap::new()),
+            fetching: Mutex::new(HashMap::new()),
             making: Mutex::new(HashMap::new()),
             resending: std::sync::atomic::AtomicBool::new(false),
             listing: tokio::sync::Mutex::new(()),

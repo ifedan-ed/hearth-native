@@ -1,0 +1,21 @@
+# The sync service of one Hearth Desktop account, as a systemd user unit
+# (docs/plans/desktop.md, section 2): `systemctl --user enable --now
+# hearth-sync@<account>.service`, where <account> is the app's id for it
+# (a1, a2...; its home is the app's accounts/<account> folder). It syncs
+# whether the app is open, closed or being updated.
+#
+# Packaging installs it into lib/systemd/user/ with @BINDIR@ replaced by
+# the folder hearth-sync is installed in (the one beside hearth-desktop).
+[Unit]
+Description=Hearth sync (%i)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=@BINDIR@/hearth-sync --home %E/hearth-desktop/accounts/%i run
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=default.target

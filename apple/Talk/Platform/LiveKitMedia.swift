@@ -31,12 +31,22 @@ protocol CallStage: AnyObject {
 @Observable
 final class LiveKitMedia: CallMedia, CallStage {
     @ObservationIgnored var changed: (@MainActor (CallMediaChange) -> Void)?
-    @ObservationIgnored var received: (@MainActor (String, [UInt8], Bool) -> Void)?
+    @ObservationIgnored var received: (@MainActor (String, [UInt8], String?) -> Void)?
     /// When the call's sound may run (nil with no CallKit).
     @ObservationIgnored private let sound: CallSound?
 
+    /// This phone's screen in the call.
+    @ObservationIgnored private let screen = ScreenShare()
+
     init(sound: CallSound?) {
         self.sound = sound
+        screen.changed = { [weak self] change in
+            switch change {
+            case .on: self?.changed?(.sharing(true))
+            case .off: self?.changed?(.sharing(false))
+            case .failed: self?.changed?(.sharingFailed)
+            }
+        }
     }
 
     /// The microphone and camera as last set, for a move to another room.
@@ -96,6 +106,7 @@ final class LiveKitMedia: CallMedia, CallStage {
         }
         guard !ending else { return }
         ready = true
+        screen.join(room)
         // No microphone never fails the call either: the others are heard.
         await publishMicrophone()
         guard !ending, self.room === room else { return }
@@ -116,7 +127,8 @@ final class LiveKitMedia: CallMedia, CallStage {
     /// (Maintainer's call of 2026-12-13; the web's client leaves RED out
     /// under frame encryption too, and Hearth's LiveKit now refuses it).
     private static func options(_ keys: BaseKeyProvider) -> RoomOptions {
-        RoomOptions(defaultAudioPublishOptions: AudioPublishOptions(red: false),
+        RoomOptions(defaultScreenShareCaptureOptions: ScreenShare.options,
+                    defaultAudioPublishOptions: AudioPublishOptions(red: false),
                     adaptiveStream: true, dynacast: true,
                     encryptionOptions: EncryptionOptions(keyProvider: keys))
     }
@@ -125,6 +137,8 @@ final class LiveKitMedia: CallMedia, CallStage {
         guard !ending else { return }
         // The old room is let go first, so its leaving is not the call's
         // end here (the listener hears only the room held).
+        // A shared screen does not go along to the next room's people.
+        screen.leave()
         let was = room
         ready = false
         room = nil
@@ -133,8 +147,20 @@ final class LiveKitMedia: CallMedia, CallStage {
         try await open(url: url, token: token, microphone: microphoneOn, camera: cameraOn)
     }
 
-    func send(_ data: [UInt8], topic: String) async {
-        _ = try? await room?.localParticipant.publish(data: Data(data), options: DataPublishOptions(topic: topic, reliable: true))
+    func send(_ data: [UInt8], topic: String, to: String?) async {
+        let options = DataPublishOptions(destinationIdentities: to.map { [Participant.Identity(from: $0)] } ?? [], topic: topic, reliable: true)
+        _ = try? await room?.localParticipant.publish(data: Data(data), options: options)
+    }
+
+    func isFirst(besides asker: String) -> Bool {
+        // To the second, as the web and Android know it.
+        func joined(_ p: Participant) -> Int? { p.joinedAt.map { Int($0.timeIntervalSince1970) } }
+        guard let room, let mine = joined(room.localParticipant), let me = room.localParticipant.identity?.stringValue else { return false }
+        return !room.remoteParticipants.values.contains { p in
+            let id = p.identity?.stringValue ?? ""
+            let theirs = joined(p) ?? .max
+            return id != asker && (theirs < mine || (theirs == mine && id < me))
+        }
     }
 
     /// What came in so far: the others' tracks (a few: any of them moving
@@ -201,6 +227,18 @@ final class LiveKitMedia: CallMedia, CallStage {
     }
     #endif
 
+    func shareScreen() {
+        guard ready else { return }
+        screen.ask()
+    }
+
+    func stopSharing() { screen.stop() }
+
+    fileprivate func publicationsChanged(_ which: Room) {
+        guard which === room else { return }
+        screen.look()
+    }
+
     func stopConnecting() {
         ending = true
         ready = false
@@ -212,6 +250,7 @@ final class LiveKitMedia: CallMedia, CallStage {
         // held).
         let was = room
         stopConnecting()
+        screen.leave()
         room = nil
         keys = nil
         cameras = [:]
@@ -352,6 +391,7 @@ final class LiveKitMedia: CallMedia, CallStage {
         }
         cameras = found
         changed?(.people(people))
+        changed?(.shares(Set(others.flatMap { $0.trackPublications.values }.filter { $0.source == .screenShareVideo }.map(\.sid.stringValue))))
     }
 
     fileprivate func reconnecting(_ on: Bool) {
@@ -363,9 +403,9 @@ final class LiveKitMedia: CallMedia, CallStage {
         changed?(.disconnected)
     }
 
-    fileprivate func data(_ which: Room, topic: String, _ bytes: Data, fromSomeone: Bool) {
+    fileprivate func data(_ which: Room, topic: String, _ bytes: Data, from: String?) {
         guard which === room else { return }
-        received?(topic, [UInt8](bytes), fromSomeone)
+        received?(topic, [UInt8](bytes), from)
     }
 
     /// LiveKit's delegate: it calls from its own queues; each report is
@@ -378,8 +418,17 @@ final class LiveKitMedia: CallMedia, CallStage {
         func room(_ room: Room, participantDidDisconnect participant: RemoteParticipant) {
             Task { @MainActor [weak owner] in owner?.remoteChanged(room.remoteParticipants.values.first) }
         }
+        func room(_ room: Room, participant: RemoteParticipant, didPublishTrack publication: RemoteTrackPublication) {
+            Task { @MainActor [weak owner] in owner?.peopleChanged() }
+        }
         func room(_ room: Room, participant: RemoteParticipant, didSubscribeTrack publication: RemoteTrackPublication) { report(participant) }
         func room(_ room: Room, participant: RemoteParticipant, didUnsubscribeTrack publication: RemoteTrackPublication) { report(participant) }
+        func room(_ room: Room, participant: LocalParticipant, didPublishTrack publication: LocalTrackPublication) {
+            Task { @MainActor [weak owner] in owner?.publicationsChanged(room) }
+        }
+        func room(_ room: Room, participant: LocalParticipant, didUnpublishTrack publication: LocalTrackPublication) {
+            Task { @MainActor [weak owner] in owner?.publicationsChanged(room) }
+        }
         func room(_ room: Room, participant: Participant, trackPublication: TrackPublication, didUpdateIsMuted isMuted: Bool) {
             guard let remote = participant as? RemoteParticipant else { return }
             report(remote)
@@ -390,8 +439,8 @@ final class LiveKitMedia: CallMedia, CallStage {
         /// A data packet: participant is nil for Hearth's own and for a
         /// host's hidden broadcast relay (never someone in the room).
         func room(_ room: Room, participant: RemoteParticipant?, didReceiveData data: Data, forTopic topic: String, encryptionType: EncryptionType) {
-            let someone = participant != nil
-            Task { @MainActor [weak owner] in owner?.data(room, topic: topic, data, fromSomeone: someone) }
+            let from = participant.map { $0.identity?.stringValue ?? "" }
+            Task { @MainActor [weak owner] in owner?.data(room, topic: topic, data, from: from) }
         }
         func room(_ room: Room, didStartReconnectWithMode reconnectMode: ReconnectMode) {
             Task { @MainActor [weak owner] in owner?.reconnecting(true) }

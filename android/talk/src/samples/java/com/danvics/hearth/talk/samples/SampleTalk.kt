@@ -335,14 +335,18 @@ class SampleTalk(
         return id
     }
 
+    /** A LiveKit of the test's own for the sample calls (ShareScreenTest). */
+    var callUrl = SAMPLE_CALL_URL
+    var callToken = "sample"
+
     override suspend fun startCall(roomId: Long, video: Boolean): CallJoin {
         val callId = 7000 + roomId
         update(roomId) { it.copy(call = Call(callId, video, ME, listOf(ME), active = true)) }
-        return CallJoin(callId, roomId, SAMPLE_CALL_URL, "sample", ByteArray(32), 0, video)
+        return CallJoin(callId, roomId, callUrl, callToken, ByteArray(32), 0, video)
     }
 
     override suspend fun joinCall(roomId: Long, callId: Long): CallJoin =
-        CallJoin(callId, roomId, SAMPLE_CALL_URL, "sample", ByteArray(32), 0, rooms[roomId]?.call?.video ?: false)
+        CallJoin(callId, roomId, callUrl, callToken, ByteArray(32), 0, rooms[roomId]?.call?.video ?: false)
 
     override suspend fun declineCall(roomId: Long, callId: Long) = update(roomId) { it.copy(call = null) }
 
@@ -367,6 +371,13 @@ class SampleTalk(
     }
 
     override suspend fun breakoutJoin(roomId: Long, callId: Long, room: Int) = "$SAMPLE_CALL_URL-r$room" to "sample"
+
+    /** The board's card in the chat, once: a later Save goes over it. */
+    override suspend fun saveBoard(roomId: Long, board: com.danvics.hearth.core.CallBoard, picture: String, saved: String?): String {
+        check(java.io.File(picture).length() > 0) { "no picture of the board" }
+        if (saved == null) add(roomId, Body.Card("sketch", "Whiteboard", "12 KB", "/files/id/77"), null)
+        return "/Talk/Whiteboard.excalidraw.png"
+    }
 
     override fun leftCall(callId: Long) {
         rooms.values.firstOrNull { it.call?.id == callId }?.let { r -> update(r.id) { it.copy(call = null) } }

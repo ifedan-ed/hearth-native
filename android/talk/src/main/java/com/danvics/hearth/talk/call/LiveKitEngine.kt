@@ -25,6 +25,7 @@ import io.livekit.android.events.collect
 import io.livekit.android.renderer.TextureViewRenderer
 import io.livekit.android.room.Room
 import io.livekit.android.room.network.DefaultReconnectPolicy
+import io.livekit.android.room.participant.Participant
 import io.livekit.android.room.track.CameraPosition
 import io.livekit.android.room.track.LocalVideoTrack
 import io.livekit.android.room.track.Track
@@ -67,7 +68,8 @@ internal val callReconnectPolicy = DefaultReconnectPolicy(
  * the Connection's audio route), so LiveKit's own audio handling is off.
  *
  * The call's data channel brings Hearth's word that the breakout plan
- * changed, a host's broadcast and the room's whiteboard (CallModel); a
+ * changed, a host's broadcast and the room's whiteboard (CallModel), and
+ * takes the whiteboard's changes made here; a
  * move to a breakout room is the same room object connected anew with the
  * room's token, the key unchanged.
  */
@@ -99,11 +101,18 @@ class LiveKitEngine(context: Context) : CallEngine, CallVideo {
             adaptiveStream = true, dynacast = true, e2eeOptions = E2EEOptions(keyProvider = keys),
             audioTrackPublishDefaults = AudioTrackPublishDefaults(red = false),
         ),
-        LiveKitOverrides(audioOptions = AudioOptions(audioHandler = NoAudioHandler())),
+        // The microphone is not started ahead of the track (LiveKit's default):
+        // its thread could bring sound while WebRTC was still setting up the
+        // recording, and that ended the app as the call began (now and then).
+        LiveKitOverrides(audioOptions = AudioOptions(audioHandler = NoAudioHandler(), disableAudioPrewarming = true)),
     )
+    private val screen = ScreenShare(app, room, scope)
+    override val sharing: StateFlow<Boolean> get() = screen.on
     private val remote = MutableStateFlow<VideoTrack?>(null)
     /** The full-screen picture is a shared screen (its description says so). */
     private val remoteIsScreen = MutableStateFlow(false)
+    private val theirScreens = MutableStateFlow<Set<String>>(emptySet())
+    override val shares: StateFlow<Set<String>> = theirScreens.asStateFlow()
     private val local = MutableStateFlow<LocalVideoTrack?>(null)
     private val hasRemote = MutableStateFlow(false)
     override val remoteVideo: StateFlow<Boolean> = hasRemote.asStateFlow()
@@ -145,6 +154,8 @@ class LiveKitEngine(context: Context) : CallEngine, CallVideo {
                     is RoomEvent.TrackSubscribed, is RoomEvent.ParticipantDisconnected,
                     is RoomEvent.ParticipantConnected, is RoomEvent.TrackMuted, is RoomEvent.TrackUnmuted,
                     is RoomEvent.ActiveSpeakersChanged, is RoomEvent.ParticipantNameChanged -> findRemote()
+                    is RoomEvent.TrackPublished -> if (e.participant === room.localParticipant) screen.published(e.publication) else findRemote()
+                    is RoomEvent.TrackPublicationFailed -> screen.failed(e.track)
                     is RoomEvent.Reconnecting -> mending.value = true
                     is RoomEvent.Reconnected -> mending.value = false
                     // LiveKit mends a broken connection itself and says
@@ -158,9 +169,9 @@ class LiveKitEngine(context: Context) : CallEngine, CallVideo {
                             !leaving -> onLost()
                         }
                     }
-                    // participant is null for Hearth's own packets and a
-                    // host's hidden broadcast relay.
-                    is RoomEvent.DataReceived -> e.topic?.let { packets.tryEmit(CallPacket(it, e.data, e.participant != null)) }
+                    // Not e.participant: that is null for everyone in an
+                    // encrypted call, and for someone not listed yet.
+                    is RoomEvent.DataReceived -> e.topic?.let { packets.tryEmit(CallPacket(it, e.data, e.participantIdentity.ifEmpty { null })) }
                     else -> Unit
                 }
             }
@@ -187,14 +198,28 @@ class LiveKitEngine(context: Context) : CallEngine, CallVideo {
     override suspend fun move(url: String, token: String) {
         ready = false
         moves++
+        // The people in the next room were not the ones shared with, and
+        // Android's consent is for one capture.
+        screen.stop()
         dropCryptors()
         room.disconnect()
         local.value = null
         enter(url, token)
     }
 
-    override suspend fun send(data: ByteArray, topic: String) {
-        room.localParticipant.publishData(data, topic = topic)
+    override suspend fun send(data: ByteArray, topic: String, to: String?) {
+        room.localParticipant.publishData(data, topic = topic, identities = to?.let { listOf(Participant.Identity(it)) })
+    }
+
+    override fun first(asker: String): Boolean {
+        val me = room.localParticipant
+        val mine = me.joinedAt ?: return false
+        val name = me.identity?.value ?: return false
+        return room.remoteParticipants.values.none { p ->
+            val id = p.identity?.value ?: ""
+            val theirs = p.joinedAt ?: Long.MAX_VALUE
+            id != asker && (theirs < mine || (theirs == mine && id < name))
+        }
     }
 
     /** Everyone else and their pictures; the first coming is the one a
@@ -214,6 +239,7 @@ class LiveKitEngine(context: Context) : CallEngine, CallVideo {
             val id = p.identity?.value ?: ""
             CallPerson(id, p.name?.takeIf { it.isNotBlank() } ?: id, id in cameras.value, p.isSpeaking, p.lastSpokeAt)
         }
+        theirScreens.value = list.flatMap { p -> p.trackPublications.values.filter { it.source == Track.Source.SCREEN_SHARE }.map { it.sid } }.toSet()
         val track = list.firstNotNullOfOrNull(camera)
         remote.value = track
         remoteIsScreen.value = track != null && list.any { p -> p.videoTrackPublications.any { (pub, t) -> t === track && pub.source == Track.Source.SCREEN_SHARE } }
@@ -349,6 +375,10 @@ class LiveKitEngine(context: Context) : CallEngine, CallVideo {
         }
     }
 
+    override suspend fun shareScreen(consent: ScreenConsent): Boolean = ready && !held && screen.start(consent)
+
+    override fun stopSharing() = screen.stop()
+
     override fun flipCamera() {
         val track = local.value ?: return
         val front = track.options.position != CameraPosition.BACK
@@ -362,6 +392,7 @@ class LiveKitEngine(context: Context) : CallEngine, CallVideo {
     override suspend fun leave() {
         leaving = true
         ready = false
+        screen.stop()
         dropCryptors()
         room.disconnect()
         // The room is let go only once LiveKit has closed it: released at
@@ -407,14 +438,19 @@ class LiveKitEngine(context: Context) : CallEngine, CallVideo {
     /** A LiveKit track drawn into a TextureView (it clips to the tile's corners). */
     @Composable
     private fun Renderer(track: VideoTrack, modifier: Modifier) {
-        val view = androidx.compose.runtime.remember(track) { TextureViewRenderer(app).also { room.initVideoRenderer(it) } }
-        DisposableEffect(track) {
-            track.addRenderer(view)
-            onDispose {
-                track.removeRenderer(view)
-                view.release()
+        // All of it made again for another track: AndroidView keeps the view
+        // it was first given, so a shared screen after a camera would stay
+        // behind the camera's last picture and its video never be asked for.
+        androidx.compose.runtime.key(track) {
+            val view = androidx.compose.runtime.remember(track) { TextureViewRenderer(app).also { room.initVideoRenderer(it) } }
+            DisposableEffect(track) {
+                track.addRenderer(view)
+                onDispose {
+                    track.removeRenderer(view)
+                    view.release()
+                }
             }
+            AndroidView({ view }, modifier)
         }
-        AndroidView({ view }, modifier)
     }
 }

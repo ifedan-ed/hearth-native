@@ -5,6 +5,7 @@
 // and the tests only; a release build has CoreTalk alone.
 
 import Foundation
+import HearthCore
 
 /// Talk over the sample chats. Every change is kept in memory and told
 /// through ``events`` as the core's observer would.
@@ -504,6 +505,18 @@ public final class FakeTalk: TalkService, @unchecked Sendable {
 
     public func breakoutJoin(roomId: Int64, callId: Int64, room: UInt32) async throws -> (url: String, token: String) {
         ("sample://call-r\(room)", "")
+    }
+
+    /// What each Save of a board went over, in order (the tests read them).
+    public private(set) var boardsSaved: [String?] = []
+    /// The board's card in the chat, once: a later Save goes over it.
+    public func saveBoard(roomId: Int64, board: CallBoard, picture: String, saved: String?) async throws -> String? {
+        guard FileManager.default.fileExists(atPath: picture) else { throw FakeTalkError.noFile }
+        boardsSaved.append(saved)
+        if saved == nil {
+            _ = try add(roomId: roomId, body: .card(kind: "sketch", title: "Whiteboard", sub: "12 KB", url: "/files/id/77"), replyTo: nil)
+        }
+        return "/Talk/Whiteboard.excalidraw.png"
     }
 
     /// The push tokens registered, in order (the tests read them).

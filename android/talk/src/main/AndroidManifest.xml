@@ -19,6 +19,10 @@
     <!-- The microphone and the camera of a call behind other apps. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CAMERA" />
+    <!-- This phone's screen shared with a call, over any app, once the
+         person agreed to the system's question. LiveKit's library names it
+         too, with the service (ScreenCaptureService, type mediaProjection). -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
     <!-- The screen off at the ear. -->
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- The ring's vibration. -->

@@ -11,8 +11,9 @@
 		<string>$(TALK_KEYCHAIN_GROUP)</string>
 		<string>$(HANDOFF_KEYCHAIN_GROUP)</string>
 	</array>
-	<!-- Talk's own App Group, shared with its share extension alone: what
-	     other apps share waits there for its chat (ShareKit's ShareBox).
+	<!-- Talk's own App Group, shared with its two extensions alone: what
+	     other apps share waits there for its chat (ShareKit's ShareBox),
+	     and a shared screen's pictures come through it (TalkBroadcast).
 	     Hearth is not in it. -->
 	<key>com.apple.security.application-groups</key>
 	<array>

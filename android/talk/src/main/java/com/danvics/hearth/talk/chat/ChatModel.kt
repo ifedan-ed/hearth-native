@@ -155,6 +155,10 @@ class ChatModel(
     // Keep a restart that happens while the last HTTP attempt is still in flight.
     private val streams = MutableStateFlow(0L)
 
+    /** How many times the event stream opened: one more, and the
+     *  connection is back. */
+    val reconnects: StateFlow<Long> = streams.asStateFlow()
+
     /** Only the mounted chat listens. A list refresh includes the last
      *  bubble alone, so also fetch the page missed during the gap. */
     suspend fun watchStream() {
@@ -579,10 +583,17 @@ class ChatModel(
         }
     }
 
-    /** The file of a message's link preview picture (from the chat's sealed copy). */
-    suspend fun previewPicture(m: Message): String = talk.previewPicture(roomId, m.key)
+    /** The file of a message's link preview picture (from the chat's sealed
+     *  copy), asked for until it is here ([PictureRetry.file]). */
+    suspend fun previewPicture(m: Message, shown: suspend () -> Unit = {}): String? =
+        PictureRetry.file(streams, shown) { talk.previewPicture(roomId, m.key) }
 
-    /** The file of a message's attachment (a photo to draw, a voice note to play). */
+    /** The file of a message's picture to draw, asked for until it is here
+     *  ([PictureRetry.file]). */
+    suspend fun picture(m: Message, shown: suspend () -> Unit = {}): String? =
+        PictureRetry.file(streams, shown) { attachment(m) }
+
+    /** The file of a message's attachment (a file to open, a voice note to play). */
     suspend fun attachment(m: Message): String = talk.attachment(roomId, m.key)
 
     private fun reload() {

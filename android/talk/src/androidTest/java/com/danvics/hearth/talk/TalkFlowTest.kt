@@ -8,6 +8,7 @@ import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasStateDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithTag
@@ -15,8 +16,11 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.pinch
+import androidx.compose.ui.test.swipe
 import androidx.compose.ui.test.swipeLeft
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.danvics.hearth.talk.samples.SampleCall
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -36,8 +40,8 @@ class TalkFlowTest {
      * A group call the host split into breakout rooms on the web: the app
      * moves into the room Hearth places it in (Room 2 and its time left),
      * shows the host's broadcast and the room's whiteboard as the web drew
-     * it (a box, a stroke, a word), and hides the board on its button. The
-     * sample call hands over the web's packets.
+     * it (a box, a stroke, a word), and goes back to the call. The sample
+     * call hands over the web's packets.
      */
     @Test
     fun breakoutAndBoard() {
@@ -46,17 +50,92 @@ class TalkFlowTest {
             compose.onNodeWithTag("pinned:Family").performClick()
             compose.until("voice-call")
             compose.onNodeWithTag("voice-call").performClick()
-            compose.until("call")
-            compose.until("call-room")
-            compose.onNode(hasTestTag("call-room") and hasText("Room 2", substring = true)).assertExists()
+            // The room's board takes the screen as it comes.
             compose.until("call-board")
             compose.onNode(hasTestTag("call-board") and hasStateDescription("3 shapes")).assertExists()
             compose.waitUntilAtLeastOneExists(hasTestTag("call-said") and hasAnyDescendant(hasText("Five minutes left")), 10_000)
             Shots.shot("call-breakout-board")
-            compose.onNodeWithTag("call-board-toggle").performClick()
+            compose.onNodeWithTag("board-back").performClick()
             compose.waitUntilDoesNotExist(hasTestTag("call-board"), 5_000)
+            compose.until("call-room")
+            compose.onNode(hasTestTag("call-room") and hasText("Room 2", substring = true)).assertExists()
             compose.onNodeWithTag("call-end").performClick()
             compose.waitUntilDoesNotExist(hasTestTag("call"), 5_000)
+        } }
+    }
+
+    /**
+     * Drawing on a call's whiteboard: opened from the phone, the other side
+     * draws a circle on it (SampleCall), the person a line, which the other
+     * side has too, and erases it on both; an arrow and words; two fingers
+     * move the board and draw nothing; the microphone; Save puts a card in
+     * the chat; back to the call, where the video shows again.
+     */
+    @Test
+    fun drawOnTheBoard() {
+        Shots.samples().use { Shots.guard("drawOnTheBoard") {
+            compose.until("pinned:Ada Okafor")
+            compose.onNodeWithTag("pinned:Ada Okafor").performClick()
+            compose.until("video-call")
+            compose.onNodeWithTag("video-call").performClick()
+            compose.until("call-board-toggle")
+            compose.onNodeWithTag("call-board-toggle").performClick()
+            fun shapes(n: Int) {
+                val words = if (n == 1) "1 shape" else "$n shapes"
+                compose.waitUntilAtLeastOneExists(hasTestTag("call-board") and hasStateDescription(words), 5_000)
+                // The other side's board comes to the same.
+                compose.waitUntil(5_000) { SampleCall.last?.otherBoard?.scene()?.shapes?.size == n }
+            }
+            shapes(1)
+            compose.onNodeWithTag("self-view").assertDoesNotExist()
+            val board = compose.onNodeWithTag("call-board")
+            board.performTouchInput { swipe(Offset(width * 0.2f, height * 0.6f), Offset(width * 0.8f, height * 0.7f), 400) }
+            shapes(2)
+            val line = SampleCall.last!!.otherBoard.scene().shapes.first { it.kind == "freedraw" }
+            assert(line.points.size > 2 && line.width > line.height) { "the line as the other side has it: $line" }
+            Shots.shot("call-board-line")
+            compose.onNodeWithTag("board-eraser").performClick()
+            // From below the other side's circle, across the line.
+            board.performTouchInput { swipe(Offset(width * 0.5f, height * 0.8f), Offset(width * 0.5f, height * 0.6f), 300) }
+            shapes(1)
+
+            compose.onNodeWithTag("board-shapes").performClick()
+            compose.until("board-arrow")
+            Shots.shot("call-board-shapes")
+            compose.onNodeWithTag("board-arrow").performClick()
+            compose.onNodeWithTag("board-colour").performClick()
+            compose.until("board-#e03131")
+            compose.onNodeWithTag("board-#e03131").performClick()
+            board.performTouchInput { swipe(Offset(width * 0.3f, height * 0.6f), Offset(width * 0.7f, height * 0.5f), 300) }
+            shapes(2)
+            compose.onNodeWithTag("board-text").performClick()
+            board.performTouchInput { click(Offset(width * 0.2f, height * 0.8f)) }
+            compose.until("board-words")
+            compose.onNodeWithTag("board-words").performTextInput("Ideas")
+            compose.onNodeWithTag("board-words-done").performClick()
+            shapes(3)
+            // Two fingers, with the pen chosen: nothing is drawn.
+            compose.onNodeWithTag("board-pen").performClick()
+            board.performTouchInput { pinch(center - Offset(50f, 0f), center - Offset(150f, 40f), center + Offset(50f, 0f), center + Offset(150f, 40f)) }
+            shapes(3)
+            Shots.shot("call-board-drawn")
+            // The phone goes dark (or light) in the middle of it: the screen
+            // is made anew, the board and what is on it stay.
+            Shots.night(!Shots.isNight)
+            shapes(3)
+            Shots.shot("call-board-other-look")
+            Shots.night(!Shots.isNight)
+            shapes(3)
+
+            compose.onNodeWithTag("board-mic").performClick()
+            compose.waitUntilAtLeastOneExists(hasTestTag("board-mic") and isSelected(), 5_000)
+            compose.onNodeWithTag("board-save").performClick()
+            compose.waitUntilAtLeastOneExists(hasTestTag("board-status") and hasText("Whiteboard saved to the chat"), 10_000)
+            compose.onNodeWithTag("board-back").performClick()
+            compose.until("self-view")
+            compose.onNodeWithTag("call-end").performClick()
+            compose.until("chat")
+            compose.waitUntilAtLeastOneExists(hasText("Whiteboard"), 5_000)
         } }
     }
 

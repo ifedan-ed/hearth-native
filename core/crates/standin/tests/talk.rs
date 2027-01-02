@@ -1280,3 +1280,50 @@ async fn what_the_web_sends() {
         assert!(std::path::Path::new(&first).is_file());
     }
 }
+
+/// A call's whiteboard drawn on the phone and saved: a whiteboard document
+/// in the chat's folder, every member given it to change, a card of it in
+/// the chat, in an Encrypted chat as in a Standard one; the next Save goes
+/// over it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_calls_whiteboard_is_kept_in_its_chat() {
+    let s = standin();
+    let dir = tempfile::tempdir().unwrap();
+    let h = hearth(&s.1, dir.path(), Arc::new(Mem::default()));
+    let SignInStep::SignedIn { .. } = h.sign_in("demo".into(), "demo".into()).await.unwrap() else { panic!() };
+    let talk = h.clone().talk(Arc::new(Told::default())).unwrap();
+    assert_eq!(talk.open().await.unwrap(), TalkKeyState::Ready);
+    talk.start();
+    let board = CallBoard::new();
+    let at = |x, y| BoardPoint { x, y };
+    board.begin("freedraw".into(), "#1e1e1e".into(), at(0.0, 0.0));
+    assert_eq!(board.extend(vec![at(40.0, 10.0), at(80.0, 0.0)]).unwrap().points.len(), 3);
+    board.finish();
+    let picture = dir.path().join("board.png");
+    std::fs::write(&picture, [&b"\x89PNG\r\n\x1a\n"[..], &[0; 25], b"\0\0\0\0IEND\xae\x42\x60\x82"].concat()).unwrap();
+    let picture = picture.display().to_string();
+    let board = Arc::new(board);
+    for standard in [false, true] {
+        let name = format!("Team/{standard}");
+        let room = talk.create_group(name, vec![4, 5], standard).await.unwrap();
+        let first = talk.save_board(room, board.clone(), picture.clone(), None).await.unwrap().expect("its place");
+        assert!(first.starts_with(&format!("/Talk/Team-{standard}/Whiteboard 20")), "{first}");
+        assert!(first.ends_with(".excalidraw.png"), "{first}");
+        let card = || {
+            let page = talk.messages(room, None, 50).unwrap();
+            page.into_iter().find(|m| m.own && m.seq > 0 && matches!(&m.body, TalkBody::Card { .. }))
+        };
+        until("the card", || card().is_some()).await;
+        let TalkBody::Card { kind, title, url, .. } = card().unwrap().body else { panic!() };
+        assert_eq!((kind.as_str(), first.ends_with(&title), url.starts_with("/files/id/")), ("sketch", true, true));
+        // Over the same file, with no second card; another board's first
+        // Save finds its own name.
+        let again = talk.save_board(room, board.clone(), picture.clone(), Some(first.clone())).await.unwrap();
+        assert_eq!(again.as_deref(), Some(first.as_str()));
+        let other = talk.save_board(room, board.clone(), picture.clone(), None).await.unwrap();
+        assert!(other.is_some_and(|o| o != first));
+        let page = || talk.messages(room, None, 50).unwrap();
+        until("two cards", || page().iter().filter(|m| m.own && m.seq > 0).count() == 2).await;
+    }
+    assert!(talk.save_board(1, board, dir.path().join("none").display().to_string(), None).await.is_err());
+}

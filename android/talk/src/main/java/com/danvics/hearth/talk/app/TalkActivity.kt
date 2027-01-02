@@ -104,14 +104,9 @@ class TalkActivity : ComponentActivity() {
      * ringing call's token, and the shell shows the call it answers
      * ([OnCall]). The token is read once: the activity made again (a
      * rotation) answers nothing a second time. A tap on the notification
-     * itself shows the ringing call, its Answer and Decline.
+     * itself only opens Talk, where the ringing call shows.
      */
     private fun answered(intent: Intent) {
-        val ring = intent.getLongExtra(Calls.EXTRA_RING, 0L)
-        if (ring != 0L) {
-            intent.removeExtra(Calls.EXTRA_RING)
-            Calls.ringShown.value = ring
-        }
         val token = intent.getStringExtra(Calls.EXTRA_ANSWER) ?: return
         intent.removeExtra(Calls.EXTRA_ANSWER)
         Calls.answer(this, token)

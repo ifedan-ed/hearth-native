@@ -179,6 +179,9 @@ interface TalkService {
     /** LiveKit's address and a token into room [room] of the call (0: the
      *  main room); the key stays the call's. */
     suspend fun breakoutJoin(roomId: Long, callId: Long, room: Int): Pair<String, String>
+    /** Keeps the call's whiteboard in the chat with its [picture] (a PNG
+     *  file), over the last one [saved] of this board; where it is now. */
+    suspend fun saveBoard(roomId: Long, board: com.danvics.hearth.core.CallBoard, picture: String, saved: String?): String?
 
     // Push.
     /** Gives Hearth this device's push token (FCM), so calls ring a closed app. */

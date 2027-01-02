@@ -202,9 +202,11 @@ and token. Join: the key is read from the notice at the call's keySeq (or
 startSeq), from the store or fetched, then talk-call-join. A `callkey`
 notice (someone taken out) gives the next key and its index; a `rekey`
 event makes this device seal one when it is in the call. The apps hand
-the raw key to LiveKit's frame encryption as a shared key: the web's
-LiveKit derives from the raw bytes with HKDF (salt "LKFrameEncryptionKey"),
-so the native SDKs must be given the bytes, not a string of them.
+the raw key to LiveKit's frame encryption as a shared key. The native SDKs
+derive from the raw bytes with PBKDF2 (salt "LKFrameEncryptionKey", 100,000
+rounds, SHA-256), so they must be given the bytes, not a string of them.
+The web imports the same bytes for PBKDF2 since 2027-01-01; before that it
+used HKDF, and web and phones could not open each other's sound or pictures.
 
 ## 7. The interface the apps call (UniFFI, agreed with the apps builder)
 

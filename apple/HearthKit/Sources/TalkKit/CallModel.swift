@@ -22,6 +22,11 @@ public protocol CallMedia: AnyObject {
     func setSpeaker(_ on: Bool)
     /// Front to back camera, or back.
     func switchCamera() async
+    /// Puts the system's question to share this phone's screen; ``changed``
+    /// tells once it is shared. A no is told by nobody.
+    func shareScreen()
+    /// At once: nothing of the screen is sent after it.
+    func stopSharing()
     /// The media key turned (someone left).
     func setKey(_ key: [UInt8], index: UInt32)
     /// The bytes the call received so far (the others' media and the
@@ -36,12 +41,15 @@ public protocol CallMedia: AnyObject {
     /// back to the main room): a new connection with the same key, the
     /// microphone and camera as they are.
     func move(url: String, token: String) async throws
-    /// Sends a packet to the room on a data channel topic.
-    func send(_ data: [UInt8], topic: String) async
+    /// Sends a packet to the room on a data channel topic, or to one in it.
+    func send(_ data: [UInt8], topic: String, to: String?) async
+    /// Of those in the room but `asker`, this device came in first, so it
+    /// hands over what the room shares (the web's call/board.ts, keeper).
+    func isFirst(besides asker: String) -> Bool
     /// Told of each data packet from the room: its topic, its bytes, and
-    /// whether someone in the room sent it (false: Hearth itself, or a
-    /// host's hidden broadcast relay).
-    var received: (@MainActor (_ topic: String, _ data: [UInt8], _ fromSomeone: Bool) -> Void)? { get set }
+    /// who in the room sent it (nil: Hearth itself, or a host's hidden
+    /// broadcast relay).
+    var received: (@MainActor (_ topic: String, _ data: [UInt8], _ from: String?) -> Void)? { get set }
 }
 
 /// The data channel topics of a call (Hearth's call/breakouts.ts and
@@ -73,6 +81,8 @@ public enum CallTrouble: Sendable, Equatable {
     case cameraNotAllowed
     /// Taken by another app, or none here.
     case cameraUnavailable
+    /// The person agreed, but the screen could not be shared.
+    case screenNotShared
 }
 
 /// What LiveKit's room reports.
@@ -96,6 +106,12 @@ public enum CallMediaChange: Sendable, Equatable {
     case cameraOffFailed
     /// The person has not allowed it: the same.
     case notAllowed(CallDevice)
+    /// This phone's screen is shared, or no longer: by the person here or
+    /// on the system's own control.
+    case sharing(Bool)
+    case sharingFailed
+    /// The screens others in the room share, by LiveKit's track ids.
+    case shares(Set<String>)
 }
 
 @MainActor
@@ -122,6 +138,15 @@ public final class CallModel {
     public private(set) var muted = false
     public private(set) var speaker: Bool
     public private(set) var camera: Bool
+    /// This phone's screen is shared with the call.
+    public private(set) var sharing = false
+    /// In the call and not on hold: the screen may be shared.
+    public var mayShare: Bool {
+        switch phase {
+        case .calling, .active: !onHold
+        case .connecting, .ended: false
+        }
+    }
     /// The other side's video is on.
     public private(set) var remoteVideo = false
     public private(set) var error: String?
@@ -154,9 +179,8 @@ public final class CallModel {
     public private(set) var breakoutEnds: Date?
     /// The host's broadcasts heard in this call, newest last.
     public private(set) var said: [String] = []
-    /// The whiteboard of the room this device is in (nil while nobody has
-    /// opened or drawn on it).
-    public private(set) var board: BoardScene?
+    /// The whiteboard of the room this device is in.
+    public let board: BoardModel
     /// Started here (not answered): the caller hears the ringback.
     public private(set) var outgoing = false
     /// The ring is over: answered, or unanswered for ``ringFor``.
@@ -189,9 +213,10 @@ public final class CallModel {
     @ObservationIgnored private var stall = StallWatch()
     @ObservationIgnored private var stalled = false
     @ObservationIgnored private var mending = false
+    /// The others' shared screens already known: a track is new once, also
+    /// after a reconnect.
+    @ObservationIgnored private var knownShares: Set<String> = []
     @ObservationIgnored private var watching: Task<Void, Never>?
-    /// The room's board as its packets come (the core settles it).
-    @ObservationIgnored private var boardModel = CallBoard()
     @ObservationIgnored private var following: Task<Void, Never>?
     @ObservationIgnored private var timer: Task<Void, Never>?
 
@@ -206,8 +231,11 @@ public final class CallModel {
         self.now = now
         camera = video
         speaker = video
+        board = BoardModel(
+            send: { await media.send($0, topic: CallTopic.board, to: $1) }, keeps: { media.isFirst(besides: $0) },
+            keep: { try await talk.saveBoard(roomId: roomId, board: $0, picture: $1, saved: $2) })
         media.changed = { [weak self] change in self?.mediaChanged(change) }
-        media.received = { [weak self] topic, data, fromSomeone in self?.received(topic, data, fromSomeone: fromSomeone) }
+        media.received = { [weak self] topic, data, from in self?.received(topic, data, from: from) }
     }
 
     /// Starts a new call in the chat: it rings until someone joins.
@@ -301,11 +329,21 @@ public final class CallModel {
         if callId != nil { await media.setCamera(camera) }
     }
 
+    /// Share screen, or Stop sharing.
+    public func toggleSharing() {
+        if sharing { return media.stopSharing() }
+        guard mayShare else { return }
+        if trouble == .screenNotShared { trouble = nil }
+        media.shareScreen()
+    }
+
     /// Held by the system for another call, or resumed: the microphone goes
-    /// with it, and comes back as the person had it.
+    /// with it, and comes back as the person had it. A shared screen does
+    /// not come back by itself: it would show the other call.
     func hold(_ on: Bool) async {
         guard phase != .ended, onHold != on else { return }
         onHold = on
+        if on { media.stopSharing() }
         if callId != nil { await media.setMicrophone(!on && !muted) }
     }
 
@@ -397,7 +435,7 @@ public final class CallModel {
                     try? await Task.sleep(for: StallWatch.poll)
                 }
             }
-            await media.send([UInt8](boardAsk()), topic: CallTopic.board)
+            await board.enter(anew: false)
             guard phase != .ended else { return }
             await refollow().value
         } catch {
@@ -417,15 +455,15 @@ public final class CallModel {
     }
 
     /// A packet from the room's data channel.
-    private func received(_ topic: String, _ data: [UInt8], fromSomeone: Bool) {
+    private func received(_ topic: String, _ data: [UInt8], from: String?) {
         switch topic {
         case CallTopic.breakouts:
             refollow()
         case CallTopic.board:
-            if boardModel.take(data: Data(data)) { board = boardModel.scene() }
+            board.received(data, from: from)
         case CallTopic.say:
             // Only a host's relay (never someone in the room) broadcasts.
-            if !fromSomeone, let text = breakoutSaid(data: Data(data)) { said = Array((said + [text]).suffix(5)) }
+            if from == nil, let text = breakoutSaid(data: Data(data)) { said = Array((said + [text]).suffix(5)) }
         default:
             break
         }
@@ -459,9 +497,7 @@ public final class CallModel {
         }
         guard phase != .ended else { return }
         breakoutRoom = target
-        boardModel = CallBoard()
-        board = nil
-        await media.send([UInt8](boardAsk()), topic: CallTopic.board)
+        await board.enter(anew: true)
     }
 
     /// Follows the plan again after any reading under way, so two moves
@@ -528,6 +564,17 @@ public final class CallModel {
         case .notAllowed(.microphone):
             muted = true
             trouble = .microphoneNotAllowed
+        case .sharing(let on):
+            sharing = on
+        case .sharingFailed:
+            sharing = false
+            // What the call itself goes without is said first.
+            if trouble == nil { trouble = .screenNotShared }
+        case .shares(let now):
+            // The newest shows: a screen someone starts to share takes the
+            // board's place here.
+            if !now.isSubset(of: knownShares) { board.hide() }
+            knownShares.formUnion(now)
         }
     }
 
@@ -566,9 +613,13 @@ public final class CallModel {
         media.stopConnecting()
         media.changed = nil
         media.received = nil
+        // Before Hearth is told of a hang-up, which may take two seconds.
+        media.stopSharing()
+        sharing = false
         watching?.cancel()
         watching = nil
         following?.cancel()
+        board.stop()
         timer?.cancel()
         ringTimer?.cancel()
         phase = .ended

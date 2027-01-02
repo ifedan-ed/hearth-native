@@ -3,6 +3,10 @@ package com.danvics.hearth.talk
 import com.danvics.hearth.core.CoreException
 import com.danvics.hearth.talk.call.CallAudio
 import com.danvics.hearth.talk.call.CallAudioSwitch
+import com.danvics.hearth.core.BoardPoint
+import com.danvics.hearth.talk.call.BoardModel
+import com.danvics.hearth.talk.call.BoardSaved
+import com.danvics.hearth.talk.call.BoardTool
 import com.danvics.hearth.talk.call.CallEngine
 import com.danvics.hearth.talk.call.CallModel
 import com.danvics.hearth.talk.call.CallPerson
@@ -10,6 +14,8 @@ import com.danvics.hearth.talk.call.CallPacket
 import com.danvics.hearth.talk.call.CallPhase
 import com.danvics.hearth.talk.call.CallRoute
 import com.danvics.hearth.talk.call.CallTopic
+import com.danvics.hearth.talk.call.ScreenConsent
+import com.danvics.hearth.talk.call.ScreenSize
 import com.danvics.hearth.talk.model.CallJoin
 import com.danvics.hearth.talk.model.TalkEvent
 import com.danvics.hearth.talk.model.TalkService
@@ -56,6 +62,19 @@ class CallModelTest {
         override suspend fun setMicrophone(on: Boolean): Boolean { asked += "mic $on"; return if (turnsOff) on && works else true }
         override suspend fun setCamera(on: Boolean): Boolean { asked += "camera $on"; return if (turnsOff) on && works else true }
         override fun flipCamera() { asked += "flip" }
+        /** LiveKit's word on the shared screen; [works] says if it starts. */
+        override val sharing = MutableStateFlow(false)
+        /** The screens the others share. */
+        override val shares = MutableStateFlow<Set<String>>(emptySet())
+        override suspend fun shareScreen(consent: ScreenConsent): Boolean {
+            asked += "share"
+            sharing.value = works
+            return works
+        }
+        override fun stopSharing() {
+            if (sharing.value) asked += "stop sharing"
+            sharing.value = false
+        }
         override fun setHeld(held: Boolean) { asked += "held $held" }
         override val now = MutableStateFlow<CallAudio?>(null)
         override fun select(route: CallRoute) {
@@ -68,7 +87,11 @@ class CallModelTest {
         val packets = MutableSharedFlow<CallPacket>(extraBufferCapacity = 8)
         override val received = packets
         override suspend fun move(url: String, token: String) { asked += "move $url" }
-        override suspend fun send(data: ByteArray, topic: String) { asked += "send $topic ${String(data)}" }
+        override suspend fun send(data: ByteArray, topic: String, to: String?) {
+            asked += "send $topic ${String(data)}" + (to?.let { " to $it" } ?: "")
+        }
+        var isFirst = true
+        override fun first(asker: String) = isFirst
     }
 
     /** A call whose sound the recorder switches too. */
@@ -92,21 +115,169 @@ class CallModelTest {
         val m = CallModel(talk, engine, 1, "Family", video = false, callId = null)
         assertEquals(0, m.ui.value.breakoutRoom)
         talk.breakoutRoom = 2
-        engine.packets.tryEmit(CallPacket(CallTopic.BREAKOUTS, """{"v":1}""".toByteArray(), false))
+        engine.packets.tryEmit(CallPacket(CallTopic.BREAKOUTS, """{"v":1}""".toByteArray()))
         assertEquals(2, m.ui.value.breakoutRoom)
         assertTrue(m.ui.value.breakoutEndsMs != null)
         assertEquals(listOf("move sample:-r2", """send hearth.board {"t":"q"}"""), engine.asked.takeLast(2))
         val rect = """{"t":"e","els":[{"id":"a","type":"rectangle","version":1,"versionNonce":3,"x":0,"y":0,"width":40,"height":20,"strokeColor":"#1e1e1e","index":"a0"}]}"""
-        engine.packets.tryEmit(CallPacket(CallTopic.BOARD, rect.toByteArray(), true))
-        assertEquals(listOf("rectangle"), m.ui.value.board?.shapes?.map { it.kind })
-        engine.packets.tryEmit(CallPacket(CallTopic.SAY, """{"text":"Two minutes"}""".toByteArray(), true))
-        assertEquals(null, m.ui.value.said)
-        engine.packets.tryEmit(CallPacket(CallTopic.SAY, """{"text":"Two minutes"}""".toByteArray(), false))
+        engine.packets.tryEmit(CallPacket(CallTopic.BOARD, rect.toByteArray(), "web-4"))
+        assertEquals(listOf("rectangle"), m.board.ui.value.scene?.shapes?.map { it.kind })
+        // Someone in the call, also a guest or one the call does not list
+        // yet, is not the host.
+        for (from in listOf("web-4", "-4")) {
+            engine.packets.tryEmit(CallPacket(CallTopic.SAY, """{"text":"Two minutes"}""".toByteArray(), from))
+            assertEquals("from '$from'", null, m.ui.value.said)
+        }
+        engine.packets.tryEmit(CallPacket(CallTopic.SAY, """{"text":"Two minutes"}""".toByteArray()))
         assertEquals("Two minutes", m.ui.value.said)
         talk.breakoutRoom = 0
-        engine.packets.tryEmit(CallPacket(CallTopic.BREAKOUTS, """{"v":2}""".toByteArray(), false))
+        engine.packets.tryEmit(CallPacket(CallTopic.BREAKOUTS, """{"v":2}""".toByteArray()))
         assertEquals(0, m.ui.value.breakoutRoom)
-        assertEquals(null, m.ui.value.board)
+        assertEquals(null, m.board.ui.value.scene)
+        m.hangUp()
+    }
+
+    /**
+     * The whiteboard drawn on here: it opens for everyone, and by itself
+     * when someone else opens it; a line goes to
+     * the room and its erasing after it; who came in first hands the board
+     * to one who asks; a failed Save says so, and a second goes over the
+     * first.
+     */
+    @Test fun the_board_is_drawn_on_and_kept() {
+        val engine = Recorder()
+        val kept = mutableListOf<String?>()
+        val talk = object : TalkService by Samples.talk() {
+            override suspend fun saveBoard(roomId: Long, board: com.danvics.hearth.core.CallBoard, picture: String, saved: String?): String {
+                check(picture == "board.png") { "no picture" }
+                kept += saved
+                return "/Talk/Board"
+            }
+        }
+        val m = CallModel(talk, engine, 1, "Family", video = false, callId = null)
+        val b = m.board
+        fun sent() = engine.asked.filter { it.startsWith("send hearth.board") }.drop(1)
+        fun wait() {
+            main.dispatcher.scheduler.advanceTimeBy(BoardModel.SEND_EVERY_MS + 1)
+            main.dispatcher.scheduler.runCurrent()
+        }
+        b.open()
+        assertEquals(listOf("""send hearth.board {"t":"o"}"""), sent())
+        assertTrue(b.ui.value.open)
+        b.down(BoardPoint(0.0, 0.0))
+        b.move(listOf(BoardPoint(20.0, 0.0), BoardPoint(60.0, 0.0)), 5.0)
+        assertEquals(3, b.ui.value.drawing?.points?.size)
+        b.up()
+        assertEquals(null, b.ui.value.drawing)
+        assertEquals(listOf("freedraw"), b.ui.value.scene?.shapes?.map { it.kind })
+        wait()
+        assertTrue(sent().last().let { "\"freedraw\"" in it && "\"isDeleted\":false" in it })
+
+        engine.packets.tryEmit(CallPacket(CallTopic.BOARD, """{"t":"q"}""".toByteArray(), "web-4"))
+        val (elements, shown) = sent().takeLast(2)
+        assertTrue(elements.contains("""{"t":"s"""") && elements.endsWith(" to web-4"))
+        assertEquals("that it is open too", """send hearth.board {"t":"o"} to web-4""", shown)
+        engine.isFirst = false
+        val before = sent().size
+        engine.packets.tryEmit(CallPacket(CallTopic.BOARD, """{"t":"q"}""".toByteArray(), "web-4"))
+        assertEquals(before, sent().size)
+
+        b.choose(BoardTool.Eraser)
+        b.down(BoardPoint(30.0, -20.0))
+        b.move(listOf(BoardPoint(30.0, 20.0)), 5.0)
+        b.up()
+        assertEquals(0, b.ui.value.scene?.shapes?.size)
+        wait()
+        assertTrue("\"isDeleted\":true" in sent().last())
+
+        b.choose(BoardTool.Text)
+        b.down(BoardPoint(5.0, 5.0))
+        b.up()
+        assertEquals(BoardPoint(5.0, 5.0), b.ui.value.writing)
+        b.write("Ideas")
+        assertEquals(listOf("Ideas"), b.ui.value.scene?.shapes?.map { it.text })
+
+        b.save { "none" }
+        assertEquals(BoardSaved.Failed, b.ui.value.saved)
+        b.save { "board.png" }
+        b.save { "board.png" }
+        assertEquals(listOf(null, "/Talk/Board"), kept)
+        assertEquals(BoardSaved.Again, b.ui.value.saved)
+
+        m.hangUp()
+    }
+
+    /**
+     * Who opened the board last closes it for everyone; anyone else only
+     * leaves it. Closed, a stroke still under way is taken in and brings
+     * nothing back, only opening it does. The call's end tells nobody.
+     */
+    @Test fun the_board_closes_for_everyone_with_who_opened_it() {
+        val engine = Recorder()
+        val m = CallModel(Samples.talk(), engine, 1, "Family", video = false, callId = null)
+        val b = m.board
+        fun comes(packet: String) = engine.packets.tryEmit(CallPacket(CallTopic.BOARD, packet.toByteArray(), "web-4"))
+        fun sent() = engine.asked.filter { it.startsWith("send hearth.board") }.drop(1).map { it.removePrefix("send hearth.board ") }
+        fun box(id: String) = """{"t":"e","els":[{"id":"$id","type":"rectangle","version":1,"versionNonce":3,"x":0,"y":0,"width":40,"height":20,"strokeColor":"#1e1e1e","index":"a0"}]}"""
+        val o = """{"t":"o"}"""
+        val c = """{"t":"c"}"""
+
+        b.open()
+        b.close()
+        assertEquals(listOf(o, c), sent())
+        comes(box("a"))
+        assertFalse("a stroke under way does not reopen it", b.ui.value.open)
+        b.open()
+        assertEquals(listOf(o, c, o), sent())
+        assertEquals("the drawing stayed", 1, b.ui.value.scene?.shapes?.size)
+
+        // Closed and opened by somebody else: it is theirs to close.
+        comes(c)
+        comes(o)
+        b.close()
+        assertEquals(listOf(o, c, o), sent())
+        comes(box("b"))
+        assertFalse("it stays away once left", b.ui.value.open)
+        comes(c)
+        comes(o)
+        assertTrue("opened again for everyone", b.ui.value.open)
+        b.choose(BoardTool.Text)
+        b.down(BoardPoint(5.0, 5.0))
+        comes(c)
+        assertFalse(b.ui.value.open)
+        assertEquals(null, b.ui.value.writing)
+        assertEquals(2, b.ui.value.scene?.shapes?.size)
+
+        b.open()
+        m.hangUp()
+        assertEquals("the call's end closes it for nobody else", listOf(o, c, o, o), sent())
+    }
+
+    /**
+     * A screen someone else starts to share takes the board's place, on
+     * this phone alone; one already shared does not keep the board away,
+     * nor does the same one told again or after a reconnect.
+     */
+    @Test fun a_shared_screen_takes_the_boards_place_once() {
+        val engine = Recorder()
+        val m = CallModel(Samples.talk(), engine, 1, "Family", video = false, callId = null)
+        val b = m.board
+        fun sent() = engine.asked.count { it.startsWith("send hearth.board") }
+        b.open()
+        val before = sent()
+        engine.shares.value = setOf("TR_1")
+        assertFalse(b.ui.value.open)
+        assertEquals("nobody is told", before, sent())
+        b.open()
+        assertTrue("its button brings it back", b.ui.value.open)
+        engine.shares.value = emptySet()
+        engine.shares.value = setOf("TR_1")
+        assertTrue("the same share after a reconnect", b.ui.value.open)
+        engine.shares.value = setOf("TR_1", "TR_2")
+        assertFalse("another person's share", b.ui.value.open)
+        engine.packets.tryEmit(CallPacket(CallTopic.BOARD, """{"t":"c"}""".toByteArray(), "web-4"))
+        engine.packets.tryEmit(CallPacket(CallTopic.BOARD, """{"t":"o"}""".toByteArray(), "web-4"))
+        assertTrue("the newest: the board opened after the share", b.ui.value.open)
         m.hangUp()
     }
 
@@ -132,6 +303,78 @@ class CallModelTest {
             listOf("prefer speaker", "connect video=true", """send hearth.board {"t":"q"}""", "mic false", "sound Earpiece", "flip", "leave"),
             engine.asked,
         )
+    }
+
+    /** The system's yes; the recorder never opens it. */
+    private val consent = ScreenConsent { error("not opened here") }
+
+    @Test fun a_screen_is_shared_stopped_and_shared_again() {
+        val engine = Recorder()
+        val m = CallModel(Samples.talk(), engine, 2, "Ada", video = false, callId = null)
+        assertFalse(m.ui.value.sharing)
+        m.shareScreen(consent)
+        assertTrue(m.ui.value.sharing)
+        assertTrue("the microphone stays as it was", m.ui.value.microphone)
+        m.stopSharing()
+        assertFalse(m.ui.value.sharing)
+        m.shareScreen(consent)
+        assertTrue(m.ui.value.sharing)
+        // The system's own Stop, or the phone locked.
+        engine.sharing.value = false
+        assertFalse(m.ui.value.sharing)
+        assertFalse("that is no failure", m.ui.value.shareFailed)
+        assertEquals("and no end of the call", CallPhase.Calling, m.ui.value.phase)
+        assertEquals(listOf("share", "stop sharing", "share"), engine.asked.takeLast(3))
+        m.hangUp()
+    }
+
+    /** The system refuses after the person's yes: said, until the next try. */
+    @Test fun a_screen_that_cannot_be_shared_is_said() {
+        val engine = Recorder(works = false)
+        val m = CallModel(Samples.talk(), engine, 2, "Ada", video = false, callId = null)
+        m.shareScreen(consent)
+        assertTrue(m.ui.value.shareFailed && !m.ui.value.sharing)
+        engine.works = true
+        m.shareScreen(consent)
+        assertTrue(!m.ui.value.shareFailed && m.ui.value.sharing)
+        m.hangUp()
+    }
+
+    /** However the call ends, and on hold, nothing of the screen is sent: on
+     *  hanging up before Hearth is told. Off hold it does not come back. */
+    @Test fun a_shared_screen_ends_with_the_call_and_on_hold() {
+        val hangingUp = CompletableDeferred<Unit>()
+        val engine = Recorder()
+        val m = CallModel(Told(Samples.talk(), hangingUp = hangingUp), engine, 2, "Ada", video = false, callId = null)
+        m.shareScreen(consent)
+        m.hangUp()
+        assertFalse(m.ui.value.sharing)
+        assertEquals("before Hearth's answer", "stop sharing", engine.asked.last())
+        hangingUp.complete(Unit)
+        assertEquals(listOf("stop sharing", "leave"), engine.asked.takeLast(2))
+        m.shareScreen(consent)
+        assertEquals("no share after the call", "leave", engine.asked.last())
+
+        val lost = Recorder()
+        val other = CallModel(Samples.talk(), lost, 2, "Ada", video = false, callId = null)
+        other.shareScreen(consent)
+        other.hold(true)
+        assertFalse(other.ui.value.sharing)
+        other.shareScreen(consent)
+        assertFalse("not on hold", other.ui.value.sharing)
+        other.hold(false)
+        assertFalse(other.ui.value.sharing)
+        other.shareScreen(consent)
+        assertTrue(other.ui.value.sharing)
+        lost.onLost()
+        assertEquals(listOf("stop sharing", "leave"), lost.asked.takeLast(2))
+        assertFalse(other.ui.value.sharing)
+    }
+
+    @Test fun a_shared_screen_keeps_its_shape() {
+        assertEquals(1920 to 864, ScreenSize.fit(1080, 2400))
+        assertEquals(1920 to 1200, ScreenSize.fit(2560, 1600))
+        assertEquals("never enlarged", 1280 to 720, ScreenSize.fit(720, 1280))
     }
 
     /** What the model tells Hearth as a call ends, over the samples. */
