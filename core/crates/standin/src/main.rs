@@ -894,7 +894,9 @@ impl State {
             return Some(
                 Response::from_string("The plan")
                     .with_header(Header::from_bytes("Content-Type", "text/plain").unwrap())
-                    .with_header(Header::from_bytes("Content-Disposition", "attachment; filename=\"Trip plan.txt\"").unwrap()),
+                    .with_header(
+                        Header::from_bytes("Content-Disposition", "attachment; filename=\"Trip plan.txt\"").unwrap(),
+                    ),
             );
         }
         if *m == Method::Get && path == "/standin/link-picture.png" {
