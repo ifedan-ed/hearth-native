@@ -162,7 +162,17 @@ class MeetingModel(
         entered = true
         state.update { it.copy(stage = MeetingStage.InCall(j.callId)) }
         runCatching { media.connect(j.url, j.token, state.value.video) }
-            .onSuccess { on -> state.update { it.copy(mic = on.microphone, camera = on.camera) } }
+            .onSuccess { on ->
+                // Coming in turns both on: what was turned off meanwhile goes
+                // off again. Joined with audio only it leaves the camera
+                // alone, so a choice made meanwhile stands.
+                val mic = if (on.microphone && !state.value.mic) media.setMicrophone(false) else on.microphone
+                state.update { it.copy(mic = mic) }
+                if (state.value.video) {
+                    val camera = if (on.camera && !state.value.camera) media.setCamera(false) else on.camera
+                    state.update { it.copy(camera = camera) }
+                }
+            }
             .onFailure { e -> state.update { it.copy(error = e.said()) } }
         // Those who let others in see who waits, read again every few seconds.
         if (state.value.info?.admits == true) poll { refresh() }
