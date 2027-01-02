@@ -18,8 +18,8 @@ plugins {
 evaluationDependsOn(":app")
 val hearthOrigin = project(":app").extra["hearthOrigin"] as String
 // The version; talkBuild only goes up (an installed build must stay below).
-val talkVersion = "0.2.13"
-val talkBuild = 22
+val talkVersion = "0.2.14"
+val talkBuild = 23
 
 evaluationDependsOn(":shared")
 val hostLibDir: File = project(":shared").extra["coreHostLibDir"] as File
