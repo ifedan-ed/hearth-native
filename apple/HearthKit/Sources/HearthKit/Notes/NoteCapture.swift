@@ -3,6 +3,7 @@
 // text. The core turns it into a page in the inbox (notes_capture).
 
 import Foundation
+import Observation
 
 /// What Quick capture or the share sheet has gathered.
 public struct NoteCapture: Equatable, Sendable {
@@ -49,5 +50,30 @@ public struct NoteCapture: Equatable, Sendable {
     /// Whether `s` is a web address alone.
     public static func isAddress(_ s: String) -> Bool {
         (s.hasPrefix("https://") || s.hasPrefix("http://")) && !s.contains(where: \.isWhitespace)
+    }
+}
+
+/// Quick capture's draft as its sheet shows it, held outside the view: the
+/// share sheet's Note keeps its words and pictures while Files shows.
+@MainActor
+@Observable
+public final class CaptureDraft {
+    public var note: NoteCapture
+    /// How many items shared, picked or taken could not be read.
+    public private(set) var unread: Int
+
+    public init(_ note: NoteCapture = NoteCapture(), unread: Int = 0) {
+        self.note = note
+        self.unread = unread
+    }
+
+    /// A picture picked or taken; nil: one that could not be read.
+    public func add(_ picture: URL?) {
+        if let picture { note.pictures.append(picture) } else { unread += 1 }
+    }
+
+    /// Drops the pictures whose file is gone (taken over in Files).
+    public func dropMissing() {
+        note.pictures.removeAll { !FileManager.default.fileExists(atPath: $0.path) }
     }
 }

@@ -92,8 +92,7 @@ extension SharedItems {
         }
     }
 
-    /// Note's draft: the words and links, and every picture still staged
-    /// (one taken out in Note before is gone).
+    /// Note's draft: the words and links, and every picture still staged.
     var draft: NoteCapture {
         var d = NoteCapture.shared(words + links)
         d.pictures = files.filter { $0.kind == .picture && FileManager.default.fileExists(atPath: $0.file.path) }.map(\.file)
@@ -116,6 +115,8 @@ struct ShareSheet: View {
     let core: Hearth
     let finish: () -> Void
     let cancel: () -> Void
+    /// Note's words and pictures, kept while Files shows.
+    @State private var note: CaptureDraft
     @State private var destination: ShareDestination
     @State private var phase = SavePhase.editing
 
@@ -125,6 +126,7 @@ struct ShareSheet: View {
         self.core = core
         self.finish = finish
         self.cancel = cancel
+        _note = State(initialValue: CaptureDraft(shared.draft, unread: shared.unread.count))
         _destination = State(initialValue: ShareRouting.destination(for: shared.kinds))
     }
 
@@ -135,8 +137,8 @@ struct ShareSheet: View {
                 ShareFilesView(model: files, unread: shared.unread.count, choice: choice, save: saveFiles, cancel: discard)
                     .onAppear { files.dropMissing() }
             case .note:
-                CaptureView(shared.draft, full: false, principal: AnyView(choice), unread: shared.unread.count,
-                            save: saveNote, cancel: discard)
+                CaptureView(note, full: false, principal: AnyView(choice), save: saveNote, cancel: discard)
+                    .onAppear { note.dropMissing() }
             }
         }
         .disabled(phase != .editing)

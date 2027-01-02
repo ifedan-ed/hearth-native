@@ -3396,6 +3396,13 @@ final class HearthUITests: XCTestCase {
         text.tap()
         text.typeText("Echo")
         shot("share", "05-note")
+        // Files and back: the words typed and the pictures are still there.
+        choice.buttons["Files"].tap()
+        XCTAssertTrue(inShare("share.folder", photos).waitForExistence(timeout: 10), "Files did not open")
+        choice.buttons["Note"].tap()
+        XCTAssertTrue(text.waitForExistence(timeout: 10), "Note did not open again")
+        XCTAssertEqual(text.value as? String, "Echo", "the words typed were lost")
+        XCTAssertEqual(shareCount("capture.picture", photos), 2, "the pictures were lost")
         inShare("capture.save", photos).tap()
         XCTAssertTrue(seenInShare("share.done", photos, timeout: 30, shotAs: "06-saved", sheet: "capture.text"), "no outcome after Save")
         XCTAssertTrue(text.waitForNonExistence(timeout: 20), "the sheet did not close")
