@@ -12,7 +12,7 @@
 #   ci/apple-shots.sh 19876543210    that run
 set -uo pipefail
 cd "$(dirname "$0")/.."
-repo=ifedan-ed/hearth-native
+repo=Hearthsuite/hearth-native
 ref=${1:?usage: ci/apple-shots.sh RUN_ID|BRANCH}
 if [[ "$ref" =~ ^[0-9]+$ ]]; then
   run=$ref

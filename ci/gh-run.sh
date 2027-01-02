@@ -10,7 +10,7 @@
 # The SHA is the mirror's (the filter rewrites hashes); a branch name works
 # too. Exit status: 0 when every job passed.
 set -uo pipefail
-repo=ifedan-ed/hearth-native
+repo=Hearthsuite/hearth-native
 ref=${1:-main}
 wf=${2:-}
 sha=$(gh api "repos/$repo/commits/$ref" --jq .sha) || exit 2

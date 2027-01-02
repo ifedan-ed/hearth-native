@@ -397,7 +397,7 @@ preview and the browser displays it.
     ci/lanes/android.sh live
     # iPhone: repository secrets HN_LIVE_ORIGIN, HN_TALKQ_USER, HN_TALKQ_PASSWORD
     #   set for the run and deleted after, then
-    gh workflow run apple.yml -R ifedan-ed/hearth-native --ref <branch> -f talk_plan="$(cat plan.json)"
+    gh workflow run apple.yml -R Hearthsuite/hearth-native --ref <branch> -f talk_plan="$(cat plan.json)"
     # Web (Hearth's checkout): GOLIVE_B, GOLIVE_D, GOLIVE_PASSWORD, TALKQ_PLAN in a file, then
     scripts/golive-dell.sh https://<hearth> <file> talk-matrix.spec.ts --project desktop
 
